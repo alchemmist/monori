@@ -653,142 +653,259 @@ operations:
                   overwrite: "true"
 dags:
     main-checks:
-        wasm-build: {}
         workflow-graph: {}
-        suppressions: {}
-        time-bombs: {}
-        triple-quotes: {}
-        object-annotations: {}
-        type-casts: {}
-        rounded-left-accent: {}
-        shared-select: {}
-        shared-calendar: {}
-        hardcoded-colors: {}
-        docs-links: {}
-        test-slow: {}
-        flaky-tests: {}
-        frontend-performance: {}
-        build:
-            needs: [wasm-build]
-        python-ruff: {}
-        python-ruff-format: {}
-        python-lint-no-comments: {}
-        python-bandit: {}
-        python-vulture: {}
-        web-eslint: {}
-        web-oxlint: {}
-        web-stylelint: {}
-        web-htmlhint: {}
-        web-knip: {}
+        audit-secrets:
+            needs:
+                - workflow-graph
+        prettier:
+            needs:
+                - workflow-graph
+        suppressions:
+            needs:
+                - workflow-graph
+        lint-md:
+            needs:
+                - prettier
+        lint-yaml:
+            needs:
+                - prettier
+        shellcheck:
+            needs:
+                - prettier
+        lint-docker:
+            needs:
+                - prettier
+        lint-actions:
+            needs:
+                - lint-yaml
+        shfmt:
+            needs:
+                - shellcheck
+        ci-unit:
+            needs:
+                - prettier
+        rust-fmt:
+            needs:
+                - suppressions
+        rust-clippy:
+            needs:
+                - rust-fmt
+        rust-cargo-test:
+            needs:
+                - rust-clippy
+        mfk-proofs:
+            needs:
+                - rust-clippy
+        rust-cargo-replay:
+            needs:
+                - rust-cargo-test
+        mfk-parity:
+            needs:
+                - rust-cargo-replay
+                - mfk-proofs
+        python-ruff-format:
+            needs:
+                - suppressions
+        triple-quotes:
+            needs:
+                - suppressions
+        object-annotations:
+            needs:
+                - suppressions
+        python-ruff:
+            needs:
+                - python-ruff-format
+        python-lint-no-comments:
+            needs:
+                - python-ruff-format
+        python-bandit:
+            needs:
+                - python-ruff
+                - python-lint-no-comments
+        python-vulture:
+            needs:
+                - python-ruff
+                - python-lint-no-comments
+        type-casts:
+            needs:
+                - suppressions
+                - prettier
+        python-mypy:
+            needs:
+                - object-annotations
+                - type-casts
+        lint-sql-general:
+            needs:
+                - python-ruff-format
+                - workflow-graph
+        lint-sql-postgres:
+            needs:
+                - python-ruff-format
+                - workflow-graph
+        postgres-finance:
+            needs:
+                - lint-sql-general
+                - lint-sql-postgres
+                - rust-cargo-test
+        web-eslint:
+            needs:
+                - suppressions
+        web-oxlint:
+            needs:
+                - suppressions
+        wasm-build:
+            needs:
+                - suppressions
+        web-stylelint:
+            needs:
+                - web-oxlint
+        web-htmlhint:
+            needs:
+                - web-oxlint
+        rounded-left-accent:
+            needs:
+                - web-stylelint
+        hardcoded-colors:
+            needs:
+                - web-stylelint
+        shared-select:
+            needs:
+                - web-htmlhint
+        shared-calendar:
+            needs:
+                - web-htmlhint
         web-typescript:
-            needs: [wasm-build]
+            needs:
+                - wasm-build
+                - web-eslint
         web-oxlint-types:
-            needs: [wasm-build]
-        web-vitest-unit:
-            needs: [wasm-build]
-        web-vitest-components:
-            needs: [wasm-build]
-        python-mypy: {}
-        python-pytest-unit: {}
-        python-pytest-integration: {}
-        rust-fmt: {}
-        rust-clippy: {}
-        rust-cargo-test: {}
-        rust-cargo-replay: {}
-        prettier: {}
-        lint-sql-general: {}
-        lint-sql-postgres: {}
-        lint-yaml: {}
-        lint-md: {}
-        lint-docs: {}
-        lint-actions: {}
-        lint-docker: {}
-        shellcheck: {}
-        shfmt: {}
-        spell: {}
-        semgrep: {}
-        audit-deps-py: {}
-        audit-secrets: {}
-        ci-unit: {}
-        mfk-proofs: {}
-        mfk-parity: {}
+            needs:
+                - wasm-build
+                - web-eslint
+        web-knip:
+            needs:
+                - web-eslint
+                - web-oxlint
         mfk-compare:
-            needs: [wasm-build]
-        postgres-finance: {}
-        web-mutation:
-            needs: [wasm-build]
-        python-mutation: {}
-        bundle-size:
-            needs: [build]
+            needs:
+                - wasm-build
+        semgrep:
+            needs:
+                - python-ruff
+                - web-eslint
+                - lint-yaml
+        time-bombs:
+            needs:
+                - python-mypy
+                - web-oxlint-types
+                - python-bandit
+                - web-knip
+        lint-docs:
+            needs:
+                - lint-md
+                - python-ruff-format
+        docs-links:
+            needs:
+                - lint-docs
+                - web-eslint
+                - lint-yaml
+        spell:
+            needs:
+                - lint-docs
+                - web-stylelint
+                - prettier
+        python-pytest-unit:
+            needs:
+                - python-bandit
+                - python-vulture
+                - semgrep
+        python-pytest-integration:
+            needs:
+                - python-bandit
+                - python-vulture
+                - semgrep
+        web-vitest-unit:
+            needs:
+                - wasm-build
+                - web-knip
+                - web-typescript
+                - web-oxlint-types
+                - semgrep
+        web-vitest-components:
+            needs:
+                - wasm-build
+                - web-knip
+                - web-typescript
+                - web-oxlint-types
+                - semgrep
         python-coverage:
-            needs: [python-pytest-unit, python-pytest-integration]
+            needs:
+                - python-pytest-unit
+                - python-pytest-integration
         web-coverage:
-            needs: [web-vitest-unit, web-vitest-components]
-        audit-web: {}
-        audit-perf: {}
+            needs:
+                - web-vitest-unit
+                - web-vitest-components
+        python-mutation:
+            needs:
+                - python-coverage
+                - python-ruff-format
+        web-mutation:
+            needs:
+                - wasm-build
+                - web-coverage
+        audit-deps-py:
+            needs:
+                - python-pytest-unit
+                - python-pytest-integration
+        test-slow:
+            needs:
+                - web-vitest-unit
+                - web-vitest-components
+                - python-pytest-unit
+                - python-pytest-integration
+                - lint-docker
+        flaky-tests:
+            needs:
+                - test-slow
+        build:
+            needs:
+                - wasm-build
+                - test-slow
+        bundle-size:
+            needs:
+                - build
+        frontend-performance:
+            needs:
+                - test-slow
+        audit-web:
+            needs:
+                - build
+                - lint-actions
+        audit-perf:
+            needs:
+                - build
+                - lint-actions
         coverage-full:
             needs:
-                [
-                    python-pytest-unit,
-                    python-pytest-integration,
-                    web-vitest-unit,
-                    web-vitest-components,
-                ]
+                - python-pytest-unit
+                - python-pytest-integration
+                - web-vitest-unit
+                - web-vitest-components
 flows:
     review:
         trigger: pull-request
         dependencies: graph
         presentation: github-pr
         nodes:
-            backend-changed:
+            workflow-graph: {}
+            audit-secrets:
+                needs:
+                    - workflow-graph
+            format-changed:
                 type: decision
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .github/**
-                        - .quality-graph/**
-                        - scripts/**
-                        - ci/**
-                        - pyproject.toml
-                        - uv.lock
-                        - server/**
-                        - common/**
-                        - .editorconfig
-                        - .gitattributes
-            frontend-changed:
-                type: decision
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .github/**
-                        - .quality-graph/**
-                        - scripts/**
-                        - ci/**
-                        - pyproject.toml
-                        - uv.lock
-                        - web/**
-                        - docs/*.md
-                        - .editorconfig
-                        - .gitattributes
-            rust-changed:
-                type: decision
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .github/**
-                        - .quality-graph/**
-                        - scripts/**
-                        - ci/**
-                        - pyproject.toml
-                        - uv.lock
-                        - mfk/**
-                        - kernel/**
-                        - Cargo.*
-            docs-changed:
-                type: decision
+                needs:
+                    - workflow-graph
                 condition:
                     changed:
                         - qg.yaml
@@ -803,8 +920,73 @@ flows:
                         - docs/**
                         - .lychee.toml
                         - .markdownlint*
+                        - web/**
+                        - docs/*.md
+                        - .editorconfig
+                        - .gitattributes
+                        - deploy/**
+                        - "**/*.sh"
+                        - "**/*.yml"
+                        - "**/*.yaml"
+                        - "**/*.json"
+                        - "**/*.jsonc"
+                        - .yamllint.yaml
+                        - .dockerignore
+                        - tools/**
+                        - performance/**
+                        - .prettier*
+                        - .codespellrc
+                        - .git*
+                        - .gitleaks*
+                        - .agents/**
+                        - .claude/**
+                        - "**/*.mjs"
+                        - "**/*.cjs"
+                        - "**/*.ts"
+                        - "**/*.tsx"
+                        - "**/*.mts"
+                        - "**/*.cts"
+                        - "**/*.html"
+                        - "**/*.css"
+                        - mfk/**
+                        - kernel/**
+                        - Cargo.*
+                        - server/**
+                        - common/**
+            prettier:
+                needs:
+                    - format-changed.true
+            source-changed:
+                type: decision
+                needs:
+                    - workflow-graph
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - server/**
+                        - common/**
+                        - .editorconfig
+                        - .gitattributes
+                        - mfk/**
+                        - kernel/**
+                        - Cargo.*
+                        - "**/*.py"
+                        - web/**
+                        - docs/*.md
+            suppressions:
+                needs:
+                    - source-changed.true
             sql-changed:
                 type: decision
+                needs:
+                    - workflow-graph
                 condition:
                     changed:
                         - qg.yaml
@@ -817,8 +999,28 @@ flows:
                         - uv.lock
                         - "**/*.sql"
                         - .sqlfluff*
+            docs-changed:
+                type: decision
+                needs:
+                    - prettier
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - "**/*.md"
+                        - docs/**
+                        - .lychee.toml
+                        - .markdownlint*
             infra-changed:
                 type: decision
+                needs:
+                    - prettier
                 condition:
                     changed:
                         - qg.yaml
@@ -841,6 +1043,8 @@ flows:
                         - performance/**
             style-changed:
                 type: decision
+                needs:
+                    - prettier
                 condition:
                     changed:
                         - qg.yaml
@@ -862,23 +1066,14 @@ flows:
                         - "**/*.cjs"
                         - "**/*.ts"
                         - "**/*.tsx"
+                        - "**/*.mts"
+                        - "**/*.cts"
                         - "**/*.html"
                         - "**/*.css"
-            python-changed:
-                type: decision
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .github/**
-                        - .quality-graph/**
-                        - scripts/**
-                        - ci/**
-                        - pyproject.toml
-                        - uv.lock
-                        - "**/*.py"
             ci-changed:
                 type: decision
+                needs:
+                    - prettier
                 condition:
                     changed:
                         - qg.yaml
@@ -891,126 +1086,169 @@ flows:
                         - uv.lock
                         - .editorconfig
                         - .gitattributes
-            wasm-build:
-                needs:
-                    - frontend-changed.true
-                    - rust-changed.true
-                join: active
-            workflow-graph: {}
-            suppressions:
-                needs:
-                    - backend-changed.true
-                    - rust-changed.true
-                    - python-changed.true
-                    - frontend-changed.true
-                join: active
-            time-bombs:
-                needs:
-                    - backend-changed.true
-                    - rust-changed.true
-                    - python-changed.true
-                    - frontend-changed.true
-                join: active
-            triple-quotes:
-                needs:
-                    - backend-changed.true
-                    - rust-changed.true
-                    - python-changed.true
-                join: active
-            object-annotations:
-                needs:
-                    - backend-changed.true
-                    - rust-changed.true
-                    - python-changed.true
-                join: active
-            type-casts:
-                needs:
-                    - backend-changed.true
-                    - rust-changed.true
-                    - python-changed.true
-                join: active
-            rounded-left-accent:
-                needs:
-                    - frontend-changed.true
-                    - rust-changed.true
-                join: active
-            shared-select:
-                needs:
-                    - frontend-changed.true
-                    - rust-changed.true
-                join: active
-            shared-calendar:
-                needs:
-                    - frontend-changed.true
-                    - rust-changed.true
-                join: active
-            hardcoded-colors:
-                needs:
-                    - frontend-changed.true
-                    - rust-changed.true
-                join: active
-            docs-links:
+            lint-md:
                 needs:
                     - docs-changed.true
-                    - backend-changed.true
-                    - frontend-changed.true
-                    - rust-changed.true
+            lint-yaml:
+                needs:
                     - infra-changed.true
-                join: active
-            test-slow:
+            shellcheck:
                 needs:
-                    - backend-changed.true
-                    - frontend-changed.true
-                    - rust-changed.true
                     - infra-changed.true
-                join: active
-            flaky-tests:
+            lint-docker:
                 needs:
-                    - backend-changed.true
-                    - frontend-changed.true
-                    - rust-changed.true
                     - infra-changed.true
-                join: active
-            frontend-performance:
+            lint-actions:
                 needs:
-                    - backend-changed.true
-                    - frontend-changed.true
+                    - lint-yaml
+            shfmt:
+                needs:
+                    - shellcheck
+            ci-unit:
+                needs:
+                    - ci-changed.true
+            rust-changed:
+                type: decision
+                needs:
+                    - suppressions
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - mfk/**
+                        - kernel/**
+                        - Cargo.*
+            rust-fmt:
+                needs:
                     - rust-changed.true
-                    - infra-changed.true
-                join: active
-            build:
+            rust-clippy:
                 needs:
-                    - wasm-build
-            python-ruff:
+                    - rust-fmt
+            rust-cargo-test:
                 needs:
-                    - backend-changed.true
-                    - rust-changed.true
-                    - python-changed.true
-                join: active
+                    - rust-clippy
+            mfk-proofs:
+                needs:
+                    - rust-clippy
+            rust-cargo-replay:
+                needs:
+                    - rust-cargo-test
+            mfk-parity:
+                needs:
+                    - rust-cargo-replay
+                    - mfk-proofs
+            python-changed:
+                type: decision
+                needs:
+                    - suppressions
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - "**/*.py"
+                        - server/**
+                        - common/**
+                        - .editorconfig
+                        - .gitattributes
+                        - mfk/**
+                        - kernel/**
+                        - Cargo.*
             python-ruff-format:
                 needs:
-                    - backend-changed.true
-                    - rust-changed.true
                     - python-changed.true
-                join: active
+            triple-quotes:
+                needs:
+                    - python-changed.true
+            object-annotations:
+                needs:
+                    - python-changed.true
+            python-ruff:
+                needs:
+                    - python-ruff-format
             python-lint-no-comments:
                 needs:
-                    - backend-changed.true
-                    - rust-changed.true
-                    - python-changed.true
-                join: active
+                    - python-ruff-format
             python-bandit:
                 needs:
-                    - backend-changed.true
-                    - rust-changed.true
-                    - python-changed.true
-                join: active
+                    - python-ruff
+                    - python-lint-no-comments
             python-vulture:
                 needs:
-                    - backend-changed.true
-                    - rust-changed.true
+                    - python-ruff
+                    - python-lint-no-comments
+            type-casts:
+                needs:
                     - python-changed.true
+                    - style-changed.true
                 join: active
+            python-mypy:
+                needs:
+                    - object-annotations
+                    - type-casts
+            backend-changed:
+                type: decision
+                needs:
+                    - python-ruff-format
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - server/**
+                        - common/**
+                        - .editorconfig
+                        - .gitattributes
+            lint-sql-general:
+                needs:
+                    - backend-changed.true
+                    - sql-changed.true
+                join: active
+            lint-sql-postgres:
+                needs:
+                    - backend-changed.true
+                    - sql-changed.true
+                join: active
+            postgres-finance:
+                needs:
+                    - lint-sql-general
+                    - lint-sql-postgres
+                    - rust-cargo-test
+                join: active
+            frontend-changed:
+                type: decision
+                needs:
+                    - suppressions
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - web/**
+                        - docs/*.md
+                        - .editorconfig
+                        - .gitattributes
             web-eslint:
                 needs:
                     - frontend-changed.true
@@ -1021,155 +1259,98 @@ flows:
                     - frontend-changed.true
                     - rust-changed.true
                 join: active
+            wasm-build:
+                needs:
+                    - frontend-changed.true
+                    - rust-changed.true
+                join: active
             web-stylelint:
                 needs:
-                    - frontend-changed.true
-                    - rust-changed.true
-                join: active
+                    - web-oxlint
             web-htmlhint:
                 needs:
-                    - frontend-changed.true
-                    - rust-changed.true
-                join: active
-            web-knip:
+                    - web-oxlint
+            rounded-left-accent:
                 needs:
-                    - frontend-changed.true
-                    - rust-changed.true
-                join: active
+                    - web-stylelint
+            hardcoded-colors:
+                needs:
+                    - web-stylelint
+            shared-select:
+                needs:
+                    - web-htmlhint
+            shared-calendar:
+                needs:
+                    - web-htmlhint
             web-typescript:
                 needs:
                     - wasm-build
+                    - web-eslint
             web-oxlint-types:
                 needs:
                     - wasm-build
-            web-vitest-unit:
+                    - web-eslint
+            web-knip:
                 needs:
-                    - wasm-build
-            web-vitest-components:
-                needs:
-                    - wasm-build
-            python-mypy:
-                needs:
-                    - backend-changed.true
-                    - rust-changed.true
-                    - python-changed.true
-                join: active
-            python-pytest-unit:
-                needs:
-                    - backend-changed.true
-                    - rust-changed.true
-                    - python-changed.true
-                join: active
-            python-pytest-integration:
-                needs:
-                    - backend-changed.true
-                    - rust-changed.true
-                    - python-changed.true
-                join: active
-            rust-fmt:
-                needs:
-                    - rust-changed.true
-            rust-clippy:
-                needs:
-                    - rust-changed.true
-            rust-cargo-test:
-                needs:
-                    - rust-changed.true
-            rust-cargo-replay:
-                needs:
-                    - rust-changed.true
-            prettier:
-                needs:
-                    - docs-changed.true
-                    - frontend-changed.true
-                    - infra-changed.true
-                    - style-changed.true
-                    - rust-changed.true
-                    - backend-changed.true
-                join: active
-            lint-sql-general:
-                needs:
-                    - sql-changed.true
-                    - backend-changed.true
-                join: active
-            lint-sql-postgres:
-                needs:
-                    - sql-changed.true
-                    - backend-changed.true
-                join: active
-            lint-yaml:
-                needs:
-                    - infra-changed.true
-            lint-md:
-                needs:
-                    - docs-changed.true
-            lint-docs:
-                needs:
-                    - docs-changed.true
-                    - backend-changed.true
-                join: active
-            lint-actions:
-                needs:
-                    - infra-changed.true
-            lint-docker:
-                needs:
-                    - infra-changed.true
-            shellcheck:
-                needs:
-                    - infra-changed.true
-            shfmt:
-                needs:
-                    - infra-changed.true
-            spell:
-                needs:
-                    - docs-changed.true
-                    - backend-changed.true
-                    - frontend-changed.true
-                    - rust-changed.true
-                    - style-changed.true
-                join: active
-            semgrep:
-                needs:
-                    - backend-changed.true
-                    - frontend-changed.true
-                    - rust-changed.true
-                    - infra-changed.true
-                    - python-changed.true
-                join: active
-            audit-deps-py:
-                needs:
-                    - backend-changed.true
-                    - rust-changed.true
-                    - python-changed.true
-                join: active
-            audit-secrets: {}
-            ci-unit:
-                needs:
-                    - ci-changed.true
-            mfk-proofs:
-                needs:
-                    - rust-changed.true
-            mfk-parity:
-                needs:
-                    - rust-changed.true
+                    - web-eslint
+                    - web-oxlint
             mfk-compare:
                 needs:
                     - wasm-build
-            postgres-finance:
+            semgrep:
                 needs:
-                    - backend-changed.true
-                    - sql-changed.true
-                    - rust-changed.true
+                    - python-ruff
+                    - web-eslint
+                    - lint-yaml
                 join: active
-            web-mutation:
+            time-bombs:
+                needs:
+                    - python-mypy
+                    - web-oxlint-types
+                    - python-bandit
+                    - web-knip
+                join: active
+            lint-docs:
+                needs:
+                    - lint-md
+                    - backend-changed.true
+                join: active
+            docs-links:
+                needs:
+                    - lint-docs
+                    - web-eslint
+                    - lint-yaml
+                join: active
+            spell:
+                needs:
+                    - lint-docs
+                    - web-stylelint
+                    - style-changed.true
+                join: active
+            python-pytest-unit:
+                needs:
+                    - python-bandit
+                    - python-vulture
+                    - semgrep
+            python-pytest-integration:
+                needs:
+                    - python-bandit
+                    - python-vulture
+                    - semgrep
+            web-vitest-unit:
                 needs:
                     - wasm-build
-            python-mutation:
+                    - web-knip
+                    - web-typescript
+                    - web-oxlint-types
+                    - semgrep
+            web-vitest-components:
                 needs:
-                    - backend-changed.true
-            bundle-size:
-                needs:
-                    - build
+                    - wasm-build
+                    - web-knip
+                    - web-typescript
+                    - web-oxlint-types
+                    - semgrep
             python-coverage:
                 needs:
                     - python-pytest-unit
@@ -1178,16 +1359,154 @@ flows:
                 needs:
                     - web-vitest-unit
                     - web-vitest-components
+            python-mutation:
+                needs:
+                    - python-coverage
+                    - backend-changed.true
+            web-mutation:
+                needs:
+                    - wasm-build
+                    - web-coverage
+            audit-deps-py:
+                needs:
+                    - python-pytest-unit
+                    - python-pytest-integration
+            browser-changed:
+                type: decision
+                needs:
+                    - web-vitest-unit
+                    - web-vitest-components
+                    - python-pytest-unit
+                    - python-pytest-integration
+                    - lint-docker
+                join: active
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - server/app/**
+                        - server/migrations/**
+                        - server/postgres/**
+                        - server/*
+                        - common/**
+                        - web/src/**
+                        - web/public/**
+                        - web/e2e/**
+                        - web/index.html
+                        - web/package.json
+                        - web/tsconfig*.json
+                        - web/vite.config.*
+                        - web/playwright.config.*
+                        - web/.env*
+                        - docs/*.md
+                        - deploy/**
+                        - .dockerignore
+                        - tools/frontend-perf/**
+                        - mfk/**
+                        - kernel/**
+                        - Cargo.*
+            test-slow:
+                needs:
+                    - browser-changed.true
+            delivery-changed:
+                type: decision
+                needs:
+                    - test-slow
+                    - browser-changed.false
+                join: active
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - web/**
+                        - docs/*.md
+                        - .editorconfig
+                        - .gitattributes
+                        - mfk/**
+                        - kernel/**
+                        - Cargo.*
+            test-files-changed:
+                type: decision
+                needs:
+                    - test-slow
+                    - browser-changed.false
+                join: active
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - server/tests/**/*.py
+                        - web/src/**/*.test.ts
+                        - web/src/**/*.test.tsx
+                        - web/e2e/**/*.spec.ts
+                        - web/e2e/**/*.spec.tsx
+            flaky-tests:
+                needs:
+                    - test-files-changed.true
+            build:
+                needs:
+                    - wasm-build
+                    - delivery-changed.true
+            bundle-size:
+                needs:
+                    - build
+            frontend-performance:
+                needs:
+                    - test-slow
+            audit-changed:
+                type: decision
+                needs:
+                    - build
+                    - lint-actions
+                join: active
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - web/**
+                        - docs/*.md
+                        - .editorconfig
+                        - .gitattributes
+                        - deploy/**
+                        - "**/*.sh"
+                        - "**/*.yml"
+                        - "**/*.yaml"
+                        - "**/*.json"
+                        - "**/*.jsonc"
+                        - .yamllint.yaml
+                        - .dockerignore
+                        - tools/**
+                        - performance/**
             audit-web:
                 needs:
-                    - frontend-changed.true
-                    - infra-changed.true
-                join: active
+                    - audit-changed.true
             audit-perf:
                 needs:
-                    - frontend-changed.true
-                    - infra-changed.true
-                join: active
+                    - audit-changed.true
     release:
         trigger:
             push:

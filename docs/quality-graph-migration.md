@@ -6,13 +6,50 @@ must not be edited by hand.
 
 ## Selective checks (issue 745)
 
-Quality Graph 0.2.20 routes the pull request through independent Git pathspec
-conditions. A check with multiple alternative triggers uses `join: active`.
+Read the graph from left to right. This sketch groups related tools and omits
+secondary dependencies. The executable graph is in `qg.yaml`.
+
+```mermaid
+flowchart LR
+    root[Validate graph] --> fmt{Formatting?} --> pretty[Prettier]
+    pretty --> docs{Docs?} --> md[Markdownlint] --> links[Links]
+    pretty --> infra{CI / infra?} --> config[YAML and shell checks]
+    root --> src{Source?} --> policy[Suppressions]
+    policy --> py{Python?} --> ruff[Ruff] --> static[Bandit / Vulture]
+    static --> unit[pytest unit] & integration[pytest integration]
+    unit & integration --> pc[Python coverage] --> pm[Python mutation]
+    policy --> rust{Rust?} --> rustfmt[Rustfmt] --> clippy[Clippy] --> cargo[Cargo tests] --> parity[Parity]
+    policy --> web{Web?}
+    rust & web --> lint[ESLint / Oxlint] --> knip[Knip]
+    rust & web --> wasm[WASM] --> types[TypeScript]
+    knip & types --> vu[Vitest unit] & vc[Vitest components]
+    vu & vc --> wc[Web coverage] --> wm[Web mutation]
+    unit & integration & vu & vc --> browser{Browser inputs?}
+    browser -->|yes| slow[Playwright] --> perf[Performance]
+    slow --> delivery{Web build?} --> build[Build] --> bundle[Bundle size]
+    slow --> tests{Test files?} --> flaky[Flaky tests]
+    browser -->|no| delivery & tests
+```
+
+`workflow-graph` is the only entry. Decisions sit at the stage that needs
+them. When the browser decision is false, its bypass still reaches the build
+and flaky-test decisions. When true, those decisions wait for Playwright.
+For example, a backend test alone can reach flaky discovery without a browser
+run. A failed Playwright run cannot take the bypass.
+
+Quality Graph 0.2.20 routes the pull request through Git pathspec conditions. A check with multiple alternative triggers uses `join: active`.
 Artifact consumers require every producer to succeed. A change to `Makefile`,
 `qg.yaml`, shared CI scripts or the workspace Python configuration selects the
 full graph. A README change does not compile Rust. Top-level Markdown files
 under `docs/` do affect the frontend: Vite embeds them via `web/src/content.ts`.
 The workflow validation job rejects tracked files without any matching route.
+
+The `browser-changed` decision covers production and browser harness inputs.
+Backend unit tests and unrelated JSON changes do not start Playwright or the
+performance comparison. Rust changes still trigger both. `test-files-changed`
+selects flaky discovery for pytest, Vitest and Playwright test paths. Shared CI
+changes still select all checks. Routing tests use Git pathspecs in a temporary
+repository and include mixed changes.
 
 Regenerate from the repository root:
 
