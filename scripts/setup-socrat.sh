@@ -4,11 +4,12 @@ root="$RUNNER_TEMP/monori-tools"
 mkdir -p "$root/usr/bin"
 cd "$root"
 fetch() {
-  curl -fsSL --retry 3 --proto '=https' "$1" -o package
+  curl -fsSL --connect-timeout 8 --max-time 60 --retry 1 --proto '=https' "$1" -o package || return 1
   echo "$2  package" | sha256sum -c -
 }
 ubuntu() {
-  fetch "https://archive.ubuntu.com/ubuntu/pool/$1" "$2"
+  fetch "https://archive.ubuntu.com/ubuntu/pool/$1" "$2" ||
+    fetch "https://mirrors.edge.kernel.org/ubuntu/pool/$1" "$2"
   dpkg-deb -x package .
 }
 case "$1" in
