@@ -326,6 +326,21 @@ describe("RefundDialog", () => {
         ).toBeInTheDocument();
     });
 
+    it("clears the previous purchase when expanding the eligible search", async () => {
+        vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([purchase]);
+        const { user } = renderUI(
+            <RefundDialog transaction={{ ...refund, refundOfId: 1 }} onClose={vi.fn()} />,
+        );
+        const apply = screen.getByRole("button", { name: "Link refund" });
+        expect(apply).toBeEnabled();
+        await screen.findByRole("button", { name: /original purchase.*Shop/i });
+        await user.click(screen.getByRole("button", { name: "Show all eligible purchases" }));
+        expect(apply).toBeDisabled();
+        expect(screen.getByRole("button", { name: /original purchase/i })).not.toHaveTextContent(
+            "Shop",
+        );
+    });
+
     it("reports suggestion and link failures", async () => {
         const notify = vi.spyOn(useStore.getState(), "notify");
         vi.spyOn(useStore.getState(), "refundSuggestions").mockRejectedValueOnce(new Error("load"));

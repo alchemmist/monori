@@ -119,6 +119,32 @@ describe("ImportPanel", () => {
         await waitFor(() => expect(close).toHaveBeenCalled());
     });
 
+    it("preserves numeric zero identifiers in the account and category pickers", async () => {
+        seed({
+            accounts: [{ id: 0, name: "Wallet" }],
+            groups: [{ id: 1, kind: "expense" }],
+            categories: [{ id: 0, groupId: 1, name: "Food" }],
+        });
+        vi.spyOn(api, "importPreview").mockResolvedValue({
+            rows: [
+                {
+                    date: "2026-07-01",
+                    amount: -100,
+                    description: "Cafe",
+                    accountId: 0,
+                    categoryId: 0,
+                },
+            ],
+            errors: [],
+        });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await screen.findByText("Cafe");
+        expect(screen.getByRole("button", { name: "Wallet" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Food" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeEnabled();
+    });
+
     it("distinguishes credits, duplicates and missing cards in the preview", async () => {
         const row = { date: "2026-07-03", accountId: 1 };
         vi.spyOn(api, "importPreview").mockResolvedValue({
@@ -375,6 +401,9 @@ describe("ImportPanel", () => {
 
     it.each([
         ["no merchant", { description: "123" }, { description: "REFUND 456" }, false],
+        ["an exact refund", { amount: -2400 }, {}, true],
+        ["over capacity", { amount: -2399 }, {}, false],
+        ["missing statement currency with matching accounts", {}, { currency: "" }, true],
         ["same day", {}, {}, true],
         ["earlier refund", {}, { date: "2026-06-30" }, false],
         ["duplicate", {}, { duplicate: true }, false],
