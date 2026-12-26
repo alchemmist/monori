@@ -163,6 +163,7 @@ describe("App", () => {
         expect(transactions).toHaveClass("sidebar__item_active");
         expect(budget).not.toHaveClass("sidebar__item_active");
         expect(screen.queryByRole("heading", { name: "Budget" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("status", { name: "Loading" })).not.toBeInTheDocument();
         await addFilter(user, "Amount");
         await user.type(screen.getByLabelText("Minimum amount"), "123.45");
         expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
