@@ -1,7 +1,12 @@
 # Copyright (c) 2026
+from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
 
+import pytest
 import yaml
+
+from monori.ci.lib.flaky_tests import SubprocessExecutor
 
 
 def test_python_gates_run_inside_the_locked_uv_environment() -> None:
@@ -45,27 +50,107 @@ def test_mutation_and_performance_inputs_are_available() -> None:
     assert "common '*.py'" not in makefile
 
 
-def test_selective_routes_preserve_cross_domain_checks() -> None:
+def _routing_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[set[str], Callable[..., set[str]]]:
+    executor = SubprocessExecutor()
+
+    def git(*args: str) -> set[str]:
+        result = executor.run(("git", *args), str(tmp_path), 10)
+        assert result.returncode == 0, result.output
+        return set(result.output.splitlines())
+
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        monkeypatch.delenv(key, raising=False)
+    git("init", "--quiet")
+    paths = {
+        "README.md",
+        "docs/design.md",
+        "server/app/api.py",
+        "web/src/page.tsx",
+        "mfk/src/lib.rs",
+        "server/postgres/data.sql",
+        "Makefile",
+        "qg.yaml",
+        "scripts/setup-mfk.sh",
+        "pyproject.toml",
+        "renovate.json",
+        "server/tests/unit/test_api.py",
+        "web/src/api.test.ts",
+        "web/src/components/Panel.test.tsx",
+        "web/e2e/login.spec.ts",
+        "tools/frontend-perf/config.json",
+        "deploy/Dockerfile.front",
+        "web/vite.config.ts",
+        "web/README.md",
+    }
+    for path in paths:
+        fixture = tmp_path / path
+        fixture.parent.mkdir(parents=True, exist_ok=True)
+        fixture.touch()
+    return paths, git
+
+
+def test_selective_routes_preserve_cross_domain_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     nodes = graph["flows"]["review"]["nodes"]
+    paths, git = _routing_repository(tmp_path, monkeypatch)
+    matches = {
+        name: git(
+            "ls-files",
+            "--others",
+            "--",
+            *(f":(top,glob){pattern}" for pattern in node["condition"]["changed"]),
+        )
+        for name, node in nodes.items()
+        if node.get("type") == "decision"
+    }
 
-    def selected(path: str) -> set[str]:
+    def selected(*changed: str) -> set[str]:
+        assert set(changed) <= paths
         active: set[str] = set()
         for name, node in nodes.items():
-            if node.get("type") == "decision":
-                if any(
-                    Path(path).match(pattern)
-                    or (pattern.endswith("/**") and path.startswith(pattern[:-2]))
-                    or (pattern.startswith("**/") and Path(path).match(pattern[3:]))
-                    for pattern in node["condition"]["changed"]
-                ):
-                    active.add(f"{name}.true")
+            join = any if node.get("join") == "active" else all
+            if not join(edge in active for edge in node.get("needs", [])):
+                continue
+            if name in matches:
+                port = "true" if matches[name].intersection(changed) else "false"
+                active.add(f"{name}.{port}")
             else:
-                join = any if node.get("join") == "active" else all
-                if join(edge in active for edge in node.get("needs", [])):
-                    active.add(name)
+                active.add(name)
         return active.intersection(nodes)
 
+    browser = {"test-slow", "frontend-performance"}
+    for path in (
+        "server/app/api.py",
+        "web/src/page.tsx",
+        "mfk/src/lib.rs",
+        "docs/design.md",
+        "tools/frontend-perf/config.json",
+        "deploy/Dockerfile.front",
+        "web/vite.config.ts",
+    ):
+        assert browser <= selected(path)
+        assert "flaky-tests" not in selected(path)
+    for path in (
+        "server/tests/unit/test_api.py",
+        "web/src/api.test.ts",
+        "web/src/components/Panel.test.tsx",
+        "web/e2e/login.spec.ts",
+    ):
+        assert "flaky-tests" in selected(path)
+    assert browser.isdisjoint(selected("server/tests/unit/test_api.py"))
+    assert (browser | {"flaky-tests"}).isdisjoint(selected("renovate.json"))
+    assert browser | {"flaky-tests", "type-casts"} <= selected(
+        "server/tests/unit/test_api.py", "web/src/page.tsx"
+    )
+    assert "type-casts" in selected("web/src/page.tsx")
+    web_only = selected("web/README.md")
+    assert {"build", "bundle-size"} <= web_only
+    assert browser.isdisjoint(web_only)
+    assert "build" not in selected("server/app/api.py")
     docs = selected("README.md")
     assert {"docs-links", "lint-md", "spell", "prettier"} <= docs
     assert "bundle-size" in selected("docs/design.md")
@@ -83,6 +168,45 @@ def test_selective_routes_preserve_cross_domain_checks() -> None:
     assert {"postgres-finance", "lint-sql-postgres"} <= selected("server/postgres/data.sql")
     for path in ("Makefile", "qg.yaml", "scripts/setup-mfk.sh", "pyproject.toml"):
         assert selected(path) == set(nodes).intersection(graph["operations"])
+
+
+def test_review_graph_has_one_entry_and_staged_branches() -> None:
+    nodes = yaml.safe_load(Path("qg.yaml").read_text())["flows"]["review"]["nodes"]
+    assert [key for key, node in nodes.items() if not node.get("needs")] == ["workflow-graph"]
+    upstream: dict[str, set[str]] = {}
+    for key, node in nodes.items():
+        parents = {edge.split(".")[0] for edge in node.get("needs", [])}
+        upstream[key] = parents.union(*(upstream[parent] for parent in parents))
+    for chain in (
+        (
+            "suppressions",
+            "python-ruff",
+            "python-bandit",
+            "python-pytest-unit",
+            "python-coverage",
+            "python-mutation",
+        ),
+        (
+            "suppressions",
+            "web-eslint",
+            "web-knip",
+            "web-vitest-components",
+            "web-coverage",
+            "web-mutation",
+        ),
+        ("rust-fmt", "rust-clippy", "rust-cargo-test", "mfk-parity"),
+        (
+            "web-vitest-unit",
+            "browser-changed",
+            "test-slow",
+            "delivery-changed",
+            "build",
+            "bundle-size",
+        ),
+        ("python-pytest-integration", "test-slow", "test-files-changed", "flaky-tests"),
+    ):
+        for parent, child in pairwise(chain):
+            assert parent in upstream[child]
 
 
 def test_artifact_consumers_wait_for_their_producers() -> None:

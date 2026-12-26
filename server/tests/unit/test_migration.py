@@ -20,7 +20,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0044"
+HEAD = "0045"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -940,7 +940,7 @@ def test_fns_receipts_block_lossy_downgrade(tmp_path: pathlib.Path) -> None:
     with pytest.raises(RuntimeError, match="Archive and remove FNS receipts"):
         command.downgrade(cfg, "0043")
     with closing(sqlite3.connect(path)) as db:
-        assert _revision(db) == HEAD
+        assert _revision(db) == "0044"
         assert db.execute("SELECT receipt_id, manual FROM fns_receipts").fetchall() == [
             ("receipt", 1)
         ]
@@ -980,3 +980,20 @@ def test_0039_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
         db.execute("DELETE FROM transaction_rules")
         db.commit()
     command.downgrade(cfg, "0038")
+
+
+def test_import_identity_backfill(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "imports.db"
+    _make_old_db(path)
+    with closing(connect(path)) as db:
+        assert (
+            db.execute(
+                "SELECT COUNT(*) FROM transactions "
+                "WHERE import_account_id=account_id AND import_hash=hash"
+            ).fetchone()[0]
+            == 2
+        )
+        db.execute("UPDATE transactions SET hash='edited' WHERE id=1")
+        db.commit()
+    with pytest.raises(RuntimeError, match="Archive changed CSV identities"):
+        command.downgrade(_alembic_config(path), "0044")
