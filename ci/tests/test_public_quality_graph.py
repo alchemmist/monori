@@ -231,7 +231,13 @@ def test_artifact_consumers_wait_for_their_producers() -> None:
 def test_compute_probe_is_a_separate_protected_push() -> None:
     workflow = yaml.safe_load(Path(".github/workflows/socrat-compute.yml").read_text())
     graph = yaml.safe_load(Path("ci/compute/qg.yaml").read_text())
-    assert workflow["on"] == {"push": {"branches": ["main"]}}
+    assert workflow["on"] == {
+        "push": {
+            "branches": ["main"],
+            "paths": ["ci/compute/**", ".github/workflows/socrat-compute.yml"],
+        }
+    }
+    assert workflow["concurrency"]["cancel-in-progress"] is False
     assert set(workflow["jobs"]) == {"compute-probe"}
     job = workflow["jobs"]["compute-probe"]
     assert job["environment"] == "socrat-compute"
