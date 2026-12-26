@@ -185,10 +185,8 @@ LINKABLE_COLUMNS = (
     "description",
     "account_id",
     "transfer_id",
-    "off_budget",
-    "transaction_sign",
 )
-LINKABLE_CELLS: Cells = (11, "2026-03-10T09:00:00", -5000, "coffee", 7, None, 0, None)
+LINKABLE_CELLS: Cells = (11, "2026-03-10T09:00:00", -5000, "coffee", 7, None)
 
 
 def read_linkable(row: FakeRecord) -> list[FakeRecord]:
@@ -229,8 +227,6 @@ LINKABLE_BAD_CELLS: tuple[tuple[str, Cell, str], ...] = (
     ("description", 42, "a str"),
     ("account_id", 7.0, "an int"),
     ("transfer_id", 3, "a str"),
-    ("off_budget", "0", "an int"),
-    ("transaction_sign", "-1", "an int"),
 )
 
 
@@ -469,6 +465,5 @@ def test_reject_hides_a_pair_from_both_sides_and_link_clears_it(
     assert service.candidates(ledger, USER_ID, 0) == []
 
     assert service.split(ledger, USER_ID, transfer_id) is True
-    assert [(row.out_tx_id, row.in_tx_id) for row in service.candidates(ledger, USER_ID, 0)] == [
-        (11, 12)
-    ]
+    assert service.rejections(ledger, USER_ID) == {(11, 12)}
+    assert service.detect(ledger, USER_ID) == ([], [])

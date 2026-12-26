@@ -375,6 +375,14 @@ def test_domain_routes(
         assert active | selected(other) == selected(path, other)
 
 
+def test_review_batches_changed_paths_without_dropping_checks() -> None:
+    nodes = yaml.safe_load(Path("qg.yaml").read_text())["dags"]["quality"]
+    jobs = yaml.safe_load(Path(".github/workflows/quality-graph.yml").read_text())["jobs"]
+    decisions = {name for name, node in nodes.items() if "changed" in node.get("condition", {})}
+    assert set(jobs["qg_paths"]["outputs"]) == decisions
+    assert set(jobs) == (set(nodes) - decisions) | {"qg_paths"}
+
+
 def test_review_graph_has_one_entry_and_staged_branches() -> None:
     nodes = yaml.safe_load(Path("qg.yaml").read_text())["dags"]["quality"]
     assert [key for key, node in nodes.items() if not node.get("needs")] == ["workflow-graph"]

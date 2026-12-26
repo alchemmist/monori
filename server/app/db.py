@@ -98,12 +98,12 @@ def _adopt_unversioned(
     if current_tables <= tables:
         conn = sqlite3.connect(path)
         try:
-            actual_schema = _schema_signature(conn, current_tables)
+            if _schema_signature(conn, current_tables) != current_schema:
+                raise RuntimeError(INCOMPATIBLE_SCHEMA_MESSAGE)
         finally:
             conn.close()
-        if actual_schema != current_schema:
-            raise RuntimeError(INCOMPATIBLE_SCHEMA_MESSAGE)
-        command.stamp(cfg, "head")
+        command.stamp(cfg, "0045")
+        command.upgrade(cfg, "head")
         return
     if 0 <= user_version < len(LEGACY_REVISIONS):
         command.stamp(cfg, LEGACY_REVISIONS[user_version])

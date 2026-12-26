@@ -84,7 +84,7 @@ it("reloads only after the remote conversion succeeds", async () => {
         transferId: "created",
         refreshError: null,
     });
-    expect(convert).toHaveBeenCalledExactlyOnceWith(5, 2, undefined);
+    expect(convert).toHaveBeenCalledExactlyOnceWith(5, 2);
     expect(load).toHaveBeenCalledOnce();
     load.mockClear();
     convert.mockRejectedValue(new Error("offline"));
@@ -110,7 +110,7 @@ it("waits for pending amount edits before converting", async () => {
     complete();
     await edit;
     expect(await conversion).toEqual({ transferId: "created", refreshError: null });
-    expect(convert).toHaveBeenCalledExactlyOnceWith(1, 2, undefined);
+    expect(convert).toHaveBeenCalledExactlyOnceWith(1, 2);
 });
 
 it("does not convert when the pending edit fails", async () => {
@@ -883,9 +883,10 @@ it("submits reviewed accounts and reloads the remote ledger", async () => {
     expect(load).toHaveBeenCalledOnce();
 });
 
-it("links loaded remote rows without reloading the ledger", async () => {
+it("links loaded remote rows across budget scopes without reloading the ledger", async () => {
     setPath("/transactions");
     seed({
+        accounts: [{ id: 1 }, { id: 2, offBudget: true }],
         transactions: [
             tx(7, { accountId: 1, amount: -500, categoryId: 3 }),
             tx(8, { accountId: 2, amount: 500, categoryId: 4 }),

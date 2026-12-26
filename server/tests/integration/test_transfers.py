@@ -1,5 +1,6 @@
 # Copyright (c) 2026
 import re
+from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,6 +8,7 @@ from fastapi.testclient import TestClient
 from monori.server.app.db import connect
 from monori.server.app.deps import TransactionResponse
 from monori.server.app.pg_runtime import Connection
+from monori.server.app.transfer_service import LinkError
 from monori.server.tests.conftest import Api, TransactionOptions, login_as
 
 pytestmark = pytest.mark.integration
@@ -53,6 +55,29 @@ def test_transfer_creates_linked_pair(api: Api) -> None:
         transaction.category_id is None and transaction.source == "transfer" for transaction in rows
     )
     assert sum(transaction.amount for transaction in rows) == 0
+
+
+def test_failed_link_rolls_back_both_new_legs(api: Api, client: TestClient) -> None:
+    a = api.default_account()
+    b = api.account("Vault")
+    before = api.snapshot()
+    with mock.patch(
+        "monori.server.app.routers.transfers.link_pair", side_effect=LinkError("rejected")
+    ):
+        response = client.post(
+            "/api/transfers",
+            json={
+                "fromAccountId": a,
+                "toAccountId": b,
+                "amount": 100,
+                "date": "2026-01-01T00:00:00",
+            },
+        )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "rejected"
+    after = api.snapshot()
+    assert after.transactions == before.transactions
+    assert after.transfers == before.transfers
 
 
 def test_transfer_shows_up_as_an_entity_in_the_snapshot(api: Api) -> None:
@@ -243,14 +268,20 @@ def test_delete_transfer_with_legs_rejects_an_incomplete_pair(api: Api, client: 
     assert client.delete(f"/api/transfers/{transfer_id}/with-legs").status_code == 409
 
 
-def test_split_frees_the_legs_to_be_linked_again(api: Api, client: TestClient) -> None:
+def test_split_prevents_automatic_but_not_manual_relink(api: Api, client: TestClient) -> None:
     a = api.default_account()
     b = api.account("Vault")
     out_id, in_id = pair(api, a, b)
-    first = client.post("/api/transfers/link", json={"outTxId": out_id, "inTxId": in_id}).json()
-    client.delete(f"/api/transfers/{first['transfer_id']}")
+    [first] = client.post("/api/transfers/detect").json()["merged"]
+
+    assert client.delete(f"/api/transfers/{first['id']}").status_code == 200
+    assert client.post("/api/transfers/detect").json() == {"merged": [], "suggested": 0}
+    assert api.tx_by(out_id).transfer_id is None
+    assert api.tx_by(in_id).transfer_id is None
+
     second = client.post("/api/transfers/link", json={"outTxId": out_id, "inTxId": in_id})
     assert second.status_code == 200
+    assert {row.id for row in legs(api, second.json()["transfer_id"])} == {out_id, in_id}
 
 
 @pytest.mark.parametrize(
