@@ -813,19 +813,18 @@ class TBankPlaywrightConnector(PlaywrightConnector):
                     self._open_period(page, url)
                     self.journey.mark("operations_read")
                     archive = collect() if account else ()
-                    if not archive:
-                        log.info("bank_sync bank=tbank stage=dom_fallback")
-                        rows = self._period_feed(page, plan, url)
-                if archive:
-                    self.journey.mark("feed_transactions")
-                    return SyncBatch(
-                        window=plan.period,
-                        rows=tuple(
-                            row
-                            for row in archive
-                            if plan.period.contains(date.fromisoformat(row.date[:10]))
-                        ),
-                    )
+                    if archive:
+                        self.journey.mark("feed_transactions")
+                        return SyncBatch(
+                            window=plan.period,
+                            rows=tuple(
+                                row
+                                for row in archive
+                                if plan.period.contains(date.fromisoformat(row.date[:10]))
+                            ),
+                        )
+                    log.info("bank_sync bank=tbank stage=dom_fallback")
+                    rows = self._period_feed(page, plan, url)
             except FeedUnavailableError:
                 return None
             except PlaywrightError as error:
