@@ -2102,10 +2102,11 @@ def test_wait_for_card_maps_dialog_states_to_diagnostic_stages(
         assert page.wait_for_timeout.call_count == _CARD_POLL_ATTEMPTS
 
 
-def test_desktop_pin_panel_consumes_remembered_pin_only_once() -> None:
+@pytest.mark.parametrize("saved", [True, False])
+def test_desktop_pin_panel_remembers_or_reuses_pin(*, saved: bool) -> None:
     page = Mock(url=YandexPayConnector.HISTORY_URL)
-    connector = ConnectorWithAnswer("1234")
-    connector.session = {"pay_pin": "0123"}
+    connector = ConnectorWithAnswer("remember:0123")
+    connector.session = {"pay_pin": "0123"} if saved else {}
     field = Mock()
     field.count.return_value = 1
     field.all_inner_texts.return_value = ["Enter your PIN"]
@@ -2116,6 +2117,10 @@ def test_desktop_pin_panel_consumes_remembered_pin_only_once() -> None:
     )
     page.evaluate.side_effect = lambda script: "enter" if "field.closest" in script else True
     assert connector.drive_pin_step(page)
-    assert not connector.messages
+    assert len(connector.messages) == (0 if saved else 1)
     field.press_sequentially.assert_called_once_with("0123", delay=100, timeout=5000)
     assert "pay_pin" not in connector.session
+    other.all_inner_texts.return_value = [connector.FILTER_LABELS[0]]
+    with patch.object(connector, "_authenticate"):
+        connector.ensure_logged_in(page)
+    assert connector.session["pay_pin"] == "0123"

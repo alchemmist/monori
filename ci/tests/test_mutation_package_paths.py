@@ -24,3 +24,13 @@ def test_mutated_packages_take_precedence_over_installed_packages(tmp_path: Path
         spec = PathFinder.find_spec(f"monori.{package}", search)
         assert spec is not None
         assert spec.origin == str(sandbox / marker)
+
+
+def test_mutated_packages_retain_importable_test_helpers() -> None:
+    profile = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["mutmut"]
+    for package in ("server", "ci"):
+        tests = f"{package}/tests"
+        assert tests in profile["pytest_add_cli_args_test_selection"]
+        assert tests in profile["also_copy"]
+        assert f"monori/{tests}" in profile["also_copy"]
+        assert f"monori/{tests}" not in profile["pytest_add_cli_args_test_selection"]

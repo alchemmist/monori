@@ -31,7 +31,7 @@ export default {
     // module-level mutants (nav tables, theme objects) cannot be attributed to
     // a single test, so stryker would rerun the entire suite for each one —
     // hours of wall clock for constants no assertion is meant to pin
-    ignoreStatic: true,
+    ignoreStatic: process.env["MUTATION_DIFF"] !== "1",
     reporters: ["clear-text", "progress-append-only"],
     concurrency: 4,
     // the docs pages glob ../../docs/*.md, which a sandbox copy of web/ alone

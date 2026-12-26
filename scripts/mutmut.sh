@@ -29,6 +29,8 @@ cp -R server/migrations "$workspace/monori/server/migrations"
 cp server/__init__.py server/schema.sql "$workspace/monori/server/"
 cp -R server/tests "$workspace/server/tests"
 cp -R ci/tests "$workspace/ci/tests"
+ln -s ../../server/tests "$workspace/monori/server/tests"
+ln -s ../../ci/tests "$workspace/monori/ci/tests"
 mkdir -p "$workspace/ci/compute"
 cp ci/compute/qg.yaml "$workspace/ci/compute/"
 cp qg.yaml "$workspace/"
@@ -45,7 +47,8 @@ if [ -d mutants ]; then
 fi
 
 set +e
-(cd "$workspace" && env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH MONORI_REPOSITORY_ROOT="$repository" "$repository/.venv/bin/mutmut" "$@")
+(cd "$workspace" && env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH MONORI_REPOSITORY_ROOT="$repository" \
+  "$repository/.venv/bin/python" -P "$repository/scripts/mutmut_launcher.py" "$repository/.venv/bin/mutmut" "$@")
 status=$?
 set -e
 
