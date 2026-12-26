@@ -20,6 +20,7 @@ from fastapi import HTTPException
 
 import monori.server.app.db as dbmod
 import monori.server.app.routers.connections as conns
+from monori.server.app.card_routing import CardRoutes, card_digits
 from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
     Connector,
@@ -39,7 +40,6 @@ from monori.server.app.routers.connections import (
     _creds,
     _fail,
     _finish_account,
-    _match_tail,
     _require_account_refs,
     _require_crypto,
     _route_rows,
@@ -356,18 +356,14 @@ def test_serialize_connection_reports_absent_credentials_and_errors() -> None:
     assert response.last_error is None
 
 
-def test_match_tail_prefers_the_longest_matching_binding() -> None:
-    bound = {"1234": {1}, "1111234": {2}}
-    assert _match_tail(bound, "1111234") == "1111234"
-    assert _match_tail(bound, "90001234") == "1234"
-    assert _match_tail(bound, "1234") == "1111234"
-    assert _match_tail(bound, "99991234") == "1234"
-    assert _match_tail({"4321": {5}}, "card 4321") == "4321"
-
-
-def test_match_tail_returns_none_without_a_binding() -> None:
-    assert _match_tail({"1234": {1}}, "9999") is None
-    assert _match_tail({}, "1234") is None
+def test_card_routes_prefer_more_observed_digits_but_never_guess_a_prefix() -> None:
+    routes = CardRoutes(bindings={"1234": {1}, "1111234": {2}})
+    assert routes.owners("1111234") == {2}
+    assert routes.owners("90001234") == {1}
+    assert routes.owners("1234") == {1, 2}
+    assert routes.owners(card_digits("123111******1234")) == {1, 2}
+    assert routes.owners("9999") == set()
+    assert CardRoutes().owners("1234") == set()
 
 
 def test_fail_sanitizes_internal_errors_but_keeps_public_ones(

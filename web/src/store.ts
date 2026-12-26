@@ -237,6 +237,11 @@ function warmLedger(owner: Snapshot, token: string | null) {
 }
 let warming: ReturnType<typeof warmLedger> | undefined;
 
+// A server-side write can leave the budget snapshot (the prefetch owner) unchanged.
+export function invalidateWarmedLedger() {
+    warming = undefined;
+}
+
 let snapshotReplacementEpoch = {};
 
 /** Each hidden-list read owns its response; session changes invalidate old reads. */

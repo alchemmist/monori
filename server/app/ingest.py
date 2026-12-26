@@ -22,6 +22,7 @@ from monori.server.app.domain_types import TransactionSource
 from monori.server.app.importer import (
     CategoryDefinition,
     CategoryRule,
+    ImportRow,
     build_rules,
     categorize,
     masked_card,
@@ -33,7 +34,7 @@ from monori.server.app.money import (
     to_base,
     validate_account_valuations,
 )
-from monori.server.app.rules import Facts, load_engine
+from monori.server.app.rules import Engine, Facts, load_engine
 
 INSERT_SQL = """
 INSERT INTO transactions
@@ -528,10 +529,27 @@ def _discount(pending: _Routed, exact: Counter[_Occurrence]) -> _Routed:
     return unmatched
 
 
+def predict_action(
+    rules: Engine, row: ImportRow | SyncRow, account_id: int | None, source: TransactionSource
+) -> tuple[int | None, str]:
+    """Use the winning action as a unit. A losing rule never supplies a comment."""
+    facts = Facts(
+        row.description,
+        row.amount,
+        row.date,
+        row.bank_category,
+        row.mcc,
+        account_id,
+        source,
+        currency=row.currency,
+    )
+    return rules.action(facts)
+
+
 def commit_rows(
     c: DatabaseConnection,
     account_id: int,
-    rows: Iterable[SyncRow] | PeriodDelta,
+    rows: Iterable[SyncRow | ImportRow] | PeriodDelta,
     source: TransactionSource,
     batch_id: int | None = None,
 ) -> tuple[int, int]:
@@ -552,14 +570,11 @@ def commit_rows(
         existing = existing_hash_counts(c, account_id, candidates)
     seen: dict[str, int] = {}
     inserted = 0
-    owner = c.execute("SELECT user_id FROM accounts WHERE id=?", (account_id,)).fetchone()
-    rules = (
-        load_engine(c, db_int(owner["user_id"], "user_id"))
-        if owner
-        and owner["user_id"] is not None
-        and source in (TransactionSource.IMPORT, TransactionSource.SYNC)
-        else None
-    )
+    rules = None
+    if source == TransactionSource.SYNC:
+        owner = c.execute("SELECT user_id FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if owner and owner["user_id"] is not None:
+            rules = load_engine(c, db_int(owner["user_id"], "user_id"))
     for r in rows:
         named = normalize(r.currency, "")
         currency = validate_currency(named) if named else held
@@ -569,16 +584,10 @@ def commit_rows(
         if n_batch < existing.get(h, 0):
             skipped += 1
             continue
-        comment = ""
+        comment = r.comment if isinstance(r, ImportRow) else ""
         if rules:
-            facts = Facts(
-                r.description, r.amount, r.date, r.bank_category, r.mcc, account_id, source
-            )
-            hits = rules.hits(facts)
-            if source == TransactionSource.SYNC:
-                r.category_id = hits[0].category if hits else rules.fallback(facts)
-            if hits and r.category_id == hits[0].category:
-                comment = next((x.comment for x in hits if x.comment), "")
+            r.currency = currency
+            r.category_id, comment = predict_action(rules, r, account_id, source)
         c.execute(
             INSERT_SQL,
             (
@@ -594,7 +603,9 @@ def commit_rows(
                 batch_id,
                 h,
                 source,
-                r.bank_operation if source == TransactionSource.SYNC else None,
+                r.bank_operation
+                if isinstance(r, SyncRow) and source == TransactionSource.SYNC
+                else None,
                 masked_card(r.card),
                 comment,
                 account_id if source == TransactionSource.IMPORT else None,

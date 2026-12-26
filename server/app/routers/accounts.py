@@ -25,6 +25,7 @@ from monori.server.app.money import (
     to_base,
     validate_account_valuations,
 )
+from monori.server.app.rules import load_engine
 from monori.server.app.value_types import Money, TransactionDate
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
@@ -413,6 +414,26 @@ def _update_account_tails(
         )
 
 
+def _check_deletion(c: DatabaseConnection, uid: int, account_id: int) -> None:
+    if not c.execute(
+        "SELECT id FROM accounts WHERE id=? AND user_id=?",
+        (account_id, uid),
+    ).fetchone():
+        raise HTTPException(404, "account not found")
+    if c.execute(
+        "SELECT 1 FROM bank_connections WHERE pending_account_id=? AND user_id=?",
+        (account_id, uid),
+    ).fetchone():
+        raise HTTPException(409, "Finish or cancel the bank sign-in before deleting this account.")
+    if account_id in load_engine(c, uid).document.account_ids():
+        raise HTTPException(409, "Reassign this account in Rules first, including paused rules.")
+    account_count_row = c.execute(
+        "SELECT COUNT(*) AS account_count FROM accounts WHERE user_id=?", (uid,)
+    ).fetchone()
+    if account_count_row is not None and row_int(account_count_row, "account_count") == 1:
+        raise HTTPException(400, "cannot delete the last account")
+
+
 @router.delete("/{account_id}")
 def delete_account(
     account_id: int,
@@ -429,23 +450,7 @@ def delete_account(
     c = conn()
     try:
         begin_write(c)
-        if not c.execute(
-            "SELECT id FROM accounts WHERE id=? AND user_id=?",
-            (account_id, uid),
-        ).fetchone():
-            raise HTTPException(404, "account not found")
-        if c.execute(
-            "SELECT 1 FROM bank_connections WHERE pending_account_id=? AND user_id=?",
-            (account_id, uid),
-        ).fetchone():
-            raise HTTPException(
-                409, "Finish or cancel the bank sign-in before deleting this account."
-            )
-        account_count_row = c.execute(
-            "SELECT COUNT(*) AS account_count FROM accounts WHERE user_id=?", (uid,)
-        ).fetchone()
-        if account_count_row is not None and row_int(account_count_row, "account_count") == 1:
-            raise HTTPException(400, "cannot delete the last account")
+        _check_deletion(c, uid, account_id)
         has_tx = c.execute(
             "SELECT 1 FROM transactions WHERE account_id=? LIMIT 1",
             (account_id,),
@@ -543,7 +548,8 @@ def reconcile_account(
             desc = "Reconcile adjustment"
             currency = normalize(row_str(acc, "currency"))
             adjustment_id = c.execute(
-                """INSERT INTO transactions
+                """
+                INSERT INTO transactions
                    (date, amount, currency, base_amount, description, account_id, hash, source)
                    VALUES (?, ?, ?, ?, ?, ?, ?, 'adjustment')
                 """,

@@ -41,7 +41,7 @@ from monori.server.app.money import (
     to_base,
     validate_account_valuations,
 )
-from monori.server.app.transfer_service import detach_leg
+from monori.server.app.transfer_service import delete_transactions
 from monori.server.app.value_types import Money, TransactionDate
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
@@ -1105,17 +1105,10 @@ def delete_transaction(
             " WHERE t.id=? AND a.user_id=?",
             (tx_id, uid),
         ).fetchone()
-        detach_leg(c, uid, tx_id)
-        cur = c.execute(
-            "DELETE FROM transactions WHERE id=?"
-            " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
-            (tx_id, uid),
-        )
-        if row is not None:
-            validate_account_valuations(c, [row_int(row, "account_id")])
-        c.commit()
-        if cur.rowcount == 0:
+        if row is None or not delete_transactions(c, uid, [tx_id]):
             raise HTTPException(404, "transaction not found")
+        validate_account_valuations(c, [row_int(row, "account_id")])
+        c.commit()
         return OkResponse(ok=True)
     finally:
         c.close()
@@ -1183,13 +1176,7 @@ def bulk_transactions(
                     (uid, json.dumps(body.ids)),
                 )
             ]
-            for tx_id in dict.fromkeys(body.ids):
-                detach_leg(c, uid, tx_id)
-                affected += c.execute(
-                    "DELETE FROM transactions WHERE id=?"
-                    " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
-                    (tx_id, uid),
-                ).rowcount
+            affected = delete_transactions(c, uid, body.ids)
             validate_account_valuations(c, affected_accounts)
         else:
             category = _resolve_category(c, body.category_id, uid)

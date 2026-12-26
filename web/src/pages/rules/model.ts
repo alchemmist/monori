@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { rulesRequest } from "../../api.js";
-import { parseExactRub } from "../../format.js";
+import { groupAmount, parseExactRub } from "../../format.js";
+import { parseDateInput } from "../../components/useDateField.js";
 const condition = z.object({
     field: z.string(),
     op: z.string(),
@@ -37,7 +38,9 @@ const previewSchema = z.object({
                 .object({
                     description: z.string(),
                     date: z.string(),
-                    amount: z.number(),
+                    amount: z.number().int(),
+                    currency: z.string(),
+                    account_id: z.number().int(),
                     category_id: z.number().nullable(),
                 })
                 .optional(),
@@ -85,6 +88,16 @@ export function replace(doc: Document, draft: Rule): Document {
             : [...doc.rules, draft],
     };
 }
+function decimal(magnitude: string) {
+    return magnitude
+        .padStart(3, "0")
+        .replace(/(\d{2})$/, ".$1")
+        .replace(/^0+(?=\d)/, "");
+}
+export function previewAmount(amount: number, currency: string) {
+    const value = decimal(String(Math.abs(amount))).replace(".", ",");
+    return `${amount < 0 ? "-" : ""}${groupAmount(value)} ${currency.trim() || "(unknown currency)"}`;
+}
 export function amounts(g: Group, encode: boolean): Group {
     return {
         ...g,
@@ -93,11 +106,7 @@ export function amounts(g: Group, encode: boolean): Group {
             if (n.field !== "amount") return n;
             function convertAmount(value: string) {
                 if (!value.trim()) return "";
-                if (!encode)
-                    return value
-                        .padStart(3, "0")
-                        .replace(/(\d{2})$/, ".$1")
-                        .replace(/^0+(?=\d)/, "");
+                if (!encode) return decimal(value);
                 const v = parseExactRub(value);
                 return v === null || v < 0 ? "" : String(v);
             }
@@ -113,10 +122,10 @@ export function summary(g: Group): string {
     return g.nodes
         .map((n) => {
             if ("nodes" in n) return `(${summary(n)})`;
-            const format = (value: string) =>
-                n.field === "amount" ? `${Number(value) / 100} ₽` : value;
+            const format = (value: string) => (n.field === "amount" ? decimal(value) : value);
             const range = n.op === "between" && n.end != null ? ` – ${format(n.end)}` : "";
-            return `${n.field.replace("_", " ")} ${n.op} ${format(n.value)}${range}`;
+            const unit = n.field === "amount" ? " (transaction currency)" : "";
+            return `${n.field.replace("_", " ")} ${n.op} ${format(n.value)}${range}${unit}`;
         })
         .join(g.mode === "all" ? " AND " : " OR ");
 }
@@ -140,6 +149,14 @@ export const convert = (revision: number, entries: [number, string[]][]) =>
     rulesRequest("/convert", documentSchema, { revision, entries });
 export function issue(n: Condition): string {
     const upper = n.op === "between" ? n.end : undefined;
+    if (n.op === "year" && n.value === "0000") return "Use a year from 0001 to 9999.";
+    if (
+        n.field === "date" &&
+        n.op !== "year" &&
+        n.op !== "month" &&
+        [n.value, upper].some((v) => v != null && (!v || parseDateInput(v) !== v))
+    )
+        return "Enter a valid date (dd.mm.yyyy).";
     if (
         n.field === "amount" &&
         [n.value, upper].some((v) => v != null && v.trim() !== "" && !/^\d+$/.test(v))

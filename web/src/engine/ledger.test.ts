@@ -298,7 +298,8 @@ it("sorts expanded pairs and splits as units and resolves off-window selections"
     expect(view.selectedRows(new Set([2, 1])).map((t) => t.id)).toEqual([1, 2]);
     expect(view.amount).toBe(-73);
     expect(view.selectionKeys.indexOf(1)).toBe(0);
-    expect(view.selectionKeys.indexOf(3)).toBe(-1);
+    expect(view.selectionKeys.indexOf(3)).toBe(4);
+    expect(view.selectionKeys.indexOf(2)).toBe(5);
     expect(view.selectionMembers.has("pair")).toBe(true);
     expect([...view.selectionMembers.keys()]).toEqual([1, "pair"]);
     expect(view.bulk(new Set<number | string>(["pair", 1])).ids).toEqual([1, 3, 2]);

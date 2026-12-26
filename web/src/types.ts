@@ -351,6 +351,8 @@ export interface ImportRow {
     bankCategory?: string;
     mcc?: string;
     categoryId?: Id | null;
+    predictedCategoryId?: Id | null;
+    categoryManual?: boolean;
     accountId?: Id | null;
     comment?: string;
     duplicate?: boolean;

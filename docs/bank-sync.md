@@ -60,12 +60,12 @@ wait has no timeout. The worker removes its temporary profile in `finally`.
 
 ## Import audit and blocker for page commits
 
-`routers/connections.py::_finish_account` categorizes, then calls
+`routers/connections.py::_finish_account` calls
 `ingest.drop_already_present` against user-wide `historical_day_counts` for
 workbook, import, sheets and sync. It counts by day, signed amount and lowercase
 alphanumeric words, ignoring account, card and time. Only surviving rows reach
 card routing. A unique binding redirects; ambiguous or unknown tails stay on
-the source. Pre-routing skips are charged to the source, even on an empty batch.
+the source. Ambiguous suffixes are reported even for a single card. Archived accounts are not eligible. An explicit transaction currency is preserved; a missing one inherits the destination account currency. Unsupported currencies abort the batch. Rules use the final destination and the winning action only. Pre-routing skips are charged to the source, even on an empty batch.
 
 For each target, `commit_rows` independently discounts existing occurrences of
 SHA-256 over `account_id|date|amount|description` (exact timestamp and text).

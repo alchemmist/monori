@@ -311,7 +311,7 @@ def test_matched_tail_bound_to_several_accounts_stays_on_the_synced_one(
 
     expected = replace(_sync_row(BOUND_TAIL), account_id=SYNCED_ACCOUNT_ID, currency="RUB")
     assert routed == {SYNCED_ACCOUNT_ID: [expected]}
-    assert unmapped == {}
+    assert unmapped == {BOUND_TAIL: 1}
     connection.close()
 
 

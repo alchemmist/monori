@@ -407,6 +407,78 @@ describe("TransactionsPage", () => {
         expect(await screen.findByText("Link unavailable")).toBeInTheDocument();
         expect(screen.queryByLabelText("Select transaction 1")).toBeNull();
     });
+    function openTransferLink(native: boolean, ids: number[]) {
+        window.history.replaceState({}, "", `/transactions?selection=${key}`);
+        vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids, size: ids.length });
+        const rows = [
+            tx(1),
+            tx(3, { transferId: "p", amount: -300 }),
+            tx(4, { transferId: "p", amount: 300, accountId: 2 }),
+        ].map((t) => ({ ...t, hidden: false, splits: [], refundIds: [], refundAmounts: {} }));
+        const state = seed({ accounts, transactions: rows });
+        if (native)
+            useStore.setState({ snapshot: nativeSnapshot(state, new Ledger(rows), rows.length) });
+        useStore.setState({ loadHiddenTx: vi.fn(), hiddenTx: [] });
+        return renderUI(<TransactionsPage createRule={vi.fn()} />);
+    }
+
+    it.each([false, true])(
+        "keeps an unpaired leg in a group link without selecting its partner (native: %s)",
+        async (native) => {
+            const { user } = openTransferLink(native, [3, 1]);
+            const leg = await screen.findByLabelText("Select transaction 3");
+            expect(screen.queryByLabelText("Select transfer p")).toBeNull();
+            expect(screen.queryByLabelText("Select transaction 4")).toBeNull();
+            await user.click(screen.getByLabelText("Select all transactions"));
+            expect(leg).toBeChecked();
+            expect(screen.getByLabelText("Deselect all transactions")).toBeChecked();
+            expect(screen.getByLabelText("Transaction summary")).toHaveTextContent("Selected 2");
+            expect(
+                screen.queryByRole("button", {
+                    name: /Delete|Hide transactions|Create rule|Split transactions/,
+                }),
+            ).toBeNull();
+            vi.mocked(api.createTransactionLink).mockResolvedValueOnce({ link: key });
+            await user.click(screen.getByRole("button", { name: "Copy transaction link" }));
+            expect(api.createTransactionLink).toHaveBeenCalledWith([3, 1]);
+            await user.click(leg);
+            expect(screen.getByRole("button", { name: "Delete transaction" })).toBeVisible();
+        },
+    );
+
+    it.each([false, true])(
+        "expands and focuses only the linked incoming leg (native: %s)",
+        async (native) => {
+            const { container } = openTransferLink(native, [4]);
+            const leg = await screen.findByLabelText("Select transaction 4");
+            expect(leg.closest("tr")).toHaveAttribute("data-transfer-focus");
+            expect(container.querySelectorAll("tr[data-transfer-focus]")).toHaveLength(1);
+            expect(screen.getByLabelText("Hide both transactions")).toHaveAttribute(
+                "aria-expanded",
+                "true",
+            );
+            expect(screen.getByLabelText("Select transaction 1")).not.toBeChecked();
+        },
+    );
+
+    it.each([false, true])(
+        "rejects hidden rows before creating a rule (mixed: %s)",
+        async (mixed) => {
+            window.history.replaceState({}, "", "/transactions?hidden=1");
+            seed({ accounts, transactions: [tx(1)] });
+            useStore.setState({ loadHiddenTx: vi.fn(), hiddenTx: [tx(2, { hidden: true })] });
+            const createRule = vi.fn();
+            const { user } = renderUI(<TransactionsPage createRule={createRule} />);
+            await user.click(
+                screen.getByLabelText(mixed ? "Select all transactions" : "Select transaction 2"),
+            );
+            await user.click(screen.getByRole("button", { name: "Create rule" }));
+            expect(createRule).not.toHaveBeenCalled();
+            expect(useStore.getState().toast?.title).toMatch(/hidden transactions/i);
+            expect(screen.getByLabelText("Select transaction 2")).toBeChecked();
+        },
+    );
+
     it("includes both legs when copying a selected transfer", async () => {
         window.history.replaceState({}, "", `/transactions?selection=${key}`);
         vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({

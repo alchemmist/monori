@@ -466,8 +466,11 @@ impl Ledger {
         result
     }
     pub fn table(&self, mut query: TableQuery) -> Table {
+        // A private collection is an exact selection, unlike an ordinary
+        // filter where a transfer may show its other leg for context.
+        let collection = query.filter.ids.is_some();
         let mut legs = BTreeMap::<&str, Vec<&Row>>::new();
-        if query.transfers {
+        if query.transfers && !collection {
             for row in &self.rows {
                 if let Some(id) = row.transfer_id.as_deref() {
                     legs.entry(id).or_default().push(row);
@@ -503,7 +506,7 @@ impl Ledger {
             }));
             rows.sort_by(|a, b| (&b.date, b.id).cmp(&(&a.date, a.id)));
         }
-        for row in rows {
+        rows.retain(|&row| {
             let visible = (!row.hidden || query.show_hidden)
                 && (query.transfers || row.transfer_id.is_none());
             if visible {
@@ -515,21 +518,27 @@ impl Ledger {
             if query.range[0].is_some_and(|min| row.amount < min)
                 || query.range[1].is_some_and(|max| row.amount > max)
             {
-                continue;
+                return false;
             }
             table.hidden_count += usize::from(row.hidden);
-            let first = row.transfer_id.as_ref().is_none_or(|id| seen.insert(id));
-            if !visible {
-                continue;
+            if let Some(id) = row.transfer_id.as_deref() {
+                seen.insert(id);
+                if collection && visible {
+                    legs.entry(id).or_default().push(row);
+                }
             }
-            table.count += 1;
+            visible
+        });
+        table.count = rows.len();
+        table.transfer_count = seen.len();
+        for row in rows {
             sum += i128::from(row.base_amount.unwrap_or(row.amount));
             if let Some(id) = row.transfer_id.as_deref()
                 && let Some([a, b]) = legs.get(id).map(Vec::as_slice)
             {
                 let (out, incoming) = if a.amount < 0 { (*a, *b) } else { (*b, *a) };
                 if out.amount < 0 && incoming.amount > 0 {
-                    if first {
+                    if seen.remove(id) {
                         groups.push((out, Some(incoming)));
                     }
                     continue;
@@ -538,7 +547,6 @@ impl Ledger {
             groups.push((row, None));
         }
         table.amount = sum.to_string();
-        table.transfer_count = seen.len();
         if let Some(sort) = query.sort {
             groups.sort_by(|(a, ai), (b, bi)| {
                 let order = match sort.column {
@@ -561,10 +569,9 @@ impl Ledger {
                     table.keys.extend([-row.id, 0, -incoming.id, 0]);
                 }
             } else {
-                table.selectable += usize::from(row.transfer_id.is_none());
-                table
-                    .keys
-                    .extend([row.id, if row.transfer_id.is_some() { -1 } else { 0 }]);
+                let selectable = row.transfer_id.is_none() || collection;
+                table.selectable += usize::from(selectable);
+                table.keys.extend([row.id, if selectable { 0 } else { -1 }]);
                 if !row.splits.is_empty() && query.expanded.contains(&format!("s{}", row.id)) {
                     for i in 1..=row.splits.len() {
                         table.keys.extend([-row.id, i as i64]);

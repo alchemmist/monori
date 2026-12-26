@@ -15,6 +15,7 @@ end, so there is no floating-point rounding anywhere.
 - [Adding a bank connector](connector-guide.md) — offline examples, contracts and verification.
 - [Budgeting](budgeting.md) — the envelope model, how the math works, using the grid.
 - [Transactions](transactions.md) — the ledger, filters, categorization, manual edits.
+- [Transaction rules](rules.md) — priorities, coverage, import predictions and history runs.
 - [Accounts & transfers](accounts.md) — multiple accounts, transfers, reconcile.
 - [Currencies](currencies.md) — per-transaction currency, the reporting currency, exchange rates.
 - [Importing statements](importing.md) — the statement format, auto-categorization, dedup.
@@ -38,4 +39,4 @@ end, so there is no floating-point rounding anywhere.
 
 The sidebar shows planned destinations as disabled entries, each tied to a
 tracking issue: Accounts (#2), Net worth (#19), Goals (#15), Debts & loans (#20),
-Reports (#18), Import history (#22), Rules (#21).
+Reports (#18), Import history (#22).

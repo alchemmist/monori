@@ -3,9 +3,12 @@
 Rules API and history safety.
 """
 
+from contextlib import closing
+
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app import db
 from monori.server.tests.conftest import Api, TransactionOptions, login_as
 
 pytestmark = pytest.mark.integration
@@ -19,7 +22,7 @@ def test_history(api: Api, client: TestClient) -> None:
     cat = api.category("Coffee", group)
     other = api.category("Food", group)
     options = TransactionOptions(description="COFFEE")
-    tx = api.tx("2026-01-02", -1234, options)
+    tx = api.tx("2026-01-02", -1234, TransactionOptions(description="COFFEE", currency="USD"))
     assigned = api.tx(
         "2026-01-03", -1234, TransactionOptions(description="coffee", category_id=other)
     )
@@ -54,6 +57,8 @@ def test_history(api: Api, client: TestClient) -> None:
     assert preview["rows"][0]["hits"] == ["a", "b"]
     assert preview["rows"][0]["tx"] == {
         "description": "COFFEE",
+        "account_id": api.default_account(),
+        "currency": "USD",
         "date": "2026-01-02",
         "amount": -1234,
         "category_id": None,
@@ -271,3 +276,91 @@ def test_conversion_limits(api: Api, client: TestClient) -> None:
     other = api.category("Other", api.group("Other expenses"), long)
     assert client.post(path, json={"revision": 1, "entries": [[other, [long]]]}).status_code == 422
     assert any(c.keywords == long for c in api.snapshot().categories)
+
+
+def test_nested_account_references(api: Api, client: TestClient) -> None:
+    """Protect account identity even when a nested rule is paused."""
+    target = api.category("Holiday", api.group("Costs"))
+    reserve = api.default_account()
+    account = api.account("Travel")
+    condition = {"field": "account", "op": "equals", "value": "0", "end": "ignored"}
+    rule = {
+        "id": "travel",
+        "name": "Travel",
+        "category": target,
+        "enabled": False,
+        "when": {"mode": "all", "nodes": [{"mode": "any", "nodes": [condition]}]},
+    }
+    body = {"revision": 0, "rules": [rule]}
+    for value in ("0", "9007199254740991"):
+        condition["value"] = value
+        assert client.put("/api/rules", json=body).status_code == 422
+    condition.update(field="date", op="year", value="0000")
+    assert client.post("/api/rules/preview", json=body).status_code == 422
+    condition.update(field="account", op="equals", value=str(account))
+    saved = client.put("/api/rules", json=body).json()
+    assert saved["rules"][0]["when"]["nodes"][0]["nodes"][0]["end"] == ""
+    assert client.delete(f"/api/accounts/{account}").status_code == 409
+    api.tx("2026-03-01", -500, TransactionOptions(account_id=account))
+    url = f"/api/accounts/{account}?reassignTo={reserve}"
+    assert client.delete(url).status_code == 409
+    condition["value"] = str(reserve)
+    assert client.put("/api/rules", json={**body, "revision": 1}).status_code == 200
+    assert client.delete(url).status_code == 200
+
+
+def test_winner_owns_comment(api: Api, client: TestClient) -> None:
+    """The second hit cannot supply part of the winning action."""
+    group = api.group("Costs")
+    first = api.category("Food", group)
+    second = api.category("Transport", group)
+    api.tx("2026-01-01", -1201, TransactionOptions(description="Cafe"))
+    rule = {
+        "id": "food",
+        "name": "Food",
+        "category": first,
+        "enabled": True,
+        "when": {
+            "mode": "all",
+            "nodes": [{"field": "description", "op": "contains", "value": "Cafe"}],
+        },
+    }
+    other = {**rule, "id": "bus", "category": second, "comment": "Bus"}
+    doc = client.put("/api/rules", json={"revision": 0, "rules": [rule, other]}).json()
+    preview = client.post("/api/rules/preview", json=doc).json()
+    assert preview["rows"][0]["comment"] == ""
+    assert client.post("/api/rules/apply", json={"token": preview["token"]}).json() == {
+        "updated": 1
+    }
+    tx = api.snapshot().transactions[0]
+    assert (tx.category_id, tx.comment) == (first, "")
+
+
+def test_repair_legacy_references_one_rule_at_a_time(api: Api, client: TestClient) -> None:
+    account = api.account("Old")
+    replacement = api.default_account()
+    category = api.category("Coffee", api.group("Costs"))
+    condition = {"field": "account", "op": "equals", "value": str(account)}
+    rules = [
+        {
+            "id": key,
+            "name": key,
+            "category": category,
+            "enabled": True,
+            "when": {"mode": "all", "nodes": [condition]},
+        }
+        for key in ("one", "two")
+    ]
+    saved = client.put("/api/rules", json={"revision": 0, "rules": rules}).json()
+    with closing(db.connect()) as c:
+        c.execute("DELETE FROM accounts WHERE id=?", (account,))
+        c.commit()
+    saved["rules"][0]["when"]["nodes"][0]["value"] = str(replacement)
+    assert client.post("/api/rules/preview", json=saved).status_code == 200
+    repaired = client.put("/api/rules", json=saved).json()
+    assert repaired["revision"] == 2
+    duplicate = {**repaired["rules"][1], "id": "three"}
+    repaired["rules"].append(duplicate)
+    assert client.put("/api/rules", json=repaired).status_code == 422
+    repaired["rules"] = repaired["rules"][:1]
+    assert client.put("/api/rules", json=repaired).status_code == 200
