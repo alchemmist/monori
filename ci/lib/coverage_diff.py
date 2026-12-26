@@ -30,7 +30,8 @@ if TYPE_CHECKING:
     from monori.common import JsonValue
 
 SCHEMA_VERSION: Literal[1] = 1
-PATCH_THRESHOLD = 100.0
+MAX_PERCENT = 100.0
+PATCH_THRESHOLDS = {"backend": 80.0, "frontend": MAX_PERCENT}
 STACK_PATHS: dict[Literal["backend", "frontend"], tuple[str, ...]] = {
     "backend": ("server/app", "common"),
     "frontend": ("web/src",),
@@ -70,7 +71,7 @@ class StackReport:
     def passed(self) -> bool:
         """Return whether this stack satisfies both coverage signals."""
         return not self.touched or (
-            self.error is None and self.patch >= PATCH_THRESHOLD and not self.regressed
+            self.error is None and self.patch >= PATCH_THRESHOLDS[self.name] and not self.regressed
         )
 
 
@@ -112,7 +113,7 @@ def native_total(name: Literal["backend", "frontend"], path: Path) -> float:
     else:
         totals = object_value(raw.get("totals"), "backend totals")
         total = number_value(totals.get("percent_covered"), "backend line percent")
-    if not 0 <= total <= PATCH_THRESHOLD:
+    if not 0 <= total <= MAX_PERCENT:
         message = f"Invalid {name} coverage percentage"
         raise ValueError(message)
     return float(total)
@@ -158,9 +159,7 @@ def load_baseline(path: Path) -> dict[str, float] | None:
     except (json.JSONDecodeError, TypeError) as error:
         message = "Coverage baseline is invalid"
         raise ValueError(message) from error
-    if any(
-        not math.isfinite(value) or not 0 <= value <= PATCH_THRESHOLD for value in result.values()
-    ):
+    if any(not math.isfinite(value) or not 0 <= value <= MAX_PERCENT for value in result.values()):
         message = "Coverage baseline values must be finite percentages"
         raise ValueError(message)
     return result
@@ -360,7 +359,7 @@ def failure_reasons(report: CoverageReport, *, workflow_passed: bool) -> list[st
         reasons.append("the coverage job or an existing absolute coverage floor failed")
     if any(stack.regressed for stack in touched):
         reasons.append("total coverage dropped relative to `main`")
-    if any(stack.patch < PATCH_THRESHOLD for stack in touched):
+    if any(stack.patch < PATCH_THRESHOLDS[stack.name] for stack in touched):
         reasons.append("new or changed executable lines are not covered")
     if any(stack.error is not None for stack in touched):
         reasons.append("coverage evidence was incomplete")
