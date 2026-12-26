@@ -14,6 +14,8 @@ CLOC_EXCLUDE_DIRS := .git,.worktrees,.claude,node_modules,.venv,__pycache__,.pyt
 
 .DEFAULT_GOAL := up
 
+.PHONY: prettier ruff ruff-format lint-oxlint lint-eslint lint-sql-general lint-sql-postgres shellcheck shfmt typescript oxlint-types bandit semgrep vitest-unit pytest-unit vitest-components pytest-integration rustfmt clippy cargo-test cargo-replay mfk-parity-check mfk-runtime-check mfk-browser
+
 .PHONY: install setup tools dev down reset-db deploy api web build clean \
         code-stat \
         precommit-install precommit-uninstall \
@@ -167,22 +169,30 @@ fmt-ci:
 	@(uv run --locked --group format ruff check common ci --fix >/dev/null 2>&1 || true)
 	uv run --locked --group format ruff format common ci
 	@-$(WEBBIN)/markdownlint-cli2 --fix >/dev/null 2>&1
-	@files=$$(git ls-files '*.sh'); [ -z "$$files" ] || shfmt -w $$files
+	@files=$$(git ls-files '*.sh' scripts/pre-commit); [ -z "$$files" ] || shfmt -w $$files
 
-fmt-check:
+fmt-check: prettier ruff ruff-format lint-sql
+
+prettier:
 	@files=$$(git ls-files '*.cjs' '*.css' '*.html' '*.json' '*.jsonc' '*.md' '*.mjs' '*.ts' '*.tsx' '*.yaml' '*.yml'); [ -z "$$files" ] || $(WEBBIN)/prettier --check $$files
+
+ruff:
 	uv run --locked --group format ruff check $(PYTHON_SOURCES)
+
+ruff-format:
 	uv run --locked --group format ruff format --check $(PYTHON_SOURCES)
-	$(SQLFLUFF) lint .
-	$(SQLFLUFF) lint --dialect postgres server/postgres
 
 triple-quotes:
 	uv run --locked python -m monori.ci.lib.triple_quotes --base "$(BASE)"
 
 lint: lint-web lint-css lint-html lint-server lint-sql lint-yaml lint-md lint-docs lint-actions lint-docker lint-shell spell
 
-lint-web:
+lint-web: lint-oxlint lint-eslint
+
+lint-oxlint:
 	cd web && ./node_modules/.bin/oxlint
+
+lint-eslint:
 	cd web && ./node_modules/.bin/eslint "src/**/*.{ts,tsx}" "e2e/**/*.ts" "*.config.ts" stryker.conf.ts
 
 lint-css:
@@ -191,14 +201,17 @@ lint-css:
 lint-html:
 	$(WEBBIN)/htmlhint web/index.html
 
-lint-server: lint-no-comments
-	uv run --locked --group lint ruff check $(PYTHON_SOURCES)
+lint-server: lint-no-comments ruff
 
 lint-no-comments:
 	uv run --locked --group lint python -m monori.ci.lib.no_comments $(PYTHON_SOURCES)
 
-lint-sql:
+lint-sql: lint-sql-general lint-sql-postgres
+
+lint-sql-general:
 	$(SQLFLUFF) lint .
+
+lint-sql-postgres:
 	$(SQLFLUFF) lint --dialect postgres server/postgres
 
 lint-yaml:
@@ -219,9 +232,13 @@ lint-actions:
 lint-docker:
 	hadolint deploy/Dockerfile.front deploy/Dockerfile.back deploy/Dockerfile.sync deploy/Dockerfile.dev
 
-lint-shell:
-	@files=$$(git ls-files '*.sh'); [ -z "$$files" ] || shellcheck $$files
-	@files=$$(git ls-files '*.sh'); [ -z "$$files" ] || shfmt -d $$files
+lint-shell: shellcheck shfmt
+
+shellcheck:
+	@files=$$(git ls-files '*.sh' scripts/pre-commit); [ -z "$$files" ] || shellcheck $$files
+
+shfmt:
+	@files=$$(git ls-files '*.sh' scripts/pre-commit); [ -z "$$files" ] || shfmt -d $$files
 
 spell:
 	uvx codespell --skip='*/mutants/*,server/data/*' web/src $(PYTHON_SOURCES) \
@@ -232,20 +249,26 @@ type: type-back type-front
 type-casts:
 	uv run --locked python -m monori.ci.quality_graph.checks.type_casts --all --output reports/type-casts.json
 
-type-front:
+type-front: typescript oxlint-types lint-eslint
+
+typescript:
 	cd web && ./node_modules/.bin/tsc --noEmit
+
+oxlint-types:
 	cd web && ./node_modules/.bin/oxlint --type-aware --report-unused-disable-directives --ignore-pattern eslint.config.mjs
-	cd web && ./node_modules/.bin/eslint "src/**/*.{ts,tsx}" "e2e/**/*.ts" "*.config.ts" stryker.conf.ts
 
 type-back:
 	uv sync --no-editable --reinstall-package monori-common --reinstall-package monori-ci --reinstall-package monori-server --group type
 	UV_NO_SYNC=1 uv run --locked --group type mypy
 
-analyze:
+analyze: bandit semgrep analyze-python-dead-code analyze-javascript-dead-code
+
+bandit:
 	uv run --locked --group analyze bandit -q -c pyproject.toml -r $(PYTHON_SOURCES)
+
+semgrep:
 	semgrep --error --quiet --config p/python --config p/javascript \
 		--exclude-rule python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1 .
-	$(MAKE) analyze-python-dead-code analyze-javascript-dead-code
 
 analyze-python-dead-code:
 	uv run --locked --group analyze vulture
@@ -260,11 +283,17 @@ audit-python-env:
 	rm -f uv.lock
 	uv sync --group audit
 
-audit-deps: audit-python-env
-	rm -f web/package-lock.json tools/frontend-perf/package-lock.json
+.PHONY: audit-web audit-perf
+audit-deps: audit-web audit-perf
+
+audit-web: audit-python-env
+	rm -f web/package-lock.json
 	cd web && npm install --no-audit --no-fund --silent
 	(cd web && npm audit --audit-level=high --json) | \
 		uv run --locked --group audit python -m monori.ci.lib.npm_audit_gate
+
+audit-perf: audit-python-env
+	rm -f tools/frontend-perf/package-lock.json
 	cd tools/frontend-perf && npm install --no-audit --no-fund --silent
 	(cd tools/frontend-perf && npm audit --audit-level=high --json) | \
 		uv run --locked --group audit python -m monori.ci.lib.npm_audit_gate
@@ -291,13 +320,20 @@ test: t-front t-back t-e2e
 t-workflow:
 	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q ci/tests/test_main_workflow.py ci/tests/test_performance_workflow.py ci/tests/test_public_quality_graph.py
 
-t-fast:
-	cd web && npx vitest run --exclude "src/**/*.test.tsx"
-	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests -m "not integration"
-	$(MAKE) t-ci-unit
+t-fast: vitest-unit pytest-unit t-ci-unit
 
-t-medium:
-	cd web && npx vitest run --exclude "src/**/*.test.ts"
+vitest-unit:
+	cd web && npx vitest run --exclude "src/**/*.test.tsx" $(VITEST_ARGS)
+
+pytest-unit:
+	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests -m "not integration"
+
+t-medium: vitest-components pytest-integration
+
+vitest-components:
+	cd web && npx vitest run --exclude "src/**/*.test.ts" $(VITEST_ARGS)
+
+pytest-integration:
 	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests -m integration
 
 t-ci: t-ci-unit
@@ -325,7 +361,7 @@ coverage:
 	COMPOSE="$(COMPOSE)" bash scripts/coverage-tree.sh
 
 coverage-baseline:
-	uv run --locked --group test python -m monori.ci.lib.coverage_diff baseline \
+	uv run --locked --group ci python -m monori.ci.lib.coverage_diff baseline \
 		--frontend web/coverage/coverage-summary.json \
 		--backend server/coverage.json \
 		--output coverage-baseline/baseline.json
@@ -439,8 +475,8 @@ m-front-diff:
 	if [ -z "$$ranges" ]; then \
 		echo "mutation-diff: no changed frontend lines — pass"; exit 0; \
 	fi; \
-	( cd web && GITHUB_STEP_SUMMARY= MUTATION_THRESHOLD=0 ./node_modules/.bin/stryker run stryker.conf.ts --incremental --mutate "$$ranges" ); web=$$?; \
-	node scripts/mutation-diff-gate.mjs "$(BASE)" web/reports/stryker-incremental.json "$(MUTATION_DIFF_THRESHOLD)"; gate=$$?; \
+	( cd web && GITHUB_STEP_SUMMARY= MUTATION_THRESHOLD=0 MUTATION_DIFF=1 ./node_modules/.bin/stryker run stryker.conf.ts --incremental --incrementalFile reports/stryker-diff.json --mutate "$$ranges" ); web=$$?; \
+	node scripts/mutation-diff-gate.mjs "$(BASE)" web/reports/stryker-diff.json "$(MUTATION_DIFF_THRESHOLD)"; gate=$$?; \
 	if [ $$web -ne 0 ] || [ $$gate -ne 0 ]; then exit 1; fi
 
 # Same reason as m-front, and the same worktree-scoped lock rather than a process scan: mutmut
@@ -524,10 +560,18 @@ release-acceptance:
 MFK_PYTHON ?= python3.15
 
 .PHONY: mfk-test mfk-wasm mfk-wheel mfk-runtime mfk-parity
-mfk-test:
+mfk-test: rustfmt clippy cargo-test cargo-replay
+
+rustfmt:
 	cargo fmt --all --check
+
+clippy:
 	cargo clippy --locked --workspace --all-targets -- -D warnings
+
+cargo-test:
 	cargo test --locked --workspace
+
+cargo-replay:
 	cargo run --locked --release -p mfk-cli -- replay mfk/tests/scenarios/refunds.json
 	cargo run --locked --release -p mfk-cli -- replay mfk/tests/scenarios/snapshots.json
 
@@ -540,11 +584,21 @@ mfk-wheel:
 	uvx maturin@1.16.0 build --out target/mfk-wheels --locked --release -m mfk/bindings/python/Cargo.toml -i "$(MFK_PYTHON)"
 
 mfk-runtime: mfk-test mfk-wasm mfk-wheel
+	$(MAKE) mfk-runtime-check
+
+mfk-runtime-check:
 	uv venv --clear --python "$(MFK_PYTHON)" target/mfk-env
 	uv pip install --no-cache --python target/mfk-env/bin/python --no-index target/mfk-wheels/monori_mfk-*.whl
 	node mfk/tests/parity.mjs
 
 mfk-parity: mfk-runtime
+	$(MAKE) mfk-browser
+
+mfk-parity-check: mfk-wheel
+	cargo build --locked --release -p mfk-cli
+	$(MAKE) mfk-runtime-check mfk-browser
+
+mfk-browser:
 	node mfk/tests/browser.mjs
 
 .PHONY: mfk-proofs
@@ -563,3 +617,22 @@ mfk-web: mfk-wasm
 .PHONY: release-patch release-minor release-major
 release-patch release-minor release-major:
 	gh workflow run github-release.yml --ref main -f bump=$(@:release-%=%)
+
+.PHONY: coverage-backend-merge coverage-frontend-merge coverage-backend-diff coverage-frontend-diff
+coverage-backend-merge:
+	uv run --locked --group ci coverage combine coverage-parts/unit.cov coverage-parts/integration.cov
+	uv run --locked --group ci coverage json --include='server/app/*,common/*' --fail-under=0 -o server/coverage.json
+	uv run --locked --group ci coverage xml --include='server/app/*,common/*' --fail-under=0 -o server/coverage.xml
+
+coverage-frontend-merge:
+	test -s web/blobs/unit.json && test -s web/blobs/components.json
+	cd web && npx vitest --run --mergeReports=blobs --coverage
+
+coverage-backend-diff: coverage-backend-merge
+	uv run --locked --group ci diff-cover server/coverage.xml --compare-branch "$(BASE)" --include 'server/app/**' 'common/**' --fail-under=100 --total-percent-float
+	uv run --locked --group ci python -m monori.ci.lib.coverage_diff check-total backend server/coverage.json --base "$(BASE)"
+
+coverage-frontend-diff: coverage-frontend-merge
+	uv run --locked --group ci python -m monori.ci.lib.coverage_diff normalize-lcov --input web/coverage/lcov.info --output coverage-report/frontend.lcov
+	uv run --locked --group ci diff-cover coverage-report/frontend.lcov --compare-branch "$(BASE)" --include 'web/src/**' --fail-under=100 --total-percent-float
+	uv run --locked --group ci python -m monori.ci.lib.coverage_diff check-total frontend web/coverage/coverage-summary.json --base "$(BASE)"

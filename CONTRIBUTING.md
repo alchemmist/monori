@@ -79,13 +79,15 @@ start publication for the current remote `main` SHA. The manual run waits for
 CI to succeed, then publishes before the queued automatic patch. Once a SHA
 is released, another dispatch will not change its version.
 
-For English Qwen highlights, set the Actions secret `RELEASE_LITELLM_API_KEY`
-and variables `RELEASE_LITELLM_BASE_URL` (HTTPS API root including `/v1`) and
-`RELEASE_LITELLM_MODEL` (Qwen alias). Use a dedicated key and a trusted endpoint:
+For English highlights, set the Actions secret `RELEASE_LITELLM_API_KEY`
+and variable `RELEASE_LITELLM_BASE_URL` (HTTPS API root including `/v1`).
+Use a dedicated key and a trusted endpoint:
 the latest 40 first-parent commit messages and associated PR and closing issue
 titles and descriptions may be sent there. Each PR (or commit without a PR)
-gets its own bounded model request and a level-four heading with one to three
-bullets. If a request fails, only that section falls back to the PR title or
+uses `muse-glimmer-1.5-30b` first, then `v-deepseek-uc`. Each model gets up to
+three attempts with 1s and 2s backoff for transient errors or invalid output.
+Requests have a 30s timeout and share a 10-minute budget per release.
+If neither model produces valid notes, that section falls back to the PR title or
 commit subject. The collapsed
 commit list links to the full history if the release body would be too large.
 

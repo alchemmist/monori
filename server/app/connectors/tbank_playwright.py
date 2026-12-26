@@ -175,7 +175,7 @@ def _check_columns(header: list[str], journey: Journey) -> int:
         _invalid_csv(journey, "csv_header")
     required: dict[str, Stage] = {
         "op_date": "csv_date",
-        "amount": "csv_amount",
+        "op_amount": "csv_amount",
         "description": "csv_description",
         "status": "csv_status",
     }
@@ -201,7 +201,12 @@ def _validate_export(text: str, journey: Journey, *, legacy: bool) -> tuple[str,
         _column_name(part)
         for part in next(csv.reader([first.strip()], delimiter=delimiter, strict=True))
     ]
-    if legacy and not {"op_date", "amount"} <= {HEADER_ALIASES.get(name) for name in header}:
+    fields = {HEADER_ALIASES.get(name) for name in header}
+    if legacy and not {"op_date", "op_amount"} <= fields:
+        if {"op_date", "amount"} <= fields:
+            columns = " | ".join(statement_header(text))
+            message = f"{STATEMENT_INVALID} Columns: {columns}."
+            raise PublicConnectorError(message)
         return text, None
     index = _check_columns(header, journey)
     header.insert(0, header.pop(index))
@@ -242,6 +247,11 @@ def _range_statement(text: str, plan: PullPlan, journey: Journey) -> SyncBatch:
         row.to_sync_dict()
         for row in rows
         if plan.period.contains(date.fromisoformat(row.date[:10]))
+    )
+    log.info(
+        "bank_sync bank=tbank stage=statement_filter parsed=%d selected=%d",
+        len(rows),
+        len(selected),
     )
     if len(selected) != len(rows):
         logging.getLogger(__name__).warning("T-Bank returned rows outside the requested period")
@@ -808,17 +818,18 @@ class TBankPlaywrightConnector(PlaywrightConnector):
                     self._open_period(page, url)
                     self.journey.mark("operations_read")
                     archive = collect() if account else ()
-                if archive:
-                    self.journey.mark("feed_transactions")
-                    return SyncBatch(
-                        window=plan.period,
-                        rows=tuple(
-                            row
-                            for row in archive
-                            if plan.period.contains(date.fromisoformat(row.date[:10]))
-                        ),
-                    )
-                rows = self._period_feed(page, plan, url)
+                    if archive:
+                        self.journey.mark("feed_transactions")
+                        return SyncBatch(
+                            window=plan.period,
+                            rows=tuple(
+                                row
+                                for row in archive
+                                if plan.period.contains(date.fromisoformat(row.date[:10]))
+                            ),
+                        )
+                    log.info("bank_sync bank=tbank stage=dom_fallback")
+                    rows = self._period_feed(page, plan, url)
             except FeedUnavailableError:
                 return None
             except PlaywrightError as error:

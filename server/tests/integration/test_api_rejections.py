@@ -185,7 +185,7 @@ def test_import_commit_rejections(client: TestClient, api: Api) -> None:
 
 
 def test_import_commit_accepts_an_explicit_body_account(client: TestClient, api: Api) -> None:
-    row = {"date": "2026-01-05T10:00:00", "amount": -100, "description": "Lenta"}
+    row = {"date": "2026-01-05T10:00:00", "amount": -100, "description": "Lenta", "currency": "RUB"}
     r = client.post(
         "/api/import/commit",
         json={"rows": [row], "accountId": api.default_account()},

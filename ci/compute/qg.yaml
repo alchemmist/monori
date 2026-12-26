@@ -1,0 +1,34 @@
+version: 0
+provider:
+    name: github
+    configuration:
+        default-branch: main
+        runtime:
+            action: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
+            publisher-action: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
+profiles:
+    default:
+        runner: ubuntu-latest
+        permissions:
+            contents: read
+operations:
+    compute-probe:
+        title: Socrat fixed mutation probe
+        profile: default
+        uses: alchemmist/socrat-compute@184dd290ec48dc020a51ab2b7a10a5e5e01e5310
+        with:
+            token: ${{ secrets.SOCRAT_COMPUTE_TOKEN }}
+            template: mutation
+            revision: 7b0a95949711c14afd8353eaa9f769d6f34408ad
+            timeout: "180"
+        timeout-minutes: 5
+        results:
+            native: reports/compute.json
+flows:
+    main:
+        trigger:
+            push:
+                branches:
+                    - main
+        nodes:
+            compute-probe: {}

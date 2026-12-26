@@ -26,6 +26,28 @@ it("round trips rule trees, activity and explicit confirmations through the auth
     ]);
     fetch.mockRestore();
 });
+it("restricts the preview to pending rows only when requested", async () => {
+    const doc: rules.Document = { version: 1, revision: 1, rules: [rules.newRule(2, "Tea")] };
+    const preview = { token: "preview", rows: [] };
+    const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => Response.json(preview));
+    try {
+        expect(await rules.preview(doc)).toEqual(preview);
+        expect(await rules.preview(doc, "pending")).toEqual(preview);
+        expect(await rules.preview(doc, "all")).toEqual(preview);
+        expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+            "/api/rules/preview",
+            "/api/rules/preview?pending=true",
+            "/api/rules/preview",
+        ]);
+        for (const [, init] of fetch.mock.calls) {
+            expect(init).toMatchObject({ method: "POST", body: JSON.stringify(doc) });
+        }
+    } finally {
+        fetch.mockRestore();
+    }
+});
 it("rejects negative values and incomplete nested bounds", () => {
     for (const value of ["-2", "", "bad", "2"])
         expect(

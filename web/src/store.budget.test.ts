@@ -542,7 +542,7 @@ describe("copyBudgetYear", () => {
 
     it("clears failed budget state after rejected authentication", async () => {
         vi.spyOn(api, "putBudget").mockRejectedValue(new Error("save failed"));
-        vi.spyOn(api, "authMe").mockRejectedValue(new Error("expired"));
+        vi.spyOn(api, "authMe").mockRejectedValue(new Error("expired", { cause: 401 }));
         const copy = vi.spyOn(api, "copyBudgetYear").mockResolvedValue({ copied: 0, budgets: [] });
         localStorage.setItem("monori_token", "expired");
 
@@ -873,4 +873,26 @@ it("restores absence after a committed bulk deletion and rejected optimistic edi
     const edit = useStore.getState().setBudget(7, 2027, 3, 200);
     await Promise.allSettled([bulk, edit]);
     expect(useStore.getState().snapshot?.budgets.map((b) => b.month)).toEqual([4, 4]);
+});
+
+it.each([500, 0])("rebases edits queued during copy on %i", async (amount) => {
+    vi.spyOn(api, "copyBudgetYear").mockResolvedValue({
+        copied: amount !== 0 ? 1 : 0,
+        budgets: amount !== 0 ? [{ categoryId: 7, year: 2027, month: 3, amount }] : [],
+    });
+    const put = vi.spyOn(api, "putBudget").mockResolvedValue({ ok: true });
+    const s = useStore.getState();
+    await Promise.all([s.copyBudgetYear(2026, 2027), s.setBudget(7, 2027, 3, 600)]);
+    expect(put).toHaveBeenCalledWith(expect.objectContaining({ expectedAmount: amount }));
+});
+it("only clears a failed write after its own successful bulk repair", async () => {
+    vi.spyOn(api, "putBudget").mockRejectedValue(new Error("old error"));
+    vi.spyOn(api, "copyBudgetYear").mockResolvedValue({ copied: 0, budgets: [] });
+    vi.spyOn(api, "bulkBudgets").mockResolvedValue({ set: 1 });
+    const s = useStore.getState();
+    await expect(s.setBudget(7, 2027, 3, 600)).rejects.toThrow("old error");
+    await s.setBudgets([{ categoryId: 7, year: 2027, month: 4, amount: 600 }]);
+    await expect(s.copyBudgetYear(2027, 2028)).rejects.toThrow("old error");
+    await s.setBudgets([{ categoryId: 7, year: 2027, month: 3, amount: 600 }]);
+    await expect(s.copyBudgetYear(2027, 2028)).resolves.toBe(0);
 });
