@@ -59,6 +59,19 @@ const snapshotResponse = {
     connections: [],
 };
 
+const recurringBody = {
+    accountId: 1,
+    categoryId: null,
+    payee: "Rent",
+    description: "",
+    amount: -150000,
+    frequency: "monthly",
+    interval: 1,
+    startDate: "2026-01-01",
+    endDate: null,
+    autoCreate: true,
+} as const;
+
 const responseFor = (url: string, method?: string): unknown => {
     if (url.startsWith("/api/transfers/from-transaction/")) return { transfer_id: "converted" };
     if (url.startsWith("/api/snapshot")) return snapshotResponse;
@@ -70,6 +83,15 @@ const responseFor = (url: string, method?: string): unknown => {
     if (url.endsWith("/refund") && method === "PUT")
         return { ok: true, refundOfId: 1, categoryId: 2 };
     if (url.endsWith("/refund") && method === "DELETE") return { ok: true, categoryId: 2 };
+    if (url === "/api/recurring")
+        return method === "POST"
+            ? { id: 7 }
+            : {
+                  rows: [{ id: 7, ...recurringBody, nextDate: "2026-02-01", active: true }],
+                  createdTransactionIds: [9],
+                  dueReminderIds: [],
+                  materializationTruncated: false,
+              };
     if (url === "/api/transactions/bulk") return { affected: 2 };
     if (url === "/api/budgets/bulk") return { set: 1 };
     if (url === "/api/accounts/1/reconciles") return [];
@@ -242,6 +264,22 @@ const ENDPOINTS: Endpoint[] = [
         },
     ],
     ["deleteTx", () => api.deleteTx(1), "/api/transactions/1", "DELETE", undefined],
+    ["recurring", () => api.recurring(), "/api/recurring", undefined, undefined],
+    [
+        "createRecurring",
+        () => api.createRecurring(recurringBody),
+        "/api/recurring",
+        "POST",
+        recurringBody,
+    ],
+    [
+        "updateRecurring",
+        () => api.updateRecurring(7, recurringBody),
+        "/api/recurring/7",
+        "PUT",
+        recurringBody,
+    ],
+    ["deleteRecurring", () => api.deleteRecurring(7), "/api/recurring/7", "DELETE", undefined],
     [
         "refundSuggestions",
         () => api.refundSuggestions(2),

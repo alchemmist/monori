@@ -120,6 +120,28 @@ erDiagram
         TEXT import_hash
         TEXT uid "required"
     }
+    recurring_transactions {
+        INTEGER id PK
+        INTEGER user_id FK "-> users.id, required"
+        INTEGER account_id FK "-> accounts.id, required"
+        INTEGER category_id FK "-> categories.id"
+        TEXT payee "required"
+        TEXT description "required"
+        INTEGER amount "required"
+        TEXT frequency "required"
+        INTEGER interval "required"
+        TEXT start_date "required"
+        TEXT next_date "required"
+        TEXT end_date
+        INTEGER auto_create "required"
+        INTEGER active "required"
+        TEXT created_at "required"
+    }
+    recurring_occurrences {
+        INTEGER recurring_id PK, FK "-> recurring_transactions.id"
+        TEXT due_date PK
+        INTEGER transaction_id FK "-> transactions.id"
+    }
     splits {
         INTEGER id PK
         INTEGER transaction_id FK "-> transactions.id, required"
@@ -320,6 +342,11 @@ erDiagram
     import_batches |o--o{ transactions : "batch_id"
     accounts ||--o{ transactions : "account_id"
     categories |o--o{ transactions : "category_id"
+    categories |o--o{ recurring_transactions : "category_id"
+    accounts ||--o{ recurring_transactions : "account_id"
+    users ||--o{ recurring_transactions : "user_id"
+    transactions |o--o{ recurring_occurrences : "transaction_id"
+    recurring_transactions ||--o{ recurring_occurrences : "recurring_id"
     categories ||--o{ splits : "category_id"
     transactions ||--o{ splits : "transaction_id"
     splits |o--o{ refund_links : "part_uid"
@@ -451,7 +478,7 @@ The ledger.
 | `transfer_id` | TEXT | links the two legs of a transfer; `NULL` for normal rows |
 | `comment` | TEXT | default `''` |
 | `hash` | TEXT | `sha1(date \| amount \| description)`, for dedup |
-| `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets`; default `import` |
+| `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets` / `recurring`; default `import` |
 | `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; the batch that inserted the row (paste or sync), nullable |
 
 Indexes: `date`, `hash`, `category_id`, `account_id`.
@@ -460,6 +487,24 @@ A **transfer** between your own accounts is two linked rows sharing a
 `transfer_id`: a negative leg on the source account and a positive leg on the
 destination. Both are uncategorized, so a transfer never counts as income or
 expense in analytics — this is enforced by construction, not by convention.
+
+### `recurring_transactions` and `recurring_occurrences`
+
+Migration 0047 adds storage only. Leave `MONORI_RECURRING` unset on every API
+worker until import and sync reconciliation and the scheduling UI are deployed.
+Without reconciliation, a scheduled payment and a bank import could both be
+recorded. Only `MONORI_RECURRING=1` enables the routes. Otherwise authenticated
+requests to list, create, edit or delete schedules return HTTP 409. No worker
+processes schedules in the background, so existing due dates stay pending and
+no payments or reminders are generated, even if only the migration and API ship.
+
+A schedule records its original start date and next due date.
+`GET /api/recurring` processes up to 200 due dates per schedule.
+Monthly and yearly schedules preserve the original day or month-end. Editing a
+schedule changes future payments only; deleting it leaves ledger entries intact.
+
+Each schedule and due date identifies one occurrence. A reminder has no
+transaction. An automatic payment creates a transaction with source `recurring`.
 
 ### `budgets`
 
