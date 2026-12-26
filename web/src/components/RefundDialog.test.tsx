@@ -30,26 +30,44 @@ describe("RefundDialog", () => {
         await waitFor(() => expect(useStore.getState().refundSuggestions).toHaveBeenCalled());
     });
 
-    it("uses the selected income part for suggestions and linking", async () => {
-        const suggestions = vi
-            .spyOn(useStore.getState(), "refundSuggestions")
-            .mockResolvedValue([purchase]);
-        const link = vi.spyOn(useStore.getState(), "linkRefund").mockResolvedValue();
-        const splits = [
-            { id: 8, uid: "salary", categoryId: 4, amount: 2000, comment: "Salary" },
-            { id: 9, uid: "return", categoryId: 4, amount: 400, comment: "Return" },
-        ];
-        const { user } = renderUI(
-            <RefundDialog transaction={{ ...refund, splits }} onClose={vi.fn()} />,
-        );
-        await user.click(screen.getByRole("button", { name: /refund part/i }));
-        await user.click(await screen.findByRole("option", { name: /Return/ }));
-        expect(suggestions).toHaveBeenLastCalledWith(2, false, "return");
-        await user.click(screen.getByRole("button", { name: /original purchase/i }));
-        await user.click(await screen.findByRole("option", { name: /Shop/ }));
-        await user.click(screen.getByRole("button", { name: "Link refund" }));
-        expect(link).toHaveBeenCalledWith(2, 1, undefined, splits[1]);
-    });
+    it.each([null, "offline"])(
+        "links the selected income part and refreshes (error: %s)",
+        async (error) => {
+            window.history.replaceState({}, "", "/");
+            const suggestions = vi
+                .spyOn(api, "refundSuggestions")
+                .mockResolvedValue({ rows: [purchase] });
+            const link = vi
+                .spyOn(api, "linkRefund")
+                .mockResolvedValue({ refundOfId: 1, categoryId: null });
+            const splits = [
+                { id: 8, uid: "salary", categoryId: 4, amount: 2000, comment: "Salary" },
+                { id: 9, uid: "return", categoryId: 4, amount: 400, comment: "Return" },
+            ];
+            seed({ transactions: [purchase, { ...refund, splits }] });
+            const store = useStore.getState();
+            const load = vi.spyOn(store, "load").mockResolvedValue(error);
+            const notify = vi.spyOn(store, "notify");
+            const { user } = renderUI(
+                <RefundDialog transaction={{ ...refund, splits }} onClose={vi.fn()} />,
+            );
+            await user.click(screen.getByRole("button", { name: /refund part/i }));
+            await user.click(await screen.findByRole("option", { name: /Return/ }));
+            expect(suggestions).toHaveBeenLastCalledWith(2, false, "return");
+            await user.click(screen.getByRole("button", { name: /original purchase/i }));
+            await user.click(await screen.findByRole("option", { name: /Shop/ }));
+            await user.click(screen.getByRole("button", { name: "Link refund" }));
+            await waitFor(() => expect(link).toHaveBeenCalledWith(2, 1, undefined, splits[1]));
+            expect(load).toHaveBeenCalledWith({ preserveView: true });
+            if (error !== null)
+                expect(notify).toHaveBeenCalledWith({
+                    title: "Refund saved. Reload to refresh transactions.",
+                    content: error,
+                    theme: "danger",
+                });
+            else expect(notify).toHaveBeenCalledTimes(1);
+        },
+    );
 
     it.each(["suggestions", "link"])("refreshes a stale split on %s conflict", async (step) => {
         const splits = [

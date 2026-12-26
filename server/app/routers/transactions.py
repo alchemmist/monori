@@ -699,10 +699,8 @@ def _extract_credit(c: dbmod.DatabaseConnection, tx: TransactionRecord, body: Re
         "DELETE FROM splits WHERE id=? AND transaction_id=? AND amount=?",
         (part.id, tx.id, part.amount),
     )
-    if deleted.rowcount != 1:
-        raise HTTPException(409, "refund part changed; reload the transaction")
     remaining = _serialized_splits(c, tx.id)
-    if not remaining or sum(p.amount for p in remaining) != tx.amount - part.amount:
+    if deleted.rowcount != 1 or sum(p.amount for p in remaining) != tx.amount - part.amount:
         raise HTTPException(409, "split changed; reload the transaction")
     if len(remaining) == 1:
         last = remaining[0]
@@ -711,7 +709,6 @@ def _extract_credit(c: dbmod.DatabaseConnection, tx: TransactionRecord, body: Re
             "UPDATE transactions SET category_id=?, comment=? WHERE id=?",
             (last.category_id, "\n".join(filter(None, [tx.comment, last.comment])), tx.id),
         )
-    # Retain the original import hash so re-importing the bank posting stays idempotent.
     c.execute("UPDATE transactions SET amount=amount-? WHERE id=?", (part.amount, tx.id))
     cur = c.execute(
         "INSERT INTO transactions (date, amount, description, bank_category, mcc, account_id,"

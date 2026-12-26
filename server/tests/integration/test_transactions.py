@@ -1082,24 +1082,47 @@ def test_refund_one_income_part(api: Api, client: TestClient) -> None:
     """Only the selected amount counts against the purchase."""
     salary = api.category("Salary", api.group("Income", "income"))
     purchase = api.tx("2026-01-03", -400)
-    credit = api.tx("2026-01-04", 1000)
+    credit = api.tx("2026-01-04", 1000, TransactionOptions(comment="parent", description="Shop"))
     url = f"/api/transactions/{credit}"
-    parts = [{"categoryId": salary, "amount": n} for n in (400, 600)]
+    parts = [{"categoryId": salary, "amount": n, "comment": str(n)} for n in (400, 600)]
     saved = client.put(f"{url}/splits", json={"parts": parts}).json()["splits"]
     uid = saved[0]["uid"]
     rows = client.get(f"{url}/refund-suggestions?source_uid={uid}").json()["rows"]
     assert purchase in [row["id"] for row in rows]
     body = {"originalId": purchase, "sourceUid": uid, "sourceAmount": 400}
+    assert (
+        client.put(f"{url}/refund", json={"originalId": purchase, "sourceAmount": 400}).status_code
+        == 400
+    )
+    assert (
+        client.put(f"{url}/refund", json={"originalId": purchase, "sourceUid": uid}).status_code
+        == 409
+    )
+    db = conn()
+    try:
+        db.execute("UPDATE transactions SET amount=1001 WHERE id=?", (credit,))
+        db.commit()
+        assert client.put(f"{url}/refund", json=body).status_code == 409
+        db.execute("UPDATE transactions SET amount=1000 WHERE id=?", (credit,))
+        db.commit()
+    finally:
+        db.close()
     too_small = api.tx("2026-01-02", -399)
     assert client.put(f"{url}/refund", json={**body, "originalId": too_small}).status_code == 400
     assert api.tx_by(credit).amount == 1000
     assert client.put(f"{url}/refund", json=body).status_code == 200
     remainder = api.tx_by(credit)
     assert remainder.amount == 600
+    assert remainder.comment == "parent\n600"
     assert remainder.category_id == salary
     assert not remainder.splits
     (refund_id,) = api.tx_by(purchase).refund_ids
-    assert api.tx_by(refund_id).amount == 400
+    extracted = api.tx_by(refund_id)
+    assert extracted.amount == 400
+    assert extracted.comment == "400"
+    assert extracted.description == "Shop"
+    assert extracted.account_id == remainder.account_id
+    assert extracted.date == remainder.date
     assert client.put(f"{url}/refund", json=body).status_code == 409
 
 
