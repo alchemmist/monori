@@ -5312,39 +5312,40 @@ jobs:
       reason: ${{ steps.resolve.outputs.reason }}
       base: ${{ steps.resolve.outputs.base }}
     steps:
-    - id: resolve
-      shell: bash
-      run: "set -euo pipefail\njq -n '{repository:env.GITHUB_REPOSITORY, flow:env.FLOW, trigger:env.GITHUB_EVENT_NAME,\n\
-        \  base_ref:env.GITHUB_REF, head_sha:env.GITHUB_SHA, graph_digest:env.GRAPH,\n  run_id:env.GITHUB_RUN_ID,\
-        \ attempt:env.GITHUB_RUN_ATTEMPT}' > request.json\nbranch=$(gh api \"repos/$GITHUB_REPOSITORY/branches/$GITHUB_REF_NAME\"\
-        )\njq -e '.protected == true and .commit.sha == env.GITHUB_SHA' <<< \"$branch\" >/dev/null\ngh api \"repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$GITHUB_SHA\"\
-        \ -H 'Accept: application/vnd.github.raw+json' > train.py\npython3 -I train.py resolve > state.json\njq -se\
-        \ 'length == 1 and (.[0] | type == \"object\")' state.json >/dev/null\njq -e '.request == input and (.reason\
-        \ | test(\"^[a-z-]+$\")) and (.base_sha | type == \"string\" and test(\"^[0-9a-f]{40}$\") and length == 40)'\
-        \ state.json request.json >/dev/null\nbase=$(jq -r .base_sha state.json)\nreason=$(jq -er '.reason | select(contains(\"\
-        \\n\") | not)' state.json)\ncase \"$reason\" in\n  admitted)\n    export BASE_SHA=\"$base\"\n    gh api \"\
-        repos/$GITHUB_REPOSITORY/compare/$base...$GITHUB_SHA\" |\n      jq -e '.status == \"ahead\" and .base_commit.sha\
-        \ == env.BASE_SHA and\n        .merge_base_commit.sha == env.BASE_SHA' >/dev/null ;;\n  unchanged) test \"\
-        $base\" = \"$GITHUB_SHA\" ;;\n  quality-failed|retry-exhausted) test \"$base\" != \"$GITHUB_SHA\" ;;\n  busy)\
-        \ ;;\n  *) exit 1 ;;\nesac\njq '. + (input | {reason,base_sha})' request.json state.json > admission.json\n\
-        printf 'reason=%s\\nbase=%s\\n' \"$reason\" \"$base\" >> \"$GITHUB_OUTPUT\"\nprintf 'Release train: **%s**\
-        \ %s \u2192 %s\\n' \"$reason\" \"$base\" \"$GITHUB_SHA\" >> \"$GITHUB_STEP_SUMMARY\"\n"
-      env:
-        FLOW: release
-        GRAPH: e1077b4f906c270bc54ecd391a1e3c9ceccb6a8a80d701a9a4568e27538c488f
-        GH_TOKEN: ${{ github.token }}
-    - uses: actions/upload-artifact@v7
-      with:
-        name: qg-admission-${{ github.run_attempt }}
-        path: admission.json
-        if-no-files-found: error
-    - name: Reserve this candidate until verification and GitOps handoff finish
-      if: steps.resolve.outputs.reason == 'admitted'
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      with:
-        name: monori-train-lease-v1
-        path: admission.json
-        if-no-files-found: error
+      - id: resolve
+        shell: bash
+        run: "set -euo pipefail\njq -n '{repository:env.GITHUB_REPOSITORY, flow:env.FLOW, trigger:env.GITHUB_EVENT_NAME,\n\
+          \  base_ref:env.GITHUB_REF, head_sha:env.GITHUB_SHA, graph_digest:env.GRAPH,\n  run_id:env.GITHUB_RUN_ID,\
+          \ attempt:env.GITHUB_RUN_ATTEMPT}' > request.json\nbranch=$(gh api \"repos/$GITHUB_REPOSITORY/branches/$GITHUB_REF_NAME\"\
+          )\njq -e '.protected == true and .commit.sha == env.GITHUB_SHA' <<< \"$branch\" >/dev/null\ngh api \"repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$GITHUB_SHA\"\
+          \ -H 'Accept: application/vnd.github.raw+json' > train.py\npython3 -I train.py resolve > state.json\njq\
+          \ -se 'length == 1 and (.[0] | type == \"object\")' state.json >/dev/null\njq -e '.request == input and\
+          \ (.reason | test(\"^[a-z-]+$\")) and (.base_sha | type == \"string\" and test(\"^[0-9a-f]{40}$\") and length\
+          \ == 40)' state.json request.json >/dev/null\nbase=$(jq -r .base_sha state.json)\nreason=$(jq -er '.reason\
+          \ | select(contains(\"\\n\") | not)' state.json)\ncase \"$reason\" in\n  admitted)\n    export BASE_SHA=\"\
+          $base\"\n    gh api \"repos/$GITHUB_REPOSITORY/compare/$base...$GITHUB_SHA\" |\n      jq -e '.status ==\
+          \ \"ahead\" and .base_commit.sha == env.BASE_SHA and\n        .merge_base_commit.sha == env.BASE_SHA' >/dev/null\
+          \ ;;\n  unchanged) test \"$base\" = \"$GITHUB_SHA\" ;;\n  quality-failed|retry-exhausted) test \"$base\"\
+          \ != \"$GITHUB_SHA\" ;;\n  busy) ;;\n  *) exit 1 ;;\nesac\njq '. + (input | {reason,base_sha})' request.json\
+          \ state.json > admission.json\nprintf 'reason=%s\\nbase=%s\\n' \"$reason\" \"$base\" >> \"$GITHUB_OUTPUT\"\
+          \nprintf 'Release train: **%s** %s \u2192 %s\\n' \"$reason\" \"$base\" \"$GITHUB_SHA\" >> \"$GITHUB_STEP_SUMMARY\"\
+          \n"
+        env:
+          FLOW: release
+          GRAPH: e1077b4f906c270bc54ecd391a1e3c9ceccb6a8a80d701a9a4568e27538c488f
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: qg-admission-${{ github.run_attempt }}
+          path: admission.json
+          if-no-files-found: error
+      - name: Reserve this candidate until verification and GitOps handoff finish
+        if: steps.resolve.outputs.reason == 'admitted'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: monori-train-lease-v1
+          path: admission.json
+          if-no-files-found: error
     permissions:
       actions: read
       contents: read

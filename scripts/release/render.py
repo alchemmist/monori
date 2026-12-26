@@ -13,6 +13,14 @@ import yaml
 TRAIN = Path(".github/workflows/quality-graph-train.yml")
 
 
+class WorkflowDumper(yaml.SafeDumper):
+    """Indent sequence items consistently with the generated workflow."""
+
+    def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:
+        """Use block indentation even for lists nested under a mapping key."""
+        super().increase_indent(flow, indentless=False)
+
+
 def bind(source):
     start = source.index("  qg-admit:\n")
     end = source.index("  qg-verified:\n", start)
@@ -45,7 +53,7 @@ def bind(source):
             },
         }
     )
-    text = yaml.safe_dump({"qg-admit": job}, sort_keys=False, width=110)
+    text = yaml.dump({"qg-admit": job}, Dumper=WorkflowDumper, sort_keys=False, width=110)
     return (source[:start] + textwrap.indent(text, "  ") + source[end:]).replace(
         "run qg generate.", "run scripts/release/render.py --write."
     )
