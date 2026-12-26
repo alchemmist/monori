@@ -180,15 +180,11 @@ export default function YearGrid({
                             const prevName = MONTHS_SHORT[prevMonth];
                             const prevAvail = previous?.available[prevMonth];
                             const prevDeficit = previous?.cashDeficit[prevMonth];
-                            // The budget table includes boundary transfers only in Available.
-                            const transfers =
-                                prevAvail == null || prevDeficit == null
-                                    ? 0
-                                    : a -
-                                      prevAvail -
-                                      prevDeficit -
-                                      res.income[i]! +
-                                      res.budgetedTotal[i]!;
+                            const carryAndTransfers = a - res.income[i]! + res.budgetedTotal[i]!;
+                            const hasCarry = prevAvail != null && prevDeficit != null;
+                            const transfers = hasCarry
+                                ? carryAndTransfers - prevAvail - prevDeficit
+                                : 0;
                             return (
                                 <th
                                     key={m}
@@ -200,14 +196,23 @@ export default function YearGrid({
                                     </div>
                                     <div className={`yg-msum__av ${cls}`}>{rub(a)} ₽</div>
                                     <div className="yg-msum__break">
-                                        <BreakLine
-                                            value={prevAvail ?? 0}
-                                            label={`Not budgeted in ${prevName}`}
-                                        />
-                                        <BreakLine
-                                            value={prevDeficit ?? 0}
-                                            label={`Overspend in ${prevName}`}
-                                        />
+                                        {!hasCarry ? (
+                                            <BreakLine
+                                                value={carryAndTransfers}
+                                                label="Carryover and transfers"
+                                            />
+                                        ) : (
+                                            <>
+                                                <BreakLine
+                                                    value={prevAvail}
+                                                    label={`Not budgeted in ${prevName}`}
+                                                />
+                                                <BreakLine
+                                                    value={prevDeficit}
+                                                    label={`Overspend in ${prevName}`}
+                                                />
+                                            </>
+                                        )}
                                         <BreakLine
                                             value={res.income[i]!}
                                             label={`Income for ${m}`}
