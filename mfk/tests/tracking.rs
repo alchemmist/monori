@@ -21,7 +21,7 @@ fn project(snapshot: &Value) -> Value {
     serde_json::from_str(
         &session.execute(
             &json!({"project":{
-                "from":"2026-01","as_of":"2026-02-28","known_at":"2026-02-28"
+                "from":"2026-01","as_of":"2026-02-28","known_at":"2026-02-28","explain":true
             }})
             .to_string(),
         ),
@@ -104,20 +104,14 @@ fn cross_month_transfers_use_the_budget_leg_date_and_preserve_total_cash() {
     ]);
     let workbook: Value =
         serde_json::from_str(&calculate(&json!({"workbook":input}).to_string())).unwrap();
-    assert_eq!(
-        workbook["value"]["totals"]["2026"],
-        json!({"1":"100","2":"-500"})
-    );
+    assert!(workbook["value"]["totals"]["2026"].is_null(), "{workbook}");
     let output = project(&input);
     assert!(output.get("error").is_none(), "{output}");
     assert_eq!(output["effects"]["ledger"]["bank"], "15000");
-    let mut equivalent = snapshot();
-    equivalent["accounts"] = json!([equivalent["accounts"][0].clone()]);
-    equivalent["transactions"] = json!([
-        {"id":1,"accountId":1,"amount":-500,"date":"2026-01-02","categoryId":2},
-        {"id":4,"accountId":1,"amount":100,"date":"2026-02-01","categoryId":1}
-    ]);
-    let expected = project(&equivalent);
+    let mut expected = project(&snapshot());
+    let months = &mut expected["effects"]["budget"]["months"];
+    months["2026-01"]["available"] = json!("4000");
+    months["2026-02"]["available"] = json!("4100");
     assert_eq!(output["effects"]["budget"], expected["effects"]["budget"]);
     assert_eq!(
         output["effects"]["analytics"],
@@ -138,11 +132,25 @@ fn cross_month_transfers_use_the_budget_leg_date_and_preserve_total_cash() {
         project(&snapshot())["effects"]["budget"]
     );
     input["transactions"][0]["categoryId"] = Value::Null;
-    assert!(Session::load(&json!({"floor":"2026-01","snapshot":input}).to_string()).is_err());
+    input["transactions"][3]["categoryId"] = Value::Null;
+    for i in 0..4 {
+        input["transactions"][i]["hidden"] = json!(false);
+    }
+    assert_eq!(
+        project(&input)["effects"]["budget"],
+        expected["effects"]["budget"]
+    );
+    input["accounts"][0]["offBudget"] = json!(true);
+    let mut excluded = snapshot();
+    excluded["accounts"][0]["offBudget"] = json!(true);
+    assert_eq!(
+        project(&input)["effects"]["budget"],
+        project(&excluded)["effects"]["budget"]
+    );
 }
 
 #[test]
-fn workbook_keeps_legacy_allocations_and_counts_boundary_legs_once() {
+fn workbook_ignores_legacy_categories_on_all_transfers() {
     let mut input = snapshot();
     input["transactions"] = json!([
         {"id":1,"accountId":1,"amount":-50,"date":"2026-01-01","categoryId":2,"transferId":"a"},
@@ -153,7 +161,7 @@ fn workbook_keeps_legacy_allocations_and_counts_boundary_legs_once() {
     input["transfers"] = json!([{"outTxId":1,"inTxId":2},{"outTxId":3,"inTxId":4}]);
     let workbook: Value =
         serde_json::from_str(&calculate(&json!({"workbook":input}).to_string())).unwrap();
-    assert_eq!(workbook["value"]["totals"]["2026"], json!({"2":"-70"}));
+    assert_eq!(workbook["value"]["totals"], json!({}));
 }
 
 #[test]
@@ -168,17 +176,21 @@ fn legacy_activity_indexes_transactions_not_budget_allocations() {
     let index: Value =
         serde_json::from_str(&calculate(&json!({"activity":input}).to_string())).unwrap();
     assert_eq!(index["value"], json!({"2026-1-2":"-20"}));
-    let mut expected = snapshot();
-    expected["transactions"] = json!([
-        {"id":2,"accountId":1,"amount":-50,"date":"2026-01-03","categoryId":2}
-    ]);
-    let budget = &project(&input)["effects"]["budget"];
-    assert!(budget.is_object());
-    assert_eq!(budget, &project(&expected)["effects"]["budget"]);
+    let effects = &project(&input)["effects"];
+    let step = effects["derivation"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|step| step["rule"] == "B1" && step["period"] == "2026-01")
+        .unwrap();
+    assert_eq!(step["transfers"], "-50");
+    assert_eq!(step["income"], "0");
+    assert_eq!(step["available"], "4450");
+    assert_eq!(effects["budget"]["months"]["2026-01"]["available"], "4450");
 }
 
 #[test]
-fn ordinary_and_transfer_income_are_each_recognized_once() {
+fn incoming_transfer_increases_available_but_not_income() {
     let mut input = snapshot();
     input["transactions"] = json!([
         {"id":1,"accountId":1,"amount":30,"date":"2026-02-01","categoryId":1},
@@ -188,7 +200,8 @@ fn ordinary_and_transfer_income_are_each_recognized_once() {
     input["transfers"] = json!([{"outTxId":2,"inTxId":3}]);
     let months = &project(&input)["effects"]["budget"]["months"];
     assert_eq!(months["2026-01"]["income"], "0");
-    assert_eq!(months["2026-02"]["income"], "80");
+    assert_eq!(months["2026-02"]["income"], "30");
+    assert_eq!(months["2026-02"]["available"], "4580");
 }
 
 fn raw_state() -> Value {
@@ -212,6 +225,41 @@ fn execute(state: &Value, action: Value) -> Value {
         &json!({"version":1,"state":state,"action":action}).to_string(),
     ))
     .unwrap()
+}
+
+#[test]
+fn native_transfer_operations_reject_live_categories() {
+    let mut state = raw_state();
+    state["accounts"] = json!(["included", {"id":"vault","off_budget":true}]);
+    state["facts"] = json!([
+        {"movement":{"id":"out","account":"included","currency":"RUB","date":"2026-01-02","amount":"-100"},
+         "operation":{"transfer":{"credit":"in","category":"expense"}}},
+        {"movement":{"id":"in","account":"vault","currency":"RUB","date":"2026-01-02","amount":"100"}}
+    ]);
+    let action = json!({"project":context()});
+    assert_eq!(
+        execute(&state, action.clone())["error"]["code"],
+        "invalid_transfer_category"
+    );
+    state["facts"][0]["operation"]["transfer"]["category"] = Value::Null;
+    assert_eq!(
+        execute(&state, action.clone())["effects"]["budget"]["months"]["2026-01"]["available"],
+        "-100"
+    );
+    state["facts"][0]["movement"]["account"] = json!("vault");
+    state["facts"][1]["movement"]["account"] = json!("included");
+    assert_eq!(
+        execute(&state, action.clone())["effects"]["budget"]["months"]["2026-01"]["available"],
+        "100"
+    );
+    state["facts"][0]["operation"]["transfer"]["category"] = json!("income");
+    assert_eq!(
+        execute(&state, action.clone())["error"]["code"],
+        "invalid_transfer_category"
+    );
+    state["facts"][0]["operation"]["transfer"]["category"] = Value::Null;
+    state["facts"][1]["operation"] = json!({"income":{"category":"income"}});
+    assert_eq!(execute(&state, action)["error"]["code"], "invalid_transfer");
 }
 
 #[test]

@@ -76,7 +76,9 @@ and flaky-test decisions. When true, those decisions wait for Playwright.
 For example, a backend test alone can reach flaky discovery without a browser
 run. A failed Playwright run cannot take the bypass.
 
-Quality Graph 0.2.21 routes the pull request through Git pathspec conditions. A check with multiple alternative triggers uses `join: active`.
+Quality Graph 0.2.22 evaluates PR pathspec conditions in a single `qg_paths` job
+instead of allocating a runner for each decision. A check with multiple
+alternative triggers uses `join: active`.
 Artifact consumers require every producer to succeed. A change to `Makefile`,
 `qg.yaml`, shared setup scripts or the workspace Python configuration selects the
 full graph. A README change does not compile Rust. Top-level Markdown files

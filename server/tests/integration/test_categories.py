@@ -1,9 +1,11 @@
 # Copyright (c) 2026
 import sqlite3
+from contextlib import closing
 
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app import db
 from monori.server.app.db_records import CategoryOwnershipRecord
 from monori.server.app.routers import categories as categories_router
 from monori.server.tests.conftest import Api, TransactionOptions
@@ -126,6 +128,88 @@ def test_category_delete_without_reassign_uncategorizes(api: Api, client: TestCl
     assert client.delete(f"/api/categories/{a}").status_code == 200
     assert api.tx_by(tx).category_id is None
     assert client.delete("/api/categories/999").status_code == 404
+
+
+def _link_categorized_pair(api: Api, client: TestClient, expense: int, income: int) -> str:
+    outgoing = api.tx("2026-01-01", -500, TransactionOptions(category_id=expense))
+    incoming = api.tx(
+        "2026-01-01", 500, TransactionOptions(account_id=api.account("Vault"), category_id=income)
+    )
+    pair = {"outTxId": outgoing, "inTxId": incoming}
+    assert client.post("/api/transfers/link", json=pair).status_code == 200
+    return api.snapshot().transfers[0].id
+
+
+@pytest.mark.parametrize("kind", ["expense", "income"])
+def test_category_delete_clears_saved_transfer_category_before_id_reuse(
+    api: Api, client: TestClient, kind: str
+) -> None:
+    group = api.group("To delete", kind)
+    other = api.category("Keep", api.group("Other", "income" if kind == "expense" else "expense"))
+    deleted = api.category("Delete", group)
+    expense, income = (deleted, other) if kind == "expense" else (other, deleted)
+    transfer = _link_categorized_pair(api, client, expense, income)
+
+    assert client.delete(f"/api/categories/{deleted}").status_code == 200
+    with closing(db.connect()) as c:
+        saved = c.execute(
+            "SELECT out_category_id, in_category_id FROM transfers WHERE id=?", (transfer,)
+        ).fetchone()
+        assert saved is not None
+        assert tuple(saved) == ((None, other) if kind == "expense" else (other, None))
+        is_sqlite = isinstance(c, sqlite3.Connection)
+
+    replacement = api.category("Unrelated", group)
+    if is_sqlite:
+        assert replacement == deleted
+    assert client.delete(f"/api/transfers/{transfer}").status_code == 200
+    assert {tx.category_id for tx in api.snapshot().transactions} == {None, other}
+
+
+def test_category_merge_retargets_both_saved_transfer_categories(
+    api: Api, client: TestClient
+) -> None:
+    expenses = api.group("Expenses")
+    incomes = api.group("Income", "income")
+    expense = api.category("Food", expenses)
+    income = api.category("Salary", incomes)
+    transfer = _link_categorized_pair(api, client, expense, income)
+    new_expense = api.category("Living", expenses)
+    new_income = api.category("Pay", incomes)
+
+    for source, target in [(expense, new_expense), (income, new_income)]:
+        url = f"/api/categories/{source}/merge"
+        assert client.post(url, json={"into": target}).status_code == 200
+    assert all(tx.category_id is None for tx in api.snapshot().transactions)
+    assert client.delete(f"/api/transfers/{transfer}").status_code == 200
+    assert {tx.amount: tx.category_id for tx in api.snapshot().transactions} == {
+        -500: new_expense,
+        500: new_income,
+    }
+
+
+def test_saved_transfer_categories_cannot_change_direction(api: Api, client: TestClient) -> None:
+    expenses = api.group("Expenses")
+    incomes = api.group("Income", "income")
+    expense = api.category("Food", expenses)
+    income = api.category("Salary", incomes)
+    transfer = _link_categorized_pair(api, client, expense, income)
+
+    for category, group, opposite, kind in [
+        (expense, expenses, incomes, "income"),
+        (income, incomes, expenses, "expense"),
+    ]:
+        url = f"/api/categories/{category}"
+        assert client.patch(url, json={"groupId": opposite}).status_code == 409
+        assert client.patch(f"/api/groups/{group}", json={"kind": kind}).status_code == 409
+    assert client.patch(f"/api/groups/{expenses}", json={"kind": "goal"}).status_code == 200
+    move = {"groupId": api.group("Living")}
+    assert client.patch(f"/api/categories/{expense}", json=move).status_code == 200
+    assert client.delete(f"/api/transfers/{transfer}").status_code == 200
+    assert {tx.amount: tx.category_id for tx in api.snapshot().transactions} == {
+        -500: expense,
+        500: income,
+    }
 
 
 def test_category_merge_moves_tx_and_unions_keywords(api: Api, client: TestClient) -> None:
