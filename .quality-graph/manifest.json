@@ -531,6 +531,14 @@
         },
         {
           "checkpoint": {},
+          "id": "frontend-budgets",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "frontend-budgets"
+        },
+        {
+          "checkpoint": {},
           "id": "coverage-full",
           "needs": [
             "python-coverage",
@@ -3162,7 +3170,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe",
+  "graphDigest": "6ed61ce1c3c3078fe0b4dde186d4bf388fc63a9711eafbf83adb21839e26b796",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3467,6 +3475,48 @@
       },
       "timeoutMinutes": 180,
       "title": "Flaky test detection"
+    },
+    "frontend-budgets": {
+      "diffOnly": false,
+      "env": {},
+      "id": "frontend-budgets",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": false,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "frontend-budgets",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "steps": [
+        {
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "with": {
+            "node-version": "26.13.1"
+          }
+        },
+        {
+          "run": "if ! bash scripts/frontend-shadow.sh; then\n    echo \"::warning::Frontend budget measurement failed. See the job log.\"\nelif ! jq -e '.status == \"passed\"' reports/frontend-shadow.json >/dev/null; then\n    echo \"::warning::Frontend budgets exceeded. See the frontend-samples artifact.\"\nfi\n"
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "warn",
+            "name": "frontend-samples-${{ github.run_attempt }}",
+            "path": "reports/frontend-samples.json\nreports/frontend-shadow.json\n",
+            "retention-days": "30"
+          }
+        }
+      ],
+      "timeoutMinutes": 45,
+      "title": "Frontend absolute budgets (advisory)"
     },
     "frontend-performance": {
       "diffOnly": false,
@@ -5317,6 +5367,23 @@
         {
           "run": "npx playwright install --with-deps chromium",
           "working-directory": "web"
+        }
+      ]
+    },
+    "frontend-budgets": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "ubuntu-24.04",
+      "services": {},
+      "setup": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": "0",
+            "persist-credentials": "false"
+          }
         }
       ]
     },
