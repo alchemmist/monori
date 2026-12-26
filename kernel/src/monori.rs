@@ -274,7 +274,7 @@ impl Snapshot {
                 .get(..10)
                 .ok_or_else(|| err("invalid_date", &id))?
                 .to_owned();
-            let operation = if let Some(j) = t.id.and_then(|n| pairs.get(&n)) {
+            let operation = if let Some(j) = t.id.and_then(|n| pairs.remove(&n)) {
                 Some(Operation::Transfer {
                     credit: FactId(j.to_string()),
                     fee: None,
@@ -352,6 +352,9 @@ impl Snapshot {
                 source: t.source,
                 description: t.description,
             });
+        }
+        if let Some(id) = pairs.keys().next() {
+            return Err(err("missing_leg", &id.to_string()));
         }
         Book::compile_import(
             State {

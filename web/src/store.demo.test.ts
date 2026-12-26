@@ -452,6 +452,15 @@ describe("categories saved on demo transfers", () => {
         expect(snap().transactions.map((t) => t.categoryId)).toEqual([1, 4]);
     });
 
+    it("ignores a merge if the destination category lost its group", async () => {
+        const store = useStore.getState();
+        await store.linkTransfer(7, 2);
+        const before = { ...snap(), groups: snap().groups.filter((g) => g.id !== 1) };
+        useStore.setState({ snapshot: before });
+        await store.mergeCategory(4, 1);
+        expect(snap()).toBe(before);
+    });
+
     it("ignores a merge if either category disappeared before confirmation", async () => {
         const store = useStore.getState();
         await store.linkTransfer(7, 2);
