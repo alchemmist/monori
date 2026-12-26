@@ -18,12 +18,12 @@ from monori.server.app.db_records import (
     CategoryOwnershipRecord,
     GoalGroupRecord,
     row_int,
-    row_optional_int,
     row_str,
 )
-from monori.server.app.deps import IdResponse, conn
+from monori.server.app.deps import IdResponse, begin_ledger_read, conn
 from monori.server.app.domain_types import GoalStatus
-from monori.server.app.rules import load_engine
+from monori.server.app.rule_history import eligible_rows, history_seed
+from monori.server.app.rules import Facts, load_engine
 from monori.server.app.value_types import MAX_MONEY
 
 router = APIRouter(prefix="/api/categories", tags=["categories"])
@@ -512,47 +512,53 @@ def _keywords(text: str) -> set[str]:
     return {word.strip().lower() for word in text.split("|") if word.strip()}
 
 
+_KEYWORD_ROW = TypeAdapter(tuple[str, int, int | None, Facts, list[int]])
+
+
 def _history_matches(
     c: DatabaseConnection, uid: int, category: CategoryOwnershipRecord
-) -> tuple[dict[int, int | None], dict[int, HistoryConflict]]:
+) -> tuple[dict[int, int | None], dict[int, HistoryConflict], str]:
+    engine = load_engine(c, uid)
+    digest = hashlib.sha256(history_seed(c, uid, engine))
+    digest.update(json.dumps(("keywords", category.id, category.keywords)).encode())
     words = _keywords(category.keywords)
     conflicts: dict[int, HistoryConflict] = {}
     matches: dict[int, int | None] = {}
     if not words:
-        return matches, conflicts
-    rules = [
-        (row_str(row, "name"), _keywords(row_str(row, "keywords")))
-        for row in c.execute(
-            "SELECT c.name, c.keywords FROM categories c"
-            " JOIN category_groups g ON g.id=c.group_id"
-            " JOIN category_group_types t ON t.id=g.type_id"
-            " WHERE g.user_id=? AND c.id<>? AND c.archived=0 AND c.keywords<>''"
-            " AND t.transaction_sign=? ORDER BY c.id",
-            (uid, category.id, 1 if category.type == "income" else -1),
-        )
-    ]
+        return matches, conflicts, digest.hexdigest()
+    sign = 1 if category.type == "income" else -1
+    names = {}
+    rules = {}
     for row in c.execute(
-        "SELECT t.id, t.description, t.category_id, t.amount FROM transactions t"
-        " JOIN accounts a ON a.id=t.account_id WHERE a.user_id=? AND t.hidden=0"
-        " AND t.transfer_id IS NULL AND t.amount<>0"
-        " AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id)"
-        " AND NOT EXISTS (SELECT 1 FROM refund_links r"
-        " WHERE r.original_tx_id=t.id OR r.refund_tx_id=t.id)"
-        " ORDER BY t.id",
-        (uid,),
+        "SELECT c.id, c.name, c.keywords FROM categories c"
+        " JOIN category_groups g ON g.id=c.group_id"
+        " JOIN category_group_types t ON t.id=g.type_id"
+        " WHERE g.user_id=? AND c.id<>? AND c.archived=0"
+        " AND t.transaction_sign=? ORDER BY c.id",
+        (uid, category.id, sign),
     ):
-        if (row_int(row, "amount") > 0) != (category.type == "income"):
+        cid = row_int(row, "id")
+        names[cid] = row_str(row, "name")
+        if keys := _keywords(row_str(row, "keywords")):
+            rules[cid] = keys
+    for key, tx, assigned, facts in eligible_rows(c, uid):
+        if facts.amount * sign <= 0:
             continue
-        description = row_str(row, "description")
+        description = facts.description
         normalized = description.lower()
         if not any(word in normalized for word in words):
             continue
-        tx = row_int(row, "id")
-        matches[tx] = row_optional_int(row, "category_id")
-        others = [name for name, keys in rules if any(key in normalized for key in keys)]
+        matches[tx] = assigned
+        winner = next(engine.matching(facts), None)
+        others = [cid for cid, keys in rules.items() if any(key in normalized for key in keys)]
+        if winner and winner.category != category.id and winner.category not in others:
+            others.insert(0, winner.category)
         if others:
-            conflicts[tx] = HistoryConflict(tx, description, others, matches[tx])
-    return matches, conflicts
+            conflicts[tx] = HistoryConflict(
+                tx, description, [names[k] for k in others], matches[tx]
+            )
+        digest.update(_KEYWORD_ROW.dump_json((key, tx, assigned, facts, others)))
+    return matches, conflicts, digest.hexdigest()
 
 
 @router.post("/{cat_id}/keyword-history")
@@ -564,13 +570,14 @@ def keyword_history(
     try:
         if body.token is not None:
             begin_write(c)
+        else:
+            begin_ledger_read(c, user.id)
         category = _owned_category(c, cat_id, user.id)
         if category is None:
+            if body.token is not None:
+                raise HTTPException(409, "Category changed. Preview the history again.")
             raise HTTPException(404, "category not found")
-        matches, conflicts = _history_matches(c, user.id, category)
-        token = hashlib.sha256(
-            repr((cat_id, category.keywords, matches, conflicts)).encode()
-        ).hexdigest()
+        matches, conflicts, token = _history_matches(c, user.id, category)
         assignments = list(matches.values())
         current = assignments.count(cat_id)
         empty = assignments.count(None)

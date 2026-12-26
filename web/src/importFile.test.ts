@@ -43,6 +43,10 @@ describe("readStatementFile", () => {
         );
     });
 
+    it("reports an unreadable nonempty file before attempting decoding", async () => {
+        await expect(readStatementFile({ size: 1 })).rejects.toThrow("the file cannot be read");
+    });
+
     it("accepts a file exactly at the stated size limit", async () => {
         const file = {
             size: MAX_STATEMENT_FILE_BYTES,

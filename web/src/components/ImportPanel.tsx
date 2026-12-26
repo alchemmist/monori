@@ -1,7 +1,7 @@
 import { historyIncomplete } from "../engine/kernel.js";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "@mantine/core";
-import { api } from "../api.js";
+import { api, ApiConflict } from "../api.js";
 import { readStatementFile } from "../importFile.js";
 import { refundMerchantKeys, reserveRefunds } from "../engine/refunds.js";
 import { useStore } from "../store.js";
@@ -42,8 +42,9 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     const [rows, setRows] = useState<ImportRow[] | null>(null);
     const [errors, setErrors] = useState<Array<{ line: number; error: string }>>([]);
     const [busy, setBusy] = useState(false);
-    const [checkingDuplicates, setCheckingDuplicates] = useState(false);
-    const duplicateEpoch = useRef(0);
+    const [review, setReview] = useState<"ready" | "checking" | "stale">("ready");
+    const reviewEpoch = useRef(0);
+    const previewEpoch = useRef(0);
     const refundHints = useMemo(() => {
         if (!rows) return [];
         const purchases = new Map<number | null, Transaction>(
@@ -70,12 +71,17 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         return plan.targets.map((id) => purchases.get(id));
     }, [purchasesByMerchant, rows, snapshot.transactions, snapshot.accounts]);
 
-    const accountOptions = accounts.map((a) => ({ value: String(a.id), label: a.name }));
+    const accountOptions = (currency?: string) =>
+        accounts
+            .filter((a) => (currency ?? "") === "" || currency === a.currency.toUpperCase())
+            .map((a) => ({ value: String(a.id), label: a.name }));
+    const currencies = new Set(rows?.map((row) => row.currency).filter(Boolean));
     const categoryOptionsFor = (amount: number) => [
         { value: "", label: "Uncategorized" },
         ...categories
             .filter((c) => {
                 const group = snapshot.groups.find((g) => g.id === c.groupId);
+                if (group?.kind === "goal") return amount < 0;
                 if (amount === 0) return group?.kind === "income" || group?.kind === "expense";
                 return group?.kind === (amount > 0 ? "income" : "expense");
             })
@@ -83,31 +89,41 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     ];
     const unassigned = rows?.filter((r) => r.accountId == null).length ?? 0;
     const fresh = rows?.filter((r) => r.duplicate !== true).length ?? 0;
-    const allAssigned = Boolean(rows?.length) && unassigned === 0;
-
-    const preview = async (source: string) => {
-        setBusy(true);
-        try {
-            const p = await api.importPreview(source);
-            setRows(p.rows);
-            setErrors(p.errors);
-        } catch (e) {
-            notify({ title: "Preview failed", theme: "danger", content: String(e) });
-        } finally {
-            setBusy(false);
-        }
-    };
+    const currencyByAccount = new Map(accounts.map((account) => [account.id, account.currency]));
+    const currencyConflict =
+        rows?.some(
+            (row) =>
+                row.currency === "" ||
+                (row.accountId != null &&
+                    row.currency !== undefined &&
+                    currencyByAccount.get(row.accountId) !== row.currency),
+        ) === true;
+    const allAssigned = Boolean(rows?.length) && unassigned === 0 && !currencyConflict;
 
     const pickFile = async (file?: File) => {
         if (file == null) return;
+        const epoch = ++previewEpoch.current;
+        setBusy(true);
+        let title = "Could not read the file";
         try {
             const decoded = await readStatementFile(file);
+            if (epoch !== previewEpoch.current) return;
+            title = "Preview failed";
+            const preview = await api.importPreview(decoded);
+            if (epoch !== previewEpoch.current) return;
+            reviewEpoch.current++;
+            setReview("ready");
             setFileName(file.name);
-            await preview(decoded);
+            setRows(preview.rows);
+            setErrors(preview.errors);
         } catch (e) {
-            notify({ title: "Could not read the file", theme: "danger", content: String(e) });
+            if (epoch === previewEpoch.current)
+                notify({ title, theme: "danger", content: String(e) });
         } finally {
-            if (fileRef.current) fileRef.current.value = "";
+            if (epoch === previewEpoch.current) {
+                setBusy(false);
+                if (fileRef.current) fileRef.current.value = "";
+            }
         }
     };
 
@@ -117,29 +133,32 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                 current?.map((row, i) => (i === index ? { ...row, ...patch } : row)) ?? null,
         );
 
-    const refreshDuplicates = async (nextRows: ImportRow[]) => {
-        const epoch = ++duplicateEpoch.current;
-        setCheckingDuplicates(true);
+    const refreshPreview = async (nextRows: ImportRow[]) => {
+        const epoch = ++reviewEpoch.current;
+        setReview("checking");
         try {
-            const { duplicates } = await api.importDuplicates(nextRows);
-            if (epoch !== duplicateEpoch.current) return;
+            const { duplicates, predictions } = await api.importDuplicates(nextRows);
+            if (epoch !== reviewEpoch.current) return;
+            if (duplicates.length !== nextRows.length || predictions.length !== nextRows.length) {
+                throw new Error("Incomplete import preview");
+            }
             setRows(
                 (current) =>
-                    current?.map((row, index) => ({
-                        ...row,
-                        duplicate: duplicates[index] ?? false,
-                    })) ?? null,
+                    current?.map((row, index) => {
+                        const prediction = predictions[index]!;
+                        return {
+                            ...row,
+                            duplicate: duplicates[index]!,
+                            predictedCategoryId: prediction.categoryId,
+                            ...(row.categoryManual === true ? {} : prediction),
+                        };
+                    }) ?? null,
             );
+            setReview("ready");
         } catch (e) {
-            if (epoch === duplicateEpoch.current) {
-                notify({
-                    title: "Could not check duplicates",
-                    theme: "danger",
-                    content: String(e),
-                });
-            }
-        } finally {
-            if (epoch === duplicateEpoch.current) setCheckingDuplicates(false);
+            if (epoch !== reviewEpoch.current) return;
+            setReview("stale");
+            notify({ title: "Could not refresh preview", theme: "danger", content: String(e) });
         }
     };
 
@@ -150,18 +169,19 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                 ? { ...row, accountId: value == null || value === "" ? null : Number(value) }
                 : row,
         );
-        setRows(nextRows);
-        void refreshDuplicates(nextRows);
+        setRows(nextRows.map((row) => ({ ...row, duplicate: false })));
+        void refreshPreview(nextRows);
     };
 
     const commit = async () => {
-        if (!allAssigned || checkingDuplicates || !rows) return;
+        if (busy || !allAssigned || review !== "ready" || !rows) return;
         setBusy(true);
         try {
-            const { inserted } = await commitImport(rows.filter((row) => row.duplicate !== true));
+            const { inserted } = await commitImport(rows);
             notify({ title: `Imported ${inserted} transactions`, theme: "success" });
             onClose();
         } catch (e) {
+            if (e instanceof ApiConflict) setReview("stale");
             notify({ title: "Import failed", theme: "danger", content: String(e) });
         } finally {
             setBusy(false);
@@ -177,7 +197,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                 size="l"
                 variant="filled"
                 loading={busy && !!rows}
-                disabled={!allAssigned || checkingDuplicates}
+                disabled={!allAssigned || review !== "ready"}
                 onClick={() => void commit()}
             >
                 Import {fresh}
@@ -204,6 +224,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <Button
                     variant="default"
+                    disabled={busy}
                     loading={busy && !rows}
                     onClick={() => fileRef.current?.click()}
                 >
@@ -233,26 +254,41 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                             marginBottom: 12,
                         }}
                     >
-                        {rows.length > 1 && (
+                        {rows.length > 1 && currencies.size <= 1 && (
                             <InlineSelect
                                 searchable
                                 disabled={busy}
                                 value={null}
                                 placeholder="Set account for all rows"
-                                data={accountOptions}
+                                data={accountOptions([...currencies][0])}
                                 onChange={(value) => changeAccount("all", value)}
                             />
                         )}
-                        <Tag theme="success">{fresh} new</Tag>
-                        <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
-                        {checkingDuplicates && <Tag theme="info">checking duplicates</Tag>}
+                        {review === "ready" && (
+                            <>
+                                <Tag theme="success">{fresh} new</Tag>
+                                <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
+                            </>
+                        )}
+                        {review === "checking" && <Tag theme="info">Refreshing preview</Tag>}
+                        {review === "stale" && (
+                            <Button variant="default" onClick={() => void refreshPreview(rows)}>
+                                Refresh preview
+                            </Button>
+                        )}
+                        {currencyConflict && (
+                            <Tag theme="danger">
+                                Check missing or mismatched statement currencies
+                            </Tag>
+                        )}
                         {unassigned > 0 && <Tag theme="danger">{unassigned} need an account</Tag>}
                         {errors.length > 0 && (
                             <Tag theme="danger">{errors.length} unparsed lines</Tag>
                         )}
                         {unassigned > 0 && (
                             <Txt tone="warning" caption>
-                                Choose an account for every unassigned row before importing.
+                                Choose an account for every unassigned row before importing. Only
+                                accounts with a matching currency are shown.
                             </Txt>
                         )}
                     </div>
@@ -350,7 +386,8 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                                     onChange={(value) =>
                                                         changeAccount(index, value)
                                                     }
-                                                    data={accountOptions}
+                                                    disabled={busy}
+                                                    data={accountOptions(row.currency)}
                                                     placeholder="Choose account"
                                                 />
                                             </td>
@@ -367,8 +404,11 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                                             ? ""
                                                             : String(row.categoryId)
                                                     }
+                                                    disabled={busy || review !== "ready"}
                                                     onChange={(value) =>
                                                         changeRow(index, {
+                                                            categoryManual: true,
+                                                            comment: "",
                                                             categoryId: value
                                                                 ? Number(value)
                                                                 : null,
@@ -376,6 +416,14 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                                     }
                                                     data={categoryOptionsFor(row.amount)}
                                                 />
+                                                {(row.comment ?? "") !== "" &&
+                                                    review === "ready" && (
+                                                        <div className="import-comment">
+                                                            <Txt tone="secondary" caption>
+                                                                Comment: {row.comment}
+                                                            </Txt>
+                                                        </div>
+                                                    )}
                                             </td>
                                         </tr>
                                     );
