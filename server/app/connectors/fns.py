@@ -242,7 +242,11 @@ class FnsConnector(PlaywrightConnector):
     def sync_receipts(self, plan: PullPlan) -> SyncResult:
         """Keep the frozen receipt range on the worker across login challenges."""
         if plan.capabilities != self.capabilities:
-            raise ConnectorError(_FAILED)
+            msg = (
+                "FNS sync settings differ between the API and worker. "
+                "Update both to the same version."
+            )
+            raise PublicConnectorError(msg)
         return self._start(plan)
 
     def _dates(self, request: str | PullPlan | None) -> tuple[str, str]:

@@ -1,9 +1,11 @@
 # Copyright (c) 2026
 """Test FNS authentication boundaries and receipt sync without contacting the provider."""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from http import HTTPStatus
 from unittest.mock import MagicMock, Mock, call
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -223,8 +225,10 @@ def test_cancelled_and_invalid_period_sync_do_not_contact_fns(
     connector.close()
     with pytest.raises(ConnectorError, match="FNS receipt sync failed"):
         connector.sync()
-    with pytest.raises(ConnectorError, match="FNS receipt sync failed"):
-        FnsConnector({}, _SESSION).sync_receipts(Mock(capabilities=None))
+    caps = replace(FnsConnector.capabilities, timezone=ZoneInfo("UTC"))
+    plan = PullPlan.resolve("last_month", datetime.now(UTC), caps)
+    with pytest.raises(PublicConnectorError, match="FNS sync settings differ"):
+        FnsConnector({}, _SESSION).sync_receipts(plan)
     assert not requests
 
 
