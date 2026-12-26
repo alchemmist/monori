@@ -256,8 +256,14 @@ operations:
         profile: visual
         policy:
             blocking: false
+        results:
+            junit: web/test-results/visual.xml
         steps:
-            - run: make t-visual || echo "$?" > "$RUNNER_TEMP/visual-failure"
+            - run: |
+                  if ! make t-visual; then
+                      echo "::warning::Visual regression suite failed. See the Playwright artifact for details."
+                      test -s web/test-results/visual.xml
+                  fi
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
               with:
                   name: visual-regression-${{ github.run_attempt }}
@@ -265,7 +271,6 @@ operations:
                       web/playwright-report/
                       web/test-results/
                   if-no-files-found: warn
-            - run: test ! -f "$RUNNER_TEMP/visual-failure"
     test-slow:
         title: Playwright end-to-end tests
         profile: e2e

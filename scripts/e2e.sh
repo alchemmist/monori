@@ -9,9 +9,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 COMPOSE=${COMPOSE:-"docker compose"}
-# exported so the compose file's "${E2E_PORT:-8078}:8000" publishes the same
-# port the probe and Playwright talk to
-export E2E_PORT=${E2E_PORT:-8078}
+project=monori-e2e
+default_port=8078
+if [ "${1:-}" = --visual ]; then
+  project=monori-visual
+  default_port=8079
+fi
+
+export E2E_PORT=${E2E_PORT:-$default_port}
 BASE_URL=${E2E_BASE_URL:-"http://localhost:${E2E_PORT}"}
 if [ -z "${CONTAINER_PLATFORM:-}" ]; then
   case "$(uname -m)" in
@@ -24,11 +29,6 @@ if [ -z "${CONTAINER_PLATFORM:-}" ]; then
   esac
 fi
 export CONTAINER_PLATFORM
-
-project=monori-e2e
-if [ "${1:-}" = --visual ]; then
-  project=monori-visual
-fi
 
 stack() {
   # shellcheck disable=SC2086 # COMPOSE is intentionally two words ("docker compose")
