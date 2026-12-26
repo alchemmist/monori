@@ -4,6 +4,7 @@ A warm mutation cache must never shadow the current checkout.
 """
 
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ def test_mutation_workspace_keeps_current_source_newer_than_cached_mutants(
     repo = tmp_path / "worktree with spaces"
     for directory in (
         "common",
+        "ci/compute",
         "ci/lib",
         "ci/quality_graph",
         "server/app",
@@ -34,13 +36,17 @@ def test_mutation_workspace_keeps_current_source_newer_than_cached_mutants(
         (repo / directory).mkdir(parents=True, exist_ok=True)
     for file in (
         "ci/__init__.py",
+        "ci/compute/qg.yaml",
+        "qg.yaml",
         "server/__init__.py",
         "server/schema.sql",
         "Makefile",
         "pyproject.toml",
     ):
         (repo / file).write_text("")
-    shutil.copyfile("scripts/mutmut.sh", repo / "scripts/mutmut.sh")
+    for script in ("mutmut.sh", "mutmut_launcher.py"):
+        shutil.copyfile(Path("scripts") / script, repo / "scripts" / script)
+    (repo / ".venv/bin/python").symlink_to(sys.executable)
     (repo / "server/app/example.py").write_text("VALUE = 2\n")
     if warm_cache:
         cached = repo / "mutants/monori/server/app/example.py"
