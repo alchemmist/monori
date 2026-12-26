@@ -182,7 +182,7 @@ def test_rejects_answer_when_no_login_is_awaiting_confirmation(
     c, lease, _, _ = _armed(tmp_path, monkeypatch, ConnectionStatus.CONNECTED, FakeRunner())
     row = _load(c, 1, 1)
     with pytest.raises(HTTPException) as caught:
-        _sync_fns(c, 1, row, answer=SmsBody(code="1234"))
+        _sync_fns(c, 1, row, manual=SmsBody(code="1234"))
     assert caught.value.status_code == 409
     assert caught.value.detail == "no login awaiting confirmation"
     assert not lease.claimed
@@ -222,7 +222,7 @@ def test_resume_completes_an_awaiting_sms_login(
     runner = FakeRunner(result=_result({"sid": 9}))
     c, _, _, _ = _armed(tmp_path, monkeypatch, ConnectionStatus.AWAITING_SMS, runner)
     row = _load(c, 1, 1)
-    response = _sync_fns(c, 1, row, answer=SmsBody(code="42"))
+    response = _sync_fns(c, 1, row, manual=SmsBody(code="42"))
     assert isinstance(response, SyncResponse)
     assert response.status == ConnectionStatus.CONNECTED
     assert runner.resumed == [(1, "42")]
@@ -238,7 +238,7 @@ def test_resume_of_a_missing_login_conflicts(
     c, lease, _, _ = _armed(tmp_path, monkeypatch, ConnectionStatus.AWAITING_SMS, runner)
     row = _load(c, 1, 1)
     with pytest.raises(HTTPException) as caught:
-        _sync_fns(c, 1, row, answer=SmsBody(code="42"))
+        _sync_fns(c, 1, row, manual=SmsBody(code="42"))
     assert caught.value.status_code == 409
     assert caught.value.detail == "no login awaiting confirmation"
     assert lease.released == ["token-1"]
