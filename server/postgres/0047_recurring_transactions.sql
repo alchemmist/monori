@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS recurring_occurrences (
   transaction_id BIGINT REFERENCES transactions (
     id
   ) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED,
+  reminder_pending BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (recurring_id, due_date),
   UNIQUE (transaction_id)
 );

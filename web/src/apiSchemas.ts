@@ -81,7 +81,7 @@ export const recurringScheduleSchema = z.strictObject({
 export const recurringResponseSchema = z.strictObject({
     rows: z.array(recurringScheduleSchema),
     createdTransactionIds: z.array(id),
-    dueReminderIds: z.array(id),
+    dueReminders: z.array(z.strictObject({ recurringId: id, dueDate: z.iso.date() })),
     materializationTruncated: z.boolean(),
 });
 export const goalStatusSchema = z.enum(["active", "achieved", "archived"]);

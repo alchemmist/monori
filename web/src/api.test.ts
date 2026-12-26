@@ -89,7 +89,7 @@ const responseFor = (url: string, method?: string): unknown => {
             : {
                   rows: [{ id: 7, ...recurringBody, nextDate: "2026-02-01", active: true }],
                   createdTransactionIds: [9],
-                  dueReminderIds: [],
+                  dueReminders: [{ recurringId: 7, dueDate: "2026-01-01" }],
                   materializationTruncated: false,
               };
     if (url === "/api/transactions/bulk") return { affected: 2 };
@@ -278,6 +278,13 @@ const ENDPOINTS: Endpoint[] = [
         "/api/recurring/7",
         "PUT",
         recurringBody,
+    ],
+    [
+        "acknowledgeReminder",
+        () => api.acknowledgeReminder(7, "2026-01-01"),
+        "/api/recurring/7/reminders/2026-01-01",
+        "DELETE",
+        undefined,
     ],
     ["deleteRecurring", () => api.deleteRecurring(7), "/api/recurring/7", "DELETE", undefined],
     [

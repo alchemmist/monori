@@ -607,6 +607,10 @@ export const api = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
         }).then(json(okResponseSchema)),
+    acknowledgeReminder: (id: Id, dueDate: string): Promise<OkResponse> =>
+        apiFetch(`/api/recurring/${id}/reminders/${dueDate}`, { method: "DELETE" }).then(
+            json(okResponseSchema),
+        ),
     deleteRecurring: (id: Id): Promise<OkResponse> =>
         apiFetch(`/api/recurring/${id}`, { method: "DELETE" }).then(json(okResponseSchema)),
     createAccount: (body: AccountCreate): Promise<IdResponse> =>
