@@ -227,8 +227,8 @@ def resolve(
 
 
 def advertise(info: base.ConnectorInfo) -> None:
-    """Offer single-batch pilots with bank-local presets and opt-in modes."""
-    if os.getenv("MONORI_MANUAL_PERIODS") != "1":
+    """Offer bank-local periods for FNS and single-batch pilots."""
+    if info.bank != "fns" and os.getenv("MONORI_MANUAL_PERIODS") != "1":
         return
     cls = base.get_connector_class(info.bank, info.kind)
     caps = getattr(cls, "capabilities", None)
@@ -282,7 +282,8 @@ def require_enabled(period: Selection | None = None) -> None:
 
 def capabilities(body: ManualBody, bank: str, kind: str, account_count: int) -> SyncCapabilities:
     """Validate the requested mode and connector before preparing a run."""
-    require_enabled(body.period)
+    if bank != "fns":
+        require_enabled(body.period)
     try:
         cls = base.get_connector_class(bank, kind)
     except base.ConnectorError:

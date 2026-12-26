@@ -457,8 +457,9 @@ Older workers reject prefixed answers; upgrade the worker before opting in.
 
 #### Manual period pilot
 
-Omit the body for legacy behavior. With `MONORI_MANUAL_PERIODS=1` on the API
-and a period-aware connector, send one explicit finite selection instead:
+Omit the body for legacy behavior. FNS accepts a finite foreground period
+without an `accountId` or a feature flag. Other period-aware connectors require
+`MONORI_MANUAL_PERIODS=1` on the API. Send one explicit finite selection:
 
 ```json
 { "period": { "kind": "preset", "value": "last_7_days" } }
