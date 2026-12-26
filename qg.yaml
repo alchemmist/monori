@@ -2305,6 +2305,71 @@ dags:
         audit-perf:
             needs:
                 - audit-perf-changed.true
+    production:
+        workflow-graph: {}
+        audit-secrets: { needs: [workflow-graph] }
+        prettier: { needs: [workflow-graph] }
+        lint-md: { needs: [workflow-graph] }
+        docs-links: { needs: [workflow-graph] }
+        ci-unit: { needs: [workflow-graph] }
+        lint-yaml: { needs: [workflow-graph] }
+        lint-actions: { needs: [workflow-graph] }
+        shellcheck: { needs: [workflow-graph] }
+        shfmt: { needs: [workflow-graph] }
+        lint-docker: { needs: [workflow-graph] }
+        suppressions: { needs: [workflow-graph] }
+        python-ruff-format: { needs: [workflow-graph] }
+        triple-quotes: { needs: [workflow-graph] }
+        object-annotations: { needs: [workflow-graph] }
+        python-ruff: { needs: [workflow-graph] }
+        python-lint-no-comments: { needs: [workflow-graph] }
+        python-bandit: { needs: [workflow-graph] }
+        python-vulture: { needs: [workflow-graph] }
+        type-casts: { needs: [workflow-graph] }
+        time-bombs: { needs: [workflow-graph] }
+        rust-fmt: { needs: [workflow-graph] }
+        rust-clippy: { needs: [workflow-graph] }
+        rust-cargo-test: { needs: [workflow-graph] }
+        mfk-proofs: { needs: [workflow-graph] }
+        rust-cargo-replay: { needs: [workflow-graph] }
+        mfk-parity: { needs: [workflow-graph] }
+        lint-sql-general: { needs: [workflow-graph] }
+        lint-docs: { needs: [workflow-graph] }
+        lint-sql-postgres: { needs: [workflow-graph] }
+        postgres-finance: { needs: [workflow-graph] }
+        python-mypy: { needs: [workflow-graph] }
+        audit-deps-py: { needs: [workflow-graph] }
+        web-htmlhint: { needs: [workflow-graph] }
+        shared-select: { needs: [workflow-graph] }
+        shared-calendar: { needs: [workflow-graph] }
+        web-oxlint: { needs: [workflow-graph] }
+        web-stylelint: { needs: [workflow-graph] }
+        rounded-left-accent: { needs: [workflow-graph] }
+        hardcoded-colors: { needs: [workflow-graph] }
+        wasm-build: { needs: [workflow-graph] }
+        web-eslint: { needs: [wasm-build] }
+        mfk-compare: { needs: [wasm-build] }
+        web-typescript: { needs: [wasm-build] }
+        web-oxlint-types: { needs: [wasm-build] }
+        semgrep: { needs: [workflow-graph] }
+        web-knip: { needs: [workflow-graph] }
+        spell: { needs: [workflow-graph] }
+        python-pytest-unit: { needs: [workflow-graph] }
+        python-pytest-integration: { needs: [workflow-graph] }
+        python-coverage: { needs: [python-pytest-unit, python-pytest-integration] }
+        python-mutation: { needs: [workflow-graph] }
+        web-vitest-unit: { needs: [wasm-build] }
+        web-vitest-components: { needs: [wasm-build] }
+        web-coverage: { needs: [web-vitest-unit, web-vitest-components] }
+        web-mutation: { needs: [wasm-build] }
+        visual-regression: { needs: [workflow-graph] }
+        test-slow: { needs: [workflow-graph] }
+        build: { needs: [wasm-build] }
+        bundle-size: { needs: [build] }
+        frontend-performance: { needs: [workflow-graph] }
+        flaky-tests: { needs: [workflow-graph] }
+        audit-web: { needs: [workflow-graph] }
+        audit-perf: { needs: [workflow-graph] }
 flows:
     review:
         trigger: pull-request
@@ -2316,7 +2381,7 @@ flows:
             push:
                 branches: [main]
         concurrency: monori-production
-        dag: quality
+        dag: production
         selection: full
         nodes:
             coverage-full:
