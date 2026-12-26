@@ -532,7 +532,10 @@ operations:
         title: Mfk parity
         profile: slow
         run: |
-            make MFK_PYTHON="$(uv python find 3.15)" mfk-parity-check
+            set -euo pipefail
+            uv python install 3.15
+            interpreter=$(uv python find --managed-python 3.15)
+            make MFK_PYTHON="$interpreter" mfk-parity-check
             scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
     mfk-compare:
         title: Mfk compare
