@@ -962,3 +962,21 @@ def test_ledger_revision_downgrade_removes_only_the_marker(tmp_path: pathlib.Pat
         assert "ledger_revision" not in {row[1] for row in db.execute("PRAGMA table_info(users)")}
         assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name GLOB 'ledger_*'").fetchall()
     command.upgrade(cfg, "0042")
+
+
+def test_0039_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
+    """Converted keywords have no other persisted source."""
+    path = tmp_path / "rules.db"
+    cfg = _alembic_config(path)
+    seed_refund_history(path)
+    command.upgrade(cfg, "0039")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("INSERT INTO transaction_rules VALUES(1,1,?)", ('{"revision":1,"rules":[]}',))
+        db.commit()
+    with pytest.raises(RuntimeError, match="Archive and remove transaction rules"):
+        command.downgrade(cfg, "0038")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT revision FROM transaction_rules").fetchall() == [(1,)]
+        db.execute("DELETE FROM transaction_rules")
+        db.commit()
+    command.downgrade(cfg, "0038")

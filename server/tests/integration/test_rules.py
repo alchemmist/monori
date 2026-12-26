@@ -54,6 +54,8 @@ def test_history(api: Api, client: TestClient) -> None:
     assert preview["rows"][0]["hits"] == ["a", "b"]
     assert preview["rows"][0]["tx"] == {
         "description": "COFFEE",
+        "account_id": api.default_account(),
+        "currency": "RUB",
         "date": "2026-01-02",
         "amount": -1234,
         "category_id": None,
@@ -271,3 +273,61 @@ def test_conversion_limits(api: Api, client: TestClient) -> None:
     other = api.category("Other", api.group("Other expenses"), long)
     assert client.post(path, json={"revision": 1, "entries": [[other, [long]]]}).status_code == 422
     assert any(c.keywords == long for c in api.snapshot().categories)
+
+
+def test_nested_account_references(api: Api, client: TestClient) -> None:
+    """Protect account identity even when a nested rule is paused."""
+    target = api.category("Holiday", api.group("Costs"))
+    reserve = api.default_account()
+    account = api.account("Travel")
+    condition = {"field": "account", "op": "equals", "value": "0", "end": "ignored"}
+    rule = {
+        "id": "travel",
+        "name": "Travel",
+        "category": target,
+        "enabled": False,
+        "when": {"mode": "all", "nodes": [{"mode": "any", "nodes": [condition]}]},
+    }
+    body = {"revision": 0, "rules": [rule]}
+    for value in ("0", "9007199254740991"):
+        condition["value"] = value
+        assert client.put("/api/rules", json=body).status_code == 422
+    condition.update(field="date", op="year", value="0000")
+    assert client.post("/api/rules/preview", json=body).status_code == 422
+    condition.update(field="account", op="equals", value=str(account))
+    saved = client.put("/api/rules", json=body).json()
+    assert saved["rules"][0]["when"]["nodes"][0]["nodes"][0]["end"] == ""
+    assert client.delete(f"/api/accounts/{account}").status_code == 409
+    api.tx("2026-03-01", -500, TransactionOptions(account_id=account))
+    url = f"/api/accounts/{account}?reassignTo={reserve}"
+    assert client.delete(url).status_code == 409
+    condition["value"] = str(reserve)
+    assert client.put("/api/rules", json={**body, "revision": 1}).status_code == 200
+    assert client.delete(url).status_code == 200
+
+
+def test_winner_owns_comment(api: Api, client: TestClient) -> None:
+    """The second hit cannot supply part of the winning action."""
+    group = api.group("Costs")
+    first = api.category("Food", group)
+    second = api.category("Transport", group)
+    api.tx("2026-01-01", -1201, TransactionOptions(description="Cafe"))
+    rule = {
+        "id": "food",
+        "name": "Food",
+        "category": first,
+        "enabled": True,
+        "when": {
+            "mode": "all",
+            "nodes": [{"field": "description", "op": "contains", "value": "Cafe"}],
+        },
+    }
+    other = {**rule, "id": "bus", "category": second, "comment": "Bus"}
+    doc = client.put("/api/rules", json={"revision": 0, "rules": [rule, other]}).json()
+    preview = client.post("/api/rules/preview", json=doc).json()
+    assert preview["rows"][0]["comment"] == ""
+    assert client.post("/api/rules/apply", json={"token": preview["token"]}).json() == {
+        "updated": 1
+    }
+    tx = api.snapshot().transactions[0]
+    assert (tx.category_id, tx.comment) == (first, "")

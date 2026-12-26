@@ -41,6 +41,8 @@ class PreviewTransaction:
     description: str
     date: str
     amount: int
+    currency: str
+    account_id: int | None
     category_id: int | None
 
 
@@ -155,6 +157,14 @@ def check(engine: Engine, body: Rules) -> None:
     """
     if body.revision != engine.document.revision:
         raise HTTPException(409, "Rules changed. Reload and try again.")
+    if not body.account_ids() <= engine.accounts:
+        raise HTTPException(422, "Choose an existing account for every account condition.")
+    if any(
+        term.op == "year" and term.value == "0000"
+        for rule in body.rules
+        for term in rule.when.conditions()
+    ):
+        raise HTTPException(422, "Choose a calendar year from 0001 to 9999.")
     existing = {(r.id, r.category) for r in engine.document.rules}
     if any(
         r.category not in engine.signs and (r.id, r.category) not in existing for r in body.rules
@@ -262,7 +272,7 @@ def predictions(
     for r in c.execute(
         """
 SELECT t.id,t.description,t.amount,t.date,t.bank_category,t.mcc,
-    t.account_id,t.source,t.comment,t.category_id,CAST(t.uid AS TEXT) AS uid
+    t.account_id,a.currency,t.source,t.comment,t.category_id,CAST(t.uid AS TEXT) AS uid
     FROM transactions t JOIN accounts a ON a.id=t.account_id
     WHERE a.user_id=? AND t.hidden=0 AND t.transfer_id IS NULL
     AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id)
@@ -280,6 +290,7 @@ SELECT t.id,t.description,t.amount,t.date,t.bank_category,t.mcc,
             row_int(r, "account_id"),
             row_str(r, "source"),
             row_str(r, "comment"),
+            row_str(r, "currency"),
         )
         hits = engine.hits(facts)
         category = hits[0].category if hits else engine.fallback(facts)
@@ -366,9 +377,11 @@ def predict(c: DatabaseConnection, uid: int, engine: Engine) -> Preview:
                 description=facts.description,
                 date=facts.date,
                 amount=facts.amount,
+                currency=facts.currency,
+                account_id=facts.account,
                 category_id=assigned,
             ),
-            comment=next((x.comment for x in hits if x.comment), "") if not facts.comment else "",
+            comment=hits[0].comment if hits and not facts.comment else "",
             pending=category is not None and assigned is None,
         )
         rows.append(item)
