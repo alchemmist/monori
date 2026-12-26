@@ -42,7 +42,8 @@ if [ -d mutants ]; then
 fi
 
 set +e
-(cd "$workspace" && env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH MONORI_REPOSITORY_ROOT="$repository" "$repository/.venv/bin/mutmut" "$@")
+(cd "$workspace" && env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH MONORI_REPOSITORY_ROOT="$repository" \
+  "$repository/.venv/bin/python" -P "$repository/scripts/mutmut_launcher.py" "$repository/.venv/bin/mutmut" "$@")
 status=$?
 set -e
 
