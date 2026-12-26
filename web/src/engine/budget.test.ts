@@ -8,9 +8,31 @@ import {
     computeRange,
     budgetYears,
     groupTotals,
+    readBudgetTable,
 } from "./budget.js";
 import type { BudgetCell } from "../types.js";
 import { buildSnapshot } from "../test/render.js";
+
+describe("readBudgetTable", () => {
+    it("rejects a negative category count even when the byte length is consistent", () => {
+        // categoryCount = -1 shrinks the stride, so the length check alone
+        // cannot catch the forged header
+        const table = new BigInt64Array(3 - 1 + 12 * 2);
+        table[0] = 1n;
+        table[1] = -1n;
+        table[2] = 0n;
+        expect(() => readBudgetTable(table, 2020, 2020)).toThrow("Invalid MFK budget table");
+    });
+
+    it("rejects a negative group count even when the byte length is consistent", () => {
+        // groupCount = -1 shrinks the stride the same way
+        const table = new BigInt64Array(3 - 1 + 12 * 3);
+        table[0] = 1n;
+        table[1] = 0n;
+        table[2] = -1n;
+        expect(() => readBudgetTable(table, 2020, 2020)).toThrow("Invalid MFK budget table");
+    });
+});
 
 describe("txKey", () => {
     it("joins year, month and category into a stable string key", () => {
