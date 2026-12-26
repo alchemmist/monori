@@ -142,6 +142,8 @@ source_paths = [
 ]
 do_not_mutate = ["*ci/quality_graph/checks/type_casts.py"]
 also_copy = [
+  "monori/server/__init__.py",
+  "monori/ci/__init__.py",
   ".github",
   "scripts",
   "Makefile",
