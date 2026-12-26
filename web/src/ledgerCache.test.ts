@@ -252,3 +252,23 @@ it("authenticates record identity and only rewrites changed slots", async () => 
     duplicate[7] = 2;
     await expect(sealRecords(key, duplicate)).rejects.toThrow("Duplicate");
 });
+
+it("replaces corrupt and evicted cache entries with unconditional authenticated reads", async () => {
+    const cache = install();
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(
+        async () =>
+            new Response(packet, {
+                headers: { "Content-Type": "application/vnd.monori.ledger" },
+            }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    cache.put(url, new Response(new Uint8Array(32)));
+    expect((await api.transactions()).total).toBe(0);
+    await vi.waitFor(() => expect(cache.put).toHaveBeenCalledTimes(2));
+    await caches.delete("monori-ledger-v1");
+    expect((await api.transactions()).total).toBe(0);
+    await vi.waitFor(() => expect(cache.put).toHaveBeenCalledTimes(3));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetch.mock.calls)
+        expect(new Headers(init?.headers).has("If-None-Match")).toBe(false);
+});

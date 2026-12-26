@@ -1,7 +1,13 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Button, Checkbox, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
-import { previewRequest, standard, selectedRange, submission } from "./syncPeriod.js";
+import {
+    previewRequest,
+    standard,
+    selectedRange,
+    submission,
+    tbankCalendar,
+} from "./syncPeriod.js";
 import { RUN_CHANGED, useSyncProgress, type TrackedRun } from "./useSyncProgress.js";
 import { FnsCaptcha, FnsCredentials, FnsSyncResult } from "./FnsSync.jsx";
 import { SyncSchedule } from "./SyncSchedule.jsx";
@@ -75,7 +81,6 @@ export default function ConnectionDialog({
     onClose: () => void;
 }) {
     const {
-        user,
         createConnection,
         syncConnection,
         backgroundSync,
@@ -100,7 +105,6 @@ export default function ConnectionDialog({
     });
     const [step, setStep] = useState<DialogStep>(connection == null ? "credentials" : "ready");
     const [rememberPin, setRememberPin] = useState(true);
-    const pinAttempt = useRef<SignIn | null>(null);
     const [code, setCode] = useState("");
     const [reportedChallenge, setReportedChallenge] = useState<SyncChallenge | null>(null);
     const [codeMode, setCodeMode] = useState<"id" | "pay">("id");
@@ -206,8 +210,11 @@ export default function ConnectionDialog({
               null)
             : null;
     const source = connection == null ? connector : readyConnector;
-    const calendar = source?.manualPeriods;
     const scoped = account !== null && (connection?.bank ?? source?.bank) === "tbank";
+    const [initialCalendar] = useState(() =>
+        account !== null && connection?.bank === "tbank" ? tbankCalendar() : undefined,
+    );
+    const calendar = source?.manualPeriods ?? initialCalendar;
     const target: [] | [Id] = scoped ? [account.id] : [];
     const archiveSync = source?.archiveSync === true;
     const [draftPeriod, setSelection] = useState<typeof standard>();
@@ -216,7 +223,9 @@ export default function ConnectionDialog({
         (calendar
             ? { choice: "custom" as const, start: calendar.today, end: calendar.today }
             : standard);
-    const range = scoped && !calendar ? null : selectedRange(calendar, selection, archiveSync);
+    // The local calendar enables editing, not permission to start a scoped sync.
+    const range =
+        scoped && !source?.manualPeriods ? null : selectedRange(calendar, selection, archiveSync);
     const [preview, setPreview] = useState<{
         timezone: string;
         rows: Awaited<ReturnType<typeof api.previewSync>>;
@@ -389,21 +398,13 @@ export default function ConnectionDialog({
         }
     };
 
-    const pinKey = (id: Id) => `yandex-pin:${user?.id}:${bank}:${id}`;
     const confirmSms = async (
         { connectionId, challengeId, background: parked }: SignIn,
         overrideCode?: string,
     ) => {
-        const value = overrideCode ?? submittedCode;
-        if (canRememberPin && overrideCode === undefined) {
-            pinAttempt.current = signIn;
-            try {
-                if (rememberPin) localStorage.setItem(pinKey(connectionId), value);
-                else localStorage.removeItem(pinKey(connectionId));
-            } catch {
-                // Storage may be disabled; manual sign-in still works.
-            }
-        }
+        const value =
+            overrideCode ??
+            (canRememberPin && rememberPin ? `remember:${submittedCode}` : submittedCode);
         if (masked) setCode("");
         if (parked) return dispatch(connectionId, { challengeId, code: value });
         setError("");
@@ -499,23 +500,15 @@ export default function ConnectionDialog({
     const signIn = typeof step === "object" ? step : null;
     const isCaptchaCheckbox = signIn !== null && challenge?.kind === "captcha_checkbox";
     useEffect(() => {
-        if (!signIn || !canRememberPin || busy || pinAttempt.current === signIn) return;
-        const key = pinKey(signIn.connectionId);
         try {
-            // Never retry a rejected PIN or use an old PIN to create a new one.
-            if (pinAttempt.current || challenge.prompt !== "Enter your Yandex Pay PIN.") {
-                localStorage.removeItem(key);
-                return;
-            }
-            const saved = localStorage.getItem(key);
-            if (saved !== null && /^\d{4}$/.test(saved)) {
-                pinAttempt.current = signIn;
-                void confirmSms(signIn, saved);
+            for (let i = localStorage.length - 1; i >= 0; i--) {
+                const key = localStorage.key(i);
+                if (key?.startsWith("yandex-pin:") === true) localStorage.removeItem(key);
             }
         } catch {
-            // Fall back to the manual PIN prompt.
+            // Sign-in also works when browser storage is disabled.
         }
-    });
+    }, []);
     const handleClose = () => {
         if (signIn && !signIn.background && signIn.cancelRunId !== undefined) {
             cancelConnectionSync(signIn.connectionId, signIn.cancelRunId).catch(() => {});
@@ -897,7 +890,7 @@ export default function ConnectionDialog({
                 />
                 {canRememberPin && (
                     <Checkbox
-                        label="Remember PIN for future syncs (unencrypted in this browser)"
+                        label="Remember PIN for future syncs (encrypted on the server)"
                         checked={rememberPin}
                         onChange={(event) => setRememberPin(event.currentTarget.checked)}
                         disabled={busy}
@@ -1081,20 +1074,16 @@ export default function ConnectionDialog({
                 )}
                 {scoped && (step === "credentials" || step === "ready") && (
                     <Txt caption>
-                        {calendar
-                            ? `Only ${account.name} will sync.`
-                            : "Waiting for T-Bank period settings. Sync requires a date range."}
+                        {source && !source.manualPeriods
+                            ? "This server does not support account-specific sync."
+                            : `Only ${account.name} will sync.`}
                     </Txt>
                 )}
                 {!active && calendar && (step === "credentials" || step === "ready") && (
                     <SyncPeriodPicker
                         calendar={calendar}
                         selection={selection}
-                        longHistory={
-                            source.bank === "tbank" ||
-                            source.bank === "yandex_pay" ||
-                            source.bank === "split"
-                        }
+                        longHistory={bank === "tbank" || bank === "yandex_pay" || bank === "split"}
                         archiveSync={archiveSync}
                         verifiedRefresh={Boolean(readyConnector?.verifiedRefresh)}
                         onChange={(value) => {

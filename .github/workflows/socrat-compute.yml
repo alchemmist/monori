@@ -1,0 +1,70 @@
+---
+name: Socrat Compute probe
+'on':
+  push:
+    branches:
+      - main
+    paths:
+      - ci/compute/**
+      - .github/workflows/socrat-compute.yml
+permissions:
+  contents: read
+concurrency:
+  group: quality-graph-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compute-probe:
+    environment: socrat-compute
+    name: Socrat fixed mutation probe
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: alchemmist/socrat-compute@184dd290ec48dc020a51ab2b7a10a5e5e01e5310
+        with:
+          token: ${{ secrets.SOCRAT_COMPUTE_TOKEN }}
+          template: mutation
+          revision: 7b0a95949711c14afd8353eaa9f769d6f34408ad
+          timeout: '180'
+        name: Run Socrat fixed mutation probe
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Socrat fixed mutation probe result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64
+        with:
+          operation: collect
+          node-id: compute-probe
+          title: Socrat fixed mutation probe
+          adapter: native
+          report-path: reports/compute.json
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: a32be044955a717b3f2d663900d2d76b1c3db5c4f1f7d470cca54e462f92ea47
+          approval-findings: 'false'
+          approval-files: 'false'
+          approval-node: 'false'
+          flow-id: main
+          operation-id: compute-probe
+          presentation: none
+      - name: Upload Socrat fixed mutation probe result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: quality-result-compute-probe-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/compute-probe.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Socrat fixed mutation probe result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    env:
+      QG_FLOW_ID: main
+      QG_OPERATION_ID: compute-probe
+      QG_NODE_ID: compute-probe
+      QG_NODE_TITLE: Socrat fixed mutation probe
+      QG_GRAPH_DIGEST: a32be044955a717b3f2d663900d2d76b1c3db5c4f1f7d470cca54e462f92ea47
+    timeout-minutes: 5

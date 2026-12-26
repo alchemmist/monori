@@ -7,6 +7,13 @@ const tx = (id: number, date: string, extra: Partial<Transaction> = {}) =>
     makeTx(id, { date, ...extra });
 
 describe("compareTx", () => {
+    it("prioritizes the date even when ids run in reverse", () => {
+        const earlier = tx(10, "2026-01-01");
+        const later = tx(1, "2026-01-02");
+        expect(compareTx(earlier, later)).toBeLessThan(0);
+        expect(compareTx(later, earlier)).toBeGreaterThan(0);
+    });
+
     it("orders by date, then by id, matching the server", () => {
         expect(compareTx(tx(1, "2026-01-01"), tx(2, "2026-01-02"))).toBe(-1);
         expect(compareTx(tx(1, "2026-01-02"), tx(2, "2026-01-01"))).toBe(1);
@@ -35,6 +42,13 @@ describe("mergeTransactions", () => {
         expect(mergeTransactions(loaded, chunk).map((t) => t.id)).toEqual([2, 4, 7]);
     });
 
+    it("keeps the loaded suffix when an incoming page ends inside the ledger", () => {
+        const date = "2026-01-01";
+        const loaded = [tx(1, date), tx(3, date), tx(4, date)];
+        const incoming = [tx(2, date)];
+        expect(mergeTransactions(loaded, incoming).map((t) => t.id)).toEqual([1, 2, 3, 4]);
+    });
+
     it("drops duplicates and keeps the loaded copy, so optimistic edits survive", () => {
         const loaded = [tx(1, "2026-01-01", { categoryId: 42 })];
         const chunk = [tx(1, "2026-01-01", { categoryId: null })];
@@ -47,6 +61,11 @@ describe("mergeTransactions", () => {
         const loaded = [tx(1, "2026-01-01")];
         expect(mergeTransactions(loaded, [])).toBe(loaded);
         expect(mergeTransactions(loaded, [tx(1, "2026-01-01")])).toBe(loaded);
+    });
+
+    it("preserves an empty ledger when an empty page arrives", () => {
+        const empty: Transaction[] = [];
+        expect(mergeTransactions(empty, [])).toBe(empty);
     });
 
     it("handles an empty ledger", () => {

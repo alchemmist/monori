@@ -20,7 +20,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0044"
+HEAD = "0045"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -940,7 +940,7 @@ def test_fns_receipts_block_lossy_downgrade(tmp_path: pathlib.Path) -> None:
     with pytest.raises(RuntimeError, match="Archive and remove FNS receipts"):
         command.downgrade(cfg, "0043")
     with closing(sqlite3.connect(path)) as db:
-        assert _revision(db) == HEAD
+        assert _revision(db) == "0044"
         assert db.execute("SELECT receipt_id, manual FROM fns_receipts").fetchall() == [
             ("receipt", 1)
         ]
@@ -962,3 +962,38 @@ def test_ledger_revision_downgrade_removes_only_the_marker(tmp_path: pathlib.Pat
         assert "ledger_revision" not in {row[1] for row in db.execute("PRAGMA table_info(users)")}
         assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name GLOB 'ledger_*'").fetchall()
     command.upgrade(cfg, "0042")
+
+
+def test_0039_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
+    """Converted keywords have no other persisted source."""
+    path = tmp_path / "rules.db"
+    cfg = _alembic_config(path)
+    seed_refund_history(path)
+    command.upgrade(cfg, "0039")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("INSERT INTO transaction_rules VALUES(1,1,?)", ('{"revision":1,"rules":[]}',))
+        db.commit()
+    with pytest.raises(RuntimeError, match="Archive and remove transaction rules"):
+        command.downgrade(cfg, "0038")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT revision FROM transaction_rules").fetchall() == [(1,)]
+        db.execute("DELETE FROM transaction_rules")
+        db.commit()
+    command.downgrade(cfg, "0038")
+
+
+def test_import_identity_backfill(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "imports.db"
+    _make_old_db(path)
+    with closing(connect(path)) as db:
+        assert (
+            db.execute(
+                "SELECT COUNT(*) FROM transactions "
+                "WHERE import_account_id=account_id AND import_hash=hash"
+            ).fetchone()[0]
+            == 2
+        )
+        db.execute("UPDATE transactions SET hash='edited' WHERE id=1")
+        db.commit()
+    with pytest.raises(RuntimeError, match="Archive changed CSV identities"):
+        command.downgrade(_alembic_config(path), "0044")

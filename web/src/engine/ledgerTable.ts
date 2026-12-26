@@ -46,8 +46,12 @@ export function ledgerTable(
         length: keys.length / 2,
         at,
         indexOf(id: number) {
-            for (let i = 0; i < keys.length; i += 2)
-                if (keys[i] === BigInt(id) && keys[i + 1] === 0n) return i / 2;
+            const target = BigInt(id);
+            for (let i = 0; i < keys.length; i += 2) {
+                // Expanded transfer legs use a negative row ID. A positive
+                // partner marks a merged pair or a split child, not the row.
+                if (keys[i + 1]! <= 0n && (keys[i] === target || keys[i] === -target)) return i / 2;
+            }
             return -1;
         },
     };
@@ -77,10 +81,13 @@ export function ledgerTable(
             return [number(keys[i]!), number(keys[i + 1]!)];
         },
     };
-    function read(id: number) {
+    function lookup(id: number) {
         const row: unknown = ledger.lookup(BigInt(id));
-        if (row === null) return hidden.find((t) => t.id === id)!;
-        return ledgerRows.parse([row])[0]!;
+        if (row === null) return hidden.find((t) => t.id === id);
+        return ledgerRows.parse([row])[0];
+    }
+    function read(id: number) {
+        return lookup(id)!;
     }
     function slice(start: number, end: number) {
         const rows: Item[] = [];
@@ -138,6 +145,7 @@ export function ledgerTable(
         selectionKeys,
         selectionMembers,
         selectedRows,
+        lookup,
         bulk,
         slice,
     };

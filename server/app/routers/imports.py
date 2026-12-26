@@ -11,7 +11,8 @@ from pydantic import ConfigDict, Field, ValidationError
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.auth import AuthenticatedUser, current_user
-from monori.server.app.connectors.base import SyncRow
+from monori.server.app.card_routing import CardRoutes, card_digits, card_routes
+from monori.server.app.db import begin_write
 from monori.server.app.db_records import db_optional_str, row_int
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import conn
@@ -23,8 +24,8 @@ from monori.server.app.importer import (
     parse_statement,
     tx_hash,
 )
-from monori.server.app.ingest import commit_rows, existing_hash_counts
-from monori.server.app.rules import Facts, load_engine
+from monori.server.app.ingest import commit_rows, existing_hash_counts, predict_action
+from monori.server.app.rules import Engine, load_engine
 from monori.server.app.transfer_service import detect
 from monori.server.app.value_types import Money, TransactionDate
 from monori.server.app.workbook.apply import apply_workbook, budget_conflicts
@@ -75,6 +76,38 @@ class CommitRow:
     mcc: str = ""
     account_id: int | None = Field(default=None, alias="accountId")
     category_id: int | None = Field(default=None, alias="categoryId")
+    predicted_category_id: int | None = Field(default=None, alias="predictedCategoryId")
+    category_manual: bool = Field(default=False, alias="categoryManual")
+    duplicate: bool | None = None
+    comment: str | None = None
+
+    @property
+    def automatic(self) -> bool:
+        """Treat direct imports and edited categories (including explicit null) as manual."""
+        return (
+            self.comment is not None
+            and not self.category_manual
+            and self.category_id == self.predicted_category_id
+        )
+
+    def to_import(self, routes: CardRoutes, account_id: int | None) -> ImportRow:
+        """Use only an active destination with the right denomination."""
+        if account_id is not None:
+            if account_id not in routes.currencies:
+                raise HTTPException(400, "unknown account")
+            if not routes.compatible(account_id, self.currency):
+                raise HTTPException(400, "transaction currency does not match account")
+        return ImportRow(
+            date=self.date,
+            amount=self.amount,
+            description=self.description,
+            bank_category=self.bank_category,
+            mcc=self.mcc,
+            card=self.card,
+            currency=self.currency,
+            account_id=account_id,
+            category_id=self.category_id,
+        )
 
 
 @pydantic_dataclass(config=ConfigDict(populate_by_name=True))
@@ -105,6 +138,10 @@ class ImportRowResponse:
     currency: str
     duplicate: bool
     hash: str
+    comment: str
+    predicted_category_id: int | None = Field(
+        serialization_alias="predictedCategoryId", validation_alias="predictedCategoryId"
+    )
     account_id: int | None = Field(
         default=None, serialization_alias="accountId", validation_alias="accountId"
     )
@@ -130,11 +167,20 @@ class ImportPreviewResponse:
     errors: list[ParseErrorResponse]
 
 
+@pydantic_dataclass(config=ConfigDict(populate_by_name=True))
+class ImportPrediction:
+    """Automatic action for the currently selected destination."""
+
+    comment: str
+    category_id: int | None = Field(serialization_alias="categoryId", validation_alias="categoryId")
+
+
 @pydantic_dataclass(config=ConfigDict(extra="forbid"))
 class DuplicatesResponse:
     """Represent DuplicatesResponse."""
 
     duplicates: list[bool]
+    predictions: list[ImportPrediction]
 
 
 @pydantic_dataclass(config=ConfigDict(populate_by_name=True))
@@ -236,6 +282,8 @@ def _serialize_import_row(row: ImportRow) -> ImportRowResponse:
         currency=row.currency,
         account_id=row.account_id,
         category_id=row.category_id,
+        predicted_category_id=row.category_id,
+        comment=row.comment,
         duplicate=row.duplicate,
         hash=row.hash,
     )
@@ -260,79 +308,62 @@ def _owned_account(c: DatabaseConnection, account_id: int | None, uid: int) -> b
     )
 
 
-def _validate_import_categories(c: DatabaseConnection, uid: int, rows: list[CommitRow]) -> None:
-    """
-    Every manually selected import category must belong to the account owner.
-
-    and match the sign of its transaction.
-    """
+def _validate_import_categories(rules: Engine, rows: list[CommitRow]) -> None:
+    """Check manual choices against the same active categories as automatic predictions."""
     for row in rows:
-        category_id = row.category_id
-        if category_id is None:
+        if row.duplicate is not None and row.comment is None:
+            raise HTTPException(409, "Reopen the original statement to refresh the import preview.")
+        if row.category_id is None or row.automatic:
             continue
-        category = c.execute(
-            "SELECT t.transaction_sign FROM categories c"
-            " JOIN category_groups g ON g.id = c.group_id"
-            " JOIN category_group_types t ON t.id=g.type_id"
-            " WHERE c.id=? AND g.user_id=?",
-            (category_id, uid),
-        ).fetchone()
-        if category is None:
+        sign = rules.signs.get(row.category_id)
+        if sign is None:
             raise HTTPException(400, "unknown category")
-        sign = row_int(category, "transaction_sign")
         if row.amount > 0 and sign != 1:
             raise HTTPException(400, "income transaction requires an income category")
         if row.amount < 0 and sign != -1:
             raise HTTPException(400, "expense transaction requires an expense category")
 
 
-def _card_digits(card: str) -> str:
-    return "".join(ch for ch in card if ch.isdigit())
-
-
-def _detect_row_accounts(
-    c: DatabaseConnection,
-    uid: int,
-    rows: list[ImportRow],
-    fallback_account_id: int | None = None,
-) -> None:
-    """Put an account on rows whose card tail belongs to exactly one account."""
-    bound: dict[str, set[int]] = {}
-    for account in c.execute(
-        "SELECT id, card_tails FROM accounts WHERE user_id=? AND archived=0",
-        (uid,),
-    ):
-        tails = db_optional_str(account["card_tails"], "card_tails") or ""
-        for tail in tails.split(","):
-            if tail:
-                account_id = row_int(account, "id")
-                bound.setdefault(tail, set()).add(account_id)
-
+def _detect_row_accounts(routes: CardRoutes, rows: list[ImportRow], fallback: int | None) -> None:
+    """Leave conflicting or incompatible bindings for explicit review."""
     for row in rows:
-        digits = _card_digits(row.card)
-        matches = [
-            tail for tail in bound if digits and (digits.endswith(tail) or tail.endswith(digits))
-        ]
-        best = max(matches, key=len) if matches else None
-        owners = bound.get(best, set()) if best else set()
+        owners = routes.owners(card_digits(row.card))
+        account_id = next(iter(owners), fallback)
+        if (
+            len(owners) <= 1
+            and account_id is not None
+            and routes.compatible(account_id, row.currency)
+        ):
+            row.account_id = account_id
 
-        row.account_id = next(iter(owners)) if len(owners) == 1 else fallback_account_id
+
+def _review(c: DatabaseConnection, uid: int, rows: list[ImportRow]) -> None:
+    """Re-evaluate both account-dependent parts of the review together."""
+    rules = load_engine(c, uid)
+    for row in rows:
+        row.category_id, row.comment = predict_action(
+            rules, row, row.account_id, TransactionSource.IMPORT
+        )
+    _mark_duplicates(c, rows)
 
 
 def _mark_duplicates(c: DatabaseConnection, rows: list[ImportRow]) -> None:
     """Mark duplicate rows using each row's currently selected account."""
-    existing_by_account: dict[int, dict[str, int]] = {}
+    candidates: dict[int, set[str]] = {}
+    for row in rows:
+        if row.account_id is not None:
+            row.hash = tx_hash(row.account_id, row.date, row.amount, row.description)
+            candidates.setdefault(row.account_id, set()).add(row.hash)
+    existing_by_account = {
+        aid: existing_hash_counts(c, aid, keys) for aid, keys in candidates.items()
+    }
     seen_in_batch: dict[tuple[int, str], int] = {}
     for row in rows:
         account_id = row.account_id
         if account_id is None:
             row.duplicate = False
             continue
-        existing = existing_by_account.get(account_id)
-        if existing is None:
-            existing = existing_hash_counts(c, account_id)
-            existing_by_account[account_id] = existing
-        row.hash = tx_hash(account_id, row.date, row.amount, row.description)
+        existing = existing_by_account[account_id]
         key = (account_id, row.hash)
         n_batch = seen_in_batch.get(key, 0)
         row.duplicate = existing.get(row.hash, 0) > n_batch
@@ -351,27 +382,8 @@ def import_preview(
     c = _connection()
     try:
         rows, errors = parse_statement(body.text)
-        rules = load_engine(c, uid)
-        fallback_account_id = (
-            body.account_id
-            if body.account_id is not None and _owned_account(c, body.account_id, uid)
-            else None
-        )
-        _detect_row_accounts(c, uid, rows, fallback_account_id)
-
-        for row in rows:
-            row.category_id = rules.category(
-                Facts(
-                    row.description,
-                    row.amount,
-                    row.date,
-                    row.bank_category,
-                    row.mcc,
-                    row.account_id,
-                    "import",
-                )
-            )
-        _mark_duplicates(c, rows)
+        _detect_row_accounts(card_routes(c, uid), rows, body.account_id)
+        _review(c, uid, rows)
         return ImportPreviewResponse(
             rows=[_serialize_import_row(row) for row in rows],
             errors=[_serialize_parse_error(error) for error in errors],
@@ -389,23 +401,15 @@ def import_duplicates(
     uid = user.id
     c = _connection()
     try:
-        rows = [
-            ImportRow(
-                date=row.date,
-                amount=row.amount,
-                description=row.description,
-                bank_category=row.bank_category,
-                mcc=row.mcc,
-                card="",
-                account_id=row.account_id,
-            )
-            for row in body.rows
-        ]
-        for row in rows:
-            if row.account_id is not None and not _owned_account(c, row.account_id, uid):
-                raise HTTPException(400, "unknown account")
-        _mark_duplicates(c, rows)
-        return DuplicatesResponse(duplicates=[row.duplicate for row in rows])
+        routes = card_routes(c, uid)
+        rows = [row.to_import(routes, row.account_id) for row in body.rows]
+        _review(c, uid, rows)
+        return DuplicatesResponse(
+            duplicates=[row.duplicate for row in rows],
+            predictions=[
+                ImportPrediction(category_id=row.category_id, comment=row.comment) for row in rows
+            ],
+        )
     finally:
         c.close()
 
@@ -415,37 +419,32 @@ def import_commit(
     body: CommitBody,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> ImportCommitResponse:
-    """
-    Server-side dedup: rows whose hash already exists — or repeats within the.
-
-    batch — are skipped, so a double-submit can't create duplicates.
-    """
+    """Serialize review validation, multiplicity checks and writes in one transaction."""
     uid = user.id
     c = _connection()
     try:
-        if body.account_id is not None and not _owned_account(c, body.account_id, uid):
+        begin_write(c)
+        routes = card_routes(c, uid)
+        if body.account_id is not None and body.account_id not in routes.currencies:
             raise HTTPException(400, "unknown account")
-        _validate_import_categories(c, uid, body.rows)
-        grouped: dict[int, list[SyncRow]] = {}
+        rules = load_engine(c, uid)
+        _validate_import_categories(rules, body.rows)
+        grouped: dict[int, list[ImportRow]] = {}
         for r in body.rows:
             account_id = body.account_id if body.account_id is not None else r.account_id
             if account_id is None:
                 raise HTTPException(400, "every import row needs an account")
-            grouped.setdefault(account_id, []).append(
-                SyncRow(
-                    date=r.date,
-                    amount=r.amount,
-                    description=r.description,
-                    bank_category=r.bank_category,
-                    mcc=r.mcc,
-                    card=r.card,
-                    currency=r.currency,
-                    category_id=r.category_id,
-                ),
-            )
-        for account_id in grouped:
-            if not _owned_account(c, account_id, uid):
-                raise HTTPException(400, "unknown account")
+            if not r.currency:
+                raise HTTPException(400, "Statement currency is required before importing")
+            row = r.to_import(routes, account_id)
+            if r.automatic:
+                prediction = predict_action(rules, row, account_id, TransactionSource.IMPORT)
+                if prediction != (r.category_id, r.comment):
+                    raise HTTPException(
+                        409, "Import predictions changed. Refresh and review before importing."
+                    )
+                row.comment = prediction[1]
+            grouped.setdefault(account_id, []).append(row)
         inserted = skipped = 0
         for account_id, rows in grouped.items():
             added, ignored = commit_rows(c, account_id, rows, source=TransactionSource.IMPORT)
@@ -523,7 +522,7 @@ def _workbook_preview_summary(
 def _parse_or_400(data: bytes) -> ParsedWorkbook:
     try:
         return parse_workbook(data)
-    except WorkbookError as exc:
+    except (WorkbookError, ValidationError) as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
@@ -618,6 +617,7 @@ def _commit_workbook(
         raise HTTPException(400, f"unmapped account slots: {missing}")
     c = _connection()
     try:
+        begin_write(c)
         for account_id in set(marker_map.values()):
             if not _owned_account(c, account_id, uid):
                 raise HTTPException(400, f"unknown account: {account_id}")

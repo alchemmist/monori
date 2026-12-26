@@ -4,15 +4,14 @@
 
 **Frontend** (`web/`)
 
-- React 19 + Vite 8, built on [Gravity UI](https://github.com/gravity-ui/uikit) (UIKit +
-  charts).
+- React 19 + Vite 8, with Mantine components and charts.
 - [Zustand](https://github.com/pmndrs/zustand) for state, with optimistic updates.
 - Budget and analytics projections run in the Rust [finance kernel](../mfk/README.md).
   `web/src/engine/` adapts its WASM responses for React. Vitest loads the same
   binary as the application, not a second calculator.
-- Docked side panels use the shared `web/src/ui/Tab.jsx`. Which tabs are open,
+- Docked side panels use the shared `web/src/ui/Tab.tsx`. Which tabs are open,
   whether each is collapsed and how wide the user dragged it is persisted to
-  `localStorage` by `web/src/ui/tabPersist.js`, so a reload restores the stack —
+  `localStorage` by `web/src/ui/tabPersist.ts`, so a reload restores the stack —
   a tab gets that for free and its props must therefore be JSON-serializable
   (pass ids, not objects with callbacks). Any tab can be resized by dragging its
   left edge, between 10% and 90% of the viewport; a double-click on the edge
@@ -23,10 +22,10 @@
 **Backend** (`server/`)
 
 - FastAPI on Python 3.12, managed with [`uv`](https://docs.astral.sh/uv/).
-- A thin `main.py` mounts five routers (`groups`, `categories`, `transactions`,
-  `budgets`, `imports`) plus `/api/snapshot`, and serves the built SPA from
-  `server/static` when present.
-- SQLite via the stdlib `sqlite3`; the schema is in `server/app/db.py`.
+- `server/app/main.py` mounts the API routers in `server/app/routers/` and
+  serves the built SPA from `server/static` when present.
+- SQLite via `sqlite3` (see `server/schema.sql` and `server/migrations/`) or
+  PostgreSQL via `server/app/pg_runtime.py` (see `server/postgres/`).
 - Lint/format with Ruff, type-check with mypy, security-scan with bandit +
   semgrep, test with pytest, mutation-test with mutmut.
 
@@ -154,6 +153,7 @@ dependencies (a real temp SQLite database, the real FastAPI app), not mocks.
 | `make t-front` | Local frontend slice via Vitest. |
 | `make t-back` | Local backend slice with unit and integration tests. |
 | `make t-e2e` | Local end-to-end slice against the real backend and production frontend stack. |
+| `make t-visual` | [Visual regression](../web/e2e/README.md#visual-regression) on the production stack (advisory). |
 | `make docs-links` | Check repository Markdown links, including local anchors, with Lychee. Localhost URLs are the only allowlisted targets because the documented services are intentionally offline during this check. |
 | `make coverage` | Coverage as a tree (root → back/front → module → file), via `scripts/coverage-tree.sh`. Fails below **90% statements and lines** in `web/src`. |
 | `make coverage-diff BASE=origin/main` | Runs coverage plus a 100% changed-line gate for backend and frontend, comparing total coverage with `coverage-baseline/baseline.json` when available. |
@@ -175,16 +175,17 @@ the cases where that wall clock is the problem:
   whose functions hash identically. Use it when files moved and mutmut would otherwise start
   from nothing.
 
-Pull-request coverage uses the same portable `JobResult` protocol as every other Quality Graph
-check. Detailed metrics and uncovered source ranges are published in the Coverage job summary,
-while the single Quality Graph comment carries its compact status and links. Main-branch coverage
-saves the baseline in the Actions cache; when a baseline is not available, patch coverage
-still blocks uncovered changes while the total-coverage delta remains neutral.
+Pull requests merge coverage from the unit and integration pytest runs and the two
+Vitest runs. The Python and web gates check changed lines independently. The 90%
+frontend floors apply to the merged report, including the engine thresholds.
+CI tests separately enforce 90% coverage. Main saves the baseline in the Actions
+cache; if it is unavailable, the patch and absolute coverage checks still run.
+See [Quality Graph routing and generation](quality-graph-migration.md).
 
 Link exclusions belong in `.lychee.toml` and must name one intentionally unavailable target class
 rather than hide a whole domain or status code.
 
-After the fast, medium, and slow lanes pass, the `Flaky test detection` Quality Graph check finds
+On relevant changes, the `Flaky test detection` Quality Graph check finds
 test definitions added under `server/tests`, `web/src`, and `web/e2e`. Every collected runner case,
 including each expanded parameterized case, runs ten times in a fresh process with retries disabled.
 Any failed, timed-out, or crashed attempt is a sticky blocking finding for the current head SHA.
