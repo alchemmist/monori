@@ -19,7 +19,8 @@ def test_main_runs_review_graph_before_building_images() -> None:
     assert release_flow["selection"] == "full"
     assert release_flow["nodes"]["accept"]["after-required"] is True
     checks = {name for name, job in review.items() if "QG_OPERATION_ID" in job.get("env", {})}
-    assert "browser-changed" in review.keys() - checks
+    assert review.keys() - checks == {"qg_paths"}
+    assert "browser-changed" in review["qg_paths"]["outputs"]
     assert set(jobs) == checks | {"coverage-full", "accept", "image"}
     assert {node for node, job in jobs.items() if not job.get("needs")} == {"workflow-graph"}
     for node in checks:
