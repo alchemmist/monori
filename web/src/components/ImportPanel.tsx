@@ -84,10 +84,9 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         { value: "", label: "Uncategorized" },
         ...categories
             .filter((c) => {
-                const group = snapshot.groups.find((g) => g.id === c.groupId);
-                if (group?.kind === "goal") return amount < 0;
-                if (amount === 0) return group?.kind === "income" || group?.kind === "expense";
-                return group?.kind === (amount > 0 ? "income" : "expense");
+                const kind = snapshot.groups.find((g) => g.id === c.groupId)?.kind;
+                if (kind === "goal") return amount < 0;
+                return (amount >= 0 && kind === "income") || (amount <= 0 && kind === "expense");
             })
             .map((c) => ({ value: String(c.id), label: c.name })),
     ];
@@ -286,8 +285,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                         )}
                         {unassigned > 0 && (
                             <Txt tone="warning" caption>
-                                Choose an account for every unassigned row before importing. Only
-                                accounts with a matching currency are shown.
+                                Choose an account for every unassigned row before importing.
                             </Txt>
                         )}
                     </div>
@@ -377,11 +375,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                                     small
                                                     searchable
                                                     fullWidth
-                                                    value={
-                                                        row.accountId == null
-                                                            ? ""
-                                                            : String(row.accountId)
-                                                    }
+                                                    value={row.accountId?.toString() ?? null}
                                                     onChange={(value) =>
                                                         changeAccount(index, value)
                                                     }

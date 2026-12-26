@@ -507,6 +507,19 @@
         },
         {
           "checkpoint": {},
+          "id": "visual-regression",
+          "needs": [
+            "web-vitest-unit",
+            "web-vitest-components",
+            "python-pytest-unit",
+            "python-pytest-integration",
+            "prettier",
+            "workflow-graph"
+          ],
+          "operation": "visual-regression"
+        },
+        {
+          "checkpoint": {},
           "id": "test-slow",
           "needs": [
             "web-vitest-unit",
@@ -580,6 +593,7 @@
           "checkpoint": {},
           "id": "accept",
           "needs": [
+            "coverage-full",
             "workflow-graph",
             "audit-secrets",
             "prettier",
@@ -642,8 +656,7 @@
             "frontend-performance",
             "flaky-tests",
             "audit-web",
-            "audit-perf",
-            "coverage-full"
+            "audit-perf"
           ],
           "operation": "release-accept"
         },
@@ -2785,6 +2798,8 @@
               "web/e2e/**/*.js",
               "web/e2e/**/*.json",
               "web/playwright.config.*",
+              "web/playwright.visual.config.ts",
+              "web/e2e/visual/**",
               "scripts/e2e.sh",
               "scripts/make-e2e-workbook.py",
               "deploy/Dockerfile.front",
@@ -2871,6 +2886,8 @@
               "web/e2e/**/*.js",
               "web/e2e/**/*.json",
               "web/playwright.config.*",
+              "web/playwright.visual.config.ts",
+              "web/e2e/visual/**",
               "scripts/e2e.sh",
               "scripts/make-e2e-workbook.py",
               "web/e2e/fixtures/**"
@@ -2889,6 +2906,17 @@
             "browser-harness-changed": true
           },
           "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "visual-regression",
+          "needs": [
+            "browser-changed"
+          ],
+          "operation": "visual-regression",
+          "ports": {
+            "browser-changed": true
+          }
         },
         {
           "checkpoint": {},
@@ -3182,7 +3210,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "0303db63097d9e3ce6c821072bd9a98f7b91b0b55a3f428dc23deb49b6689875",
+  "graphDigest": "627bf9d8cd9736c0093b2cbb17fb5fca0a5af8a0e22e49184ce21104745eb074",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -4681,6 +4709,41 @@
       },
       "title": "Unsafe type cast gate"
     },
+    "visual-regression": {
+      "diffOnly": false,
+      "env": {},
+      "id": "visual-regression",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": false,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "visual",
+      "result": {
+        "adapter": "junit",
+        "path": "web/test-results/visual.xml"
+      },
+      "steps": [
+        {
+          "run": "if ! make t-visual; then\n    echo \"::warning::Visual regression suite failed. See the Playwright artifact for details.\"\n    test -s web/test-results/visual.xml\nfi\n"
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "warn",
+            "name": "visual-regression-${{ github.run_attempt }}",
+            "path": "web/playwright-report/\nweb/test-results/\n"
+          }
+        }
+      ],
+      "title": "Visual regression (advisory)"
+    },
     "wasm-build": {
       "diffOnly": false,
       "env": {},
@@ -5095,7 +5158,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5104,6 +5167,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -5139,6 +5205,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -5234,6 +5303,9 @@
           }
         },
         {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
@@ -5275,7 +5347,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5284,6 +5356,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -5312,6 +5387,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -5343,12 +5421,12 @@
         }
       ]
     },
-    "python": {
+    "portable": {
       "env": {},
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5357,6 +5435,29 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        }
+      ]
+    },
+    "python": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "services": {},
+      "setup": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": "0",
+            "persist-credentials": "false"
+          }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -5410,7 +5511,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5419,6 +5520,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -5485,6 +5589,40 @@
         }
       ]
     },
+    "visual": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "ubuntu-24.04-arm",
+      "services": {},
+      "setup": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": "0",
+            "persist-credentials": "false"
+          }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "with": {
+            "cache": "npm",
+            "cache-dependency-path": "web/package.json\ntools/frontend-perf/package.json\n",
+            "node-version": "22"
+          }
+        },
+        {
+          "run": "npm install --global npm@11.6.2"
+        },
+        {
+          "run": "npm install --no-audit --no-fund --prefix web"
+        }
+      ]
+    },
     "wasm": {
       "env": {},
       "permissions": {
@@ -5499,6 +5637,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -5528,7 +5669,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5537,6 +5678,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -5570,6 +5714,9 @@
           }
         },
         {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
@@ -5600,7 +5747,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5609,6 +5756,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -5640,6 +5790,6 @@
   "provider": "github",
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@d604116778ac4ba3e5cd54faabc314e56c94c2bc"
+    "action": "alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64"
   }
 }

@@ -131,7 +131,7 @@ export default function RefundDialog({
                 )}
                 <FSelect
                     label="Original purchase"
-                    value={originalId === "" ? null : originalId}
+                    value={originalId}
                     onChange={setOriginalId}
                     data={rows.flatMap((row) => {
                         const label = `${fmtDate(row.date)} · ${row.description}`;

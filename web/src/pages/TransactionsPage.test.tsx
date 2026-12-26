@@ -414,7 +414,15 @@ describe("TransactionsPage", () => {
             tx(1),
             tx(3, { transferId: "p", amount: -300 }),
             tx(4, { transferId: "p", amount: 300, accountId: 2 }),
-        ].map((t) => ({ ...t, hidden: false, splits: [], refundIds: [], refundAmounts: {} }));
+        ].map((t) => ({
+            ...t,
+            baseAmount: t.amount,
+            accountAmount: t.amount,
+            hidden: false,
+            splits: [],
+            refundIds: [],
+            refundAmounts: {},
+        }));
         const state = seed({ accounts, transactions: rows });
         if (native)
             useStore.setState({ snapshot: nativeSnapshot(state, new Ledger(rows), rows.length) });
@@ -1663,6 +1671,37 @@ describe("TransactionsPage", () => {
         await waitFor(() => expect(food).not.toBeInTheDocument());
     });
 
+    it.each([-100, 0])(
+        "filters categories and hides refund actions for an amount of %i",
+        async (amount) => {
+            seed({ accounts, transactions: [tx(1, { amount, categoryId: null, refundIds: [] })] });
+            const { user } = renderUI(<TransactionsPage />);
+            const row = screen.getByText("tx 1").closest<HTMLElement>("tr")!;
+            await user.click(row.querySelectorAll<HTMLElement>("button.gsel")[1]!);
+            expect(await screen.findByRole("option", { name: "Groceries" })).toBeVisible();
+            expect(Boolean(screen.queryByRole("option", { name: "Salary" }))).toBe(amount === 0);
+            await user.keyboard("{Escape}");
+            await user.click(within(row).getByRole("checkbox"));
+            expect(screen.queryByRole("button", { name: /refund/i })).toBeNull();
+        },
+    );
+
+    it("treats a null refund link as ordinary income in the picker and dock", async () => {
+        seed({
+            accounts,
+            transactions: [tx(1, { amount: 2400, refundOfId: null, categoryId: null })],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        const row = screen.getByText("tx 1").closest<HTMLElement>("tr")!;
+        await user.click(row.querySelectorAll<HTMLElement>("button.gsel")[1]!);
+        expect(await screen.findByRole("option", { name: "Salary" })).toBeInTheDocument();
+        expect(screen.queryByRole("option", { name: "Groceries" })).toBeNull();
+        await user.keyboard("{Escape}");
+        await user.click(within(row).getByRole("checkbox"));
+        expect(screen.getByRole("button", { name: "Mark as refund" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Unlink refund" })).toBeNull();
+    });
+
     it("opens and removes refund links from the dock", async () => {
         seed({ transactions: [tx(1, { amount: -10000 }), tx(2, { amount: 2400 })] });
         const { user, unmount } = renderUI(<TransactionsPage />);
@@ -1673,6 +1712,10 @@ describe("TransactionsPage", () => {
             await screen.findByText("Mark as refund", { selector: ".mantine-Modal-title" }),
         ).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Cancel" }));
+        await waitFor(() =>
+            expect(screen.queryByRole("dialog", { name: "Mark as refund" })).toBeNull(),
+        );
+        expect(screen.queryByRole("button", { name: "Link refund" })).toBeNull();
         unmount();
 
         seed({
@@ -1696,6 +1739,7 @@ describe("TransactionsPage", () => {
         await rendered.user.click(within(row).getByRole("button", { name: "refund" }));
         expect(scrollIntoView).toHaveBeenCalledTimes(2);
         await rendered.user.click(within(row).getByRole("checkbox"));
+        expect(screen.getByRole("button", { name: "Change refund link" })).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "Unlink refund" }));
         expect(unlink).toHaveBeenCalledWith(2);
     });
@@ -1770,6 +1814,33 @@ describe("TransactionsPage", () => {
         expect(purchase(2).queryByRole("button", { name: /refunded/ })).not.toBeInTheDocument();
         await act(() => useStore.getState().deleteTransaction(4));
         expect(screen.queryByRole("button", { name: /refunded/ })).not.toBeInTheDocument();
+    });
+
+    it("jumps back to the first virtual row from a scrolled refund", async () => {
+        vi.stubGlobal("scrollY", 3700);
+        vi.stubGlobal("innerHeight", 800);
+        vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+            this: HTMLElement,
+        ) {
+            if (this.tagName === "TBODY")
+                return DOMRect.fromRect({ y: 500 - window.scrollY, height: 4040 });
+            if (this.matches("tr.cat-row")) return DOMRect.fromRect({ height: 40 });
+            return DOMRect.fromRect({ width: 1200, height: 900 });
+        });
+        seed({
+            transactions: [
+                tx(1, { amount: 2400, refundOfId: 101 }),
+                ...Array.from({ length: 99 }, (_, index) => tx(index + 2)),
+                tx(101, { amount: -10000, refundIds: [1] }),
+            ],
+        });
+        const scroll = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+        const { user } = renderUI(<TransactionsPage />);
+        fireEvent.scroll(window);
+        await screen.findByText("tx 1");
+        expect(screen.queryByText("tx 101")).toBeNull();
+        await user.click(screen.getByRole("button", { name: "refund" }));
+        expect(scroll).toHaveBeenCalledWith({ top: 100, behavior: "smooth" });
     });
 
     it("reveals an off-screen purchase when its refund badge is clicked", async () => {

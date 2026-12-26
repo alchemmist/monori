@@ -1164,6 +1164,19 @@ describe("api", () => {
         expect(JSON.parse(requireString(options.body))).toEqual({ accountId: 7 });
     });
 
+    it("returns the persisted allocation and category when linking and unlinking a refund", async () => {
+        fetch.mockResolvedValueOnce(
+            ok({ ok: true, refundOfId: 9, refundPartId: "book", categoryId: 7 }),
+        );
+        await expect(api.linkRefund(4, 9, "book")).resolves.toMatchObject({
+            refundOfId: 9,
+            refundPartId: "book",
+            categoryId: 7,
+        });
+        fetch.mockResolvedValueOnce(ok({ ok: true, categoryId: null }));
+        await expect(api.unlinkRefund(4)).resolves.toMatchObject({ categoryId: null });
+    });
+
     it.each(ENDPOINTS)(
         "calls %s with the right url, method and body",
         async (_label, call, url, method, body) => {
