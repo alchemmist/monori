@@ -101,17 +101,19 @@ repository and include mixed changes.
 Regenerate from the repository root:
 
 ```sh
-uv lock
+uv lock --check
 uv run --locked --group quality-graph python scripts/release/render.py --write
 uv run --locked --group quality-graph python scripts/release/render.py
 python3 scripts/check_quality_paths.py
 ```
 
-Define operations once and include the same checks in both DAGs. `review` uses
+Define shared operations once. `review` uses
 `dags.quality` with selective routing. `release` uses `dags.production` with full
-selection. After graph validation, main checks wait only for artifact producers.
+selection. Python and web mutation checks run on PR diffs, not on the release train.
+`mutation-full.yaml` runs both full suites nightly at 23:00 UTC and on manual dispatch.
+After graph validation, main checks wait only for artifact producers.
 For example, `build` needs WebAssembly but does not wait for Playwright. The
-release handoff tests enforce check parity and these dependencies. Full selection
+release handoff tests enforce this exception and the remaining dependencies. Full selection
 does not rewrite commands: comparisons use the PR base or `QG_BASE_SHA` on the train.
 
 The release-only `coverage-full` waits for both coverage gates and saves the baseline
@@ -129,14 +131,21 @@ A push no longer starts production verification. Every hour at :07, :22, :37 and
 protected main and pins the event SHA. GitHub may delay ticks. New pushes do not cancel
 admitted checks. Restrict the `qg-admission` environment to the `main` branch only.
 
+`Admission: admitted` means checks can start, not that they passed. Only `qg-verified`
+confirms the candidate. A non-admitted tick (`busy`, `unchanged`, `quality-failed`
+or `retry-exhausted`) cancels its own run and leaves the existing commit status alone.
+The cancellation job cannot check out code and targets only its own run ID. If the
+request fails, the tick fails closed rather than reporting verification success.
+
 The repository renderer runs upstream QG generation and validation in isolation, then
 binds the external resolver call to `scripts/release/train.py` in the protected admission
 job. Use the wrapper above, not bare `qg generate`. Admission uses a GitHub job concurrency
 group and an immutable `monori-train-lease-v1` artifact from admitted runs. Do not delete
 active train runs or artifacts. This assumes GitHub artifact visibility and retention;
-it is not a permanent external lock. The comparison base is the common SHA of all three
-images in `alchemmist/homelab:deploy/monori/values.yaml`. This confirms **GitOps state**,
-not Argo CD convergence. Inconsistent state fails closed.
+it is not a permanent external lock. Until enrollment the base is the common GitOps image SHA.
+After enrollment the base requires a successful `production` deployment with matching
+GitOps SHA and all three image digests. Missing statuses, drift and failed rollouts block
+admission. The Argo CD observer verifies convergence at promotion time, not continuously.
 
 Busy or unchanged ticks skip verification. A failed SHA waits for a new commit or fresh
 dispatch; explicit infrastructure conclusions (`timed_out`, `startup_failure`, `stale`)
@@ -209,3 +218,31 @@ Before branch protection changes, disable or remove the two generated workflows;
 the legacy workflow remains authoritative. After branch protection changes, restore
 the legacy required checks first, then disable the generated publisher and runner.
 Never remove both required-check paths in the same branch-protection operation.
+
+### Production deployments and rollback
+
+Technical jobs use `environment.deployment: false` to retain environment protection
+without creating deployment records. The production record is created explicitly for
+the candidate SHA, not the current default branch tip of `workflow_run`. Beta remains
+independent. Promotion and maintenance share the serialized `monori-release` lane.
+
+1. Configure an Argo CD token with **only** `applications, get, default/monori` as the
+   environment secret `ARGOCD_MONORI_TOKEN` in **both** `production-auto` and `production`.
+   Do not grant sync, Kubernetes credentials, or access to other applications.
+2. In Actions → Release → Run workflow on `main`, choose `reconcile`, set `expected_sha`
+   to the full current GitOps SHA and approve the `production` environment. This checks
+   the live app and records the existing revision without modifying GitOps. Wait for a
+   quiet release lane before enrollment. This is also the recovery procedure after
+   investigating an interrupted rollout. It explicitly acknowledges any previous
+   completed verified candidate, so do not reconcile while a publication is pending.
+3. Once enrolled, the publisher records `in_progress`, updates GitOps and waits up to
+   15 minutes for `Synced`, `Healthy`, the three expected component deployments, exact
+   digest set, the public Monori page and a final GitOps readback. Only then does it
+   record `success` and continue to GitHub Release. A failed or interrupted deployment
+   blocks the next train. Restore observer access rather than bypassing the gate.
+4. For rollback, verify schema and sync-data compatibility, backup availability and that
+   Harbor retains the three target digests. Choose `rollback`, enter the **current**
+   full GitOps SHA and the **previous successful** Monori deployment ID, acknowledge
+   the migration review, and approve production. No database restore, migration reversal,
+   rebuild or new release tag is performed. The train remains on hold after rollback.
+   Review the fix on main before using `reconcile` on the restored SHA to resume.

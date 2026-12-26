@@ -1,0 +1,246 @@
+# Copyright (c) 2026
+"""Record immutable production image sets, not workflow_run's moving branch tip."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from train import (
+    DEPLOYMENTS,
+    REPO,
+    VALUES,
+    api,
+    current_deployment,
+    gitops,
+    raw,
+    require,
+    production,
+    leases,
+)
+
+APP = "https://monori.alchemmist.xyz/"
+ARGO = "https://argocd.socrat.alchemmist.xyz/api/v1/applications/monori?project=default"
+REGISTRY = "harbor.socrat.alchemmist.xyz/monori/monori@"
+
+
+def valid_set(sha, images):
+    require(re.fullmatch(r"[0-9a-f]{40}", sha), "Invalid source SHA")
+    require(set(images) == {"front", "back", "sync"}, "Missing component")
+    require(all(re.fullmatch(r"sha256:[0-9a-f]{64}", d) for d in images.values()), "Invalid digest")
+    return sha, images
+
+
+def synced(app, images):
+    status = app["status"]
+    deployments = {
+        r["name"]
+        for r in status.get("resources", [])
+        if r["kind"] == "Deployment"
+        and r.get("namespace") == "monori"
+        and r.get("status") == "Synced"
+    }
+    return (
+        app["metadata"]["name"] == "monori"
+        and app["spec"]["project"] == "default"
+        and status.get("sync", {}).get("status") == "Synced"
+        and status.get("health", {}).get("status") == "Healthy"
+        and deployments == {"monori", "monori-back", "monori-sync"}
+        and set(status.get("summary", {}).get("images", []))
+        == {REGISTRY + d for d in images.values()}
+    )
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def healthy(images):
+    token = os.environ.get("ARGOCD_MONORI_TOKEN")
+    require(token, "Missing read-only Argo CD token")
+    client = urllib.request.build_opener(NoRedirect())
+    request = urllib.request.Request(ARGO, headers={"Authorization": f"Bearer {token}"})
+    with client.open(request, timeout=12) as response:
+        if not synced(json.load(response), images):
+            return False
+    with client.open(APP, timeout=12) as response:
+        return response.status == 200 and b"kernel-preload" in response.read(65536)
+
+
+def wait_for_rollout(sha, images):
+    deadline = time.monotonic() + 900
+    while time.monotonic() < deadline:
+        try:
+            if healthy(images):
+                require(
+                    gitops(raw("alchemmist/homelab", VALUES, "main")) == (sha, images),
+                    "GitOps changed",
+                )
+                return
+        except urllib.error.HTTPError as error:
+            if error.code in (401, 403):
+                raise
+        except (OSError, ValueError):
+            pass
+        time.sleep(20)
+    raise SystemExit("No matching healthy rollout within 15 minutes")
+
+
+def post(path, body):
+    output = subprocess.check_output(
+        ["gh", "api", path, "--input", "-"], input=json.dumps(body).encode()
+    )
+    return json.loads(output)
+
+
+def report(number, state):
+    post(
+        f"{DEPLOYMENTS}/{number}/statuses",
+        {
+            "state": state,
+            "environment_url": APP,
+            "log_url": f"https://github.com/{REPO}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+            "auto_inactive": state == "success",
+            "description": "Argo CD synced, healthy and serving Monori"
+            if state == "success"
+            else "Monori rollout: " + state,
+        },
+    )
+
+
+def rollback(number):
+    require(number.isdecimal(), "Deployment ID required")
+    record = api(f"{DEPLOYMENTS}/{number}")
+    require(
+        record["task"] == "monori-rollout"
+        and record["environment"] == "production"
+        and record["creator"]["login"] == "github-actions[bot]",
+        "Not a trusted production rollout",
+    )
+    statuses = api(f"{DEPLOYMENTS}/{number}/statuses?per_page=100")
+    require(
+        any(
+            s["state"] == "success" and s["creator"]["login"] == "github-actions[bot]"
+            for s in statuses
+        ),
+        "Deployment was never confirmed",
+    )
+    return valid_set(record["sha"], record["payload"]["images"])
+
+
+def promote(base, sha, images):
+    env = dict(os.environ, IMAGE_SET=json.dumps(images))
+    env.pop("ARGOCD_MONORI_TOKEN", None)
+    env.pop("GH_TOKEN", None)
+    for _ in range(3):
+        subprocess.run(["git", "fetch", "origin", "main"], check=True)
+        subprocess.run(["git", "reset", "--hard", "FETCH_HEAD"], check=True)
+        current = gitops(Path(VALUES).read_text())
+        if current == (sha, images):
+            return
+        require(current[0] == base, "Stale GitOps baseline")
+        subprocess.run(
+            ["python3", "../deploy/deploy.py", ".", "monori", "", sha], env=env, check=True
+        )
+        require(gitops(Path(VALUES).read_text()) == (sha, images), "Invalid rendered images")
+        subprocess.run(["git", "add", VALUES, "charts/monori/values.yaml"], check=True)
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=socrat-releaser",
+                "-c",
+                "user.email=41898282+socrat-releaser@users.noreply.github.com",
+                "commit",
+                "-m",
+                f"deploy monori {sha}",
+            ],
+            check=True,
+        )
+        if subprocess.run(["git", "push", "origin", "HEAD:main"]).returncode == 0:
+            require(
+                gitops(raw("alchemmist/homelab", VALUES, "main")) == (sha, images),
+                "GitOps confirmation failed",
+            )
+            return
+    raise SystemExit("GitOps push failed")
+
+
+def run(mode):
+    current = gitops(raw("alchemmist/homelab", VALUES, "main"))
+    latest = current_deployment()
+    reviewed_lease = None
+    if mode == "release":
+        base = os.environ["BASE_SHA"]
+        sha, images = valid_set(os.environ["SOURCE_SHA"], json.loads(Path(sys.argv[2]).read_text()))
+        require(current[0] == base or current == (sha, images), "Stale deployment base")
+        if latest is None:
+            print("No production observer enrolled; using GitOps handoff only")
+            promote(base, sha, images)
+            return
+        require(latest["payload"]["mode"] != "rollback", "Release train held after rollback")
+        if current != (sha, images):
+            require(
+                latest["sha"] == base and latest["payload"]["images"] == current[1],
+                "Baseline changed",
+            )
+            require(production() == base, "Deployment superseded or paused")
+            require(healthy(current[1]), "Current Argo application is not healthy")
+    else:
+        base = os.environ["BASE_SHA"]
+        require(current[0] == base, "Expected current GitOps SHA changed")
+        if mode == "rollback":
+            sha, images = rollback(os.environ["TARGET_ID"])
+            require(sha != base, "Already at target")
+        else:
+            require(mode == "reconcile", "Invalid mode")
+            sha, images = current
+            require(healthy(images), "Current GitOps revision is not healthy")
+            previous = next(leases(), None)
+            if (
+                previous
+                and previous["status"] == "completed"
+                and previous["conclusion"] == "success"
+            ):
+                reviewed_lease = previous["id"]
+    require(os.environ.get("ARGOCD_MONORI_TOKEN"), "No observer configured")
+    deployment = post(
+        DEPLOYMENTS,
+        {
+            "ref": sha,
+            "task": "monori-rollout",
+            "environment": "production",
+            "production_environment": True,
+            "auto_merge": False,
+            "required_contexts": [],
+            "description": f"Monori {mode} {sha[:12]}",
+            "payload": {
+                "images": images,
+                "base": base,
+                "mode": mode,
+                "reviewed_lease": reviewed_lease,
+                "run": os.environ["GITHUB_RUN_ID"],
+            },
+        },
+    )
+    number = deployment["id"]
+    try:
+        require(deployment["sha"] == sha, "Unexpected deployment SHA")
+        report(number, "in_progress")
+        if mode != "reconcile":
+            promote(base, sha, images)
+        wait_for_rollout(sha, images)
+    except (Exception, SystemExit):
+        report(number, "failure")
+        raise
+    report(number, "success")
+
+
+if __name__ == "__main__":
+    run(sys.argv[1])

@@ -6,6 +6,32 @@ import yaml
 ROOT = Path(".github/workflows")
 
 
+def test_chromium_tests_contribute_to_both_coverage_gates() -> None:
+    for workflow in ("quality-graph.yml", "quality-graph-train.yml"):
+        jobs = yaml.safe_load((ROOT / workflow).read_text())["jobs"]
+        steps = jobs["python-pytest-unit"]["steps"]
+        commands = [step.get("run", "") for step in steps]
+        [install] = [cmd for cmd in commands if "playwright install" in cmd]
+        [tests] = [cmd for cmd in commands if "make pytest-unit" in cmd]
+        assert commands.index(install) < commands.index(tests)
+        assert "MONORI_TEST_CHROMIUM=1" in tests
+        assert "COVERAGE_FILE=coverage-parts/unit.cov" in tests
+
+
+def test_non_admitted_tick_cancels_only_its_own_run() -> None:
+    jobs = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())["jobs"]
+    outcome = jobs["qg-admission-result"]
+    assert outcome["needs"] == ["qg-admit"]
+    assert outcome["permissions"] == {"actions": "write"}
+    admitted, idle = outcome["steps"]
+    assert admitted["if"] == "needs.qg-admit.outputs.reason == 'admitted'"
+    assert "GH_TOKEN" not in str(admitted)
+    assert idle["if"] == "needs.qg-admit.outputs.reason != 'admitted'"
+    assert "actions/runs/$GITHUB_RUN_ID/cancel" in idle["run"]
+    assert idle["run"].endswith("exit 1\n")
+    assert all("uses" not in step for step in outcome["steps"])
+
+
 def test_train_admits_full_graph_before_building_images() -> None:
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
     main = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())
@@ -23,9 +49,18 @@ def test_train_admits_full_graph_before_building_images() -> None:
     assert release_flow["nodes"]["accept"]["after-required"] is True
     checks = {name for name, job in review.items() if "QG_OPERATION_ID" in job.get("env", {})}
     assert review.keys() - checks == {"qg_paths"}
+    mutations = {"python-mutation", "web-mutation"}
+    assert mutations <= checks
+    assert mutations.isdisjoint(jobs)
+    checks -= mutations
     assert "browser-changed" in review["qg_paths"]["outputs"]
     assert jobs["qg-admit"]["concurrency"]["cancel-in-progress"] is False
-    assert jobs["qg-admit"]["permissions"] == {"actions": "read", "contents": "read"}
+    assert jobs["qg-admit"]["permissions"] == {
+        "actions": "read",
+        "contents": "read",
+        "deployments": "read",
+    }
+    del jobs["qg-admission-result"]
     assert set(jobs["qg-verified"]["needs"]) == jobs.keys() - {"qg-verified"}
     for key in jobs.keys() - {"qg-admit"}:
         assert "qg-admit" in jobs[key]["needs"]
@@ -107,8 +142,9 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     promote = jobs["promote"]["steps"][-1]
     assert promote["env"]["SOURCE_SHA"] == sha
     assert promote["env"]["BASE_SHA"] == "${{ needs.candidate.outputs.base }}"
-    assert "train.py check-base" in promote["run"]
-    assert "train.py confirm" in promote["run"]
+    assert "deployment.py release" in promote["run"]
+    assert jobs["promote"]["permissions"]["deployments"] == "write"
+    assert "inputs.migration_reviewed" in jobs["production-maintenance"]["if"]
 
 
 def test_baseline_reuses_checked_reports_without_rebuilding_the_project() -> None:
@@ -164,8 +200,10 @@ def test_socrat_runner_routing() -> None:
     portable = "${{ " + guard + " && " + route + " }}"
     hosted = {
         "qg-admit": "ubuntu-latest",
+        "qg-admission-result": "ubuntu-latest",
         "qg-verified": "ubuntu-latest",
         "image": "ubuntu-latest",
+        "docs-links": "ubuntu-latest",
         "frontend-budgets": "ubuntu-24.04",
         "test-slow": "ubuntu-latest",
         "frontend-performance": "ubuntu-latest",
@@ -178,6 +216,9 @@ def test_socrat_runner_routing() -> None:
         if "monori-main" in job["runs-on"]:
             assert job["runs-on"] == portable
     assert release.pop("candidate")["runs-on"] == "ubuntu-latest"
-    for job in release.values():
+    maintenance = release.pop("production-maintenance")
+    assert maintenance["environment"] == {"name": "production", "deployment": False}
+    for key, job in release.items():
         assert job["runs-on"] == "${{ " + route + " }}"
-        assert job["environment"] == "socrat-main"
+        name = "production-auto" if key == "promote" else "socrat-main"
+        assert job["environment"] == {"name": name, "deployment": False}

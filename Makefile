@@ -278,10 +278,8 @@ analyze-javascript-dead-code:
 
 audit: audit-deps audit-deps-py audit-secrets
 
-# One sync for both audit targets so make -j cannot interleave two uv.lock writes.
 audit-python-env:
-	rm -f uv.lock
-	uv sync --group audit
+	uv sync --locked --group audit
 
 .PHONY: audit-web audit-perf
 audit-deps: audit-web audit-perf

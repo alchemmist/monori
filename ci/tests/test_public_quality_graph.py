@@ -491,7 +491,7 @@ def test_compute_probe_is_a_separate_protected_push() -> None:
     assert workflow["concurrency"]["cancel-in-progress"] is False
     assert set(workflow["jobs"]) == {"compute-probe"}
     job = workflow["jobs"]["compute-probe"]
-    assert job["environment"] == "socrat-compute"
+    assert job["environment"] == {"name": "socrat-compute", "deployment": False}
     assert job["permissions"] == {"contents": "read"}
     assert job["runs-on"] == "ubuntu-latest"
     command, collect, upload, enforce = job["steps"]
