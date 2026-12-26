@@ -41,6 +41,12 @@ it("surfaces the recovery hint when a projection fails for a non-currency reason
     localStorage.setItem("monori_token", "session");
     const user = { id: 1, email: "test@example.com" };
     vi.mocked(api.authMe).mockResolvedValue(user);
+    vi.mocked(api.recurring).mockResolvedValue({
+        rows: [],
+        createdTransactionIds: [],
+        dueReminderIds: [],
+        materializationTruncated: false,
+    });
     useStore.setState({ user, authChecked: true });
     const snapshot = seed({ accounts: [{ id: 1, currency: "RUB" }] });
     vi.mocked(api.snapshot).mockResolvedValue({ ...snapshot, transactionsTotal: 0 });

@@ -81,6 +81,34 @@ describe("RecurringPage", () => {
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
+    it("shows completed income without a payee and announces multiple payments", async () => {
+        useStore.setState({ load: vi.fn(async () => null) });
+        vi.mocked(api.recurring).mockResolvedValueOnce({
+            ...result,
+            rows: [{ ...schedule, payee: "", active: false, amount: 1500, categoryId: null }],
+            createdTransactionIds: [1, 2],
+            dueReminderIds: [3, 4],
+        });
+        renderUI(<RecurringPage />);
+        expect(await screen.findByText("Recurring transaction")).toBeVisible();
+        expect(screen.getByText("Completed")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Edit schedule" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Delete schedule" })).toBeVisible();
+        expect(document.querySelector(".recurring-row__amount")).toHaveClass("income");
+        expect(useStore.getState().toast?.title).toBe("2 recurring transactions created");
+        expect(await screen.findByText("2 recurring transactions are due")).toBeVisible();
+    });
+
+    it("keeps the form open after a failed creation", async () => {
+        vi.mocked(api.createRecurring).mockRejectedValueOnce(new Error("offline"));
+        const { user } = renderUI(<RecurringPage />);
+        await user.click(screen.getByRole("button", { name: "Add schedule" }));
+        await user.type(screen.getByLabelText("Amount"), "150");
+        await user.click(screen.getByRole("button", { name: "Create schedule" }));
+        expect(useStore.getState().toast?.title).toBe("Failed to create schedule");
+        expect(screen.getByRole("dialog")).toBeVisible();
+    });
+
     it("edits the selected schedule without sending read-only fields", async () => {
         const { user } = renderUI(<RecurringPage />);
         await user.click(await screen.findByRole("button", { name: "Edit Internet provider" }));
