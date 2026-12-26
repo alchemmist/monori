@@ -175,6 +175,7 @@ def test_socrat_runner_routing() -> None:
         "qg-admit": "ubuntu-latest",
         "qg-verified": "ubuntu-latest",
         "image": "ubuntu-latest",
+        "docs-links": "ubuntu-latest",
         "frontend-budgets": "ubuntu-24.04",
         "test-slow": "ubuntu-latest",
         "frontend-performance": "ubuntu-latest",
