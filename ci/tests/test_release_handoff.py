@@ -129,3 +129,21 @@ def test_mutation_sandbox_delivers_quality_graph() -> None:
     the staged copy and the also_copy entry without pinning script text.
     """
     assert Path("qg.yaml").is_file()
+
+
+def test_socrat_runner_routing() -> None:
+    push = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())["jobs"]
+    review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
+    release = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
+    route = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
+    guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    portable = "${{ " + guard + " && " + route + " }}"
+    assert push["workflow-graph"]["runs-on"] == portable
+    for job in [*push.values(), *review.values()]:
+        if "monori-main" in job["runs-on"]:
+            assert job["runs-on"] == portable
+    for key in ("image", "test-slow", "frontend-performance"):
+        assert push[key]["runs-on"] == "ubuntu-latest"
+    for job in release.values():
+        assert job["runs-on"] == "${{ " + route + " }}"
+        assert job["environment"] == "socrat-main"
