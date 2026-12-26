@@ -30,8 +30,8 @@ from monori.server.app.rules import Facts, load_engine
 INSERT_SQL = """
 INSERT INTO transactions
    (date, amount, description, bank_category, mcc, category_id, account_id,
-    batch_id, hash, source, bank_operation, currency, card, comment)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    batch_id, hash, source, bank_operation, currency, card, comment, import_account_id, import_hash)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 
@@ -57,17 +57,19 @@ def load_rules(c: DatabaseConnection) -> dict[str, list[CategoryRule]]:
 
 
 def existing_hash_counts(c: DatabaseConnection, account_id: int) -> dict[str, int]:
-    """
-    Hash → count of matching transactions on ``account_id``. Dedup is scoped.
-
-    per account so the same date/amount/description legitimately occurring on two.
-    different accounts is not collapsed away.
-    """
+    """Count both current and original keys, once per transaction per key."""
     return {
         db_str(r["hash"], "hash"): db_int(r["n"], "n")
         for r in c.execute(
-            "SELECT hash, COUNT(*) n FROM transactions WHERE account_id=? GROUP BY hash",
-            (account_id,),
+            """
+            SELECT hash, COUNT(*) n FROM (
+                SELECT hash FROM transactions WHERE account_id=?
+                UNION ALL
+                SELECT import_hash AS hash FROM transactions
+                WHERE import_account_id=? AND import_hash IS NOT NULL AND import_hash<>hash
+            ) AS identities GROUP BY hash
+            """,
+            (account_id, account_id),
         )
     }
 
@@ -492,6 +494,8 @@ def commit_rows(
                 r.currency,
                 masked_card(r.card),
                 comment,
+                account_id if source == TransactionSource.IMPORT else None,
+                h if source == TransactionSource.IMPORT else None,
             ),
         )
         inserted += 1
