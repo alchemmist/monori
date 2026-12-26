@@ -4,13 +4,15 @@
 import sqlite3
 from contextlib import closing
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from monori.common import JsonObject
 from monori.server.app import db, transfer_service
-from monori.server.app.routers import categories, rules, transactions
+from monori.server.app.routers import categories, rules
 from monori.server.app.rules import Engine, load_engine
+from monori.server.app.transfer_service import _detach_transfers
 from monori.server.tests.conftest import Api, TransactionOptions, login_as
 
 pytestmark = pytest.mark.integration
@@ -103,13 +105,17 @@ def test_reused_category_id_invalidates_both_previews_and_undo(
     token = _preview(client)
     assert client.delete(f"/api/categories/{cat}").status_code == 200
     assert client.post(url, json={"token": legacy}).status_code == 409
-    assert api.category("Cafe", group, "coffee") == cat
+    replacement = api.category("Cafe", group, "coffee")
+    with closing(db.connect()) as c:
+        if isinstance(c, sqlite3.Connection):
+            assert replacement == cat
+    cat = replacement
     assert client.post("/api/rules/apply", json={"token": token}).status_code == 409
     assert client.post(url, json={"token": legacy}).status_code == 409
     assert api.tx_by(tx).category_id is None
     undo = _apply(client, _preview(client))
     assert client.delete(f"/api/categories/{cat}").status_code == 200
-    assert api.category("Cafe", group, "coffee") == cat
+    cat = api.category("Cafe", group, "coffee")
     assert client.patch(f"/api/transactions/{tx}", json={"categoryId": cat}).status_code == 200
     assert client.post(undo).status_code == 409
     assert api.tx_by(tx).category_id == cat
@@ -149,9 +155,12 @@ def test_keyword_history_rejects_replaced_transaction(api: Api, client: TestClie
     url = f"/api/categories/{cat}/keyword-history"
     token = client.post(url, json={}).json()["token"]
     assert client.delete(f"/api/transactions/{tx}").status_code == 200
-    assert api.tx("2026-01-01", -900000, TransactionOptions(description="Coffee machine")) == tx
+    replacement = api.tx("2026-01-01", -900000, TransactionOptions(description="Coffee machine"))
+    with closing(db.connect()) as c:
+        if isinstance(c, sqlite3.Connection):
+            assert replacement == tx
     assert client.post(url, json={"token": token}).status_code == 409
-    assert api.tx_by(tx).category_id is None
+    assert api.tx_by(replacement).category_id is None
 
 
 @pytest.mark.parametrize("endpoint", ["preview", "summary", "keywords"])
@@ -161,7 +170,8 @@ def test_history_reads_one_snapshot(
     account = api.default_account()
     cat = api.category("Cafe", api.group("Food"), "coffee")
     with closing(db.connect()) as c:
-        c.execute("PRAGMA journal_mode=WAL")
+        if isinstance(c, sqlite3.Connection):
+            c.execute("PRAGMA journal_mode=WAL")
 
     def interleave(reader: db.DatabaseConnection, uid: int) -> Engine:
         engine = load_engine(reader, uid)
@@ -223,27 +233,22 @@ def test_concurrent_link_cannot_enter_between_detach_and_delete(
     incoming = api.tx("2026-01-01", 100, TransactionOptions(account_id=api.account("Card")))
     attempts: list[int] = []
 
-    def interleave(statement: str) -> None:
-        if attempts or not statement.startswith("DELETE FROM transactions"):
-            return
+    def interleave(reader: db.DatabaseConnection, owner: int, selection: str) -> bool:
+        result = _detach_transfers(reader, owner, selection)
         with closing(db.connect()) as writer:
-            writer.execute("PRAGMA busy_timeout=0")
-            try:
-                transfer_service.link(writer, uid, transfer_service.LinkRequest(out, incoming))
-                writer.commit()
-            except sqlite3.OperationalError as exc:
-                attempts.append(exc.sqlite_errorcode)
+            if isinstance(writer, sqlite3.Connection):
+                writer.execute("PRAGMA busy_timeout=0")
+                with pytest.raises(sqlite3.OperationalError, match="locked"):
+                    transfer_service.link(writer, uid, transfer_service.LinkRequest(out, incoming))
             else:
-                attempts.append(sqlite3.SQLITE_OK)
+                writer.execute("SET LOCAL lock_timeout='100ms'")
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    db.begin_write(writer)
+        attempts.append(owner)
+        return result
 
-    def traced() -> sqlite3.Connection:
-        reader = db.connect()
-        assert isinstance(reader, sqlite3.Connection)
-        reader.set_trace_callback(interleave)
-        return reader
-
-    monkeypatch.setattr(transactions, "conn", traced)
+    monkeypatch.setattr(transfer_service, "_detach_transfers", interleave)
     assert client.delete(f"/api/transactions/{incoming}").status_code == 200
-    assert attempts == [sqlite3.SQLITE_BUSY]
+    assert attempts == [uid]
     assert api.tx_by(out).transfer_id is None
     assert api.tx_by(out).category_id == cat

@@ -399,8 +399,7 @@ def test_concurrent_commits_discount_the_same_occurrences_once(
         return connection
 
     def locked_counts(c: DatabaseConnection, account_id: int) -> dict[str, int]:
-        assert isinstance(c, sqlite3.Connection)
-        assert c.in_transaction
+        assert c.in_transaction if isinstance(c, sqlite3.Connection) else c.locked
         return original_counts(c, account_id)
 
     monkeypatch.setattr(imports, "_connection", connect_together)
