@@ -128,7 +128,7 @@
             "partial": false
         },
         "checks": {
-            "/rules": "snapshot-3",
+            "/rules": "snapshot-4",
             "/effects/ledger/accounts/a/accepted": "195500",
             "/effects/ledger/accounts/b/accepted": "1000",
             "/effects/ledger/bank": "196500",

@@ -418,6 +418,9 @@ impl Book {
                     fee,
                     category,
                 } => {
+                    if category.is_some() {
+                        return Err(m.error("invalid_transfer_category"));
+                    }
                     let j = *ids.get(&credit.0).ok_or_else(|| m.error("missing_leg"))?;
                     let peer = &state.facts[j];
                     if amount >= 0
@@ -428,26 +431,6 @@ impl Book {
                         || f.hidden != peer.hidden
                     {
                         return Err(m.error("invalid_transfer"));
-                    }
-                    let from_tracking = entries[i].off_budget;
-                    let to_tracking = entries[j].off_budget;
-                    if from_tracking != to_tracking {
-                        let category = category
-                            .as_ref()
-                            .ok_or_else(|| m.error("missing_transfer_category"))?;
-                        if fee.is_some() {
-                            return Err(m.error("invalid_transfer"));
-                        }
-                        let budget_leg = if from_tracking { j } else { i };
-                        entries[budget_leg].budget_income = from_tracking;
-                        let gross = entries[budget_leg]
-                            .amount
-                            .minor()
-                            .checked_abs()
-                            .ok_or_else(|| m.error("overflow"))?;
-                        add(budget_leg, category, None, from_tracking, gross)?;
-                    } else if category.is_some() {
-                        return Err(m.error("invalid_transfer_category"));
                     }
                     if let Some(part) = fee {
                         let value = minor(&part.amount, &m.id)?;

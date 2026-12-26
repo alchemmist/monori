@@ -209,10 +209,57 @@ describe("YearGrid", () => {
         expect(props.setCollapsed).not.toHaveBeenCalled();
     });
 
+    it("does not label an unknown January carry as a transfer", () => {
+        const { props, rerender } = renderGrid();
+        props.res.available.fill(100_00);
+        props.res.income[0] = 50_00;
+        props.res.budgetedTotal[0] = 20_00;
+        rerender(<YearGrid {...props} prevRes={null} />);
+        expect(screen.getByText("Carryover and transfers").previousSibling).toHaveTextContent(
+            /^70$/,
+        );
+        expect(screen.queryByText("Not budgeted in Dec")).not.toBeInTheDocument();
+        expect(screen.queryByText("Overspend in Dec")).not.toBeInTheDocument();
+        expect(screen.queryByText("Net transfers in Jan")).not.toBeInTheDocument();
+    });
+
+    it("subtracts December carry before explaining January transfers", () => {
+        const { props, rerender } = renderGrid();
+        const prevRes = { ...props.res, year: year - 1, available: Array<number>(12).fill(100_00) };
+        props.res.available.fill(125_00);
+        rerender(<YearGrid {...props} prevRes={prevRes} />);
+        expect(screen.getByText("Net transfers in Jan").previousSibling).toHaveTextContent(/^25$/);
+    });
+
+    it("separates net transfers from income when the previous month is known", () => {
+        const { props, rerender } = renderGrid();
+        props.res.available[0] = 4_500_00;
+        props.res.available.fill(4_580_00, 1);
+        props.res.income[1] = 30_00;
+
+        rerender(<YearGrid {...props} />);
+
+        expect(screen.getByText("Income for Feb").previousSibling).toHaveTextContent(/^30$/);
+        expect(screen.getByText("Net transfers in Feb").previousSibling).toHaveTextContent(/^50$/);
+    });
+
+    it.each(["available", "cashDeficit"] as const)(
+        "does not infer a transfer without December %s",
+        (field) => {
+            const { props, rerender } = renderGrid();
+            props.res.available.fill(600_00);
+            const prevRes = { ...props.res, year: year - 1, [field]: [] };
+
+            rerender(<YearGrid {...props} prevRes={prevRes} />);
+
+            expect(screen.queryByText("Net transfers in Jan")).not.toBeInTheDocument();
+        },
+    );
+
     it("explains January from the previous year and later months from this year", () => {
         const { props, rerender } = renderGrid();
-        props.res.available[0] = 1_100_00;
-        props.res.available[1] = 2_200_00;
+        props.res.available[0] = 910_00;
+        props.res.available.fill(1_220_00, 1);
         props.res.cashDeficit[0] = -90_00;
         props.res.income[0] = 700_00;
         props.res.budgetedTotal[0] = 300_00;
@@ -236,7 +283,9 @@ describe("YearGrid", () => {
 
         expect(screen.getByText("Not budgeted in Dec").previousSibling).toHaveTextContent("600");
         expect(screen.getByText("Overspend in Dec").previousSibling).toHaveTextContent("-40");
-        expect(screen.getByText("Not budgeted in Jan").previousSibling).toHaveTextContent("1 100");
+        expect(screen.getByText("Net transfers in Jan").previousSibling).toHaveTextContent(/^-50$/);
+        expect(screen.getByText("Not budgeted in Jan").previousSibling).toHaveTextContent("910");
+        expect(screen.queryByText("Net transfers in Feb")).not.toBeInTheDocument();
         expect(screen.queryByText(/Prior purchase refunds/)).not.toBeInTheDocument();
         expect(screen.getByText("Income for Feb").previousSibling).toHaveTextContent("800");
         expect(screen.getByText("Budgeted in Feb").previousSibling).toHaveTextContent("-400");

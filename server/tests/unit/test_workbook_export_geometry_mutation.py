@@ -222,10 +222,10 @@ def test_category_rows_fill_every_month_cell_including_zero_budgets() -> None:
 
 def test_month_summary_balance_carry_forward_across_spend_free_months() -> None:
     year = export.build_workbook(_snapshot())["2024"]
-    assert year.cell(row=3, column=10).value == -1.0
-    assert year.cell(row=3, column=13).value == 199.0
-    assert year.cell(row=3, column=16).value == 199.0
-    assert year.cell(row=3, column=19).value == 199.0
+    assert year.cell(row=3, column=10).value == -101.0
+    assert year.cell(row=3, column=13).value == 99.0
+    assert year.cell(row=3, column=16).value == 99.0
+    assert year.cell(row=3, column=19).value == 99.0
 
 
 def test_transactions_rows_pin_the_placeholder_and_identity_columns() -> None:
@@ -257,5 +257,5 @@ def test_month_summary_row_carries_per_month_balance_across_the_full_year() -> N
     year = export.build_workbook(_snapshot())["2024"]
     assert year.cell(row=3, column=1).value == "Month Summary"
     assert year.cell(row=3, column=2).value is not None
-    assert year.cell(row=3, column=38).value == -100.0
-    assert year.cell(row=3, column=39).value == -8.33
+    assert year.cell(row=3, column=38).value == 0.0
+    assert year.cell(row=3, column=39).value == 0.0
