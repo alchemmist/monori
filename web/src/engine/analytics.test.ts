@@ -136,6 +136,19 @@ describe("topMerchants", () => {
         expect(top[0]).toBe(pyat);
     });
 
+    it("does not rank income or zero rows as expenses when the link is null", () => {
+        const data = buildSnapshot({
+            transactions: [
+                { id: 1, date: "2024-01-05", description: "Cafe", amount: -300, categoryId: 2 },
+                { id: 2, date: "2024-01-06", description: "Salary", amount: 900, refundOfId: null },
+                { id: 3, date: "2024-01-06", description: "Free", amount: 0, refundOfId: null },
+            ],
+        });
+        expect(topMerchants(data, "2024")).toEqual([
+            { name: "CAFE", fullName: "Cafe", total: 300, count: 1 },
+        ]);
+    });
+
     it("attributes a linked refund to the original purchase merchant", () => {
         const refunded = buildSnapshot({
             groups: [{ id: 1, name: "Expenses", kind: "expense", sort: 1 }],

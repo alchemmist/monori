@@ -119,6 +119,32 @@ describe("ImportPanel", () => {
         await waitFor(() => expect(close).toHaveBeenCalled());
     });
 
+    it("preserves numeric zero identifiers in the account and category pickers", async () => {
+        seed({
+            accounts: [{ id: 0, name: "Wallet" }],
+            groups: [{ id: 1, kind: "expense" }],
+            categories: [{ id: 0, groupId: 1, name: "Food" }],
+        });
+        vi.spyOn(api, "importPreview").mockResolvedValue({
+            rows: [
+                {
+                    date: "2026-07-01",
+                    amount: -100,
+                    description: "Cafe",
+                    accountId: 0,
+                    categoryId: 0,
+                },
+            ],
+            errors: [],
+        });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await screen.findByText("Cafe");
+        expect(screen.getByRole("button", { name: "Wallet" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Food" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeEnabled();
+    });
+
     it("distinguishes credits, duplicates and missing cards in the preview", async () => {
         const row = { date: "2026-07-03", accountId: 1 };
         vi.spyOn(api, "importPreview").mockResolvedValue({
@@ -157,6 +183,7 @@ describe("ImportPanel", () => {
                 { id: 2, groupId: 2, name: "Food" },
                 { id: 3, groupId: 3, name: "Trip" },
                 { id: 4, groupId: 2, name: "Retired", archived: true },
+                { id: 5, groupId: 99, name: "Missing group" },
             ],
         });
         vi.spyOn(api, "importPreview").mockResolvedValue({
@@ -174,7 +201,7 @@ describe("ImportPanel", () => {
         await user.click(screen.getByRole("button", { name: "Uncategorized" }));
         expect(await screen.findByRole("option", { name: "Salary" })).toBeVisible();
         expect(screen.getByRole("option", { name: "Food" })).toBeVisible();
-        expect(screen.queryByRole("option", { name: /Trip|Retired/ })).toBeNull();
+        expect(screen.queryByRole("option", { name: /Trip|Retired|Missing group/ })).toBeNull();
     });
 
     it.each(["success", "error"])(
@@ -212,6 +239,38 @@ describe("ImportPanel", () => {
             });
             expect(screen.getByRole("button", { name: "Import 1" })).toBeEnabled();
             expect(notify).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each(["RUB", "USD"])(
+        "offers bulk assignment only for one statement currency (RUB + %s)",
+        async (currency) => {
+            seed({
+                accounts: [
+                    { ...accounts[0]!, currency: "RUB" },
+                    { ...accounts[1]!, currency: "USD" },
+                ],
+            });
+            const row = { date: "2026-07-01", amount: -100, accountId: null };
+            vi.spyOn(api, "importPreview").mockResolvedValue({
+                rows: [
+                    { ...row, description: "First", currency: "RUB" },
+                    { ...row, description: "Second", currency },
+                ],
+                errors: [],
+            });
+            const { user, container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+            upload(container);
+            await screen.findByText("Second");
+            if (currency === "USD") {
+                expect(
+                    screen.queryByRole("button", { name: "Set account for all rows" }),
+                ).toBeNull();
+                return;
+            }
+            await user.click(screen.getByRole("button", { name: "Set account for all rows" }));
+            expect(await screen.findByRole("option", { name: "Card" })).toBeVisible();
+            expect(screen.queryByRole("option", { name: "Cash" })).toBeNull();
         },
     );
 
@@ -417,7 +476,9 @@ describe("ImportPanel", () => {
 
         const categorySelect = screen.getByRole("button", { name: "Uncategorized" });
         await user.click(categorySelect);
-        await user.click(await screen.findByRole("option", { name: "Groceries" }));
+        const groceries = await screen.findByRole("option", { name: "Groceries" });
+        expect(screen.queryByRole("option", { name: "Salary" })).toBeNull();
+        await user.click(groceries);
         expect(screen.getByRole("button", { name: "Groceries" })).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Groceries" }));
         await user.click(await screen.findByRole("option", { name: "Uncategorized" }));
@@ -490,6 +551,13 @@ describe("ImportPanel", () => {
 
     it.each([
         ["no merchant", { description: "123" }, { description: "REFUND 456" }, false],
+        ["an exact refund", { amount: -2400 }, {}, true],
+        ["over capacity", { amount: -2399 }, {}, false],
+        ["missing statement currency with matching accounts", {}, { currency: "" }, true],
+        ["zero purchase", { amount: 0 }, {}, false],
+        ["other credit", { amount: 2400 }, {}, false],
+        ["zero statement row", {}, { amount: 0 }, false],
+        ["debit statement row", {}, { amount: -2400 }, false],
         ["same day", {}, {}, true],
         ["earlier refund", {}, { date: "2026-06-30" }, false],
         ["duplicate", {}, { duplicate: true }, false],
