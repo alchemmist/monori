@@ -29,7 +29,11 @@ def test_train_admits_full_graph_before_building_images() -> None:
     checks -= mutations
     assert "browser-changed" in review["qg_paths"]["outputs"]
     assert jobs["qg-admit"]["concurrency"]["cancel-in-progress"] is False
-    assert jobs["qg-admit"]["permissions"] == {"actions": "read", "contents": "read"}
+    assert jobs["qg-admit"]["permissions"] == {
+        "actions": "read",
+        "contents": "read",
+        "deployments": "read",
+    }
     assert set(jobs["qg-verified"]["needs"]) == jobs.keys() - {"qg-verified"}
     for key in jobs.keys() - {"qg-admit"}:
         assert "qg-admit" in jobs[key]["needs"]
@@ -111,8 +115,9 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     promote = jobs["promote"]["steps"][-1]
     assert promote["env"]["SOURCE_SHA"] == sha
     assert promote["env"]["BASE_SHA"] == "${{ needs.candidate.outputs.base }}"
-    assert "train.py check-base" in promote["run"]
-    assert "train.py confirm" in promote["run"]
+    assert "deployment.py release" in promote["run"]
+    assert jobs["promote"]["permissions"]["deployments"] == "write"
+    assert "inputs.migration_reviewed" in jobs["production-maintenance"]["if"]
 
 
 def test_baseline_reuses_checked_reports_without_rebuilding_the_project() -> None:
@@ -182,6 +187,9 @@ def test_socrat_runner_routing() -> None:
         if "monori-main" in job["runs-on"]:
             assert job["runs-on"] == portable
     assert release.pop("candidate")["runs-on"] == "ubuntu-latest"
-    for job in release.values():
+    maintenance = release.pop("production-maintenance")
+    assert maintenance["environment"] == {"name": "production", "deployment": False}
+    for key, job in release.items():
         assert job["runs-on"] == "${{ " + route + " }}"
-        assert job["environment"] == "socrat-main"
+        name = "production-auto" if key == "promote" else "socrat-main"
+        assert job["environment"] == {"name": name, "deployment": False}

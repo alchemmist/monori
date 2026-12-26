@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   compute-probe:
-    environment: socrat-compute
+    environment: {name: socrat-compute, deployment: false}
     name: Socrat fixed mutation probe
     runs-on: ubuntu-latest
     permissions:

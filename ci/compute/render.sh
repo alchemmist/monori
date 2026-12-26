@@ -20,7 +20,7 @@ sed -e '1d' -e 's/^name: Quality Graph (push)$/name: Socrat Compute probe/' \
       - .github/workflows/socrat-compute.yml' \
   -e 's/^  cancel-in-progress: true$/  cancel-in-progress: false/' \
   -e '/^  compute-probe:$/a\
-    environment: socrat-compute' \
+    environment: {name: socrat-compute, deployment: false}' \
   -e 's|actions/upload-artifact@v7$|actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9|' \
   "$source_file" >"$work/probe.yml"
 target=.github/workflows/socrat-compute.yml

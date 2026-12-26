@@ -5,7 +5,7 @@ permissions: {}
 jobs:
     smoke:
         if: github.ref == 'refs/heads/main' && vars.SOCRAT_RUNNER_SMOKE == 'enabled'
-        environment: socrat-main
+        environment: { name: socrat-main, deployment: false }
         runs-on: monori-main
         timeout-minutes: 5
         steps:
