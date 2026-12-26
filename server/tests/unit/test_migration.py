@@ -21,7 +21,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0046"
+HEAD = "0047"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -150,6 +150,7 @@ def test_fresh_db_is_created_from_schema_sql(tmp_path: pathlib.Path) -> None:
             "bank_connections",
             "import_batches",
             "users",
+            "exchange_rates",
         } <= tables
         assert _int_scalar(conn, "SELECT COUNT(*) FROM accounts") == 0
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(transactions)")}
@@ -207,14 +208,23 @@ def test_explicit_sqlite_upgrade_is_isolated_from_postgres(
         postgres.assert_called_once_with(url)
 
 
-def test_adopting_current_schema_clears_only_live_transfer_categories(
+@pytest.mark.parametrize("before_rates", [False, True])
+def test_adopting_unstamped_schema_clears_only_live_transfer_categories(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    before_rates: bool,
 ) -> None:
     path = tmp_path / "unstamped.db"
     raw = sqlite3.connect(path)
     try:
         raw.executescript(SCHEMA_PATH.read_text())
+        if before_rates:
+            raw.executescript(
+                "DROP TABLE exchange_rates; ALTER TABLE users DROP COLUMN base_currency;"
+            )
+        else:
+            raw.execute("INSERT INTO exchange_rates VALUES ('2026-01-03','USD',80.25,'manual')")
         raw.executescript("""
             INSERT INTO accounts (id,name) VALUES (10,'Cash'),(11,'Vault');
             INSERT INTO transactions (id,date,amount,account_id,category_id,transfer_id,hash)
@@ -244,6 +254,9 @@ def test_adopting_current_schema_clears_only_live_transfer_categories(
     conn = connect(path)
     try:
         assert _revision(conn) == HEAD
+        assert _int_scalar(conn, "SELECT count(*) FROM exchange_rates") == (
+            0 if before_rates else 1
+        )
         assert [
             row[0] for row in conn.execute("SELECT category_id FROM transactions ORDER BY id")
         ] == [
@@ -256,11 +269,26 @@ def test_adopting_current_schema_clears_only_live_transfer_categories(
         conn.close()
 
 
-def test_bootstrap_rejects_current_schema_missing_an_index(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize(
+    "alteration",
+    [
+        "DROP INDEX idx_users_email_canonical",
+        "DROP TABLE exchange_rates",
+        "ALTER TABLE users DROP COLUMN base_currency",
+        "DROP INDEX idx_rates_code; CREATE INDEX idx_rates_code ON exchange_rates(day,code)",
+        (
+            "DROP TABLE exchange_rates; ALTER TABLE users DROP COLUMN base_currency;"
+            " DROP INDEX idx_users_email_canonical"
+        ),
+    ],
+)
+def test_bootstrap_rejects_incompatible_unstamped_schema(
+    tmp_path: pathlib.Path, alteration: str
+) -> None:
     db_path = tmp_path / "missing-index.db"
     raw = sqlite3.connect(db_path)
     raw.executescript(SCHEMA_PATH.read_text())
-    raw.execute("DROP INDEX idx_users_email_canonical")
+    raw.executescript(alteration)
     raw.commit()
     raw.close()
 
@@ -320,7 +348,7 @@ def test_legacy_adoption_stamps_the_matching_revision(
     upgraded: list[str] = []
     monkeypatch.setattr(command, "stamp", lambda _cfg, revision: stamped.append(revision))
     monkeypatch.setattr(command, "upgrade", lambda _cfg, revision: upgraded.append(revision))
-    monkeypatch.setattr(dbmod, "_current_schema_signature", lambda: {"current": ()})
+    monkeypatch.setattr(dbmod, "_current_schema_signature", lambda **_: {"current": ()})
 
     vars(dbmod)["_adopt_unversioned"](tmp_path / "legacy.db", Config(), {"transactions"}, 2)
 
@@ -1062,3 +1090,79 @@ def test_import_identity_backfill(tmp_path: pathlib.Path) -> None:
         db.commit()
     with pytest.raises(RuntimeError, match="Archive changed CSV identities"):
         command.downgrade(_alembic_config(path), "0044")
+
+
+@pytest.mark.parametrize("upgrade", [False, True])
+def test_0047_currency_storage(tmp_path: pathlib.Path, *, upgrade: bool) -> None:
+    path = tmp_path / "currency.db"
+    if upgrade:
+        seed_refund_history(path)
+        command.upgrade(_alembic_config(path), "0046")
+        with closing(sqlite3.connect(path)) as old:
+            old.executescript("""
+                UPDATE accounts SET currency=' usd ', off_budget=1 WHERE id=10;
+                UPDATE transactions SET currency='EUR',hash='edited' WHERE id=1;
+            """)
+            revision = _int_scalar(old, "SELECT ledger_revision FROM users")
+    with closing(connect(path)) as db:
+        if upgrade:
+            assert _str_scalar(db, "SELECT base_currency FROM users WHERE id=1") == "RUB"
+            assert _int_scalar(db, "SELECT ledger_revision FROM users") == revision
+            assert tuple(_row(db, "SELECT currency,off_budget FROM accounts WHERE id=10")) == (
+                " usd ",
+                1,
+            )
+            assert tuple(
+                _row(db, "SELECT currency,amount,hash,import_hash FROM transactions WHERE id=1")
+            ) == ("EUR", -500, "edited", "purchase")
+        db.execute(
+            "INSERT INTO users (email,email_canonical,password_hash,created_at)"
+            " VALUES ('new@example.org','new@example.org','hash','2026-01-01')"
+        )
+        assert (
+            _str_scalar(db, "SELECT base_currency FROM users WHERE email='new@example.org'")
+            == "RUB"
+        )
+        assert _int_scalar(db, "SELECT count(*) FROM exchange_rates") == 0
+        db.execute(
+            "INSERT INTO exchange_rates (day,code,rub_per_unit) VALUES"
+            " ('2026-01-01','USD',80.123456789),('2026-01-01','EUR',95),('2026-01-02','USD',81)"
+        )
+        assert tuple(
+            _row(db, "SELECT rub_per_unit,source FROM exchange_rates WHERE code='EUR'")
+        ) == (95.0, "cbr")
+        assert [r[2] for r in db.execute("PRAGMA index_info(idx_rates_code)")] == ["code", "day"]
+        with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+            db.execute("INSERT INTO exchange_rates VALUES ('2026-01-01','USD',75,'manual')")
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        "UPDATE users SET base_currency='EUR'",
+        "INSERT INTO exchange_rates VALUES ('2026-01-01','USD',75,'manual')",
+    ],
+)
+def test_0047_downgrade_protects_currency_data(tmp_path: pathlib.Path, write: str) -> None:
+    path = tmp_path / "currency.db"
+    seed_refund_history(path)
+    config = _alembic_config(path)
+    command.upgrade(config, "0047")
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(write)
+    with pytest.raises(RuntimeError, match="before downgrading to 0046"):
+        command.downgrade(config, "0046")
+    with closing(sqlite3.connect(path)) as db, db:
+        assert _revision(db) == "0047"
+        assert (
+            _int_scalar(db, "SELECT count(*) FROM exchange_rates")
+            + _int_scalar(db, "SELECT count(*) FROM users WHERE base_currency <> 'RUB'")
+            == 1
+        )
+        db.execute("DELETE FROM exchange_rates")
+        db.execute("UPDATE users SET base_currency='RUB'")
+    command.downgrade(config, "0046")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0046"
+        assert not db.execute("PRAGMA table_info(exchange_rates)").fetchall()
+        assert "base_currency" not in {r[1] for r in db.execute("PRAGMA table_info(users)")}

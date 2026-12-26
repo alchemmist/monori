@@ -120,6 +120,12 @@ erDiagram
         TEXT import_hash
         TEXT uid "required"
     }
+    exchange_rates {
+        TEXT day PK
+        TEXT code PK
+        REAL rub_per_unit "required"
+        TEXT source "required"
+    }
     splits {
         INTEGER id PK
         INTEGER transaction_id FK "-> transactions.id, required"
@@ -165,6 +171,7 @@ erDiagram
         TEXT last_login
         INTEGER default_account_id FK "-> accounts.id"
         INTEGER ledger_revision "required"
+        TEXT base_currency "required"
         TEXT uid "required"
     }
     activity_events {
@@ -383,6 +390,22 @@ ledger.
 
 ## Tables
 
+### `exchange_rates`
+
+Revision 0047 adds storage only. Quotes are shared across users. The application
+neither populates them nor uses them to value transactions or budgets. The
+floating-point value represents a ratio, not a monetary amount.
+
+| Column | Type | Notes |
+| -------- | ------ | ------- |
+| `day` | TEXT | Publication day (`YYYY-MM-DD`) |
+| `code` | TEXT | Currency code |
+| `rub_per_unit` | REAL | Rubles per unit of `code`; `DOUBLE PRECISION` on PostgreSQL |
+| `source` | TEXT | Quote origin, default `cbr` |
+
+The primary key is `(day, code)`. `idx_rates_code` indexes `(code, day)` for
+looking up a currency by date.
+
 ### `category_groups`
 
 Top-level buckets that give categories their income/expense meaning.
@@ -541,6 +564,7 @@ user starts with a default **Cash** account.
 | `email` | TEXT | unique, stored lowercased |
 | `password_hash` | TEXT | Argon2 hash; the plaintext is never stored |
 | `created_at` | TEXT | ISO datetime |
+| `base_currency` | TEXT | Reserved reporting currency, default `RUB` for new and existing users |
 
 ## Referential behavior
 

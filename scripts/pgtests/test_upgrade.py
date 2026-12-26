@@ -16,7 +16,13 @@ from monori.server.app.workbook.export import build_workbook
 from monori.server.tests.refund_history import add_part_link, seed_refund_history
 
 
-@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046"])
+QUOTES = [
+    ("2026-01-02", "USD", 80.12345678901234, "cbr"),
+    ("2026-01-03", "EUR", 92.5, "manual"),
+]
+
+
+@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046", "0047"])
 def pg_source(tmp_path, request):
     path = tmp_path / "history.sqlite"
     target = seed_refund_history(path)
@@ -30,6 +36,10 @@ def pg_source(tmp_path, request):
             db.commit()
     if request.param >= "0039":
         command.upgrade(_alembic_config(path), request.param)
+    if request.param >= "0047":
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("UPDATE users SET base_currency='EUR' WHERE id=1")
+            db.executemany("INSERT INTO exchange_rates VALUES (?,?,?,?)", QUOTES)
     return path
 
 
@@ -68,19 +78,35 @@ def test_refund_upgrade(pg_target, pg_source):
                 VALUES ('legacy',1,5,6,2,'2026-01-03');
             """)
             db.execute((migrations / "0046_uncategorized_transfers.sql").read_text())
+        if version < "0047":
+            db.execute((migrations / "0047_exchange_rates.sql").read_text())
+        if version < "0046":
             assert db.execute(
                 "SELECT t.category_id,x.out_category_id FROM transactions t"
                 " JOIN transfers x ON x.out_tx_id=t.id WHERE t.id=5"
             ).fetchone() == (None, 2)
+        assert db.execute("SELECT base_currency FROM users WHERE id=1").fetchone() == (
+            "EUR" if version >= "0047" else "RUB",
+        )
+        assert db.execute(
+            "SELECT day,code,rub_per_unit,source FROM exchange_rates ORDER BY day"
+        ).fetchall() == (QUOTES if version >= "0047" else [])
         db.execute((migrations / "grants/0044.sql").read_text())
+        db.execute((migrations / "grants/0047.sql").read_text())
         for privilege in ("SELECT", "INSERT", "UPDATE"):
             assert db.execute(
                 "SELECT has_table_privilege('monori_app', 'public.fns_receipts', %s)", (privilege,)
             ).fetchone() == (True,)
+            assert db.execute(
+                "SELECT has_table_privilege('monori_app', 'public.exchange_rates', %s)", (privilege,)
+            ).fetchone() == (True,)
+        assert db.execute(
+            "SELECT has_table_privilege('monori_app', 'public.exchange_rates', 'DELETE')"
+        ).fetchone() == (False,)
         db.commit()
         if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0046",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0047",)
         metadata = db.execute("SELECT currency,card FROM transactions WHERE id=3").fetchone()
         assert metadata == (("RUB", "1234") if version >= "0038" else ("", ""))
         assert db.execute(
