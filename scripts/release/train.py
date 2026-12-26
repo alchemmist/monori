@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 REPO = "alchemmist/monori"
+DEPLOYMENTS = f"repos/{REPO}/deployments"
 API = f"repos/{REPO}/actions"
 TRAIN = ".github/workflows/quality-graph-train.yml"
 VALUES = "deploy/monori/values.yaml"
@@ -54,8 +55,39 @@ def gitops(text):
     return entries[0][1], images
 
 
+def current_deployment():
+    records = api(f"{DEPLOYMENTS}?environment=production&task=monori-rollout&per_page=1")
+    if not records:
+        return None
+    record = records[0]
+    require(
+        record["task"] == "monori-rollout"
+        and record["environment"] == "production"
+        and record["creator"]["login"] == "github-actions[bot]",
+        "Unexpected deployment source",
+    )
+    return record
+
+
 def production():
-    return gitops(raw("alchemmist/homelab", VALUES, "main"))[0]
+    desired = gitops(raw("alchemmist/homelab", VALUES, "main"))
+    record = current_deployment()
+    if record is None:
+        return desired[0]
+    [status] = api(f"{DEPLOYMENTS}/{record['id']}/statuses?per_page=1")
+    require(
+        status["creator"]["login"] == "github-actions[bot]" and status["state"] == "success",
+        "Production rollout is not confirmed; reconcile before releasing",
+    )
+    require(
+        (record["sha"], record["payload"]["images"]) == desired,
+        "GitOps differs from confirmed production",
+    )
+    require(
+        record["payload"]["mode"] != "rollback",
+        "Release train held after rollback; reconcile to resume",
+    )
+    return record["sha"]
 
 
 def trusted(run):
@@ -82,14 +114,14 @@ def leases():
     require(page["total_count"] <= 30, "Cannot establish recent train history")
 
 
-def reason(request, base, history):
+def reason(request, base, history, reviewed_lease=None):
     head = request["head_sha"]
     retries = 0
     for run in history:
         if run["status"] != "completed":
             return "busy"
         if run["conclusion"] == "success":
-            if run["head_sha"] != base:
+            if run["head_sha"] != base and (not reviewed_lease or run["id"] != reviewed_lease):
                 return "busy"
             break
         if run["head_sha"] != head or request["trigger"] == "workflow_dispatch":
@@ -103,10 +135,16 @@ def reason(request, base, history):
 
 
 def resolve(request):
-    base = production()
     active = api(f"{API}/workflows/github-release.yml/runs?per_page=100")["workflow_runs"]
     busy = any(r["status"] != "completed" for r in active)
-    result = "busy" if busy else reason(request, base, leases())
+    base = gitops(raw("alchemmist/homelab", VALUES, "main"))[0] if busy else production()
+    record = None if busy else current_deployment()
+    reviewed = (
+        record["payload"].get("reviewed_lease")
+        if record and record["payload"]["mode"] == "reconcile"
+        else None
+    )
+    result = "busy" if busy else reason(request, base, leases(), reviewed)
     return {"request": request, "reason": result, "base_sha": base}
 
 
@@ -170,6 +208,8 @@ if __name__ == "__main__":
         print(json.dumps(resolve(json.loads(Path("request.json").read_text()))))
     elif sys.argv[1] == "claim":
         claim(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()))
+    elif sys.argv[1] == "check-production":
+        require(production() == sys.argv[2], "Revision is not current production")
     elif sys.argv[1] == "check-base":
         require(gitops(Path(VALUES).read_text())[0] == sys.argv[2], "Stale deployment base")
     elif sys.argv[1] == "confirm":
