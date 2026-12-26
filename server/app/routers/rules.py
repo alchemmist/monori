@@ -5,10 +5,9 @@ Private rule sets and explicitly confirmed history runs.
 
 import hashlib
 from collections import Counter
-from collections.abc import Iterator
 from dataclasses import field
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -17,13 +16,13 @@ from pydantic.dataclasses import dataclass as validated
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
-from monori.server.app.db_records import row_int, row_optional_int, row_str
-from monori.server.app.deps import LedgerCatalog, conn, ledger_catalog
+from monori.server.app.db_records import row_int, row_str
+from monori.server.app.deps import LedgerCatalog, begin_ledger_read, conn, ledger_catalog
+from monori.server.app.rule_history import HISTORY_ROW, eligible_rows, history_seed
 from monori.server.app.rules import (
     CONFIG,
     Condition,
     Engine,
-    Facts,
     Group,
     Rule,
     Rules,
@@ -41,6 +40,8 @@ class PreviewTransaction:
     description: str
     date: str
     amount: int
+    currency: str
+    account_id: int | None
     category_id: int | None
 
 
@@ -144,6 +145,7 @@ def read_rules(user: User) -> Rules:
     """
     c = conn()
     try:
+        begin_ledger_read(c, user.id)
         return load_engine(c, user.id).document
     finally:
         c.close()
@@ -155,6 +157,21 @@ def check(engine: Engine, body: Rules) -> None:
     """
     if body.revision != engine.document.revision:
         raise HTTPException(409, "Rules changed. Reload and try again.")
+    if not body.account_ids() <= engine.accounts and any(
+        rule not in engine.document.rules
+        and any(
+            term.field == "account" and int(term.value) not in engine.accounts
+            for term in rule.when.conditions()
+        )
+        for rule in body.rules
+    ):
+        raise HTTPException(422, "Choose an existing account for every account condition.")
+    if any(
+        term.op == "year" and term.value == "0000"
+        for rule in body.rules
+        for term in rule.when.conditions()
+    ):
+        raise HTTPException(422, "Choose a calendar year from 0001 to 9999.")
     existing = {(r.id, r.category) for r in engine.document.rules}
     if any(
         r.category not in engine.signs and (r.id, r.category) not in existing for r in body.rules
@@ -247,50 +264,14 @@ def save_rules(body: Rules, user: User) -> Rules:
     c = conn()
     try:
         begin_write(c)
-        check(load_engine(c, user.id), body)
-        store(c, user.id, body)
+        engine = load_engine(c, user.id)
+        check(engine, body)
+        if body != engine.document:
+            store(c, user.id, body)
         c.commit()
         return body
     finally:
         c.close()
-
-
-def predictions(
-    c: DatabaseConnection, uid: int, engine: Engine
-) -> Iterator[tuple[str, int, int | None, Facts, list[Rule], int | None]]:
-    """Evaluate eligible rows without building a confirmation or a client ledger."""
-    for r in c.execute(
-        """
-SELECT t.id,t.description,t.amount,t.date,t.bank_category,t.mcc,
-    t.account_id,t.source,t.comment,t.category_id,CAST(t.uid AS TEXT) AS uid
-    FROM transactions t JOIN accounts a ON a.id=t.account_id
-    WHERE a.user_id=? AND t.hidden=0 AND t.transfer_id IS NULL
-    AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id)
-    AND NOT EXISTS (SELECT 1 FROM refund_links f WHERE f.refund_tx_id=t.id OR f.original_tx_id=t.id)
-    ORDER BY t.id
-""",
-        (uid,),
-    ):
-        facts = Facts(
-            row_str(r, "description"),
-            row_int(r, "amount"),
-            row_str(r, "date"),
-            row_str(r, "bank_category"),
-            row_str(r, "mcc"),
-            row_int(r, "account_id"),
-            row_str(r, "source"),
-            row_str(r, "comment"),
-        )
-        hits = engine.hits(facts)
-        category = hits[0].category if hits else engine.fallback(facts)
-        yield (
-            row_str(r, "uid"),
-            row_int(r, "id"),
-            row_optional_int(r, "category_id"),
-            facts,
-            hits,
-            category,
-        )
 
 
 @validated(config=CONFIG)
@@ -311,6 +292,7 @@ def rules_context(user: User) -> LedgerCatalog:
     """Load only the editor choices on direct entry to Rules."""
     c = conn()
     try:
+        begin_ledger_read(c, user.id)
         return ledger_catalog(c.cursor(), user.id)
     finally:
         c.close()
@@ -322,12 +304,15 @@ def summary(user: User) -> Summary:
     max_name = 100
     c = conn()
     try:
+        begin_ledger_read(c, user.id)
         engine = load_engine(c, user.id)
         counts: Counter[str] = Counter()
         gaps: Counter[str] = Counter()
         conflicting: set[str] = set()
         total = covered = pending = conflicts = 0
-        for _, _, assigned, facts, hits, category in predictions(c, user.id, engine):
+        for _, _, assigned, facts in eligible_rows(c, user.id):
+            hits = engine.hits(facts)
+            category, _ = engine.action(facts, hits)
             total += 1
             counts.update(hit.id for hit in hits)
             if category is not None:
@@ -353,11 +338,25 @@ def summary(user: User) -> Summary:
         c.close()
 
 
-def predict(c: DatabaseConnection, uid: int, engine: Engine) -> Preview:
+def predict(
+    c: DatabaseConnection,
+    uid: int,
+    engine: Engine,
+    *,
+    scope: Literal["all", "pending", "token"] = "all",
+) -> Preview:
     """Bind confirmation to the eligible ledger and the stored rules."""
     rows = []
-    digest = hashlib.sha256(TypeAdapter(Rules).dump_json(engine.document))
-    for key, tid, assigned, facts, hits, category in predictions(c, uid, engine):
+    digest = hashlib.sha256(history_seed(c, uid, engine))
+    for row in eligible_rows(c, uid):
+        digest.update(HISTORY_ROW.dump_json(row))
+        _, tid, assigned, facts = row
+        if scope == "token" or (scope == "pending" and assigned is not None):
+            continue
+        hits = engine.hits(facts)
+        category, comment = engine.action(facts, hits)
+        if scope == "pending" and category is None:
+            continue
         item = Prediction(
             id=tid,
             category=category,
@@ -366,13 +365,14 @@ def predict(c: DatabaseConnection, uid: int, engine: Engine) -> Preview:
                 description=facts.description,
                 date=facts.date,
                 amount=facts.amount,
+                currency=facts.currency,
+                account_id=facts.account,
                 category_id=assigned,
             ),
-            comment=next((x.comment for x in hits if x.comment), "") if not facts.comment else "",
+            comment=comment,
             pending=category is not None and assigned is None,
         )
         rows.append(item)
-        digest.update(repr((key, assigned, facts, item)).encode())
     return Preview(rows=rows, token=digest.hexdigest())
 
 
@@ -383,13 +383,11 @@ def preview(body: Rules, user: User, *, pending: bool = False) -> Preview:
     """
     c = conn()
     try:
+        begin_ledger_read(c, user.id)
         engine = load_engine(c, user.id)
         check(engine, body)
         engine.document = body
-        result = predict(c, user.id, engine)
-        if pending:
-            return Preview(rows=[row for row in result.rows if row.pending], token=result.token)
-        return result
+        return predict(c, user.id, engine, scope="pending" if pending else "all")
     finally:
         c.close()
 
@@ -403,7 +401,7 @@ def apply_rules(body: Confirmation, user: User) -> dict[str, int]:
     try:
         begin_write(c)
         engine = load_engine(c, user.id)
-        result = predict(c, user.id, engine)
+        result = predict(c, user.id, engine, scope="pending")
         if result.token != body.token:
             raise HTTPException(409, "Ledger or rules changed. Preview again.")
         selected = set(body.ids) if body.ids is not None else None
@@ -428,7 +426,7 @@ def apply_rules(body: Confirmation, user: User) -> dict[str, int]:
                 "rules.applied",
                 Event(
                     count=len(updates),
-                    token=predict(c, user.id, engine).token,
+                    token=predict(c, user.id, engine, scope="token").token,
                     assignments=[(tid, bool(comment)) for _, comment, tid in updates],
                 ),
             )
@@ -450,7 +448,7 @@ def undo(event_id: int, user: User) -> dict[str, int]:
         if not last or row_int(last, "id") != event_id or row_str(last, "kind") != "rules.applied":
             raise HTTPException(409, "Only the latest run can be undone.")
         event = TypeAdapter(Event).validate_json(row_str(last, "detail"))
-        if predict(c, user.id, load_engine(c, user.id)).token != event.token:
+        if predict(c, user.id, load_engine(c, user.id), scope="token").token != event.token:
             raise HTTPException(409, "The ledger changed after this run. Nothing was undone.")
         c.executemany(
             "UPDATE transactions SET category_id=NULL,comment=CASE WHEN ?=1 THEN ''"
