@@ -78,6 +78,7 @@ class CommitRow:
     category_id: int | None = Field(default=None, alias="categoryId")
     predicted_category_id: int | None = Field(default=None, alias="predictedCategoryId")
     category_manual: bool = Field(default=False, alias="categoryManual")
+    duplicate: bool | None = None
     comment: str | None = None
 
     @property
@@ -310,6 +311,8 @@ def _owned_account(c: DatabaseConnection, account_id: int | None, uid: int) -> b
 def _validate_import_categories(rules: Engine, rows: list[CommitRow]) -> None:
     """Check manual choices against the same active categories as automatic predictions."""
     for row in rows:
+        if row.duplicate is not None and row.comment is None:
+            raise HTTPException(409, "Reopen the original statement to refresh the import preview.")
         if row.category_id is None or row.automatic:
             continue
         sign = rules.signs.get(row.category_id)

@@ -37,8 +37,9 @@ account blocks the entire commit. No exchange rate is guessed. For older
 imports, compare the ledger and reconciliation adjustments with the original
 bank statement before making corrections.
 
-Lines with fewer than 12 columns, or an unparseable date or amount, are collected
-as errors and reported back rather than silently dropped.
+Lines with fewer than 12 columns, an unparseable date or amount, or an unsupported
+settlement currency (for example `840` instead of `USD`) are reported as parse
+errors and excluded from preview. Review those errors before importing the rest.
 
 ## Auto-categorization
 
@@ -47,7 +48,8 @@ comment is shown before commit. Manual changes take priority. If the account
 changes, review the refreshed prediction before importing. An ambiguous card
 suffix or currency mismatch needs an explicit compatible destination.
 
-If no custom rule matches, the keyword fallback applies. Each category can carry a set of **keywords** (edit them from the budget grid).
+If no custom rule matches, monori checks the **keywords** you can edit for each
+category in the budget grid.
 The fallback follows the original spreadsheet’s `FIND_CATEGORIES`:
 
 1. Categories are split into **IN** and **OUT** rule sets by their group `kind`
