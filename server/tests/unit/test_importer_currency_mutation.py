@@ -53,7 +53,6 @@ def test_statement_currency_is_blank_unless_it_is_a_three_letter_code() -> None:
 
 
 def test_headerless_statement_positions_the_currency_in_column_six() -> None:
-    # COLUMNS order: op_date, pay_date, card, status, op_amount, op_currency, ...
     parts = [
         "05.07.2026",
         "05.07.2026",
