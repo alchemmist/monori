@@ -29,7 +29,7 @@ def test_frontend_shadow_protected_routing() -> None:
         "github.ref == 'refs/heads/main' && github.ref_protected "
         "&& vars.SOCRAT_FRONTEND_SHA == github.sha"
     )
-    assert remote["environment"] == "socrat-frontend"
+    assert remote["environment"] == {"name": "socrat-frontend", "deployment": False}
     assert "actions/checkout" not in str(remote)
     assert str(workflow).count("secrets.") == 1
     assert remote["steps"][0]["with"] == {

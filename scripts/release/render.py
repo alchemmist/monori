@@ -39,7 +39,8 @@ def bind(source):
         + script[last:]
     )
     del resolve["env"]["RESOLVER"], resolve["env"]["LEASE_TOKEN"]
-    job["permissions"] = {"actions": "read", "contents": "read"}
+    job["environment"] = {"name": "qg-admission", "deployment": False}
+    job["permissions"] = {"actions": "read", "contents": "read", "deployments": "read"}
     job["concurrency"] = {"group": "monori-train-admission", "cancel-in-progress": False}
     job["steps"].append(
         {
