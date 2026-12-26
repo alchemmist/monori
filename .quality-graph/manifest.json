@@ -316,14 +316,6 @@
         },
         {
           "checkpoint": {},
-          "id": "web-eslint",
-          "needs": [
-            "prettier"
-          ],
-          "operation": "web-eslint"
-        },
-        {
-          "checkpoint": {},
           "id": "web-oxlint",
           "needs": [
             "prettier"
@@ -367,6 +359,15 @@
             "rust-cargo-test"
           ],
           "operation": "wasm-build"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-eslint",
+          "needs": [
+            "prettier",
+            "wasm-build"
+          ],
+          "operation": "web-eslint"
         },
         {
           "checkpoint": {},
@@ -630,12 +631,12 @@
             "web-htmlhint",
             "shared-select",
             "shared-calendar",
-            "web-eslint",
             "web-oxlint",
             "web-stylelint",
             "rounded-left-accent",
             "hardcoded-colors",
             "wasm-build",
+            "web-eslint",
             "mfk-compare",
             "web-typescript",
             "web-oxlint-types",
@@ -2195,17 +2196,6 @@
         },
         {
           "checkpoint": {},
-          "id": "web-eslint",
-          "needs": [
-            "web-code-changed"
-          ],
-          "operation": "web-eslint",
-          "ports": {
-            "web-code-changed": true
-          }
-        },
-        {
-          "checkpoint": {},
           "id": "web-oxlint",
           "needs": [
             "web-code-changed"
@@ -2325,6 +2315,18 @@
             "stylesheet-changed": true,
             "wasm-binding-changed": true,
             "web-assets-changed": true,
+            "web-code-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "web-eslint",
+          "needs": [
+            "web-code-changed",
+            "wasm-build"
+          ],
+          "operation": "web-eslint",
+          "ports": {
             "web-code-changed": true
           }
         },
@@ -3210,7 +3212,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "6775dee96a27ec6b42852a617c56601618f95f96d7970123d98f70f18f8cb91d",
+  "graphDigest": "dfc5963fcfe8bf54ddd5aa4df888a006daed9f0b2075ed59c8da8c355351954d",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3801,7 +3803,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "run": "make MFK_PYTHON=\"$(uv python find 3.15)\" mfk-parity-check\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\n"
+        "run": "set -euo pipefail\nuv python install 3.15\ninterpreter=$(uv python find --managed-python 3.15)\nmake MFK_PYTHON=\"$interpreter\" mfk-parity-check\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\n"
       },
       "title": "Mfk parity"
     },
@@ -4226,7 +4228,7 @@
           "error"
         ]
       },
-      "profile": "release",
+      "profile": "accept",
       "result": {
         "adapter": "exit-code"
       },
@@ -4238,7 +4240,19 @@
           }
         },
         {
-          "uses": "astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78"
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "with": {
+            "node-version": "22"
+          }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
+          "uses": "astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78",
+          "with": {
+            "version": "0.13.13"
+          }
         },
         {
           "run": "scripts/setup-mfk.sh"
@@ -4759,7 +4773,7 @@
           "error"
         ]
       },
-      "profile": "shallow",
+      "profile": "portable",
       "result": {
         "adapter": "exit-code"
       },
@@ -4853,7 +4867,7 @@
           "error"
         ]
       },
-      "profile": "web",
+      "profile": "wasm",
       "result": {
         "adapter": "exit-code"
       },
@@ -4927,7 +4941,7 @@
           "error"
         ]
       },
-      "profile": "wasm-heavy",
+      "profile": "wasm",
       "result": {
         "adapter": "exit-code"
       },
@@ -5051,7 +5065,7 @@
           "error"
         ]
       },
-      "profile": "wasm-heavy",
+      "profile": "wasm",
       "result": {
         "adapter": "exit-code"
       },
@@ -5087,7 +5101,7 @@
           "error"
         ]
       },
-      "profile": "wasm-heavy",
+      "profile": "wasm",
       "result": {
         "adapter": "exit-code"
       },
@@ -5134,22 +5148,43 @@
     }
   },
   "profiles": {
+    "accept": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "services": {},
+      "setup": []
+    },
     "analyze": {
       "env": {},
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
           "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
+            "fetch-depth": "0",
             "persist-credentials": "false"
           }
         },
         {
-          "run": "python -m pip install semgrep"
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
+          "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
+          "with": {
+            "cache-dependency-glob": "**/pyproject.toml",
+            "enable-cache": "true",
+            "version": "0.13.13"
+          }
+        },
+        {
+          "run": "uv tool install semgrep"
         }
       ]
     },
@@ -5186,7 +5221,8 @@
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
             "cache-dependency-glob": "**/pyproject.toml",
-            "enable-cache": "true"
+            "enable-cache": "true",
+            "version": "0.13.13"
           }
         }
       ]
@@ -5196,7 +5232,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5213,7 +5249,8 @@
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
             "cache-dependency-glob": "**/pyproject.toml",
-            "enable-cache": "true"
+            "enable-cache": "true",
+            "version": "0.13.13"
           }
         },
         {
@@ -5236,7 +5273,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5245,6 +5282,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -5258,7 +5298,8 @@
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
             "cache-dependency-glob": "**/pyproject.toml",
-            "enable-cache": "true"
+            "enable-cache": "true",
+            "version": "0.13.13"
           }
         },
         {
@@ -5410,7 +5451,8 @@
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
             "cache-dependency-glob": "**/pyproject.toml",
-            "enable-cache": "true"
+            "enable-cache": "true",
+            "version": "0.13.13"
           }
         },
         {
@@ -5467,7 +5509,8 @@
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
             "cache-dependency-glob": "**/pyproject.toml",
-            "enable-cache": "true"
+            "enable-cache": "true",
+            "version": "0.13.13"
           }
         },
         {
@@ -5489,14 +5532,18 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
           "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
+            "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
@@ -5532,23 +5579,8 @@
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
             "cache-dependency-glob": "**/pyproject.toml",
-            "enable-cache": "true"
-          }
-        }
-      ]
-    },
-    "shallow": {
-      "env": {},
-      "permissions": {
-        "contents": "read"
-      },
-      "runner": "ubuntu-latest",
-      "services": {},
-      "setup": [
-        {
-          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-          "with": {
-            "persist-credentials": "false"
+            "enable-cache": "true",
+            "version": "0.13.13"
           }
         }
       ]
@@ -5558,7 +5590,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5567,6 +5599,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -5580,7 +5615,8 @@
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
             "cache-dependency-glob": "**/pyproject.toml",
-            "enable-cache": "true"
+            "enable-cache": "true",
+            "version": "0.13.13"
           }
         },
         {
@@ -5588,7 +5624,7 @@
           "run": "scripts/setup-quality-graph.sh"
         },
         {
-          "run": "npx playwright install --with-deps chromium",
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then\n    npx playwright install chromium\nelse\n    npx playwright install --with-deps chromium\nfi\n",
           "working-directory": "web"
         }
       ]
@@ -5668,47 +5704,6 @@
         }
       ]
     },
-    "wasm-heavy": {
-      "env": {},
-      "permissions": {
-        "contents": "read"
-      },
-      "runner": "ubuntu-latest",
-      "services": {},
-      "setup": [
-        {
-          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-          "with": {
-            "fetch-depth": "0",
-            "persist-credentials": "false"
-          }
-        },
-        {
-          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
-        },
-        {
-          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
-          "with": {
-            "cache": "npm",
-            "cache-dependency-path": "web/package.json\ntools/frontend-perf/package.json\n",
-            "node-version": "22"
-          }
-        },
-        {
-          "run": "npm install --global npm@11.6.2"
-        },
-        {
-          "run": "npm install --no-audit --no-fund --prefix web"
-        },
-        {
-          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-          "with": {
-            "name": "mfk-wasm",
-            "path": "web/mfk"
-          }
-        }
-      ]
-    },
     "web": {
       "env": {},
       "permissions": {
@@ -5748,7 +5743,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5776,7 +5771,8 @@
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
             "cache-dependency-glob": "**/pyproject.toml",
-            "enable-cache": "true"
+            "enable-cache": "true",
+            "version": "0.13.13"
           }
         },
         {
@@ -5823,7 +5819,8 @@
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
             "cache-dependency-glob": "**/pyproject.toml",
-            "enable-cache": "true"
+            "enable-cache": "true",
+            "version": "0.13.13"
           }
         },
         {

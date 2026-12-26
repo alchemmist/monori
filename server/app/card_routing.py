@@ -9,9 +9,7 @@ from monori.server.app.db_types import DatabaseConnection
 
 
 def card_digits(card: str) -> str:
-    """
-    Return up to eight binding digits without joining a visible prefix across a mask.
-    """
+    """Do not join a visible card prefix across a mask to the known suffix."""
     match = re.search(r"[0-9]{1,8}$", re.sub(r"[ -]", "", card.strip()))
     return match[0] if match else ""
 

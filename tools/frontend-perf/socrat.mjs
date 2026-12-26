@@ -17,7 +17,10 @@ if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || base.username 
     throw new Error("Loopback only");
 const budgets = JSON.parse(await readFile(process.argv[2], "utf8"));
 const metrics = validateProfile(config, budgets, process.env.COMPUTE_PROFILE);
-const chrome = chromium.executablePath();
+const chrome =
+    budgets.profile === "hosted-shadow" && process.env.RUNNER_ENVIRONMENT === "github-hosted"
+        ? "/opt/google/chrome/chrome"
+        : chromium.executablePath();
 const environment = {
     profile: budgets.profile,
     revision: process.env.SOURCE_SHA,
