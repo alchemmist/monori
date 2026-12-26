@@ -9,6 +9,7 @@ from datetime import date
 from monori.server.app.connectors.base import SyncRow
 from monori.server.app.db_records import row_int, row_optional_int, row_str
 from monori.server.app.db_types import DatabaseConnection, DatabaseRow
+from monori.server.app.importer import ImportRow
 
 _MATCH_WINDOW_DAYS = 3
 type PendingOccurrences = dict[tuple[int, str], deque[DatabaseRow]]
@@ -49,7 +50,7 @@ def pending_occurrences(c: DatabaseConnection, account_id: int) -> PendingOccurr
     return pending
 
 
-def take_occurrence(pending: PendingOccurrences, row: SyncRow) -> DatabaseRow | None:
+def take_occurrence(pending: PendingOccurrences, row: ImportRow | SyncRow) -> DatabaseRow | None:
     """
     Consume at most one outstanding occurrence for a new bank row.
     """
