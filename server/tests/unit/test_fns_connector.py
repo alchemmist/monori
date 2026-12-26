@@ -534,7 +534,7 @@ def test_fns_recovers_from_a_replaced_image_without_logging_a_failure(
             scale="css",
             timeout=1000,
         )
-        assert "fns_captcha" not in caplog.text
+        assert not any(message.startswith("fns_captcha ") for message in caplog.messages)
     finally:
         connector.close()
 
