@@ -94,10 +94,16 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
               run: |
                   api="repos/$GITHUB_REPOSITORY/actions/workflows/github-release.yml/runs"
-                  run_id=$(gh api "$api?event=workflow_run&per_page=100" --jq ".workflow_runs[] | select(.display_title == \"Release $GITHUB_SHA\") | .id" | sed -n '1p')
-                  test -n "$run_id"
-                  gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" \
-                    --jq '.jobs[] | select(.name == "promote") | .conclusion' | grep -qx success
+                  # workflow_run runs on the default branch tip, not necessarily the deployed SHA.
+                  runs=$(gh api "$api?event=workflow_run&per_page=100" --jq ".workflow_runs[] | select(.display_title == \"Release $GITHUB_SHA\") | .id")
+                  for run_id in $runs; do
+                    if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" \
+                      --jq '.jobs[] | select(.name == "promote") | .conclusion' | grep -qx success; then
+                      exit 0
+                    fi
+                  done
+                  echo "No successful promotion found for $GITHUB_SHA" >&2
+                  exit 1
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
                   ref: ${{ github.event.workflow_run.head_sha || github.sha }}
