@@ -37,7 +37,7 @@ def report(*, passed: bool = True) -> CoverageReport:
     backend = StackReport(
         name="backend",
         touched=True,
-        total=82.5 if passed else 79.5,
+        total=90.0 if passed else 79.5,
         baseline=82.0,
         patch=100 if passed else 50,
         covered_lines=2 if passed else 1,
@@ -340,7 +340,7 @@ def test_failure_summary_explains_both_signals_and_names_function() -> None:
         == """## ❌ Coverage
 
 This check failed because:
-- total coverage dropped relative to `main`
+- backend total coverage is below 90%
 - new or changed executable lines are not covered
 
 | Stack | Total | Delta | Patch |
@@ -386,7 +386,11 @@ def test_patch_thresholds_are_independent_of_total_coverage() -> None:
     frontend.patch = 99.99
     assert not result.passed
     frontend.patch = 100.0
-    backend.total = 81.99
+    frontend.baseline = 92.0
+    assert not result.passed
+    frontend.baseline = None
+    backend.baseline = None
+    backend.total = 89.99
     assert not result.passed
 
 
@@ -431,20 +435,20 @@ def test_failure_summary_escapes_untrusted_artifact_text() -> None:
 
 
 def test_clean_summary_collapses_to_one_line() -> None:
-    assert render_summary(report(), workflow_passed=True) == (
-        "✅ New code covered, total coverage did not drop — all good.\n"
-    )
+    assert render_summary(report(), workflow_passed=True) == ("✅ Coverage checks passed.\n")
 
 
 def test_clean_summary_discloses_an_inactive_total_regression_gate() -> None:
     clean = report()
     clean.stacks[0].baseline = None
+    assert clean.passed
+    clean.stacks[1].touched = True
 
     summary = render_summary(clean, workflow_passed=True)
 
     assert summary == (
-        "✅ New code covered, total coverage did not drop — all good.\n\n"
-        "⚠️ Total-coverage regression gate inactive: "
+        "✅ Coverage checks passed.\n\n"
+        "⚠️ Frontend total-coverage regression gate inactive: "
         "the base coverage baseline was unavailable.\n"
     )
 
@@ -701,12 +705,13 @@ def test_stack_touched_requires_source_directory_boundary() -> None:
 
 @pytest.mark.parametrize(
     ("total", "coverage_ok", "expected"),
-    [(81.99, True, False), (82.0, True, True), (82.0, False, False)],
+    [(89.99, True, False), (90.0, True, True), (90.0, False, False)],
 )
 def test_touched_stack_regression_and_coverage_job_independently_fail(
     total: float, *, coverage_ok: bool, expected: bool
 ) -> None:
     artifact = report()
+    artifact.stacks[0].baseline = 99.01
     artifact.stacks[0].total = total
     artifact.coverage_ok = coverage_ok
     assert artifact.passed is expected
@@ -977,7 +982,7 @@ def test_coverage_artifact_requires_exactly_one_of_each_stack() -> None:
     assert {stack.name for stack in valid.stacks} == {"backend", "frontend"}
 
 
-@pytest.mark.parametrize(("total", "expected"), [(80, 1), (82, 0), (83, 0)])
+@pytest.mark.parametrize(("total", "expected"), [(89, 1), (90, 0), (99, 0)])
 def test_independent_coverage_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, total: int, expected: int
 ) -> None:
