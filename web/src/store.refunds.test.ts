@@ -252,3 +252,24 @@ it("rejects converting a linked credit to a demo transfer", async () => {
         "cannot become a transfer",
     );
 });
+
+it("excludes non-purchases and reserves only other credits when editing the current refund", async () => {
+    setPath("/demo");
+    seed({
+        transactions: [
+            { ...purchase, refundIds: [2, 3] },
+            { ...credit, refundOfId: 1 },
+            tx(3, { amount: 400, refundOfId: 1 }),
+            tx(4, { amount: 0 }),
+            tx(5, { amount: 100 }),
+            tx(6, { amount: -100, transferId: "paired" }),
+        ],
+    });
+    const store = useStore.getState();
+    expect((await store.refundSuggestions(2, true)).map((row) => row.id)).toEqual([1]);
+    await store.linkRefund(2, 1);
+    for (const id of [4, 5, 6]) {
+        await expect(store.linkRefund(2, id)).rejects.toThrow(/eligible/);
+    }
+    expect(useStore.getState().snapshot?.transactions[1]?.refundOfId).toBe(1);
+});
