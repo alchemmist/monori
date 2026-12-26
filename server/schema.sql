@@ -118,6 +118,15 @@ CREATE INDEX IF NOT EXISTS idx_tx_hash ON transactions (hash);
 CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions (category_id);
 CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions (account_id);
 
+CREATE TABLE IF NOT EXISTS exchange_rates (
+  day TEXT NOT NULL,
+  code TEXT NOT NULL,
+  rub_per_unit REAL NOT NULL,
+  source TEXT NOT NULL DEFAULT 'cbr',
+  PRIMARY KEY (day, code)
+);
+CREATE INDEX IF NOT EXISTS idx_rates_code ON exchange_rates (code, day);
+
 CREATE TABLE IF NOT EXISTS splits (
   id INTEGER PRIMARY KEY,
   transaction_id INTEGER NOT NULL REFERENCES transactions (id) ON DELETE CASCADE,
@@ -183,7 +192,8 @@ CREATE TABLE IF NOT EXISTS users (
   -- where an import lands rows whose account cannot be told from the file
   -- (no card number anywhere); empty means the user assigns them by hand
   default_account_id INTEGER REFERENCES accounts (id),
-  ledger_revision INTEGER NOT NULL DEFAULT 0
+  ledger_revision INTEGER NOT NULL DEFAULT 0,
+  base_currency TEXT NOT NULL DEFAULT 'RUB'
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_canonical ON users (email_canonical);
 
