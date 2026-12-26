@@ -20,7 +20,7 @@ labels:
         create: true
 profiles:
     default:
-        extends: minimal
+        extends: portable
         setup:
             - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
               with:
@@ -31,6 +31,7 @@ profiles:
                       tools/frontend-perf/package.json
             - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
               with:
+                  version: "0.13.13"
                   enable-cache: "true"
                   cache-dependency-glob: "**/pyproject.toml"
             - name: Install project dependencies
@@ -41,13 +42,18 @@ profiles:
             - name: Install Lychee
               run: scripts/install-lychee.sh
     analyze:
-        extends: shallow
+        extends: security
         setup:
-            - run: python -m pip install semgrep
+            - run: uv tool install semgrep
     slow:
         extends: default
         setup:
-            - run: npx playwright install --with-deps chromium
+            - run: |
+                  if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+                      npx playwright install chromium
+                  else
+                      npx playwright install --with-deps chromium
+                  fi
               working-directory: web
     performance:
         runner: ubuntu-latest
@@ -74,6 +80,7 @@ profiles:
         setup:
             - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
               with:
+                  version: "0.13.13"
                   enable-cache: "true"
                   cache-dependency-glob: "**/pyproject.toml"
             - run: uv lock
@@ -93,7 +100,7 @@ profiles:
         setup:
             - run: npm install --no-audit --no-fund --prefix web
     rust:
-        extends: shallow
+        extends: portable
         setup:
             - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
               with:
@@ -105,7 +112,6 @@ profiles:
                   rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
                   echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
     backend:
-        runner: ubuntu-latest
         extends: python
         setup:
             - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -124,14 +130,12 @@ profiles:
               with:
                   name: mfk-wasm
                   path: web/mfk
-    wasm-heavy:
-        extends: wasm
-        runner: ubuntu-latest
     security:
         extends: portable
         setup:
             - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
               with:
+                  version: "0.13.13"
                   enable-cache: "true"
                   cache-dependency-glob: "**/pyproject.toml"
     audit-node:
@@ -139,14 +143,15 @@ profiles:
         setup:
             - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
               with:
+                  version: "0.13.13"
                   enable-cache: "true"
                   cache-dependency-glob: "**/pyproject.toml"
     web-bundle:
-        runner: ubuntu-latest
         extends: node
         setup:
             - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
               with:
+                  version: "0.13.13"
                   enable-cache: "true"
                   cache-dependency-glob: "**/pyproject.toml"
             - run: uv lock
@@ -158,6 +163,7 @@ profiles:
         setup:
             - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
               with:
+                  version: "0.13.13"
                   enable-cache: "true"
                   cache-dependency-glob: "**/pyproject.toml"
             - run: uv lock
@@ -170,12 +176,8 @@ profiles:
         setup:
             - run: npx playwright install --with-deps chromium
               working-directory: web
-    shallow:
-        runner: ubuntu-latest
-        setup:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-              with:
-                  persist-credentials: "false"
+    accept:
+        runner: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     release:
         runner: ubuntu-latest
 operations:
@@ -384,7 +386,7 @@ operations:
         run: make oxlint-types
     web-vitest-unit:
         title: Web Vitest unit
-        profile: wasm-heavy
+        profile: wasm
         steps:
             - run: make vitest-unit VITEST_ARGS="--coverage --reporter=default --reporter=blob --outputFile.blob=blobs/unit.json"
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -396,7 +398,7 @@ operations:
                   retention-days: "1"
     web-vitest-components:
         title: Web Vitest components
-        profile: wasm-heavy
+        profile: wasm
         steps:
             - run: make vitest-components VITEST_ARGS="--coverage --reporter=default --reporter=blob --outputFile.blob=blobs/components.json"
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -532,7 +534,10 @@ operations:
         title: Mfk parity
         profile: slow
         run: |
-            make MFK_PYTHON="$(uv python find 3.15)" mfk-parity-check
+            set -euo pipefail
+            uv python install 3.15
+            interpreter=$(uv python find --managed-python 3.15)
+            make MFK_PYTHON="$interpreter" mfk-parity-check
             scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
     mfk-compare:
         title: Mfk compare
@@ -559,7 +564,7 @@ operations:
         policy:
             approvals:
                 node: true
-        profile: wasm-heavy
+        profile: wasm
     python-mutation:
         title: Python mutation
         run: make BASE="$BASE" m-back-diff
@@ -623,7 +628,7 @@ operations:
                   overwrite: "true"
                   retention-days: "1"
     wasm-build:
-        profile: shallow
+        profile: portable
         title: Compile MFK for WebAssembly
         steps:
             - run: scripts/setup-mfk.sh
@@ -659,12 +664,18 @@ operations:
                   path: coverage-baseline
                   key: coverage-baseline-v1-${{ github.sha }}
     release-accept:
-        profile: release
+        profile: accept
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
                   persist-credentials: "false"
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+              with:
+                  node-version: "22"
+            - run: if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then scripts/setup-socrat.sh checks; fi
             - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+              with:
+                  version: "0.13.13"
             - run: scripts/setup-mfk.sh
             - run: make release-acceptance
             - run: |
@@ -1694,8 +1705,8 @@ dags:
             join: active
         web-eslint:
             needs:
-                - wasm-build
                 - web-code-changed.true
+                - wasm-build
         mfk-compare:
             needs:
                 - wasm-build
