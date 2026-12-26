@@ -333,7 +333,7 @@ def _translate_pragma(statement: str, lowered: str) -> str:
 def _translate_json_each(statement: str) -> str:
     if "SELECT value FROM json_each(?)" not in statement:
         return statement
-    if "t.source IN" in statement:
+    if "t.source IN" in statement or "hash IN (SELECT value FROM json_each(?)" in statement:
         return statement.replace(
             "SELECT value FROM json_each(?)",
             "SELECT value::text FROM json_array_elements_text(?::json) AS elem(value)",

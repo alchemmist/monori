@@ -220,3 +220,14 @@ def test_integrity_failure_maps_to_the_sqlite_error_type(
     with pytest.raises(sqlite3.IntegrityError) as raised:
         conn.execute("insert into users (email) values ('a@b')")
     assert str(raised.value) == "database integrity constraint"
+
+
+def test_statement_candidate_hashes_remain_text(conn: pg_runtime.Connection) -> None:
+    conn.execute(
+        "SELECT id FROM transactions WHERE hash IN (SELECT value FROM json_each(?))"
+        " OR import_hash IN (SELECT value FROM json_each(?))",
+        ('["abc"]', '["abc"]'),
+    )
+    statement, params = executed(conn)
+    assert statement.count("value::text") == 2
+    assert params == ('["abc"]', '["abc"]')

@@ -9,6 +9,8 @@ from typing import Annotated
 import monori_mfk
 from pydantic import AfterValidator, Field
 
+BudgetYear = Annotated[int, Field(ge=1000, le=9999)]
+BudgetMonth = Annotated[int, Field(ge=1, le=12)]
 MAX_MONEY = 2**53 - 1
 Money = Annotated[int, Field(ge=-MAX_MONEY, le=MAX_MONEY)]
 
