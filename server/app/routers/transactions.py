@@ -680,9 +680,6 @@ def patch_transaction(
                 tx_id,
             ),
         )
-        # Only rows that can change what an account is worth need the whole
-        # account rechecked; a comment, category or visibility edit cannot move
-        # a rate lookup, and the guard is priced per distinct day.
         if (
             patch.date is not None
             or patch.amount is not None

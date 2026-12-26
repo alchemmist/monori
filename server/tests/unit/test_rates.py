@@ -317,15 +317,12 @@ def test_backfill_on_an_override_day_keeps_the_override_and_imports_the_rest(
     try:
         store_rates(c, "2026-07-24", {"USD": 90.5}, SOURCE_MANUAL)
         feed = _Feed(FEED.replace("01.07.2025", "24.07.2026"))
-        # day 23 aborts the sweep (the feed publishes for the 24th) and the
-        # 24th itself is fetched because the override no longer marks it
-        # published; only day 23 is left unrepaired
         assert backfill(c, days_back=2, today="2026-07-25", client=feed) == 2
         assert "24/07/2026" in feed.asked
         usd = c.execute(
             "SELECT rub_per_unit, source FROM exchange_rates WHERE day='2026-07-24' AND code='USD'"
         ).fetchone()
-        assert usd[0] == 90.5  # the manually corrected quote survived the fetch
+        assert usd[0] == 90.5
         assert "EUR" in {
             row[0]
             for row in c.execute(

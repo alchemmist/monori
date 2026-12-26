@@ -462,8 +462,6 @@ def delete_transfer_with_legs(
         ).fetchone()
         if owned_row is None or row_int(owned_row, "owned_legs") != TRANSFER_LEGS:
             raise HTTPException(409, "transfer does not have two owned legs")
-        # collected only after the ownership check, so a transfer whose legs point
-        # at somebody else's rows never drags a foreign account into validation
         account_ids = [
             row_int(account, "account_id")
             for account in c.execute(

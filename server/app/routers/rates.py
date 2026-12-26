@@ -174,7 +174,6 @@ def _reprice_and_validate(c: DatabaseConnection) -> int:
     validate_account_valuations(
         c, (row_int(row, "id") for row in c.execute("SELECT id FROM accounts"))
     )
-    # Shared quotes are part of every snapshot, even when no stored base amount changed.
     c.execute("UPDATE users SET ledger_revision=ledger_revision+1")
     return repriced
 

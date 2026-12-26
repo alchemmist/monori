@@ -278,9 +278,6 @@ def missing_days(c: DatabaseConnection, days_back: int = 30, today: str | None =
     have = {
         r["day"]
         for r in c.execute(
-            # A manual override quotes one currency for one day; it must not
-            # mark the whole publication present or the catch-up refresh would
-            # skip the day and strand every other currency without a quote.
             "SELECT DISTINCT day FROM exchange_rates WHERE day>=? AND source<>?",
             ((current_day - timedelta(days=days_back)).isoformat(), "manual"),
         )
