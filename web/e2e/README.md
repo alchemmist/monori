@@ -91,11 +91,13 @@ make t-visual         # verify again against a fresh database
 The `visual-regression` Quality Graph node is **advisory** on browser changes.
 Keep it non-blocking until repeated clean runs on unchanged UI establish a
 stable baseline and the team agrees to require diff review. The command still
-returns a failure for mismatches. Behavioral specs remain responsible for
+returns a failure for mismatches. CI reports them via JUnit without failing
+the workflow. Behavioral specs remain responsible for
 business rules and persistence; `*.visual.ts` runs only under the visual config.
 
 The runner shares the frontend container's network namespace for a stable
-localhost origin. CI renders on Linux ARM64. Use that architecture for updates;
+localhost origin. The host health probe uses port 8079 by default (8078 for
+behavioral tests). Override it with `E2E_PORT`. CI renders on Linux ARM64. Use that architecture for updates;
 other architectures may rasterize differently. Keep the Playwright image in
 `scripts/e2e.sh` and `@playwright/test` at the same exact version. Review font
 or browser upgrades separately from UI changes.

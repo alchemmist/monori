@@ -3205,7 +3205,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "228da26a0868875012d1766cbdbd173ed6cf03f5036d70199d9080665c64254a",
+  "graphDigest": "bff8f03dd616b2802613c1f9647e32dbd52562031fcacaec9b3f2eb8a0a6561e",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -4721,11 +4721,12 @@
       },
       "profile": "visual",
       "result": {
-        "adapter": "exit-code"
+        "adapter": "junit",
+        "path": "web/test-results/visual.xml"
       },
       "steps": [
         {
-          "run": "make t-visual || echo \"$?\" > \"$RUNNER_TEMP/visual-failure\""
+          "run": "if ! make t-visual; then\n    echo \"::warning::Visual regression suite failed. See the Playwright artifact for details.\"\n    test -s web/test-results/visual.xml\nfi\n"
         },
         {
           "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
@@ -4734,9 +4735,6 @@
             "name": "visual-regression-${{ github.run_attempt }}",
             "path": "web/playwright-report/\nweb/test-results/\n"
           }
-        },
-        {
-          "run": "test ! -f \"$RUNNER_TEMP/visual-failure\""
         }
       ],
       "title": "Visual regression (advisory)"

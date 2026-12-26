@@ -7,7 +7,11 @@ export default defineConfig({
     updateSnapshots: "none",
     workers: 1,
     forbidOnly: true,
-    reporter: [["list"], ["html", { open: "never" }]],
+    reporter: [
+        ["list"],
+        ["html", { open: "never" }],
+        ["junit", { outputFile: "test-results/visual.xml" }],
+    ],
     expect: {
         toHaveScreenshot: { animations: "disabled", caret: "hide", maxDiffPixelRatio: 0.0002 },
     },
