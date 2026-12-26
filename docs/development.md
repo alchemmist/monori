@@ -4,15 +4,14 @@
 
 **Frontend** (`web/`)
 
-- React 19 + Vite 8, built on [Gravity UI](https://github.com/gravity-ui/uikit) (UIKit +
-  charts).
+- React 19 + Vite 8, with Mantine components and charts.
 - [Zustand](https://github.com/pmndrs/zustand) for state, with optimistic updates.
 - Budget and analytics projections run in the Rust [finance kernel](../mfk/README.md).
   `web/src/engine/` adapts its WASM responses for React. Vitest loads the same
   binary as the application, not a second calculator.
-- Docked side panels use the shared `web/src/ui/Tab.jsx`. Which tabs are open,
+- Docked side panels use the shared `web/src/ui/Tab.tsx`. Which tabs are open,
   whether each is collapsed and how wide the user dragged it is persisted to
-  `localStorage` by `web/src/ui/tabPersist.js`, so a reload restores the stack —
+  `localStorage` by `web/src/ui/tabPersist.ts`, so a reload restores the stack —
   a tab gets that for free and its props must therefore be JSON-serializable
   (pass ids, not objects with callbacks). Any tab can be resized by dragging its
   left edge, between 10% and 90% of the viewport; a double-click on the edge
@@ -23,10 +22,10 @@
 **Backend** (`server/`)
 
 - FastAPI on Python 3.12, managed with [`uv`](https://docs.astral.sh/uv/).
-- A thin `main.py` mounts five routers (`groups`, `categories`, `transactions`,
-  `budgets`, `imports`) plus `/api/snapshot`, and serves the built SPA from
-  `server/static` when present.
-- SQLite via the stdlib `sqlite3`; the schema is in `server/app/db.py`.
+- `server/app/main.py` mounts the API routers in `server/app/routers/` and
+  serves the built SPA from `server/static` when present.
+- SQLite via `sqlite3` (see `server/schema.sql` and `server/migrations/`) or
+  PostgreSQL via `server/app/pg_runtime.py` (see `server/postgres/`).
 - Lint/format with Ruff, type-check with mypy, security-scan with bandit +
   semgrep, test with pytest, mutation-test with mutmut.
 

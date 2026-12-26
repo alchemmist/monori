@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import ConfigDict, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
+from monori.server.app.value_types import BudgetMonth, BudgetYear
+
 _CONFIG = ConfigDict(extra="forbid", frozen=True)
 
 
@@ -50,8 +52,8 @@ class WorkbookBudget:
     """Represent WorkbookBudget."""
 
     category: str
-    year: int
-    month: int
+    year: BudgetYear
+    month: BudgetMonth
     amount: int
     group: str = ""
 

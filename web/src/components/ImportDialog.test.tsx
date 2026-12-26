@@ -92,6 +92,7 @@ describe("ImportDialog", () => {
         await waitFor(() =>
             expect(commit).toHaveBeenCalledWith([
                 expect.objectContaining({ description: "Coffee" }),
+                expect.objectContaining({ description: "Old", duplicate: true }),
             ]),
         );
         await waitFor(() => expect(close).toHaveBeenCalled());

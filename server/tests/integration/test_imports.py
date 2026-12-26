@@ -1,5 +1,7 @@
 # Copyright (c) 2026
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
@@ -278,11 +280,16 @@ def test_csv_metadata_survives_browser_commit(api: Api, client: TestClient) -> N
     row = client.post("/api/import/preview", json={"text": text}).json()["rows"][0]
     assert row["card"] == "*0021"
     row["bankCategory"] = row.pop("bank_category")
+    row["categoryId"] = api.category("Transport", api.group("Expenses"))
     payload = {"accountId": api.default_account(), "rows": [row]}
     assert counts(client.post("/api/import/commit", json=payload))["inserted"] == 1
     saved = client.get("/api/transactions").json()["rows"][0]
     assert saved["bankCategory"] == "Transport"
-    assert (saved["amount"], saved["currency"], saved["card"]) == (-1000, "USD", "*0021")
+    assert (saved["amount"], saved["currency"], saved["card"]) == (-80000, "RUB", "*0021")
+    balance = client.post(
+        f"/api/accounts/{api.default_account()}/reconcile", json={"actualBalance": -80000}
+    )
+    assert balance.json() == {"delta": 0}
 
 
 @pytest.mark.parametrize("link", [False, True])
@@ -309,3 +316,39 @@ def test_reimport_after_account_correction(api: Api, client: TestClient, *, link
     repeated = api.preview(text + text.splitlines()[1])
     assert [row.duplicate for row in repeated] == [True, True, False]
     assert commit(client, api, repeated) == {"inserted": 1, "skipped": 2}
+
+
+@pytest.mark.parametrize("currency", ["USD", ""])
+def test_statement_rejects_mismatched_account_currency(
+    api: Api, client: TestClient, currency: str
+) -> None:
+    row = {"date": "2026-01-01", "amount": -500, "currency": currency}
+    response = client.post(
+        "/api/import/commit", json={"accountId": api.default_account(), "rows": [row]}
+    )
+    assert response.status_code == 400
+    assert not api.snapshot().transactions
+
+
+def test_concurrent_commit_consumes_one_occurrence(api: Api, client: TestClient) -> None:
+    account = api.default_account()
+    row = {"date": "2026-01-01", "amount": -500, "description": "Coffee", "currency": "RUB"}
+    start = Barrier(2, timeout=10)
+
+    def submit() -> int:
+        start.wait()
+        response = client.post("/api/import/commit", json={"accountId": account, "rows": [row]})
+        return counts(response)["inserted"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(submit) for _ in range(2)]
+        assert sorted(request.result() for request in requests) == [0, 1]
+    assert len(api.snapshot().transactions) == 1
+
+
+def test_reviewed_occurrences_replay_once(api: Api, client: TestClient) -> None:
+    line = api.statement.splitlines()[0] + "\n"
+    for copies, added in ((1, 1), (2, 1), (2, 0)):
+        rows = api.preview(line * copies)
+        assert commit(client, api, rows) == {"inserted": added, "skipped": copies - added}
+    assert len(api.snapshot().transactions) == 2
