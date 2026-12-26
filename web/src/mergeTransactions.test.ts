@@ -35,6 +35,13 @@ describe("mergeTransactions", () => {
         expect(mergeTransactions(loaded, chunk).map((t) => t.id)).toEqual([2, 4, 7]);
     });
 
+    it("keeps the loaded suffix when an incoming page ends inside the ledger", () => {
+        const date = "2026-01-01";
+        const loaded = [tx(1, date), tx(3, date), tx(4, date)];
+        const incoming = [tx(2, date)];
+        expect(mergeTransactions(loaded, incoming).map((t) => t.id)).toEqual([1, 2, 3, 4]);
+    });
+
     it("drops duplicates and keeps the loaded copy, so optimistic edits survive", () => {
         const loaded = [tx(1, "2026-01-01", { categoryId: 42 })];
         const chunk = [tx(1, "2026-01-01", { categoryId: null })];
