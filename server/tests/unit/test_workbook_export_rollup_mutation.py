@@ -78,6 +78,7 @@ def _account(record_id: int, name: str) -> AccountResponse:
         archived=False,
         icon_image=None,
         opening_balance=0,
+        opening_base_amount=0,
         opening_date=None,
         connection_id=None,
         bank_ref="",
@@ -127,6 +128,9 @@ def _transaction(
         id=record_id,
         date=when.isoformat(),
         amount=amount,
+        currency=RUB,
+        base_amount=amount,
+        account_amount=amount,
         description=f"tx {record_id}",
         mcc="5541",
         comment="",
@@ -154,10 +158,14 @@ def _split_container(
     The container itself carries the sum of its parts, so a builder that keeps the
     container alongside the parts reports the month as holding that sum twice.
     """
+    amount = sum(amount for _, amount, _ in parts)
     return TransactionResponse(
         id=record_id,
         date=when.isoformat(),
-        amount=sum(amount for _, amount, _ in parts),
+        amount=amount,
+        currency=RUB,
+        base_amount=amount,
+        account_amount=amount,
         description="container",
         mcc="5541",
         comment="",
@@ -223,6 +231,8 @@ def _multi_entry_snapshot() -> SnapshotResponse:
         transfers=[],
         budgets=[],
         connections=[],
+        base_currency=RUB,
+        rates=[],
         transactions_total=9,
     )
 
@@ -262,6 +272,8 @@ def _month_carry_snapshot() -> SnapshotResponse:
             )
         ],
         connections=[],
+        base_currency=RUB,
+        rates=[],
         transactions_total=5,
     )
 
@@ -301,6 +313,8 @@ def _split_snapshot() -> SnapshotResponse:
         transfers=[],
         budgets=[],
         connections=[],
+        base_currency=RUB,
+        rates=[],
         transactions_total=4,
     )
 

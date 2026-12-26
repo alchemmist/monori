@@ -1,4 +1,5 @@
 # Copyright (c) 2026
+import hashlib
 import pathlib
 import sys
 
@@ -78,11 +79,68 @@ def test_parse_statement_skips_csv_header_row() -> None:
         "Bonuses (including cashback);"
         "Rounding to spare coins;Rounded operation amount\n"
     )
-    line = '05.07.2026;05.07.2026;*1;OK;-20,00;RUB;-20,00;RUB;;Transport;4111;"Metro";0;0;-20,00\n'
+    line = '05.07.2026;05.07.2026;*1;OK;-10,00;EUR;-20,00;USD;;Transport;4111;"Metro";0;0;-20,00\n'
     rows, errors = parse_statement(header + line)
     assert not errors
     assert len(rows) == 1
     assert rows[0]["description"] == "Metro"
+    assert rows[0].amount == -2000
+    assert rows[0].currency == "USD"
+    assert rows[0].to_sync_dict().currency == "USD"
+
+
+def test_parse_statement_pairs_settlement_amount_and_currency_when_headers_reorder() -> None:
+    header = (
+        "Operation date;Payment amount;Payment currency;Operation amount;"
+        "Transaction currency;Payment date;Card number;Status;Cashback;Category;"
+        "MCC;Description\n"
+    )
+    line = "05.07.2026;-20,00;USD;-10,00;EUR;05.07.2026;*1;OK;;Transport;4111;Metro\n"
+
+    rows, errors = parse_statement(header + line)
+
+    assert not errors
+    assert len(rows) == 1
+    assert (rows[0].amount, rows[0].currency) == (-2000, "USD")
+
+
+def test_parse_statement_rejects_blank_payment_amount_instead_of_using_operation() -> None:
+    header = (
+        "Operation date;Payment amount;Payment currency;Operation amount;"
+        "Transaction currency;Payment date;Card number;Status;Category;MCC;Description;Cashback\n"
+    )
+    line = "05.07.2026;;USD;-10,00;EUR;05.07.2026;*1;OK;Transport;4111;Metro;\n"
+
+    rows, errors = parse_statement(header + line)
+
+    assert not rows
+    assert [error.error for error in errors] == ["unparseable date or amount"]
+
+
+def test_parse_statement_rejects_blank_payment_currency_with_operation_currency() -> None:
+    header = (
+        "Operation date;Payment amount;Payment currency;Operation amount;"
+        "Transaction currency;Payment date;Card number;Status;Category;MCC;Description;Cashback\n"
+    )
+    line = "05.07.2026;-20,00;;-10,00;EUR;05.07.2026;*1;OK;Transport;4111;Metro;\n"
+
+    rows, errors = parse_statement(header + line)
+
+    assert not rows
+    assert [error.error for error in errors] == ["invalid or missing statement currency"]
+
+
+def test_parse_statement_uses_generic_currency_when_operation_currency_is_absent() -> None:
+    header = (
+        "Operation date;Operation amount;Currency;Payment date;Card number;Status;"
+        "Category;MCC;Description;Cashback;Bonuses;Rounding\n"
+    )
+    line = "05.07.2026;-10,00;EUR;05.07.2026;*1;OK;Transport;4111;Metro;;;\n"
+
+    rows, errors = parse_statement(header + line)
+
+    assert not errors
+    assert [(row.amount, row.currency) for row in rows] == [(-1000, "EUR")]
 
 
 def test_parse_statement_maps_current_tbank_header() -> None:
@@ -103,6 +161,7 @@ def test_parse_statement_maps_current_tbank_header() -> None:
     assert len(rows) == 1
     assert rows[0]["date"] == "2026-07-03T19:48:24"
     assert rows[0]["amount"] == -45000
+    assert rows[0].currency == "RUB"
     assert rows[0]["description"] == "Sberbank"
 
 
@@ -131,6 +190,13 @@ def test_tx_hash_is_scoped_to_the_account() -> None:
     assert a != b
     assert len(a) == len(b) == 64
     assert a == tx_hash(1, "2026-07-03T19:48:24", -45000, "Sberbank")
+
+
+def test_tx_hash_binds_normalized_currency_to_the_legacy_fingerprint() -> None:
+    legacy = hashlib.sha256(b"1|2026-07-03T19:48:24|-45000|Sberbank").hexdigest()
+    expected = hashlib.sha256(f"{legacy}|USD".encode()).hexdigest()
+    assert tx_hash(1, "2026-07-03T19:48:24", -45000, "Sberbank", " usd ") == expected
+    assert tx_hash(1, "2026-07-03T19:48:24", -45000, "Sberbank") != expected
 
 
 def test_parse_statement_semicolon_delimiter_and_quotes() -> None:
@@ -320,6 +386,28 @@ def test_statement_error_raw_is_limited_to_200_characters() -> None:
     rows, errors = parse_statement(too_short + "\n" + invalid_date)
     assert not rows
     assert [error.raw for error in errors] == [too_short[:200], invalid_date[:200]]
+
+
+def test_payment_amount_does_not_use_operation_currency() -> None:
+    header = (
+        "Operation date;Payment amount;Transaction currency;Operation amount;"
+        "Payment date;Card number;Status;Category;MCC;Description;Cashback;Bonuses\n"
+    )
+    row = "05.07.2026;-20,00;USD;-10,00;05.07.2026;*1;OK;Transport;4111;Metro;;\n"
+    rows, errors = parse_statement(header + row)
+    assert not rows
+    assert [error.error for error in errors] == ["invalid or missing statement currency"]
+
+
+def test_reordered_payment_only_header_prefers_explicit_currency_over_generic() -> None:
+    header = (
+        "Payment amount;Operation date;Payment currency;Currency;Payment date;Card number;"
+        "Status;Category;MCC;Description;Cashback;Bonuses\n"
+    )
+    row = "-20,00;05.07.2026;usd;EUR;05.07.2026;*1;OK;Transport;4111;Metro;;\n"
+    rows, errors = parse_statement(header + row)
+    assert not errors
+    assert [(r.amount, r.currency) for r in rows] == [(-2000, "USD")]
 
 
 def test_header_like_data_never_replaces_the_statement_schema() -> None:

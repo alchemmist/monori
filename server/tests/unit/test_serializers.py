@@ -1,5 +1,6 @@
 # Copyright (c) 2026
 import pathlib
+import sqlite3
 import sys
 from dataclasses import asdict
 
@@ -94,6 +95,7 @@ def test_serialize_account() -> None:
         "archived": False,
         "off_budget": True,
         "opening_balance": 12345,
+        "opening_base_amount": 12345,
         "opening_date": "2024-01-01",
         "connection_id": 9,
         "bank_ref": "5858870594",
@@ -129,6 +131,7 @@ def test_serialize_tx() -> None:
         id=11,
         date="2026-01-05T00:00:00",
         amount=-150000,
+        base_amount=-150000,
         description="LANDLORD",
         bank_category="Housing",
         currency="USD",
@@ -141,10 +144,14 @@ def test_serialize_tx() -> None:
         source=TransactionSource.IMPORT,
         hidden=False,
     )
-    assert asdict(serialize_tx(row)) == {
+    with sqlite3.connect(":memory:") as connection:
+        serialized = asdict(serialize_tx(connection, row, "USD"))
+    assert serialized == {
         "id": 11,
         "date": "2026-01-05T00:00:00",
         "amount": -150000,
+        "base_amount": -150000,
+        "account_amount": -150000,
         "description": "LANDLORD",
         "bank_category": "Housing",
         "currency": "USD",

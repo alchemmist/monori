@@ -15,7 +15,8 @@ import { MoneyChartTooltip, TrendChartTooltip } from "../components/ChartTooltip
 import TimeNavigator from "../components/TimeNavigator.jsx";
 import { Button } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
-import { useStore } from "../store.js";
+import { useBaseCurrency, useStore } from "../store.js";
+import { currencySymbol } from "../currencies.js";
 import { dashboard, number } from "../engine/kernel.js";
 import {
     accountBalances,
@@ -25,7 +26,7 @@ import {
 } from "../engine/analytics.js";
 import AccountBadge from "../components/AccountBadge.jsx";
 import { rub, money, MONTHS_SHORT } from "../format.js";
-import { PALETTE, SERIES, buildCategoryColors, cartesian, chartMoney } from "./chartTheme.js";
+import { PALETTE, SERIES, buildCategoryColors, cartesian } from "./chartTheme.js";
 import "./dashboard.css";
 import type { Category, CategoryGroup, Id } from "../types.js";
 
@@ -99,6 +100,7 @@ export function useDashboardCards({
     firstYear: number;
     lastYear: number;
 }) {
+    const currency = currencySymbol(useBaseCurrency());
     const snapshot = useStore((s) => s.snapshot);
     if (!snapshot) throw new Error("Dashboard requires a loaded snapshot");
     const now = useMemo(() => new Date(), []);
@@ -242,7 +244,7 @@ export function useDashboardCards({
                         }}
                     >
                         <span className="widget-number" ref={fitNumber}>
-                            {money(balance)}
+                            {money(balance, a.currency)}
                         </span>
                     </div>
                 </div>
@@ -254,7 +256,7 @@ export function useDashboardCards({
                 90,
                 <Kpi
                     label="Net year to date"
-                    value={`${rub(kpis.netYtd)} ₽`}
+                    value={`${rub(kpis.netYtd)} ${currency}`}
                     color={kpis.netYtd >= 0 ? "var(--m-income)" : "var(--m-expense)"}
                     sub={`${now.getFullYear()}`}
                 />,
@@ -274,7 +276,7 @@ export function useDashboardCards({
                 90,
                 <Kpi
                     label="Avg monthly spend"
-                    value={`${rub(kpis.exp12avg)} ₽`}
+                    value={`${rub(kpis.exp12avg)} ${currency}`}
                     sub="last 12 months"
                 />,
             ),
@@ -283,8 +285,8 @@ export function useDashboardCards({
                 90,
                 <Kpi
                     label="Spent this month"
-                    value={`${rub(kpis.cur.expense)} ₽`}
-                    sub={`vs ${rub(kpis.prev.expense)} ₽ last month`}
+                    value={`${rub(kpis.cur.expense)} ${currency}`}
+                    sub={`vs ${rub(kpis.prev.expense)} ${currency} last month`}
                 />,
             ),
             daily: widgetCard(
@@ -292,7 +294,7 @@ export function useDashboardCards({
                 90,
                 <Kpi
                     label="Daily rate"
-                    value={`${rub(kpis.dailyRate)} ₽`}
+                    value={`${rub(kpis.dailyRate)} ${currency}`}
                     sub="this month, per day"
                 />,
             ),
@@ -301,7 +303,7 @@ export function useDashboardCards({
                 90,
                 <Kpi
                     label="Month forecast"
-                    value={`${rub(kpis.forecast)} ₽`}
+                    value={`${rub(kpis.forecast)} ${currency}`}
                     color={kpis.forecast > kpis.exp12avg ? "var(--m-warning)" : "var(--m-income)"}
                     sub="at current pace"
                 />,
@@ -311,7 +313,7 @@ export function useDashboardCards({
                 90,
                 <Kpi
                     label="Saved"
-                    value={`${rub(kpis.saved12)} ₽`}
+                    value={`${rub(kpis.saved12)} ${currency}`}
                     color={kpis.saved12 >= 0 ? "var(--m-income)" : "var(--m-expense)"}
                     sub="last 12 months"
                 />,
@@ -546,6 +548,7 @@ function CategoryDonut({
     active: string | null;
     setActive: (value: string | null) => void;
 }) {
+    const baseCurrency = useBaseCurrency();
     if (!data.length) return <div className="chart-card__empty">No categorized entries yet</div>;
     return (
         <>
@@ -563,7 +566,7 @@ function CategoryDonut({
                     paddingAngle={0}
                     strokeWidth={0}
                     tooltipDataSource="segment"
-                    valueFormatter={chartMoney}
+                    valueFormatter={(value) => money(value * 100, baseCurrency)}
                     cellProps={(cell) => ({
                         opacity: active != null && active !== "" && cell.name !== active ? 0.3 : 1,
                         style: { transition: "opacity 120ms" },

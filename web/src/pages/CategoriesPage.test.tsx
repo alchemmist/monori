@@ -1509,3 +1509,38 @@ describe("CategoriesPage", () => {
         );
     });
 });
+
+describe("CategoriesPage goal currency", () => {
+    beforeEach(() => {
+        resetStore();
+        vi.clearAllMocks();
+    });
+
+    it("labels the goal target with the reporting currency instead of rubles", () => {
+        seed({
+            baseCurrency: "USD",
+            groups: [
+                { id: 2, name: "Spending", kind: "expense", sort: 1 },
+                { id: 3, name: "Goals", kind: "goal", sort: 2 },
+            ],
+            categories: [
+                {
+                    id: 5,
+                    groupId: 3,
+                    name: "Car",
+                    keywords: "",
+                    sort: 1,
+                    archived: false,
+                    goalTarget: 150_000_000,
+                    goalStatus: "open",
+                    goalTargetDate: null,
+                },
+            ],
+        });
+        const { container } = renderUI(<CategoriesPage />);
+        const car = container.querySelector<HTMLElement>('[data-id="5"]')!;
+        expect(car.querySelector<HTMLElement>(".kb-card__goal")!.textContent).toMatch(
+            /^Target\s1\s?500\s?000\s\$$/,
+        );
+    });
+});

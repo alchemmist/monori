@@ -16,6 +16,8 @@ import { z } from "zod";
 import { ensureKernelReady, utility, balances, number as minor } from "./engine/kernel.js";
 import { create } from "zustand";
 import { api } from "./api.js";
+import { normalizeCurrency, DEFAULT_CURRENCY } from "./currencies.js";
+import { convertAmount } from "./money.js";
 import { mergeCategories } from "./mergeCategories.js";
 import { compareTx, mergeTransactions } from "./mergeTransactions.js";
 import { enqueueRefund, refundMerchantKeys } from "./engine/refunds.js";
@@ -48,6 +50,7 @@ import type {
 const TRANSACTION_PATCH_KEYS = [
     "date",
     "amount",
+    "currency",
     "accountId",
     "description",
     "bankCategory",
@@ -81,7 +84,7 @@ interface StoreState {
     checkAuth: () => Promise<void>;
     login: (email: string, password: string) => Promise<void>;
     register: (email: string, password: string) => Promise<void>;
-    patchMe: (patch: Partial<Pick<User, "defaultAccountId">>) => Promise<User>;
+    patchMe: (patch: Partial<Pick<User, "defaultAccountId" | "baseCurrency">>) => Promise<User>;
     logout: () => void;
     load: (options?: {
         preserveView?: boolean;
@@ -130,6 +133,15 @@ interface StoreState {
     hideTx: (txId: Id, describeError?: (error: unknown) => string) => void;
     unhideTx: (txId: Id, describeError?: (error: unknown) => string) => void;
     setTxAccount: (txId: Id, accountId: Id) => void;
+    baseCurrency: () => string;
+    rates: () => import("./types.js").ExchangeRate[];
+    setBaseCurrency: (code: string) => Promise<void>;
+    refreshRates: (days?: number) => Promise<{ repriced: number }>;
+    setRate: (
+        code: string,
+        rubPerUnit: number,
+        day?: string | null,
+    ) => Promise<{ repriced: number }>;
     createAccount: (body: AccountCreate) => Promise<Id>;
     patchAccount: (id: Id, patch: AccountPatch) => Promise<void>;
     deleteAccount: (id: Id, reassignTo?: Id | null) => Promise<void>;
@@ -401,6 +413,11 @@ export const isDemo = () => {
 
 const MAX_OPEN_TABS = 7;
 const restoredTabs = loadTabs().slice(0, MAX_OPEN_TABS);
+
+/** The currency every total is reported in — what a component needs to label a
+ * number that was summed across accounts. */
+export const useBaseCurrency = () =>
+    useStore((s) => s.snapshot?.baseCurrency ?? s.user?.baseCurrency ?? DEFAULT_CURRENCY);
 
 // carries on past the restored ids, so a reopened tab never collides with one
 // that came back from storage
@@ -1052,18 +1069,29 @@ export const useStore = create<StoreState>((set, get) => ({
         void get().updateTransaction(txId, { categoryId: categoryId ?? null });
     },
 
-    /** Record a transaction by hand. The row is merged straight into the loaded
-     * ledger instead of reloading the whole snapshot, so entering a run of them
-     * one after another never blanks the page or loses the scroll position —
-     * every derived view (budget, analytics, balances) recomputes from the
-     * snapshot anyway. Returns the created row. */
     async addTransaction(body) {
         const snapshot = requireSnapshot(get().snapshot);
+        const account = snapshot.accounts.find((candidate) => candidate.id === body.accountId);
+        // canonicalize on the way in: a hand-typed " usd " must store like USD, or
+        // the normalizeCurrency() checks on refunds and edits will never match it
+        const currency = normalizeCurrency(body.currency ?? account?.currency);
         const row = {
             date: body.date,
             amount: body.amount,
+            currency,
+            baseAmount: convertAmount(
+                body.amount,
+                currency,
+                snapshot.baseCurrency ?? DEFAULT_CURRENCY,
+                snapshot.rates ?? [],
+            ),
+            accountAmount: convertAmount(
+                body.amount,
+                currency,
+                account?.currency ?? currency,
+                snapshot.rates ?? [],
+            ),
             description: body.description ?? "",
-            ...((body.currency ?? "") !== "" && { currency: body.currency }),
             ...((body.card ?? "") !== "" && { card: body.card }),
             bankCategory: body.bankCategory ?? "",
             mcc: "",
@@ -1091,7 +1119,9 @@ export const useStore = create<StoreState>((set, get) => ({
         });
         // Creating a row shifts every older-page offset. Restart the fill so
         // its captured total and offsets cannot overwrite or skip this insert.
-        if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
+        if (get().txProgress && currency === account?.currency && currency === get().baseCurrency())
+            void get().fillTransactions((fillGeneration = {}));
+        else if (!isDemo()) await get().load();
         return tx;
     },
 
@@ -1108,6 +1138,12 @@ export const useStore = create<StoreState>((set, get) => ({
             if (!currentSession(stamp)) return;
         }
 
+        const fillWasActive = get().txProgress != null;
+        const valuationChanged =
+            patch.amount !== undefined ||
+            patch.currency !== undefined ||
+            patch.accountId !== undefined ||
+            patch.date !== undefined;
         const stamp = sessionStamp();
         const replacementEpoch = snapshotReplacementEpoch;
         const snapshot = requireSnapshot(get().snapshot);
@@ -1121,15 +1157,28 @@ export const useStore = create<StoreState>((set, get) => ({
                 });
             return;
         }
+        if (patch.currency !== undefined)
+            patch = { ...patch, currency: normalizeCurrency(patch.currency) };
+        const linkedRefund = () =>
+            before.refundOfId != null ||
+            (before.refundIds?.length ?? 0) > 0 ||
+            snapshot.transactions.some((t) => t.refundOfId === txId) ||
+            get().hiddenTx?.some((t) => t.refundOfId === txId) === true;
         if (
             isDemo() &&
             patch.accountId != null &&
             isTracking(snapshot, before.accountId) !== isTracking(snapshot, patch.accountId) &&
-            (before.refundOfId != null ||
-                snapshot.transactions.some((t) => t.refundOfId === txId) ||
-                get().hiddenTx?.some((t) => t.refundOfId === txId) === true)
+            linkedRefund()
         ) {
             get().notify({ title: "Refunds cannot cross the budget boundary", theme: "danger" });
+            return;
+        }
+        if (
+            patch.currency !== undefined &&
+            patch.currency !== transactionCurrency(snapshot, before) &&
+            linkedRefund()
+        ) {
+            get().notify({ title: "Unlink refunds before changing currency", theme: "danger" });
             return;
         }
         if (before.refundOfId != null && patch.amount !== undefined && patch.amount <= 0) {
@@ -1156,10 +1205,31 @@ export const useStore = create<StoreState>((set, get) => ({
                           .map((transaction) => [transaction.id, transaction.categoryId]),
                   );
         const rows = snapshot.transactions.map((transaction) => {
-            if (transaction.id === txId) return { ...transaction, ...patch };
             if (refundCategories.has(transaction.id))
                 return { ...transaction, categoryId: patch.categoryId ?? null };
-            return transaction;
+            if (transaction.id !== txId) return transaction;
+            const updated = { ...transaction, ...patch };
+            if (!isDemo() || !valuationChanged) return updated;
+            const account = snapshot.accounts.find(
+                (candidate) => candidate.id === updated.accountId,
+            );
+            const currency = patch.currency ?? transactionCurrency(snapshot, transaction);
+            return {
+                ...updated,
+                currency,
+                baseAmount: convertAmount(
+                    updated.amount,
+                    currency,
+                    snapshot.baseCurrency ?? DEFAULT_CURRENCY,
+                    snapshot.rates ?? [],
+                ),
+                accountAmount: convertAmount(
+                    updated.amount,
+                    currency,
+                    account?.currency ?? currency,
+                    snapshot.rates ?? [],
+                ),
+            };
         });
         rows.sort(compareTx);
         set({ snapshot: { ...snapshot, transactions: rows } });
@@ -1169,7 +1239,8 @@ export const useStore = create<StoreState>((set, get) => ({
                 txId,
                 patch.categoryId === null ? { ...patch, categoryId: 0 } : patch,
             );
-            if (stamp.epoch === sessionEpoch && replacementEpoch !== snapshotReplacementEpoch) {
+            if (stamp.epoch !== sessionEpoch) return;
+            if (replacementEpoch !== snapshotReplacementEpoch) {
                 const current = requireSnapshot(get().snapshot);
                 const saved = Object.fromEntries(
                     patchKeys
@@ -1193,6 +1264,14 @@ export const useStore = create<StoreState>((set, get) => ({
                 set({ snapshot: { ...current, transactions: transactions.sort(compareTx) } });
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
             }
+            if (
+                (valuationChanged &&
+                    (before.baseAmount != null ||
+                        before.accountAmount != null ||
+                        patch.currency !== undefined)) ||
+                (!fillWasActive && patch.hidden !== undefined)
+            )
+                await get().load();
         } catch (e) {
             if (stamp.epoch !== sessionEpoch) return;
             set({
@@ -1905,6 +1984,99 @@ export const useStore = create<StoreState>((set, get) => ({
         void get().updateTransaction(txId, { accountId });
     },
 
+    /** The currency every total on screen is expressed in. */
+    baseCurrency() {
+        return get().snapshot?.baseCurrency ?? get().user?.baseCurrency ?? DEFAULT_CURRENCY;
+    },
+
+    /** Rubles per unit, as of the snapshot — what the client needs to convert
+     * the money that has no transaction behind it (opening balances). */
+    rates() {
+        return get().snapshot?.rates ?? [];
+    },
+
+    /**
+     * Report in a different currency.
+     *
+     * Every stored `baseAmount` is a function of this setting, so the server
+     * reprices the whole ledger and the snapshot is reloaded rather than
+     * patched — there is no local shortcut that would be correct.
+     */
+    async setBaseCurrency(code) {
+        if (isDemo()) {
+            // the demo has no server to reprice for it, so it does the same
+            // work locally — relabelling without reconverting would show ruble
+            // totals wearing a lari sign
+            const snapshot = requireSnapshot(get().snapshot);
+            const reprice = (t: Transaction) => ({
+                ...t,
+                baseAmount: convertAmount(
+                    t.amount,
+                    transactionCurrency(snapshot, t),
+                    code,
+                    snapshot.rates ?? [],
+                ),
+            });
+            set({
+                hiddenTx: get().hiddenTx?.map(reprice) ?? null,
+                snapshot: {
+                    ...snapshot,
+                    baseCurrency: code,
+                    transactions: snapshot.transactions.map(reprice),
+                    accounts: snapshot.accounts.map((account) => ({
+                        ...account,
+                        openingBaseAmount: convertAmount(
+                            account.openingBalance ?? 0,
+                            account.currency,
+                            code,
+                            snapshot.rates ?? [],
+                        ),
+                    })),
+                    budgets: snapshot.budgets.map((budget) => ({
+                        ...budget,
+                        amount: convertAmount(
+                            budget.amount,
+                            snapshot.baseCurrency ?? DEFAULT_CURRENCY,
+                            code,
+                            snapshot.rates ?? [],
+                        ),
+                    })),
+                    categories: snapshot.categories.map((category) => ({
+                        ...category,
+                        goalTarget:
+                            category.goalTarget == null
+                                ? null
+                                : convertAmount(
+                                      category.goalTarget,
+                                      snapshot.baseCurrency ?? DEFAULT_CURRENCY,
+                                      code,
+                                      snapshot.rates ?? [],
+                                  ),
+                    })),
+                },
+            });
+            return;
+        }
+        const user = await api.authPatchMe({ baseCurrency: code });
+        set({ user });
+        await get().load();
+    },
+
+    /** Pull fresh rates from the central bank, optionally catching up on the
+     * last `days` of them, then reload what they repriced. */
+    async refreshRates(days = 0) {
+        const result = await api.refreshRates(days);
+        await get().load();
+        return result;
+    },
+
+    /** Correct one rate by hand — for the day a bank converted at its own. */
+    async setRate(code, rubPerUnit, day = null) {
+        const result = await api.setRate(code, { rubPerUnit, day });
+        await get().load();
+        return result;
+    },
+
     async createAccount(body) {
         const stamp = sessionStamp();
         const id = isDemo()
@@ -1927,10 +2099,17 @@ export const useStore = create<StoreState>((set, get) => ({
                 sort: 1e9,
                 archived: false,
                 openingBalance: body.openingBalance ?? 0,
+                openingBaseAmount: convertAmount(
+                    body.openingBalance ?? 0,
+                    body.currency ?? DEFAULT_CURRENCY,
+                    snapshot.baseCurrency ?? DEFAULT_CURRENCY,
+                    snapshot.rates ?? [],
+                ),
                 openingDate: body.openingDate ?? null,
             },
         ];
         set({ snapshot: { ...snapshot, accounts } });
+        if (!isDemo()) await get().load();
         return id;
     },
 
@@ -1943,10 +2122,31 @@ export const useStore = create<StoreState>((set, get) => ({
         ) {
             throw new Error("Budget participation cannot change after transactions exist");
         }
-        if (!isDemo()) await api.patchAccount(id, patch);
-        const current = requireSnapshot(get().snapshot);
-        const accounts = current.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a));
-        set({ snapshot: { ...current, accounts } });
+        if (!isDemo()) {
+            await api.patchAccount(id, patch);
+            await get().load();
+            return;
+        }
+        const accounts = snapshot.accounts.map((account) => {
+            if (account.id !== id) return account;
+            const updated = { ...account, ...patch };
+            return {
+                ...updated,
+                openingBaseAmount: convertAmount(
+                    updated.openingBalance ?? 0,
+                    updated.currency,
+                    snapshot.baseCurrency ?? DEFAULT_CURRENCY,
+                    snapshot.rates ?? [],
+                ),
+            };
+        });
+        const account = accounts.find((candidate) => candidate.id === id);
+        const reprice = (t: Transaction) =>
+            t.accountId === id && account ? moveToAccount(snapshot, t, id, account.currency) : t;
+        set({
+            hiddenTx: get().hiddenTx?.map(reprice) ?? null,
+            snapshot: { ...snapshot, accounts, transactions: snapshot.transactions.map(reprice) },
+        });
     },
 
     async deleteAccount(id, reassignTo) {
@@ -1973,10 +2173,14 @@ export const useStore = create<StoreState>((set, get) => ({
                 }
             }
         }
-        if (!isDemo()) await api.deleteAccount(id, reassignTo);
+        if (!isDemo()) {
+            await api.deleteAccount(id, reassignTo);
+            await get().load();
+            return;
+        }
         const snapshot = requireSnapshot(get().snapshot);
         const reassign = (t: Transaction) =>
-            t.accountId === id && reassignTo != null ? { ...t, accountId: reassignTo } : t;
+            t.accountId === id && reassignTo != null ? moveToAccount(snapshot, t, reassignTo) : t;
         set({
             hiddenTx: get().hiddenTx?.map(reassign) ?? null,
             snapshot: {
@@ -1996,8 +2200,9 @@ export const useStore = create<StoreState>((set, get) => ({
     async reconcileAccount(id, actualBalance) {
         if (isDemo()) {
             const snapshot = requireSnapshot(get().snapshot);
+            const account = snapshot.accounts.find((candidate) => candidate.id === id);
             // The sandbox also supports a first adjustment before account setup.
-            const ledger = snapshot.accounts.some((a) => a.id === id)
+            const ledger = account
                 ? snapshot
                 : { accounts: [{ id, openingBalance: 0 }], transactions: [] };
             const result = balances(ledger, { [id]: actualBalance })[id];
@@ -2014,6 +2219,14 @@ export const useStore = create<StoreState>((set, get) => ({
                     id: nextId,
                     date: new Date().toISOString().slice(0, 19),
                     amount: delta,
+                    currency: account?.currency ?? DEFAULT_CURRENCY,
+                    baseAmount: convertAmount(
+                        delta,
+                        account?.currency ?? DEFAULT_CURRENCY,
+                        snapshot.baseCurrency ?? DEFAULT_CURRENCY,
+                        snapshot.rates ?? [],
+                    ),
+                    accountAmount: delta,
                     description: "Reconcile adjustment",
                     bankCategory: "",
                     mcc: "",
@@ -2093,10 +2306,21 @@ export const useStore = create<StoreState>((set, get) => ({
             Math.sign(original.amount) === 1 ? original.accountId : accountId,
             categoryId ?? (isTracking(snapshot, original.accountId) ? null : original.categoryId),
         );
+        const currency = snapshot.accounts.find((a) => a.id === accountId)!.currency;
+        const amount = convertAmount(
+            -original.amount,
+            transactionCurrency(snapshot, original),
+            currency,
+            get().rates(),
+        );
+        if (amount === 0) throw new Error("Opposite transfer amount rounds to zero");
         const paired: Transaction = {
             id,
             accountId,
-            amount: -original.amount,
+            amount,
+            currency,
+            accountAmount: amount,
+            baseAmount: convertAmount(amount, currency, get().baseCurrency(), get().rates()),
             date: original.date,
             description: "Transfer",
             bankCategory: "",
@@ -2147,6 +2371,20 @@ export const useStore = create<StoreState>((set, get) => ({
             const snapshot = requireSnapshot(get().snapshot);
             const nextId = Math.max(0, ...snapshot.transactions.map((t) => t.id)) + 1;
             const transferId = `demo-${nextId}`;
+            const currencyOf = (id: Id) =>
+                snapshot.accounts.find((a) => a.id === id)?.currency ?? DEFAULT_CURRENCY;
+            const base = get().baseCurrency();
+            const received =
+                body.toAmount ??
+                convertAmount(
+                    body.amount,
+                    currencyOf(body.fromAccountId),
+                    currencyOf(body.toAccountId),
+                    get().rates(),
+                );
+            if (received <= 0) {
+                throw new Error("received amount must be positive; state the amount that arrived");
+            }
             const budgetLeg = transferBudgetCategory(
                 snapshot,
                 body.fromAccountId,
@@ -2155,11 +2393,17 @@ export const useStore = create<StoreState>((set, get) => ({
             );
             const rows = [
                 { accountId: body.fromAccountId, amount: -body.amount },
-                { accountId: body.toAccountId, amount: body.amount },
+                {
+                    accountId: body.toAccountId,
+                    amount: received,
+                },
             ].map((r, i) => ({
                 id: nextId + i,
                 date: body.date,
                 amount: r.amount,
+                currency: currencyOf(r.accountId),
+                baseAmount: convertAmount(r.amount, currencyOf(r.accountId), base, get().rates()),
+                accountAmount: r.amount,
                 description: "Transfer",
                 bankCategory: "",
                 mcc: "",
@@ -2230,11 +2474,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 transactions: snapshot.transactions.map((t) =>
                     t.id === outTxId || t.id === inTxId
                         ? {
-                              ...t,
-                              accountId:
-                                  (t.id === outTxId
-                                      ? accounts?.fromAccountId
-                                      : accounts?.toAccountId) ?? t.accountId,
+                              ...moveToAccount(snapshot, t, t.id === outTxId ? source : target),
                               transferId,
                               categoryId:
                                   budgetLeg?.accountId === (t.id === outTxId ? source : target)
@@ -2663,6 +2903,33 @@ function transferBudgetCategory(
     return { accountId: fromTracking ? to : from, categoryId: category.id };
 }
 
+function transactionCurrency(snapshot: Snapshot, transaction: Transaction) {
+    return normalizeCurrency(
+        transaction.currency ??
+            snapshot.accounts.find((a) => a.id === transaction.accountId)?.currency,
+    );
+}
+
+function moveToAccount(
+    snapshot: Snapshot,
+    transaction: Transaction,
+    accountId: Id,
+    newCurrency?: string,
+) {
+    if (accountId === transaction.accountId && newCurrency === undefined) return transaction;
+    const currency = transactionCurrency(snapshot, transaction);
+    const target =
+        newCurrency ??
+        snapshot.accounts.find((a) => a.id === accountId)?.currency ??
+        DEFAULT_CURRENCY;
+    return {
+        ...transaction,
+        accountId,
+        currency,
+        accountAmount: convertAmount(transaction.amount, currency, target, snapshot.rates ?? []),
+    };
+}
+
 function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, (string | null)[]> {
     type Target = [Id, string | null, number];
     const purchases: Target[] = [],
@@ -2675,7 +2942,8 @@ function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, 
         if (
             t.transferId != null ||
             t.date > refund.date ||
-            currencies.get(t.accountId) !== currencies.get(refund.accountId) ||
+            normalizeCurrency(t.currency ?? currencies.get(t.accountId)) !==
+                normalizeCurrency(refund.currency ?? currencies.get(refund.accountId)) ||
             isTracking(snapshot, t.accountId) !== isTracking(snapshot, refund.accountId)
         )
             continue;

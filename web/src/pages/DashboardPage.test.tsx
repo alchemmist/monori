@@ -9,12 +9,14 @@ vi.mock("@mantine/charts", () => {
     const serialize = (testid: string) =>
         function Chart({
             data,
+            valueFormatter,
             xAxisProps,
             withDots,
             connectNulls,
             rightYAxisProps,
         }: {
             data: Array<{ x?: string }>;
+            valueFormatter?: (value: number) => string;
             xAxisProps?: { tickFormatter?: (key: string) => string };
             withDots?: boolean;
             connectNulls?: boolean;
@@ -24,6 +26,7 @@ vi.mock("@mantine/charts", () => {
                 <div
                     data-testid={testid}
                     data-series={JSON.stringify(data)}
+                    data-formatted={valueFormatter?.(1234)}
                     data-x={
                         testid === "area-chart" && data[1]?.x != null
                             ? xAxisProps?.tickFormatter?.(data[1].x)
@@ -409,6 +412,19 @@ describe("DashboardPage", () => {
             { name: "Rent", value: 450 },
             { name: "Groceries", value: 100 },
         ]);
+    });
+
+    it("formats donut tooltip values in the reporting currency", () => {
+        seed({
+            baseCurrency: "USD",
+            accounts: [account(1, "Card", 0)],
+            transactions: [txn(1, { amount: -100_00, baseAmount: -100_00, date: `${year}-02-10` })],
+        });
+        renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        expect(screen.getAllByTestId("donut-chart")[0]).toHaveAttribute(
+            "data-formatted",
+            "1\u00a0234 $",
+        );
     });
 
     it("handles an empty dashboard and prompts to choose a category", () => {

@@ -15,7 +15,7 @@ class Row:
     card='*9999'; bank_url=None; splits=[]; refund_amounts={}
     def __init__(self, number):
         self.id=number
-        self.amount=-number
+        self.amount=self.base_amount=self.account_amount=-number
         self.description='Merchant '+str(number%121)
 def emit(packet):
     sys.stdout.buffer.write(len(packet).to_bytes(4, 'little'))

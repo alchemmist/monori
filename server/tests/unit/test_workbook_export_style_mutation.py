@@ -151,6 +151,7 @@ def _account(record_id: int, name: str, currency: str) -> AccountResponse:
         archived=False,
         icon_image=None,
         opening_balance=0,
+        opening_base_amount=0,
         opening_date=None,
         connection_id=None,
         bank_ref="",
@@ -196,6 +197,9 @@ def _transaction(
         id=record_id,
         date=when,
         amount=amount,
+        currency=RUB,
+        base_amount=amount,
+        account_amount=amount,
         description="coffee",
         mcc="5541",
         comment="walk-in",
@@ -226,10 +230,16 @@ def _snapshot(*, mixed: bool = False) -> SnapshotResponse:
     that follows it share one account and carry different money, so neither row can stand
     in for the other.
     """
+    euro_currency = EUR if mixed else RUB
+    euro_income = _transaction(
+        9, "2024-02-27", 10000, SALARY_CATEGORY_ID, account_id=EUR_ACCOUNT_ID
+    )
+    euro_income.currency = euro_currency
+    split_amount = -29000 if mixed else -28000
     return SnapshotResponse(
         accounts=[
             _account(CARD_ACCOUNT_ID, CARD_LABEL, RUB),
-            _account(EUR_ACCOUNT_ID, EUR_LABEL, EUR if mixed else RUB),
+            _account(EUR_ACCOUNT_ID, EUR_LABEL, euro_currency),
             _account(SHOP_ACCOUNT_ID, SHOP_LABEL, RUB),
         ],
         groups=[
@@ -253,7 +263,10 @@ def _snapshot(*, mixed: bool = False) -> SnapshotResponse:
             TransactionResponse(
                 id=SPLIT_CONTAINER_ID,
                 date="2024-02-18",
-                amount=-29000 if mixed else -28000,
+                amount=split_amount,
+                currency=euro_currency,
+                base_amount=split_amount,
+                account_amount=split_amount,
                 description="coffee split",
                 mcc="5541",
                 comment="split container",
@@ -281,7 +294,7 @@ def _snapshot(*, mixed: bool = False) -> SnapshotResponse:
                 refund_ids=[],
                 refund_amounts={},
             ),
-            _transaction(9, "2024-02-27", 10000, SALARY_CATEGORY_ID, account_id=EUR_ACCOUNT_ID),
+            euro_income,
         ],
         transfers=[],
         budgets=[
@@ -299,6 +312,8 @@ def _snapshot(*, mixed: bool = False) -> SnapshotResponse:
             ),
         ],
         connections=[],
+        base_currency=RUB,
+        rates=[],
         transactions_total=9,
     )
 
@@ -319,6 +334,8 @@ def _empty_snapshot() -> SnapshotResponse:
         transfers=[],
         budgets=[],
         connections=[],
+        base_currency=RUB,
+        rates=[],
         transactions_total=0,
     )
 
@@ -886,6 +903,8 @@ def test_a_group_without_categories_prints_no_band_before_the_summary() -> None:
         transfers=full.transfers,
         budgets=full.budgets,
         connections=full.connections,
+        base_currency=RUB,
+        rates=[],
         transactions_total=full.transactions_total,
     )
 

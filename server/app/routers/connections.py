@@ -50,6 +50,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.periods import SyncCapabilities
 from monori.server.app.connectors.preview import PREVIEW_HEADERS, preview_cipher, preview_key
+from monori.server.app.currencies import is_known, normalize
 from monori.server.app.db_records import (
     RowTypeError,
     db_int,
@@ -392,16 +393,16 @@ def _route_rows(
         tail = digits[-4:]
         owners = routes.owners(digits)
         target = next(iter(owners)) if len(owners) == 1 else default_account_id
-        if row.currency and not routes.compatible(target, row.currency):
-            msg = (
-                "Transaction currency does not match the account. Check account and card bindings."
-            )
+        if row.currency and not is_known(row.currency):
+            msg = "Unsupported transaction currency. Check the bank feed and retry."
             raise PublicConnectorError(msg)
         if tail:
             seen_tails.add(tail)
             if len(owners) != 1:
                 ambiguous |= len(owners) > 1
                 unmapped[tail] = unmapped.get(tail, 0) + 1
+        row.account_id = target
+        row.currency = normalize(row.currency, routes.currencies[target])
         routed.setdefault(target, []).append(row)
     return routed, unmapped if ambiguous or len(seen_tails) > 1 else {}
 
@@ -415,7 +416,10 @@ def _legacy_delivery(
     mirrored: bool,
 ) -> tuple[dict[int, list[SyncRow]], int]:
     """Keep the original routing decisions through both occurrence checks."""
-    hashes = [tx_hash(target, item.date, item.amount, item.description) for target, item in pending]
+    hashes = [
+        tx_hash(target, item.date, item.amount, item.description, item.currency)
+        for target, item in pending
+    ]
     matched, reserved = reserve_exact_rows(c, uid, hashes, exclude_bank=other_product)
     remaining: dict[int, list[SyncRow]] = {}
     for i, (target, item) in enumerate(pending):
@@ -449,8 +453,8 @@ def _finish_account(
         raise HTTPException(502, "Unexpected receipt data for a bank account")
     dbmod.begin_write(c)
     rows, redelivered = result.rows, 0
-    manual = isinstance(result, PeriodResult)
     routed, unmapped = _route_rows(c, uid, account_id, rows, scoped=scoped)
+    manual = isinstance(result, PeriodResult)
     if not manual:
         pending = [(target, item) for target, items in routed.items() for item in items]
         if any(item.bank_operation for item in rows):

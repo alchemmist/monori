@@ -456,6 +456,7 @@ def test_link_start_under_the_allowlist_reports_the_linking_detail(
         created_at="2026-01-01T00:00:00",
         is_admin=False,
         last_login=None,
+        base_currency="RUB",
         default_account_id=None,
     )
     app.dependency_overrides[current_user] = lambda: local_user

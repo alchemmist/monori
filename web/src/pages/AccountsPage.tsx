@@ -10,9 +10,10 @@ import {
 import RowMenu from "../ui/RowMenu.jsx";
 import Tag from "../ui/Tag.jsx";
 import { Plus, Grip } from "@gravity-ui/icons";
-import { useStore, isDemo } from "../store.js";
+import { useBaseCurrency, useStore, isDemo } from "../store.js";
 import { api } from "../api.js";
 import { accountBalances } from "../engine/analytics.js";
+import { isMixedCurrency, totalInBase } from "../money.js";
 import AccountBadge from "../components/AccountBadge.jsx";
 import { money } from "../format.js";
 import { AccountDeleteDialog } from "../components/AccountDialogs.jsx";
@@ -53,6 +54,8 @@ function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing:
     const openTab = useStore((s) => s.openTab);
     const [deleting, setDeleting] = useState<Account | null>(null);
 
+    const currentBaseCurrency = useBaseCurrency();
+    const baseCurrency = snapshot.baseCurrency ?? currentBaseCurrency;
     const accounts = snapshot.accounts;
     const connByAccount = useMemo(() => {
         const connections = snapshot.connections === undefined ? [] : snapshot.connections;
@@ -65,6 +68,11 @@ function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing:
         return m;
     }, [snapshot.connections, snapshot.accounts]);
     const balances = useMemo(() => accountBalances(snapshot), [snapshot]);
+    const mixedCurrency = isMixedCurrency(accounts, baseCurrency);
+    const total = useMemo(
+        () => totalInBase(accounts, balances, baseCurrency, snapshot.rates ?? []),
+        [accounts, balances, baseCurrency, snapshot.rates],
+    );
 
     const commitOrder = (ids: Id[]) => {
         if (useStore.getState().snapshot !== snapshot) return;
@@ -156,6 +164,14 @@ function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing:
                 <h1 className="page-title" style={{ margin: 0 }}>
                     Accounts
                 </h1>
+                {mixedCurrency && (
+                    <div className="accounts-total">
+                        <span className="accounts-total__label">Total</span>
+                        <span className="accounts-total__value num">
+                            {money(total, baseCurrency)}
+                        </span>
+                    </div>
+                )}
             </div>
 
             <div className="card account-list">
@@ -201,7 +217,7 @@ function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing:
                                 )}
                             </div>
                             <span className="account-row__balance num">
-                                {money(balances.get(a.id) ?? 0)}
+                                {money(balances.get(a.id)!, a.currency)}
                             </span>
                             <div className="account-row__actions" data-sync-account={a.id}>
                                 <RowMenu

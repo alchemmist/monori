@@ -57,8 +57,8 @@ def _seed_duplicate(
     description: str,
 ) -> None:
     c.execute(
-        "INSERT INTO transactions (date, amount, description, account_id, hash, source)"
-        " VALUES (?, ?, ?, ?, ?, 'sync')",
+        "INSERT INTO transactions (currency, date, amount, description, account_id, hash, source)"
+        " VALUES ('RUB', ?, ?, ?, ?, ?, 'sync')",
         (date, amount, description, account_id, tx_hash(account_id, date, amount, description)),
     )
 

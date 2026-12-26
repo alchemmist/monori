@@ -104,7 +104,7 @@ export default function RefundDialog({
             <Stack gap="xs">
                 <Txt block>
                     {fmtDate(transaction.date)} · {transaction.description || "no description"} ·{" "}
-                    {money(transaction.amount)}
+                    {money(transaction.amount, transaction.currency)}
                 </Txt>
                 {source && (
                     <>
@@ -139,12 +139,12 @@ export default function RefundDialog({
                             return [
                                 {
                                     value: String(row.id),
-                                    label: `${label} · ${money(-row.amount)}`,
+                                    label: `${label} · ${money(-row.amount, row.currency)}`,
                                 },
                             ];
                         return row.splits.map((part) => ({
                             value: `${row.id}:${part.uid ?? part.id}`,
-                            label: `${label} · ${categories?.find((c) => c.id === part.categoryId)?.name ?? part.categoryId} · ${part.comment || `#${part.id}`} · ${money(-part.amount)}`,
+                            label: `${label} · ${categories?.find((c) => c.id === part.categoryId)?.name ?? part.categoryId} · ${part.comment || `#${part.id}`} · ${money(-part.amount, row.currency)}`,
                         }));
                     })}
                     searchable

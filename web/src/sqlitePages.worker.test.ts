@@ -55,10 +55,10 @@ it("releases SQLite handles before returning a hit, miss, write or error", async
             update: false,
             revision: "9007199254740993",
         };
-        const bytes = new Uint8Array([77, 70, 75, 76, 1, 0, 0]);
+        const bytes = new Uint8Array([77, 70, 75, 76, 2, 0, 0]);
         const initial = Uint8Array.from(
             atob(
-                "TUZLTAFkAgQKMjAyNi0wMi0wMWQG0KfQsNC5AAAGbWFudWFsAAABCgIAAQIBA2FiYwADUlVCBDEyMzQBE2h0dHBzOi8vZXhhbXBsZS5vcmcAAAIKMjAyNi0wMi0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAAIAAAABBAAAAAEGAQNhYmMK9QEAAQEyZA==",
+                "TUZLTAJkAgQKMjAyNi0wMi0wMWQBZAFkBtCn0LDQuQAABm1hbnVhbAAAAQoCAAECAQNhYmMAA1JVQgQxMjM0ARNodHRwczovL2V4YW1wbGUub3JnAAACCjIwMjYtMDItMDH1AQH1AQH1AQbQp9Cw0LkAAAZtYW51YWwAAAACAAAAAQQAAAABBgEDYWJjCvUBAAEBMmQ=",
             ),
             (c) => c.charCodeAt(0),
         );

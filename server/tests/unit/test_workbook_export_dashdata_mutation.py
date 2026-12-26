@@ -319,6 +319,7 @@ def _account(record_id: int, name: str) -> AccountResponse:
         archived=False,
         icon_image=None,
         opening_balance=0,
+        opening_base_amount=0,
         opening_date=None,
         connection_id=None,
         bank_ref="",
@@ -359,10 +360,14 @@ def _transaction(row: _Row) -> TransactionResponse:
     counted twice. A container carries the sum of its parts, so a table which kept the container
     beside its parts would report the month as holding that sum twice over.
     """
+    amount = sum(part.amount for part in row.parts) if row.parts else row.amount
     return TransactionResponse(
         id=row.record_id,
         date=f"{row.year:04d}-{row.month:02d}-{DAY_OF_MONTH:02d}",
-        amount=sum(part.amount for part in row.parts) if row.parts else row.amount,
+        amount=amount,
+        currency=RUB,
+        base_amount=amount,
+        account_amount=amount,
         description=f"tx {row.record_id}",
         mcc="5541",
         comment=CONTAINER_COMMENT if row.parts else "",
@@ -419,6 +424,8 @@ def _snapshot() -> SnapshotResponse:
         transfers=[],
         budgets=[],
         connections=[],
+        base_currency=RUB,
+        rates=[],
         transactions_total=len(rows),
     )
 

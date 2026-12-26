@@ -69,7 +69,7 @@ async function credentials(url: string, token: string, epoch: number, sqlite: bo
         {
             name: "HKDF",
             hash: "SHA-256",
-            salt: encoder.encode(sqlite ? "monori-sqlite-rows-v3" : name),
+            salt: encoder.encode(sqlite ? "monori-sqlite-rows-v4" : "monori-ledger-v2"),
             info: encoder.encode(url),
         },
         material,

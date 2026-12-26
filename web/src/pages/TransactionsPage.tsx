@@ -80,7 +80,9 @@ import {
     Plus,
 } from "@gravity-ui/icons";
 import { api } from "../api.js";
-import { isDemo, useStore } from "../store.js";
+import { isDemo, useBaseCurrency, useStore } from "../store.js";
+import { currencySymbol, DEFAULT_CURRENCY } from "../currencies.js";
+import { reported } from "../engine/reported.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import { amountInput, fmtDate, parseRub } from "../format.js";
 import { useWindowedRows } from "../useWindowedRows.js";
@@ -113,8 +115,8 @@ const transactionAmount = new Intl.NumberFormat("ru-RU", {
     maximumFractionDigits: 2,
 });
 
-function transactionMoney(kop: number): string {
-    return `${transactionAmount.format(kop / 100)} ₽`;
+function transactionMoney(kop: number, currency: string): string {
+    return `${transactionAmount.format(kop / 100)} ${currencySymbol(currency || DEFAULT_CURRENCY)}`;
 }
 
 // td is a fixed 38px + a 1px bottom border; measured for real on mount so zoom
@@ -177,6 +179,7 @@ export default function TransactionsPage(props: TransactionsProps) {
     );
 }
 function TransactionList({ createRule }: TransactionsProps) {
+    const baseCurrency = useBaseCurrency();
     const snapshot = useStore((s) => s.snapshot);
     const txProgress = useStore((s) => s.txProgress);
     const setTxCategory = useStore((s) => s.setTxCategory);
@@ -1116,7 +1119,7 @@ function TransactionList({ createRule }: TransactionsProps) {
             bulkSelection?.amount ??
             (view && !selected.size
                 ? view.amount
-                : summaryRows.reduce((sum, tx) => sum + tx.amount, 0)),
+                : summaryRows.reduce((sum, tx) => sum + reported(tx), 0)),
         [summaryRows, view, selected, bulkSelection],
     );
     const copySelected = useEffectEvent((event: ClipboardEvent) => {
@@ -1211,10 +1214,7 @@ function TransactionList({ createRule }: TransactionsProps) {
             typeof t.id === "number" ? t.id : "parentId" in t ? t.parentId : undefined;
         if (transactionId == null) return null;
         const currency = currencyOf(t);
-        const amount =
-            currency && currency !== "RUB"
-                ? transactionAmount.format(t.amount / 100)
-                : transactionMoney(t.amount);
+        const amount = transactionMoney(t.amount, currency);
         // Historical assignments stay visible without becoming searchable choices.
         const categoryLabel = t.categoryId != null ? catById.get(t.categoryId)?.name : undefined;
         const editable = !splitPart && isEditable(t, leg);
@@ -1333,7 +1333,7 @@ function TransactionList({ createRule }: TransactionsProps) {
                                     draft={amountInput(t.amount) || "0"}
                                     display={amount}
                                     onCommit={(v) => {
-                                        // typed in rubles, stored in kopecks; the sign is
+                                        // typed in major units, stored in minor units; the sign is
                                         // part of what you type, so an expense keeps its
                                         // minus and a refund can be flipped to income
                                         if (v === "") return;
@@ -1353,7 +1353,7 @@ function TransactionList({ createRule }: TransactionsProps) {
                                 className="tx-refund-amount"
                                 onClick={() => jumpToTransaction(t.refundIds![0]!)}
                             >
-                                refunded · {transactionMoney(refundTotals[t.id]!)}
+                                refunded · {transactionMoney(refundTotals[t.id]!, currency)}
                             </Button>
                         )}
                     </td>
@@ -2185,7 +2185,7 @@ function TransactionList({ createRule }: TransactionsProps) {
                             {deleting.slice(0, 3).map((t) => (
                                 <div key={t.id}>
                                     {fmtDate(t.date)} · {t.description || "No description"} ·{" "}
-                                    {transactionMoney(t.amount)}
+                                    {transactionMoney(t.amount, currencyOf(t))}
                                 </div>
                             ))}
                             {deleting.length > 3 && <div>and {deleting.length - 3} more</div>}
@@ -2242,7 +2242,7 @@ function TransactionList({ createRule }: TransactionsProps) {
                     </b>
                 </span>
                 <span>
-                    Sum <b>{transactionMoney(summaryAmount)}</b>
+                    Sum <b>{transactionMoney(summaryAmount, baseCurrency)}</b>
                 </span>
             </div>
         </>

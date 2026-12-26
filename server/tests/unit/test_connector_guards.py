@@ -37,9 +37,9 @@ def test_fake_connector_resume_without_a_pending_login() -> None:
 
 
 def test_transfer_candidate_rejects_a_pair_across_an_exceeded_window() -> None:
-    out_row = TransferMatchRow(id=1, date="2026-01-01", amount=-5000, account_id=10)
-    in_row = TransferMatchRow(id=2, date="2026-01-09", amount=5000, account_id=11)
-    assert _transfer_candidate(out_row, in_row, 5000, 1, frozenset()) is None
+    out_row = TransferMatchRow(id=1, date="2026-01-01", amount=-5000, account_id=10, currency="RUB")
+    in_row = TransferMatchRow(id=2, date="2026-01-09", amount=5000, account_id=11, currency="RUB")
+    assert _transfer_candidate(out_row, in_row, ("RUB", 5000), 1, frozenset()) is None
 
 
 def test_import_row_serializes_itself_for_the_ingest_boundary() -> None:

@@ -14,6 +14,8 @@ from datetime import date, timedelta
 
 from monori.server.app.connectors.bank_links import tbank_operation_stamp
 from monori.server.app.connectors.base import SyncRow
+from monori.server.app.currencies import normalize
+from monori.server.app.currencies import validate as validate_currency
 from monori.server.app.db_records import db_int, db_optional_str, db_str
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.domain_types import TransactionSource
@@ -26,13 +28,20 @@ from monori.server.app.importer import (
     masked_card,
     tx_hash,
 )
+from monori.server.app.money import (
+    account_currency,
+    base_currency_of_account,
+    to_base,
+    validate_account_valuations,
+)
 from monori.server.app.rules import Engine, Facts, load_engine
 
 INSERT_SQL = """
 INSERT INTO transactions
-   (date, amount, description, bank_category, mcc, category_id, account_id,
-    batch_id, hash, source, bank_operation, currency, card, comment, import_account_id, import_hash)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+   (date, amount, currency, base_amount, description, bank_category, mcc, category_id,
+    account_id, batch_id, hash, source, bank_operation, card, comment,
+    import_account_id, import_hash)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 
@@ -136,7 +145,11 @@ def reserve_exact_rows(
 
 @dataclass(frozen=True, slots=True)
 class DeliveryScope:
-    """Only a single destination can safely consume a mirrored feed."""
+    """
+    Limit historical matches to compatible accounts.
+
+    Only a single destination can safely consume a mirrored feed.
+    """
 
     account_id: int
     reserved: list[str]
@@ -156,9 +169,9 @@ def historical_day_counts(
     *,
     exclude_bank: str | None = None,
     scope: DeliveryScope | None = None,
-) -> dict[tuple[str, int, str], int]:
+) -> dict[tuple[str, int, str, str], int]:
     """
-    ``(day, amount, normalized description) -> count`` over every transaction.
+    ``(day, amount, currency, normalized description) -> count`` over every transaction.
 
     the user got from a statement-shaped source, across all accounts. The.
     per-account hash cannot see the same bank operation arriving a second time
@@ -171,9 +184,9 @@ def historical_day_counts(
     in the wild and are statement-shaped all the same. Exclude only a known
     disjoint product by the original batch, not the current account binding.
     """
-    counts: dict[tuple[str, int, str], int] = {}
+    counts: dict[tuple[str, int, str, str], int] = {}
     for r in c.execute(
-        "SELECT t.date AS day, t.bank_operation, t.amount, t.description, COUNT(*) n"
+        "SELECT t.date AS day, t.bank_operation, t.amount, t.currency, t.description, COUNT(*) n"
         " FROM transactions t JOIN accounts a ON a.id = t.account_id"
         " WHERE a.user_id=? AND t.source IN (SELECT value FROM json_each(?))"
         " AND NOT EXISTS (SELECT 1 FROM import_batches b"
@@ -184,7 +197,7 @@ def historical_day_counts(
         " SELECT 1 FROM accounts target WHERE target.id=? AND target.user_id=a.user_id"
         " AND target.currency=a.currency AND (?=1 OR (target.connection_id=a.connection_id"
         " AND target.bank_ref='' AND a.bank_ref='')))))"
-        " GROUP BY day, t.bank_operation, t.amount, t.description",
+        " GROUP BY day, t.bank_operation, t.amount, t.currency, t.description",
         (
             uid,
             json.dumps(sources),
@@ -202,15 +215,20 @@ def historical_day_counts(
                 :10
             ],
             db_int(r["amount"], "amount"),
+            normalize(db_str(r["currency"], "currency")),
             dedup_text(db_str(r["description"], "description")),
         )
         counts[key] = counts.get(key, 0) + db_int(r["n"], "n")
     return counts
 
 
+def _day_key(row: SyncRow) -> tuple[str, int, str, str]:
+    return row.date[:10], row.amount, normalize(row.currency), dedup_text(row.description)
+
+
 def drop_already_present(
     rows: Iterable[SyncRow],
-    counts: Mapping[tuple[str, int, str], int],
+    counts: Mapping[tuple[str, int, str, str], int],
 ) -> tuple[list[SyncRow], int]:
     """
     Drop rows the ledger already holds according to ``counts``, counting.
@@ -219,11 +237,11 @@ def drop_already_present(
     as the ledger holds fewer copies than the batch carries. Returns
     ``(kept, dropped)``.
     """
-    seen: dict[tuple[str, int, str], int] = {}
+    seen: dict[tuple[str, int, str, str], int] = {}
     kept: list[SyncRow] = []
     dropped = 0
     for row in rows:
-        key = (row.date[:10], row.amount, dedup_text(row.description))
+        key = _day_key(row)
         n = seen.get(key, 0)
         seen[key] = n + 1
         if n < counts.get(key, 0):
@@ -241,7 +259,7 @@ class PeriodDelta:
     skipped: int
 
 
-type _Occurrence = tuple[int, bool, str, int, str]
+type _Occurrence = tuple[int, bool, str, int, str, str]
 type _Routed = list[tuple[int, SyncRow]]
 
 
@@ -254,7 +272,7 @@ def _match_destination(
         stamp = row.date[:10] if normalized else row.date
         text = dedup_text(row.description) if normalized else row.description
         for known in (True, False):
-            key = (target, known, stamp, row.amount, text)
+            key = (target, known, stamp, row.amount, normalize(row.currency), text)
             if counts[key]:
                 counts[key] -= 1
                 break
@@ -292,7 +310,7 @@ def _existing_operations(
     exact: Counter[_Occurrence] = Counter()
     for r in c.execute(
         """
-        SELECT t.account_id, t.date, t.amount, t.description, s.account_id AS origin,
+        SELECT t.account_id, t.date, t.amount, t.currency, t.description, s.account_id AS origin,
                t.bank_operation, COUNT(*) AS n
         FROM transactions t
         JOIN accounts a ON a.id=t.account_id
@@ -301,7 +319,8 @@ def _existing_operations(
         WHERE a.user_id=? AND substr(t.date,1,10) BETWEEN ? AND ?
           AND t.source IN ('sync','import','workbook','sheets')
           AND (s.attempt_id IS NULL OR (s.user_id=? AND s.connection_id=? AND s.account_id=?))
-        GROUP BY t.account_id, t.date, t.amount, t.description, s.account_id, t.bank_operation
+        GROUP BY t.account_id, t.date, t.amount, t.currency, t.description,
+                 s.account_id, t.bank_operation
         """,
         (uid, min(days), _posting_end(days), uid, cid, source_id),
     ):
@@ -325,7 +344,8 @@ def _existing_operations(
         if corrected[:10] != stamp[:10]:
             counts = shifted
             stamp = corrected
-        counts[target, r["origin"] is not None, stamp, amount, text] += db_int(r["n"])
+        currency = normalize(db_str(r["currency"], "currency"))
+        counts[target, r["origin"] is not None, stamp, amount, currency, text] += db_int(r["n"])
     return linked, exact, reserved, shifted
 
 
@@ -351,7 +371,7 @@ class _StoredDetail:
 
 
 def _compatible_detail(row: SyncRow, stored: _StoredDetail, linked: set[str]) -> bool:
-    if (row.currency or stored.default) != stored.currency:
+    if normalize(row.currency, stored.default) != stored.currency:
         return False
     if not _compatible_card_ref(row, stored.ref, linked):
         return False
@@ -492,16 +512,16 @@ def _discount(pending: _Routed, exact: Counter[_Occurrence]) -> _Routed:
     """
     pending = _match_destination(pending, exact, normalized=False)
     normalized: Counter[_Occurrence] = Counter()
-    for (target, known, stamp, amount, text), n in exact.items():
-        normalized[target, known, stamp[:10], amount, dedup_text(text)] += n
+    for (target, known, stamp, amount, currency, text), n in exact.items():
+        normalized[target, known, stamp[:10], amount, currency, dedup_text(text)] += n
     pending = _match_destination(pending, normalized, normalized=True)
-    remaining: Counter[tuple[str, int, str]] = Counter()
-    for (_, known, day, amount, text), n in normalized.items():
+    remaining: Counter[tuple[str, int, str, str]] = Counter()
+    for (_, known, day, amount, currency, text), n in normalized.items():
         if known:
-            remaining[day, amount, text] += n
+            remaining[day, amount, currency, text] += n
     unmatched: _Routed = []
     for target, row in pending:
-        fingerprint = (row.date[:10], row.amount, dedup_text(row.description))
+        fingerprint = _day_key(row)
         if remaining[fingerprint]:
             remaining[fingerprint] -= 1
         else:
@@ -514,7 +534,14 @@ def predict_action(
 ) -> tuple[int | None, str]:
     """Use the winning action as a unit. A losing rule never supplies a comment."""
     facts = Facts(
-        row.description, row.amount, row.date, row.bank_category, row.mcc, account_id, source
+        row.description,
+        row.amount,
+        row.date,
+        row.bank_category,
+        row.mcc,
+        account_id,
+        source,
+        currency=row.currency,
     )
     return rules.action(facts)
 
@@ -527,6 +554,8 @@ def commit_rows(
     batch_id: int | None = None,
 ) -> tuple[int, int]:
     """Apply one multiplicity discount. The caller owns the transaction."""
+    held = account_currency(c, account_id)
+    reporting_currency = base_currency_of_account(c, account_id)
     if isinstance(rows, PeriodDelta):
         skipped = rows.skipped
         rows = rows.rows
@@ -534,9 +563,11 @@ def commit_rows(
     else:
         skipped = 0
         rows = list(rows)
-        existing = existing_hash_counts(
-            c, account_id, {tx_hash(account_id, r.date, r.amount, r.description) for r in rows}
-        )
+        candidates = {
+            tx_hash(account_id, r.date, r.amount, r.description, normalize(r.currency, held))
+            for r in rows
+        }
+        existing = existing_hash_counts(c, account_id, candidates)
     seen: dict[str, int] = {}
     inserted = 0
     rules = None
@@ -545,21 +576,25 @@ def commit_rows(
         if owner and owner["user_id"] is not None:
             rules = load_engine(c, db_int(owner["user_id"], "user_id"))
     for r in rows:
-        h = tx_hash(account_id, r.date, r.amount, r.description)
+        named = normalize(r.currency, "")
+        currency = validate_currency(named) if named else held
+        h = tx_hash(account_id, r.date, r.amount, r.description, currency)
         n_batch = seen.get(h, 0)
         seen[h] = n_batch + 1
         if n_batch < existing.get(h, 0):
             skipped += 1
             continue
-        # Import actions have already been reviewed and checked under the write lock.
         comment = r.comment if isinstance(r, ImportRow) else ""
         if rules:
+            r.currency = currency
             r.category_id, comment = predict_action(rules, r, account_id, source)
         c.execute(
             INSERT_SQL,
             (
                 r.date,
                 r.amount,
+                currency,
+                to_base(c, r.amount, currency, reporting_currency, r.date),
                 r.description,
                 r.bank_category,
                 r.mcc,
@@ -571,7 +606,6 @@ def commit_rows(
                 r.bank_operation
                 if isinstance(r, SyncRow) and source == TransactionSource.SYNC
                 else None,
-                r.currency,
                 masked_card(r.card),
                 comment,
                 account_id if source == TransactionSource.IMPORT else None,
@@ -579,6 +613,7 @@ def commit_rows(
             ),
         )
         inserted += 1
+    validate_account_valuations(c, [account_id])
     return inserted, skipped
 
 

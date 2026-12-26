@@ -274,6 +274,8 @@ class TransactionRecord:
     id: int
     date: str
     amount: int
+    currency: str
+    base_amount: int
     description: str
     bank_category: str
     mcc: str
@@ -283,7 +285,6 @@ class TransactionRecord:
     comment: str
     source: TransactionSource
     hidden: bool
-    currency: str = ""
     card: str = ""
     bank_operation: str | None = None
 
@@ -295,6 +296,8 @@ class TransactionRecord:
             id=row_int(row, "id"),
             date=row_str(row, "date"),
             amount=row_int(row, "amount"),
+            currency=row_str(row, "currency"),
+            base_amount=row_int(row, "base_amount"),
             description=row_str(row, "description"),
             bank_category=row_str(row, "bank_category"),
             mcc=row_str(row, "mcc"),
@@ -304,7 +307,6 @@ class TransactionRecord:
             comment=row_str(row, "comment"),
             source=row_enum(row, "source", TransactionSource),
             hidden=row_bool(row, "hidden"),
-            currency=row_str(row, "currency") if "currency" in keys else "",
             card=row_str(row, "card") if "card" in keys else "",
             bank_operation=row_optional_str(row, "bank_operation")
             if "bank_operation" in keys
@@ -321,6 +323,7 @@ class UserRecord:
     created_at: str
     is_admin: bool
     last_login: str | None
+    base_currency: str
     default_account_id: int | None
 
     @classmethod
@@ -332,6 +335,7 @@ class UserRecord:
             created_at=row_str(row, "created_at"),
             is_admin=row_bool(row, "is_admin"),
             last_login=row_optional_str(row, "last_login"),
+            base_currency=row_str(row, "base_currency"),
             default_account_id=row_optional_int(row, "default_account_id"),
         )
 

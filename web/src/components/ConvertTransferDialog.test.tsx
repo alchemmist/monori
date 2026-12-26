@@ -23,11 +23,12 @@ it.each([15000000, -15000000])(
         const close = vi.fn();
         const { user } = renderUI(
             <ConvertTransferDialog
-                transaction={tx(10, { amount, accountId: 1 })}
+                transaction={tx(10, { amount, accountId: 1, currency: "EUR" })}
                 accounts={snapshot.accounts}
                 onClose={close}
             />,
         );
+        expect(screen.getByText(/150\s000 €/)).toBeInTheDocument();
         expect(screen.getByText(`${amount > 0 ? "To" : "From"}: Bank A`)).toBeInTheDocument();
         expect(screen.getByText(/A matching/)).toHaveTextContent(amount > 0 ? "outflow" : "inflow");
         expect(screen.getByRole("button", { name: "Create transfer" })).toBeDisabled();

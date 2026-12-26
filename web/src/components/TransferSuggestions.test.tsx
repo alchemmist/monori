@@ -122,7 +122,9 @@ describe("TransferSuggestions", () => {
     });
 
     it("scans, then lists a suggested pair with its route and dates", async () => {
-        stub();
+        stub({
+            suggestions: { rows: [{ ...pair, currency: "EUR" }], transactions: [outTx, inTx] },
+        });
         render();
         expect(screen.getByText("Looking for pairs…")).toBeInTheDocument();
         expect(await screen.findByText("Card")).toBeInTheDocument();
@@ -131,6 +133,7 @@ describe("TransferSuggestions", () => {
             expect.stringContaining("/transactions?transferPair=10,11"),
         );
         expect(screen.getByText("Cash")).toBeInTheDocument();
+        expect(screen.getByText("50 €")).toBeInTheDocument();
         expect(screen.getByText("2 days apart", { exact: false })).toBeInTheDocument();
         expect(screen.getByText("ATM out → ATM in")).toBeInTheDocument();
     });

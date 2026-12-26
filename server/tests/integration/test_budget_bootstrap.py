@@ -7,10 +7,38 @@ import monori_mfk
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app import db
+from monori.server.app.rates import store_rates
 from monori.server.app.routers import budgets
 from monori.server.tests.conftest import Api, TransactionOptions
 
 pytestmark = pytest.mark.integration
+
+
+def test_budget_view_uses_the_same_reporting_values_as_the_full_snapshot(
+    api: Api, client: TestClient
+) -> None:
+    category = api.category("Food", api.group("Living"))
+    c = db.connect()
+    try:
+        store_rates(c, "2026-01-03", {"USD": 80.0}, source="manual")
+        c.commit()
+    finally:
+        c.close()
+    api.tx("2026-01-03", -100, TransactionOptions(category_id=category, currency="USD"))
+    api.tx("2026-01-04", -250, TransactionOptions(category_id=category))
+    response = client.get("/api/budgets/view?floor=2026&year=2026")
+    assert response.status_code == 200, response.text
+    meta_size, table_size, _ = struct.unpack_from("<III", response.content, 4)
+    start = 16 + meta_size
+    assert json.loads(response.content[16:start])["baseCurrency"] == "RUB"
+    table = response.content[start : start + table_size]
+    january_food_outflow = 6 * struct.calcsize("<q")
+    assert struct.unpack_from("<q", table, january_food_outflow) == (-8250,)
+    assert (
+        response.content[start + table_size :]
+        == client.get("/api/budgets/basis?floor=2026-01").content
+    )
 
 
 @pytest.mark.parametrize("floor", [2020, 2026])

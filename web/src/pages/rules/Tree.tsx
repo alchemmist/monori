@@ -176,8 +176,8 @@ export default function Tree({
                         {problem !== "" && <small role="alert">{problem}</small>}
                         {n.field === "amount" && (
                             <small>
-                                Use a non-negative amount in each account’s currency. No conversion
-                                is applied. Choose Direction for income or expense.
+                                Use a non-negative amount in each transaction’s currency. No
+                                conversion is applied. Choose Direction for income or expense.
                             </small>
                         )}
                         {remove}

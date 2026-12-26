@@ -31,6 +31,7 @@ def _account(record_id: int, name: str, currency: str) -> AccountResponse:
         archived=False,
         icon_image=None,
         opening_balance=0,
+        opening_base_amount=0,
         opening_date=None,
         connection_id=None,
         bank_ref="ref",
@@ -70,6 +71,9 @@ def _transaction(
         id=record_id,
         date=date,
         amount=amount,
+        currency="RUB",
+        base_amount=amount,
+        account_amount=amount,
         description="desc",
         mcc="5541",
         comment="cmt",
@@ -92,6 +96,9 @@ def _split_transaction() -> TransactionResponse:
         id=7,
         date="2024-03-20",
         amount=60000,
+        currency="RUB",
+        base_amount=60000,
+        account_amount=60000,
         description="split",
         mcc="5541",
         comment="contcmt",
@@ -140,6 +147,8 @@ def _snapshot() -> SnapshotResponse:
             BudgetResponse(year=2024, month=3, amount=5000, category_id=30),
         ],
         connections=[],
+        base_currency="RUB",
+        rates=[],
         transactions_total=7,
     )
 
@@ -296,12 +305,13 @@ def test_workbook_bytes_returns_xlsx_container() -> None:
     assert len(payload) > 1000
 
 
-def test_mixed_currency_workbook_opens_on_an_explicit_warning() -> None:
+def test_transaction_currency_overrides_account_without_changing_report_units() -> None:
     snapshot = _snapshot()
-    snapshot.accounts[1] = _account(99, "Foreign", "USD")
+    transaction = snapshot.transactions[0]
+    transaction.currency = "USD"
+    transaction.base_amount = -100000
+    transaction.account_amount = -100000
     workbook = export.build_workbook(snapshot)
-    assert workbook.sheetnames == ["Export notes", spec.SHEET_CATEGORIES, spec.SHEET_TRANSACTIONS]
-    notice = workbook["Export notes"]
-    assert workbook.active is notice
-    assert notice["A1"].value == "Budget and analytics omitted: accounts have different currencies."
-    assert workbook[spec.SHEET_TRANSACTIONS].max_row > 1
+    ledger = workbook[spec.SHEET_TRANSACTIONS]
+    assert [cell.value for cell in ledger[2][5:9]] == [-500, "USD", "-500.00 $", "USD"]
+    assert workbook["2024"]["I5"].value == 600

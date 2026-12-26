@@ -11,6 +11,7 @@ import {
     registerSeed,
     scopedReport,
     transactionDate,
+    withBudgets,
 } from "./ledger.js";
 import { budgetTable, project, balances, historyIncomplete } from "./kernel.js";
 import { buildSnapshot } from "../test/render.js";
@@ -19,7 +20,7 @@ import type { Transaction, TransactionPage } from "../types.js";
 function fixture() {
     const packet = Uint8Array.from(
         atob(
-            "TUZLTAEDAgQKMjAyNi0wMi0wMWQG0KfQsNC5AAAGbWFudWFsAAABCgIAAQIBA2FiYwADUlVCBDEyMzQBE2h0dHBzOi8vZXhhbXBsZS5vcmcAAAIKMjAyNi0wMi0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAAIAAAABBAAAAAIGAQNhYmMKxwEACAEDeHl6BC0AAQEyZA==",
+            "TUZLTAIDAgQKMjAyNi0wMi0wMWQBZAFkBtCn0LDQuQAABm1hbnVhbAAAAQoCAAECAQNhYmMAA1JVQgQxMjM0ARNodHRwczovL2V4YW1wbGUub3JnAAACCjIwMjYtMDItMDH1AQH1AQH1AQbQp9Cw0LkAAAZtYW51YWwAAAACAAAAAQQAAAACBgEDYWJjCscBAAgBA3h5egQtAAEBMmQ=",
         ),
         (c) => c.charCodeAt(0),
     );
@@ -106,6 +107,20 @@ it("does not publish an initial partial page as complete", () => {
     expect(ledgers.has(initial)).toBe(false);
 });
 
+it("preserves reporting metadata in native scopes and budget edits without reading history", () => {
+    const ledger = new Ledger([]);
+    const materialize = vi.spyOn(ledger, "window");
+    const currency = { baseCurrency: "USD", rates: [{ code: "USD", rate: 80.1 }] };
+    const snapshot = nativeSnapshot(buildSnapshot(currency), ledger, 0);
+    const scoped = scopedReport(snapshot, { reportAccount: 1 });
+    const edited = withBudgets(snapshot, []);
+    for (const result of [scoped, edited]) {
+        expect(result.baseCurrency).toBe(currency.baseCurrency);
+        expect(result.rates).toEqual(currency.rates);
+    }
+    expect(materialize).not.toHaveBeenCalled();
+});
+
 it("opens complete projections without materializing the ledger in JS", async () => {
     const { seed, page, all } = fixture();
     const base = buildSnapshot();
@@ -115,7 +130,9 @@ it("opens complete projections without materializing the ledger in JS", async ()
         seed,
         new LedgerPage(
             Uint8Array.from(
-                atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
+                atob(
+                    "TUZLTAIDAQYKMjAyNi0wMy0wMfUBAfUBAfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA",
+                ),
                 (c) => c.charCodeAt(0),
             ),
         ),
@@ -154,7 +171,9 @@ it("falls back to fresh reads on mixed servers and rejects truncated native fill
             seed,
             new LedgerPage(
                 Uint8Array.from(
-                    atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
+                    atob(
+                        "TUZLTAIDAQYKMjAyNi0wMy0wMfUBAfUBAfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA",
+                    ),
                     (c) => c.charCodeAt(0),
                 ),
             ),
@@ -187,7 +206,9 @@ it.each([true, "staged"] as const)(
             seed,
             new LedgerPage(
                 Uint8Array.from(
-                    atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
+                    atob(
+                        "TUZLTAIDAQYKMjAyNi0wMy0wMfUBAfUBAfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA",
+                    ),
                     (c) => c.charCodeAt(0),
                 ),
             ),
@@ -216,11 +237,39 @@ it.each([true, "staged"] as const)(
     },
 );
 
+it("filters in transaction currency and sums the displayed and selected rows in reporting currency", async () => {
+    const { ledgerTable } = await import("./ledgerTable.js");
+    const { all } = fixture();
+    const ledger = new Ledger(all.map((t) => ({ ...t, baseAmount: t.amount * 30 })));
+    const view = ledgerTable(ledger, {
+        filter: {},
+        range: [40, 60],
+        transfers: false,
+        expanded: [],
+        sort: null,
+    });
+    expect(view.amountBounds).toEqual([-123, 50]);
+    expect(view.amount).toBe(1500);
+    expect(view.bulk(new Set([2])).amount).toBe(1500);
+    expect(view.selectedRows(new Set([2]))[0]).toMatchObject({
+        amount: 50,
+        baseAmount: 1500,
+        accountAmount: 50,
+    });
+});
+
 it("sorts expanded pairs and splits as units and resolves off-window selections", async () => {
     const { ledgerTable } = await import("./ledgerTable.js");
     const { all } = fixture();
     const rows = all.map((t, i) =>
-        i === 0 ? t : { ...t, transferId: "pair", amount: i === 1 ? 150 : -100 },
+        i === 0
+            ? t
+            : {
+                  ...t,
+                  transferId: "pair",
+                  amount: i === 1 ? 150 : -100,
+                  baseAmount: i === 1 ? 150 : -100,
+              },
     );
     const ledger = new Ledger(rows);
     const view = ledgerTable(ledger, {
@@ -265,7 +314,9 @@ it.each([true, false])(
             seed,
             new LedgerPage(
                 Uint8Array.from(
-                    atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
+                    atob(
+                        "TUZLTAIDAQYKMjAyNi0wMy0wMfUBAfUBAfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA",
+                    ),
                     (c) => c.charCodeAt(0),
                 ),
             ),

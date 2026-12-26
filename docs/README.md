@@ -17,6 +17,7 @@ end, so there is no floating-point rounding anywhere.
 - [Transactions](transactions.md) — the ledger, filters, categorization, manual edits.
 - [Transaction rules](rules.md) — priorities, coverage, import predictions and history runs.
 - [Accounts & transfers](accounts.md) — multiple accounts, transfers, reconcile.
+- [Currencies](currencies.md) — per-transaction currency, the reporting currency, exchange rates.
 - [Importing statements](importing.md) — the statement format, auto-categorization, dedup.
 - [Bank sync design](bank-sync.md) — proposed period contract and legacy import limitations.
 - [Migrating from a spreadsheet](migration.md) — one-shot import of a YNAB-style workbook.

@@ -22,7 +22,7 @@ def test_history(api: Api, client: TestClient) -> None:
     cat = api.category("Coffee", group)
     other = api.category("Food", group)
     options = TransactionOptions(description="COFFEE")
-    tx = api.tx("2026-01-02", -1234, options)
+    tx = api.tx("2026-01-02", -1234, TransactionOptions(description="COFFEE", currency="USD"))
     assigned = api.tx(
         "2026-01-03", -1234, TransactionOptions(description="coffee", category_id=other)
     )
@@ -58,7 +58,7 @@ def test_history(api: Api, client: TestClient) -> None:
     assert preview["rows"][0]["tx"] == {
         "description": "COFFEE",
         "account_id": api.default_account(),
-        "currency": "RUB",
+        "currency": "USD",
         "date": "2026-01-02",
         "amount": -1234,
         "category_id": None,

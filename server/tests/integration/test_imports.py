@@ -54,6 +54,63 @@ def test_import_preview_categorizes_and_flags_errors(api: Api, client: TestClien
     assert len(prev.errors) == 1
 
 
+def test_header_currency_survives_preview_and_commit(api: Api, client: TestClient) -> None:
+    header = (
+        "Operation date;Payment date;Card number;Status;Operation amount;"
+        "Transaction currency;Payment amount;Payment currency;Cashback;Category;"
+        "MCC;Description;Bonuses;Rounding;Rounded operation amount\n"
+    )
+    row = "05.07.2026;05.07.2026;*1;OK;-10,00;EUR;-20,00;USD;;Transport;4111;Metro;0;0;-20,00\n"
+
+    preview = TypeAdapter(ImportPreviewResponse).validate_python(
+        client.post("/api/import/preview", json={"text": header + row}).json(),
+    )
+
+    assert preview.rows[0].currency == "USD"
+    assert preview.rows[0].amount == -2000
+    assert commit(client, api, preview.rows) == {"inserted": 1, "skipped": 0}
+    transaction = api.snapshot().transactions[0]
+    assert transaction.currency == "USD"
+    assert transaction.amount == -2000
+    assert transaction.base_amount == transaction.account_amount != transaction.amount
+
+
+def test_statement_without_currency_uses_selected_account(api: Api, client: TestClient) -> None:
+    account = api.account("Dollar", AccountOptions(currency="USD"))
+    text = (
+        "Operation date;Payment date;Card number;Status;Operation amount;Payment amount;"
+        "Cashback;Category;MCC;Description;Bonuses;Rounding\n"
+        "05.07.2026;05.07.2026;*1;OK;-10,00;-20,00;;Transport;4111;Metro;0;0\n"
+    )
+    row = api.preview(text, account)[0]
+    assert row.currency == "USD"
+    payload = {"date": row.date, "amount": row.amount, "description": row.description}
+    response = client.post("/api/import/commit", json={"accountId": account, "rows": [payload]})
+    assert counts(response) == {"inserted": 1, "skipped": 0}
+    assert api.snapshot().transactions[0].currency == "USD"
+    assert api.preview(text, account)[0].duplicate
+
+
+def test_preview_rejects_blank_currency_cell_before_account_fallback(
+    api: Api, client: TestClient
+) -> None:
+    text = api.statement.splitlines()[0].replace("RUB", "")
+    preview = client.post(
+        "/api/import/preview", json={"text": text, "accountId": api.default_account()}
+    ).json()
+    assert preview["rows"] == []
+    assert preview["errors"][0]["line"] == 1
+
+
+def test_preview_rejects_unsupported_currency_before_account_selection(
+    api: Api, client: TestClient
+) -> None:
+    text = api.statement.replace("RUB", "XYZ")
+    response = client.post("/api/import/preview", json={"text": text})
+    assert response.status_code == 400
+    assert "unknown currency" in response.json()["detail"]
+
+
 def test_import_preview_rejects_excess_precision_without_rounding(client: TestClient) -> None:
     line = "05.07.2026;05.07.2026;*1;OK;-2,675;RUB;-2,675;RUB;;Transport;4111;Metro"
     text = line + "\n" + line.replace("2,675", "2,67")
@@ -147,10 +204,11 @@ def test_duplicate_check_uses_the_account_selected_for_each_row(
     rows[0].account_id = other
 
     payload = TypeAdapter(list[ImportRowResponse]).dump_python(rows, mode="json")
+    payload.insert(0, {**payload[0], "currency": "USD"})
     checked = TypeAdapter(DuplicatesResponse).validate_python(
         client.post("/api/import/duplicates", json={"rows": payload}).json(),
     )
-    assert checked.duplicates == [True, False]
+    assert checked.duplicates == [False, True, False]
 
 
 def test_import_commit_double_submit_is_idempotent(api: Api, client: TestClient) -> None:
@@ -306,9 +364,9 @@ def test_ambiguous_suffix_and_incompatible_card_need_an_account(
     rows = client.post("/api/import/preview", json={"text": text}).json()["rows"]
     assert [r["accountId"] for r in rows] == [None, None]
     result = client.post("/api/import/commit", json={"rows": rows, "accountId": usd})
-    assert result.status_code == 400
-    assert "currency" in result.json()["detail"]
-    assert not api.snapshot().transactions
+    assert result.status_code == 200, result.text
+    assert result.json()["inserted"] == len(rows)
+    assert {(t.account_id, t.currency) for t in api.snapshot().transactions} == {(usd, "RUB")}
 
 
 def test_account_change_requires_review_and_preserves_overrides(
@@ -445,10 +503,8 @@ def test_reimport_after_account_correction(api: Api, client: TestClient, *, link
     assert commit(client, api, repeated) == {"inserted": 1, "skipped": 2}
 
 
-@pytest.mark.parametrize("currency", ["USD", ""])
-def test_statement_rejects_mismatched_account_currency(
-    api: Api, client: TestClient, currency: str
-) -> None:
+@pytest.mark.parametrize("currency", ["XYZ", "", "  "])
+def test_statement_rejects_invalid_currency(api: Api, client: TestClient, currency: str) -> None:
     row = {"date": "2026-01-01", "amount": -500, "currency": currency}
     response = client.post(
         "/api/import/commit", json={"accountId": api.default_account(), "rows": [row]}

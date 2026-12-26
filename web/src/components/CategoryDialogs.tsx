@@ -3,11 +3,12 @@ import { Button, Checkbox } from "@mantine/core";
 import { api } from "../api.js";
 import { DateField } from "./TransactionDateFilter.jsx";
 import { useDateField } from "./useDateField.js";
-import { isDemo, useStore } from "../store.js";
+import { isDemo, useBaseCurrency, useStore } from "../store.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import AppDialog from "../ui/AppDialog.jsx";
 import { FSelect, FTextInput } from "../ui/fields.jsx";
 import Txt from "../ui/Txt.jsx";
+import { currencySymbol } from "../currencies.js";
 import type { Category, CategoryGroup, CategoryPatch } from "../types.js";
 
 const words = (value: string) =>
@@ -44,6 +45,7 @@ export function CategoryEditDialog({
     const [busy, setBusy] = useState(false);
     const goalGroup = groups.find((g) => String(g.id) === groupId)?.kind === "goal";
     const targetKopecks = Math.round(Number(goalTarget.replace(",", ".")) * 100);
+    const goalCurrency = currencySymbol(useBaseCurrency());
 
     const [preview, setPreview] = useState<HistoryPreview | null>(null);
     const [retryId, setRetryId] = useState<number | null>(null);
@@ -273,7 +275,7 @@ export function CategoryEditDialog({
                 {goalGroup && (
                     <>
                         <FTextInput
-                            label="Target, ₽"
+                            label={`Target, ${goalCurrency}`}
                             value={goalTarget}
                             onChange={(e) => setGoalTarget(e.target.value)}
                             inputMode="decimal"
@@ -307,6 +309,7 @@ export function GoalTargetDialog({
     const targetKopecks = Math.round(Number(goalTarget.replace(",", ".")) * 100);
     const validTarget =
         !dateField.invalid && targetKopecks > 0 && Number.isSafeInteger(targetKopecks);
+    const goalCurrency = currencySymbol(useBaseCurrency());
 
     const apply = async () => {
         if (!validTarget || applyingRef.current) return;
@@ -336,7 +339,7 @@ export function GoalTargetDialog({
         >
             <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
                 <FTextInput
-                    label="Target, ₽"
+                    label={`Target, ${goalCurrency}`}
                     value={goalTarget}
                     onChange={(e) => setGoalTarget(e.target.value)}
                     inputMode="decimal"

@@ -20,6 +20,7 @@ from monori.server.app import db, sync_lease
 from monori.server.app.connectors import base
 from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncRow
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
+from monori.server.app.rates import store_rates
 from monori.server.app.routers import connections, manual_sync
 from monori.server.app.routers.connections import _apply_manual
 from monori.server.app.sync_coverage import covered
@@ -2057,15 +2058,19 @@ def test_period_replay_enriches_legacy_rows_only_on_the_same_account(
     cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
     other = api.account("Other")
+    with closing(db.connect()) as c:
+        store_rates(c, "2024-03-01", {"USD": 80})
+        c.commit()
     for account in (api.default_account(), other):
         for name in ("Cafe!", "Foreign", "Same!", "Same."):
-            api.tx("2024-03-01", -100, TransactionOptions(account_id=account, description=name))
+            currency = "USD" if name == "Foreign" else "RUB"
+            api.tx(
+                "2024-03-01",
+                -100,
+                TransactionOptions(account_id=account, description=name, currency=currency),
+            )
     with closing(db.connect()) as c:
-        c.execute(
-            "UPDATE transactions SET source=?, currency=CASE "
-            "WHEN description='Foreign' THEN 'USD' ELSE '' END",
-            (source,),
-        )
+        c.execute("UPDATE transactions SET source=?", (source,))
         c.commit()
 
     class Runner:
@@ -2081,10 +2086,15 @@ def test_period_replay_enriches_legacy_rows_only_on_the_same_account(
 
     monkeypatch.setattr(connections, "get_runner", Runner)
     body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
-    assert (body["inserted"], body["skipped"]) == (0, 3)
-    assert [
-        (tx.account_id, tx.description, tx.card) for tx in api.snapshot().transactions if tx.card
-    ] == [(api.default_account(), "Cafe!", "*0012")]
+    assert (body["inserted"], body["skipped"]) == (1, 2)
+    assert sorted(
+        (tx.account_id, tx.description, tx.currency, tx.card)
+        for tx in api.snapshot().transactions
+        if tx.card
+    ) == [
+        (api.default_account(), "Cafe!", "RUB", "*0012"),
+        (api.default_account(), "Foreign", "RUB", "*0012"),
+    ]
 
 
 @pytest.mark.parametrize("ref", ["tbank:123", "yandex_pay:history:card:detail:123"])

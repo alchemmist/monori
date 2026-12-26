@@ -29,7 +29,8 @@ describe("SplitTransactionTab", () => {
     };
 
     it("keeps the allocation bar visible and balances manual amount entry", async () => {
-        const { user, container } = renderDialog();
+        const { user, container } = renderDialog(expense({ currency: "EUR" }));
+        expect(screen.getByText("-10 €")).toBeInTheDocument();
         expect(
             container.querySelector<HTMLElement>(".ui-tab")!.style.getPropertyValue("--ui-tab-w"),
         ).toBe("50vw");

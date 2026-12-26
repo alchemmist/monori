@@ -22,6 +22,7 @@ waiting for its code is parked on.
 import logging
 import sqlite3
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
 
@@ -254,8 +255,12 @@ def test_card_tails_are_routed_from_the_columns_the_binding_query_projects(
     routed, unmapped = _route_rows(_StrictConnection(connection), 1, SYNCED_ACCOUNT_ID, rows)
 
     assert routed == {
-        OTHER_ACCOUNT_ID: [_sync_row(BOUND_TAIL)],
-        SYNCED_ACCOUNT_ID: [_sync_row(OTHER_TAIL)],
+        OTHER_ACCOUNT_ID: [
+            replace(_sync_row(BOUND_TAIL), account_id=OTHER_ACCOUNT_ID, currency="RUB")
+        ],
+        SYNCED_ACCOUNT_ID: [
+            replace(_sync_row(OTHER_TAIL), account_id=SYNCED_ACCOUNT_ID, currency="RUB")
+        ],
     }
     assert unmapped == {}
     connection.close()
@@ -304,7 +309,8 @@ def test_matched_tail_bound_to_several_accounts_stays_on_the_synced_one(
         _StrictConnection(connection), 1, SYNCED_ACCOUNT_ID, [_sync_row(BOUND_TAIL)]
     )
 
-    assert routed == {SYNCED_ACCOUNT_ID: [_sync_row(BOUND_TAIL)]}
+    expected = replace(_sync_row(BOUND_TAIL), account_id=SYNCED_ACCOUNT_ID, currency="RUB")
+    assert routed == {SYNCED_ACCOUNT_ID: [expected]}
     assert unmapped == {BOUND_TAIL: 1}
     connection.close()
 

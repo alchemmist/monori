@@ -163,6 +163,7 @@ def _account(record_id: int, name: str) -> AccountResponse:
         archived=False,
         icon_image=None,
         opening_balance=0,
+        opening_base_amount=0,
         opening_date=None,
         connection_id=None,
         bank_ref="",
@@ -199,6 +200,9 @@ def _transaction(
         id=record_id,
         date=when,
         amount=amount,
+        currency=PAY_IN if account_id == CARD_ACCOUNT_ID else "",
+        base_amount=amount,
+        account_amount=amount,
         description=DESCRIPTION,
         mcc=MCC,
         comment=COMMENT,
@@ -216,10 +220,14 @@ def _transaction(
 
 
 def _split_container() -> TransactionResponse:
+    amount = SPLIT_PART_KOP + CATEGORY_MONTH_KOP
     return TransactionResponse(
         id=3,
         date="2024-01-06T09:30:00",
-        amount=SPLIT_PART_KOP + CATEGORY_MONTH_KOP,
+        amount=amount,
+        currency=PAY_IN,
+        base_amount=amount,
+        account_amount=amount,
         description=DESCRIPTION,
         mcc=MCC,
         comment=COMMENT,
@@ -272,6 +280,8 @@ def _snapshot() -> SnapshotResponse:
         transfers=[],
         budgets=[],
         connections=[],
+        base_currency=FALLBACK_CURRENCY,
+        rates=[],
         transactions_total=3,
     )
 

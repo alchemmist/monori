@@ -711,7 +711,7 @@ fn ledger_delta_preserves_order_identity_and_exact_amounts() {
     assert_eq!(Page::record_layout(&page(&[])).unwrap(), [(0, 7)]);
     assert!(Page::record_layout(&before[..before.len() - 1]).is_err());
     assert!(Page::record_layout(&[before.as_slice(), &[0]].concat()).is_err());
-    assert!(Page::record_layout(b"MFKL\x01\x00\x89\x27").is_err());
+    assert!(Page::record_layout(b"MFKL\x02\x00\x89\x27").is_err());
     for after in [
         page(&[7, 6, 5, 4, 2, 1]),
         page(&[2, 1, 6, 5]),
@@ -726,4 +726,185 @@ fn ledger_delta_preserves_order_identity_and_exact_amounts() {
     let unchanged = Page::delta(&before, &before).unwrap();
     assert!(Page::apply(&page(&[1]), &unchanged).is_err());
     assert!(Page::apply(&before, &before).is_err());
+}
+
+#[test]
+fn mixed_currency_snapshots_and_binary_pages_project_the_same_valuations() {
+    use mfk::{
+        BudgetBasis,
+        ledger::{Ledger, Page},
+    };
+    let mut snapshot = json!({
+        "baseCurrency":"EUR", "transactionsTotal":1,
+        "accounts":[{"id":1,"currency":"USD","openingBalance":20,"openingBaseAmount":15},
+                    {"id":2,"currency":"GBP"}],
+        "groups":[{"id":1,"kind":"expense"}],
+        "categories":[{"id":1,"groupId":1},{"id":2,"groupId":1}],
+        "transactions":[{"id":1,"accountId":1,"date":"2026-01-10","currency":"GBP",
+            "amount":-2,"baseAmount":-3,"accountAmount":-4,"description":"Meal", "comment":"",
+            "mcc":"","source":"sync","hidden":false,"bankCategory":"Food","refundIds":[],"refundAmounts":{},
+            "splits":[{"id":1,"categoryId":1,"amount":-1,"comment":""},
+                      {"id":2,"categoryId":2,"amount":-1,"comment":""}]}]
+    });
+    let input = |s: &Value| json!({"floor":"2026-01","snapshot":s}).to_string();
+    let session = Session::load(&input(&snapshot)).unwrap();
+    let context =
+        json!({"from":"2026-01","as_of":"2026-01-31","known_at":"2026-01-31","journal":true});
+    let action = json!({"project":context}).to_string();
+    let result: Value = serde_json::from_str(&session.execute(&action)).unwrap();
+    let effects = &result["effects"];
+    assert_eq!(effects["currency"], "EUR");
+    assert_eq!(
+        effects["ledger"]["accounts"]["1"],
+        json!({"observed":"16","accepted":"16"})
+    );
+    assert_eq!(effects["ledger"]["bank"], "12");
+    journal(effects);
+    assert_eq!(effects["analytics"]["totals"]["expense"], "3");
+    let month = &effects["budget"]["months"]["2026-01"];
+    assert_eq!(month["opening"], "15");
+    assert_eq!(month["categories"]["1"]["spent"], "2");
+    assert_eq!(month["categories"]["2"]["spent"], "1");
+    assert_eq!(
+        run(&json!({"activity":snapshot}))["value"],
+        json!({"2026-1-1":"-2","2026-1-2":"-1"})
+    );
+    assert_eq!(
+        run(&json!({"workbook":snapshot}))["value"]["totals"]["2026"],
+        json!({"1":"-2","2":"-1"})
+    );
+    assert_eq!(
+        run(&json!({"openings":{"snapshot":snapshot,"floor":"2026-01"}}))["value"]["2026-1"],
+        "15"
+    );
+    let basis = BudgetBasis::export(snapshot.to_string().as_bytes(), "2026-01").unwrap();
+    let grid = json!({"budget_grid":{"context":context,"budgets":[]}});
+    assert_eq!(
+        BudgetBasis::load(&basis)
+            .unwrap()
+            .table("2026-01", &[])
+            .unwrap(),
+        session.budget_table(&grid.to_string()).unwrap()
+    );
+
+    let mut page = Page {
+        total: 1,
+        rows: serde_json::from_value(snapshot["transactions"].take()).unwrap(),
+    };
+    snapshot.as_object_mut().unwrap().remove("transactions");
+    let bytes = page.encode().unwrap();
+    assert!(bytes.starts_with(b"MFKL\x02"));
+    assert!(Page::load(b"MFKL\x01\x00\x00").is_err());
+    let mut ledger = Ledger::default();
+    ledger.append(Page::load(&bytes).unwrap()).unwrap();
+    let row = ledger.lookup(1).unwrap();
+    assert_eq!(
+        (row.amount, row.base_amount, row.account_amount),
+        (-2, Some(-3), Some(-4))
+    );
+    let query =
+        serde_json::from_value(json!({"filter":{},"range":[-2,-2],"transfers":true,"expanded":[]}))
+            .unwrap();
+    let table = serde_json::to_value(ledger.table(query)).unwrap();
+    assert_eq!(table["amount"], "-3");
+    assert_eq!(table["amountBounds"], json!([-2, -2]));
+    assert_eq!(
+        serde_json::to_value(ledger.selection(&[1]).unwrap()).unwrap()["amount"],
+        "-3"
+    );
+    assert_eq!(
+        ledger.session(&input(&snapshot)).unwrap().execute(&action),
+        session.execute(&action)
+    );
+    assert_eq!(ledger.budget_basis(&input(&snapshot)).unwrap(), basis);
+    let balances = json!({"balances":{"snapshot":snapshot,"actual":{"1":17}}});
+    let values: Value =
+        serde_json::from_str(&ledger.balances(&balances.to_string()).unwrap()).unwrap();
+    assert_eq!(values["1"], json!({"accepted":"16","delta":"1"}));
+    page.rows[0].base_amount = Some(-5);
+    let target = page.encode().unwrap();
+    let delta = Page::delta(&bytes, &target).unwrap();
+    assert!(delta.starts_with(b"MFKD\x02"));
+    assert_eq!(Page::apply(&bytes, &delta).unwrap(), target);
+}
+
+#[test]
+fn converted_parts_preserve_zero_shares_and_native_refund_limits() {
+    let mut input = json!({"floor":"2026-01","snapshot":{
+        "baseCurrency":"USD", "accounts":[{"id":1,"currency":"EUR"}],
+        "groups":[{"id":1,"kind":"expense"}],
+        "categories":[{"id":1,"groupId":1},{"id":2,"groupId":1}],
+        "transactions":[{"id":1,"accountId":1,"date":"2026-01-10","amount":-4,"baseAmount":-1,
+            "splits":[{"id":1,"categoryId":1,"amount":-2},{"id":2,"categoryId":2,"amount":-2}]},
+            {"id":2,"accountId":1,"date":"2026-02-01","amount":2,"baseAmount":2,"refundOfId":1,"refundPartId":"1"}]
+    }});
+    let session = Session::load(&input.to_string()).unwrap();
+    let action = json!({"project":{"from":"2026-01","as_of":"2026-02-28","known_at":"2026-02-28","activity":true}});
+    let result: Value = serde_json::from_str(&session.execute(&action.to_string())).unwrap();
+    let row = &result["effects"]["activity"][0];
+    assert_eq!(row["gross"], "0");
+    assert_eq!(row["refunded"], "2");
+    assert_eq!(row["net"], "-2");
+    assert_eq!(row["refundable"], "0");
+    assert_eq!(result["effects"]["activity"][1]["gross"], "1");
+    let months = &result["effects"]["budget"]["months"];
+    assert_eq!(months["2026-01"]["categories"]["1"]["spent"], "-2");
+    assert_eq!(months["2026-02"]["refunds"], "0");
+    input["snapshot"]["transactions"][1]["amount"] = json!(3);
+    assert!(
+        Session::load(&input.to_string())
+            .err()
+            .unwrap()
+            .contains("refund_exceeds_purchase")
+    );
+    input["snapshot"]["transactions"][0]["splits"][0]["amount"] = json!(-1);
+    assert!(
+        Session::load(&input.to_string())
+            .err()
+            .unwrap()
+            .contains("split_mismatch")
+    );
+}
+
+#[test]
+fn generated_fx_transfer_posts_each_valuation_without_inventing_spending() {
+    let input = json!({"floor":"2026-01","snapshot":{
+        "baseCurrency":"USD","accounts":[{"id":1,"currency":"EUR"},{"id":2,"currency":"GBP"}],
+        "transactions":[{"id":1,"accountId":1,"date":"2026-01-01","amount":-100,"baseAmount":-110,"source":"transfer"},
+                        {"id":2,"accountId":2,"date":"2026-01-01","amount":85,"baseAmount":108,"source":"transfer"}],
+        "transfers":[{"outTxId":1,"inTxId":2,"origin":"manual"}]
+    }});
+    let session = Session::load(&input.to_string()).unwrap();
+    let action = json!({"project":{"from":"2026-01","as_of":"2026-01-31","known_at":"2026-01-31"}});
+    let result: Value = serde_json::from_str(&session.execute(&action.to_string())).unwrap();
+    let effects = &result["effects"];
+    assert_eq!(effects["ledger"]["accounts"]["1"]["accepted"], "-100");
+    assert_eq!(effects["ledger"]["accounts"]["2"]["accepted"], "85");
+    assert_eq!(effects["ledger"]["bank"], "-2");
+    assert_eq!(effects["ledger"]["clearing"], "2");
+    assert_eq!(effects["analytics"]["monthly"], json!({}));
+}
+
+#[test]
+fn workbook_allocates_converted_parts_in_snapshot_order_not_uid_order() {
+    for (base, expected) in [(10, vec![3, 4, 3]), (4, vec![1, 0, 1, 1, 0, 1])] {
+        let count = expected.len();
+        let categories: Vec<_> = (0..count).map(|id| json!({"id":id,"groupId":1})).collect();
+        let parts: Vec<_> = (0..count).map(|id| json!({"id":id,"uid":format!("part-{}",(id+1)%count),"categoryId":id,"amount":-1})).collect();
+        let snapshot = json!({"baseCurrency":"RUB","accounts":[{"id":1,"currency":"USD"}],
+            "groups":[{"id":1,"kind":"expense"}],"categories":categories,
+            "transactions":[{"id":1,"accountId":1,"date":"2026-01-05","amount":-(count as i64),"baseAmount":-base,"splits":parts}]});
+        let workbook = run(&json!({"workbook":snapshot}));
+        let activity = run(&json!({"activity":snapshot}));
+        for (index, amount) in expected.into_iter().enumerate() {
+            assert_eq!(
+                workbook["value"]["totals"]["2026"][index.to_string()],
+                (-amount).to_string()
+            );
+            assert_eq!(
+                activity["value"][format!("2026-1-{index}")],
+                (-amount).to_string()
+            );
+        }
+    }
 }

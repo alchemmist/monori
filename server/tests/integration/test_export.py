@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 
 from monori.server.app.deps import conn
+from monori.server.app.rates import store_rates
 from monori.server.app.workbook.parser import parse_workbook
 from monori.server.tests.conftest import AccountOptions, Api, TransactionOptions
 
@@ -163,6 +164,43 @@ def test_export_uses_split_parts_for_rows_and_totals(api: Api, client: TestClien
     assert activity["Household"] == 40
 
 
+@pytest.mark.parametrize(
+    ("rate", "count", "expected"),
+    [(10 / 3, 3, [0.03, 0.04, 0.03]), (2 / 3, 6, [0.01, 0, 0.01, 0.01, 0, 0.01])],
+)
+def test_export_conserves_converted_split_total(
+    api: Api, client: TestClient, rate: float, count: int, expected: list[float]
+) -> None:
+    expenses = api.group("Expenses")
+    names = [f"Part {index}" for index in range(count)]
+    categories = [api.category(name, expenses) for name in names]
+    account = api.account("Dollar card", AccountOptions(currency="USD"))
+    with conn() as connection:
+        store_rates(connection, "2026-01-01", {"USD": rate})
+    transaction = api.tx(
+        "2026-01-05T10:00:00",
+        -count,
+        TransactionOptions(account_id=account, description="Split parts"),
+    )
+    response = client.put(
+        f"/api/transactions/{transaction}/splits",
+        json={"parts": [{"categoryId": category, "amount": -1} for category in categories]},
+    )
+    assert response.status_code == 200, response.text
+    assert api.tx_by(transaction).base_amount == -round(count * rate)
+
+    workbook = _export(client)
+    assert workbook["DashData"].cell(row=2, column=3).value == pytest.approx(sum(expected))
+    rows = [[cell.value for cell in row] for row in workbook["Transactions"].iter_rows(min_row=2)]
+    assert [(row[5], row[6]) for row in rows] == [(-0.01, "USD")] * count
+    yearly = workbook["2026"]
+    activity = {
+        yearly.cell(row=row, column=1).value: yearly.cell(row=row, column=3).value
+        for row in range(1, yearly.max_row + 1)
+    }
+    assert [activity[name] for name in names] == expected
+
+
 def test_export_year_sheet_grid(api: Api, client: TestClient) -> None:
     _setup(api, client)
     ws = _export(client)["2026"]
@@ -311,8 +349,12 @@ def test_export_dashdata_freeze_and_bold(api: Api, client: TestClient) -> None:
     assert all(c.font.bold for c in ws[1])
 
 
-def test_export_amount_uses_account_currency_symbol(api: Api, client: TestClient) -> None:
+def test_export_keeps_original_amounts_and_reports_in_base_currency(
+    api: Api, client: TestClient
+) -> None:
     cat, _ = _setup(api, client)
+    with conn() as connection:
+        store_rates(connection, "2026-04-01", {"USD": 2, "EUR": 3, "CHF": 4})
     usd = api.account("Dollars", AccountOptions(currency="USD"))
     eur = api.account("Euros", AccountOptions(currency="EUR"))
     chf = api.account("Francs", AccountOptions(currency="CHF"))
@@ -332,8 +374,9 @@ def test_export_amount_uses_account_currency_symbol(api: Api, client: TestClient
         TransactionOptions(account_id=chf, category_id=cat, description="Cheese"),
     )
     workbook = _export(client)
-    assert workbook.sheetnames == ["Export notes", "Categories", "Transactions"]
-    assert "different currencies" in workbook["Export notes"]["A1"].value
+    assert workbook.sheetnames == ["Categories", "Transactions", "2026", "DashData"]
+    assert workbook["2026"]["L3"].value == 1600
+    assert workbook["DashData"]["C3"].value == 1600
     ws = workbook["Transactions"]
     amounts = {ws.cell(row=r, column=8).value for r in range(2, ws.max_row + 1)}
     assert "-125.50 ₽" in amounts
@@ -545,7 +588,7 @@ def test_binary_budget_basis(api: Api, client: TestClient) -> None:
     assert client.get(url).content == response.content
     assert client.get("/api/budgets/basis?floor=2026-13").status_code == 422
     api.account("Other", AccountOptions(currency="USD"))
-    assert client.get(url).json() == {"detail": "currency_mismatch"}
+    assert client.get(url).content.startswith(b"MFKB\x02\x03")
     client.headers.clear()
     assert client.get(url).status_code == 401
 
@@ -617,7 +660,7 @@ def test_view_reuse_requires_identical_facts(
     assert "cache;desc=hit" in second.headers["server-timing"]
     c = conn()
     try:
-        c.execute("UPDATE transactions SET amount=? WHERE id=?", (-201, tx))
+        c.execute("UPDATE transactions SET amount=?, base_amount=? WHERE id=?", (-201, -201, tx))
         c.commit()
     finally:
         c.close()

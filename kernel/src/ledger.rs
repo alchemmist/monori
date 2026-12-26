@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const MAGIC: &[u8] = b"MFKL\x01";
+const MAGIC: &[u8] = b"MFKL\x02";
 const MAX_ROWS: usize = 5000;
 #[derive(PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +18,8 @@ pub struct Row {
     pub id: i64,
     pub date: String,
     pub amount: i64,
+    pub base_amount: Option<i64>,
+    pub account_amount: Option<i64>,
     pub description: String,
     pub mcc: String,
     pub comment: String,
@@ -280,7 +282,7 @@ impl Ledger {
     }
 }
 
-const PATCH: &[u8] = b"MFKD\x01";
+const PATCH: &[u8] = b"MFKD\x02";
 #[derive(Serialize, Deserialize)]
 enum Change {
     Keep { start: u32, count: u32 },
@@ -530,7 +532,7 @@ impl Ledger {
         table.count = rows.len();
         table.transfer_count = seen.len();
         for row in rows {
-            sum += i128::from(row.amount);
+            sum += i128::from(row.base_amount.unwrap_or(row.amount));
             if let Some(id) = row.transfer_id.as_deref()
                 && let Some([a, b]) = legs.get(id).map(Vec::as_slice)
             {
@@ -592,7 +594,7 @@ impl Ledger {
         let mut splittable = true;
         for &id in ids {
             let row = self.lookup(id).ok_or("unknown_ledger_row")?;
-            sum += i128::from(row.amount);
+            sum += i128::from(row.base_amount.unwrap_or(row.amount));
             splittable &= !row.hidden
                 && row.transfer_id.is_none()
                 && row.amount.unsigned_abs() >= 2

@@ -132,7 +132,9 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
             <>
                 <div className="split-editor__summary">
                     <span>Total</span>
-                    <strong className="num">{money(transaction.amount)}</strong>
+                    <strong className="num">
+                        {money(transaction.amount, transaction.currency)}
+                    </strong>
                 </div>
                 <p className="muted">This transaction amount is too small to split.</p>
             </>
@@ -251,7 +253,7 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
         <>
             <div className="split-editor__summary">
                 <span>Total</span>
-                <strong className="num">{money(transaction.amount)}</strong>
+                <strong className="num">{money(transaction.amount, transaction.currency)}</strong>
             </div>
             <AllocationBar
                 amounts={barAmounts}
@@ -302,7 +304,9 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
             <div
                 className={`split-editor__remainder${remainder === 0 ? " split-editor__remainder_done" : ""}`}
             >
-                {remainder === 0 ? "Fully assigned" : `${money(remainder)} left to assign`}
+                {remainder === 0
+                    ? "Fully assigned"
+                    : `${money(remainder, transaction.currency)} left to assign`}
             </div>
             <div className="split-editor__actions">
                 <Button

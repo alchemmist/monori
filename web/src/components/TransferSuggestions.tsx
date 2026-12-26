@@ -208,7 +208,7 @@ function SuggestionCard({
                     />
                 </div>
                 <div className="tx-suggestion__details">
-                    <span className="money num">{money(pair.amount)}</span>
+                    <span className="money num">{money(pair.amount, pair.currency)}</span>
                     <Txt caption>
                         {fmtDate(out.date)} → {fmtDate(inLeg.date)} ·{" "}
                         {pair.days === 1 ? "1 day apart" : `${pair.days} days apart`}

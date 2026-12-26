@@ -20,6 +20,8 @@ mod monori_mfk {
             id: row.getattr("id")?.extract()?,
             date: row.getattr("date")?.extract()?,
             amount: row.getattr("amount")?.extract()?,
+            base_amount: row.getattr("base_amount")?.extract()?,
+            account_amount: row.getattr("account_amount")?.extract()?,
             description: row.getattr("description")?.extract()?,
             mcc: row.getattr("mcc")?.extract()?,
             comment: row.getattr("comment")?.extract()?,

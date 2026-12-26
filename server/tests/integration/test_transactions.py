@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
 from monori.server.app.deps import conn
+from monori.server.app.rates import store_rates
 from monori.server.app.routers import transactions
 from monori.server.app.value_types import Money
 from monori.server.tests.conftest import Api, TransactionOptions, login_as
@@ -257,6 +258,16 @@ def test_partial_refunds_link_to_purchase_and_inherit_category(
     assert api.tx_by(first).category_id == food
     assert api.tx_by(second).category_id == food
 
+    for ids, target in (([first, purchase], shopping), ([purchase, first], food)):
+        response = client.post(
+            "/api/transactions/bulk",
+            json={"action": "categorize", "ids": ids, "categoryId": target},
+        )
+        assert response.status_code == 200
+        assert api.tx_by(purchase).category_id == target
+        assert api.tx_by(first).category_id == target
+        assert api.tx_by(second).category_id == target
+
     too_much = api.tx("2026-02-06T10:00:00", 1, TransactionOptions(description="Lenta refund"))
     response = client.put(f"/api/transactions/{too_much}/refund", json={"originalId": purchase})
     assert response.status_code == 400
@@ -325,6 +336,9 @@ def test_refund_suggestions_validation_and_unlink(api: Api, client: TestClient) 
         "id": purchase,
         "date": "2026-01-01T10:00:00",
         "amount": -100_00,
+        "currency": "RUB",
+        "baseAmount": -100_00,
+        "accountAmount": -100_00,
         "description": "Shop 456",
         "bankCategory": "",
         "mcc": "",
@@ -927,9 +941,9 @@ def test_binary_ledger_page(api: Api, client: TestClient) -> None:
     assert response.headers["content-type"] == media
     assert response.headers["cache-control"] == "private, no-store"
     assert "Accept" in response.headers["vary"]
-    assert response.content.startswith(b"MFKL\x01\x01\x01")
+    assert response.content.startswith(b"MFKL\x02\x01\x01")
     empty = client.get(url + "&offset=1", headers={"Accept": media})
-    assert empty.content == b"MFKL\x01\x01\x00"
+    assert empty.content == b"MFKL\x02\x01\x00"
     conditional = {"Accept": media, "If-None-Match": response.headers["etag"]}
     unchanged = client.get(url, headers=conditional)
     assert unchanged.status_code == 304
@@ -954,7 +968,7 @@ def test_ledger_delta_requires_an_exact_retained_base(
     monkeypatch.setattr(transactions, "_BASE_BYTES", len(base.content) * 2)
     patch = client.get(url, headers=headers)
     assert patch.headers["content-type"] == "application/vnd.monori.delta"
-    assert patch.content.startswith(b"MFKD\x01")
+    assert patch.content.startswith(b"MFKD\x02")
     full = client.get(url, headers=headers)
     assert full.headers["content-type"] == headers["Accept"]
     assert patch.headers["x-monori-target"] == full.headers["etag"]
@@ -1031,7 +1045,7 @@ def test_ledger_seek_preserves_tied_dates_and_invalidates_after_edit(
     with monkeypatch.context() as patch:
         patch.setattr(transactions, "_read_page", lambda *_: pytest.fail("repeated deep offset"))
         assert client.get(url + "2", headers=media).content == expected.content
-        assert client.get(url + "4", headers=media).content.startswith(b"MFKL\x01\x05\x01")
+        assert client.get(url + "4", headers=media).content.startswith(b"MFKL\x02\x05\x01")
     api.tx("2026-03-02", -500)
     assert client.get(url + "2", headers=media).content != expected.content
 
@@ -1076,6 +1090,31 @@ def test_missing_transaction_count_is_not_an_empty_ledger(
     with pytest.raises(RuntimeError, match="transaction count query returned no row"):
         client.get("/api/transactions")
     connection.close.assert_called_once_with()
+
+
+def test_refund_extraction_preserves_the_original_reporting_total(
+    api: Api, client: TestClient
+) -> None:
+    salary = api.category("Salary", api.group("Income", "income"))
+    db = conn()
+    try:
+        store_rates(db, "2026-01-03", {"USD": 80.5}, source="manual")
+        db.commit()
+    finally:
+        db.close()
+    purchase = api.tx("2026-01-03", -1, TransactionOptions(currency="USD"))
+    credit = api.tx("2026-01-04", 2, TransactionOptions(currency="USD"))
+    url = f"/api/transactions/{credit}"
+    parts = [{"categoryId": salary, "amount": 1} for _ in range(2)]
+    saved = client.put(f"{url}/splits", json={"parts": parts}).json()["splits"]
+    body = {"originalId": purchase, "sourceUid": saved[0]["uid"], "sourceAmount": 1}
+    response = client.put(f"{url}/refund", json=body)
+    assert response.status_code == 200, response.text
+    (refund_id,) = api.tx_by(purchase).refund_ids
+    refund = api.tx_by(refund_id)
+    assert refund.currency == "USD"
+    assert refund.base_amount == 80
+    assert api.tx_by(credit).base_amount == 81
 
 
 def test_refund_one_income_part(api: Api, client: TestClient) -> None:

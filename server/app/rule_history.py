@@ -19,7 +19,7 @@ def eligible_rows(c: DatabaseConnection, uid: int) -> Iterator[HistoryRow]:
     for r in c.execute(
         """
 SELECT t.id,t.description,t.amount,t.date,t.bank_category,t.mcc,
-    t.account_id,a.currency,t.source,t.comment,t.category_id,CAST(t.uid AS TEXT) AS uid
+    t.account_id,t.currency,t.source,t.comment,t.category_id,CAST(t.uid AS TEXT) AS uid
     FROM transactions t JOIN accounts a ON a.id=t.account_id
     WHERE a.user_id=? AND t.hidden=0 AND t.transfer_id IS NULL
     AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id)
@@ -43,7 +43,11 @@ SELECT t.id,t.description,t.amount,t.date,t.bank_category,t.mcc,
 
 
 def history_seed(c: DatabaseConnection, uid: int, engine: Engine) -> bytes:
-    """Bind both history workflows to identities and the revision at this point in the run."""
+    """
+    Bind both history workflows to identities, the ledger revision and the draft.
+
+    Rule edits do not change the ledger revision.
+    """
     row = c.execute("SELECT ledger_revision FROM users WHERE id=?", (uid,)).fetchone()
     if row is None:
         raise HTTPException(401, "Session expired")
@@ -55,7 +59,6 @@ def history_seed(c: DatabaseConnection, uid: int, engine: Engine) -> bytes:
             (uid,),
         )
     ]
-    # Rules are not part of ledger_revision. Include the draft itself, not just its base revision.
     state = (
         "history:v1",
         uid,

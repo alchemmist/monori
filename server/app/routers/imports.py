@@ -12,6 +12,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.card_routing import CardRoutes, card_digits, card_routes
+from monori.server.app.currencies import validate as validate_currency
 from monori.server.app.db import begin_write
 from monori.server.app.db_records import db_optional_str, row_int
 from monori.server.app.db_types import DatabaseConnection
@@ -25,6 +26,7 @@ from monori.server.app.importer import (
     tx_hash,
 )
 from monori.server.app.ingest import commit_rows, existing_hash_counts, predict_action
+from monori.server.app.money import account_currency
 from monori.server.app.rules import Engine, load_engine
 from monori.server.app.transfer_service import detect
 from monori.server.app.value_types import Money, TransactionDate
@@ -71,7 +73,7 @@ class CommitRow:
     amount: Money
     description: str = ""
     bank_category: str = Field(default="", alias="bankCategory")
-    currency: str = Field(default="", pattern="^([A-Z]{3})?$")
+    currency: str | None = Field(default=None, pattern=r"^\s*([A-Za-z]{3})?\s*$")
     card: str = ""
     mcc: str = ""
     account_id: int | None = Field(default=None, alias="accountId")
@@ -91,12 +93,9 @@ class CommitRow:
         )
 
     def to_import(self, routes: CardRoutes, account_id: int | None) -> ImportRow:
-        """Use only an active destination with the right denomination."""
-        if account_id is not None:
-            if account_id not in routes.currencies:
-                raise HTTPException(400, "unknown account")
-            if not routes.compatible(account_id, self.currency):
-                raise HTTPException(400, "transaction currency does not match account")
+        """Allow foreign-currency transactions on an explicitly selected active account."""
+        if account_id is not None and account_id not in routes.currencies:
+            raise HTTPException(400, "unknown account")
         return ImportRow(
             date=self.date,
             amount=self.amount,
@@ -104,7 +103,7 @@ class CommitRow:
             bank_category=self.bank_category,
             mcc=self.mcc,
             card=self.card,
-            currency=self.currency,
+            currency=self.currency or "",
             account_id=account_id,
             category_id=self.category_id,
         )
@@ -329,16 +328,17 @@ def _detect_row_accounts(routes: CardRoutes, rows: list[ImportRow], fallback: in
     for row in rows:
         owners = routes.owners(card_digits(row.card))
         account_id = next(iter(owners), fallback)
-        if (
-            len(owners) <= 1
-            and account_id is not None
-            and routes.compatible(account_id, row.currency)
-        ):
-            row.account_id = account_id
+        if len(owners) > 1 or account_id is None or account_id not in routes.currencies:
+            continue
+        if owners and row.currency and not routes.compatible(account_id, row.currency):
+            continue
+        row.account_id = account_id
 
 
 def _review(c: DatabaseConnection, uid: int, rows: list[ImportRow]) -> None:
-    """Re-evaluate both account-dependent parts of the review together."""
+    """
+    Re-evaluate both account-dependent parts of the review together.
+    """
     rules = load_engine(c, uid)
     for row in rows:
         row.category_id, row.comment = predict_action(
@@ -350,10 +350,19 @@ def _review(c: DatabaseConnection, uid: int, rows: list[ImportRow]) -> None:
 def _mark_duplicates(c: DatabaseConnection, rows: list[ImportRow]) -> None:
     """Mark duplicate rows using each row's currently selected account."""
     candidates: dict[int, set[str]] = {}
+    currencies: dict[int, str] = {}
     for row in rows:
-        if row.account_id is not None:
-            row.hash = tx_hash(row.account_id, row.date, row.amount, row.description)
-            candidates.setdefault(row.account_id, set()).add(row.hash)
+        if row.currency:
+            row.currency = validate_currency(row.currency, "")
+        account_id = row.account_id
+        if account_id is None:
+            continue
+        if not row.currency:
+            if account_id not in currencies:
+                currencies[account_id] = account_currency(c, account_id)
+            row.currency = currencies[account_id]
+        row.hash = tx_hash(account_id, row.date, row.amount, row.description, row.currency)
+        candidates.setdefault(account_id, set()).add(row.hash)
     existing_by_account = {
         aid: existing_hash_counts(c, aid, keys) for aid, keys in candidates.items()
     }
@@ -434,7 +443,7 @@ def import_commit(
             account_id = body.account_id if body.account_id is not None else r.account_id
             if account_id is None:
                 raise HTTPException(400, "every import row needs an account")
-            if not r.currency:
+            if r.currency is not None and not r.currency.strip():
                 raise HTTPException(400, "Statement currency is required before importing")
             row = r.to_import(routes, account_id)
             if r.automatic:

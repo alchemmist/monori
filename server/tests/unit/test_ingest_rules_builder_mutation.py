@@ -198,8 +198,8 @@ def _seed_tx(
     """
     date, amount, description, source = row
     c.execute(
-        "INSERT INTO transactions (date, amount, description, account_id, hash, source)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO transactions (date, amount, description, account_id, hash, source, currency)"
+        " VALUES (?, ?, ?, ?, ?, ?, 'RUB')",
         (
             date,
             amount,
@@ -241,7 +241,7 @@ def test_rule_order_and_day_bounds_rely_on_their_own_clauses(tmp_path: Path) -> 
     counts = historical_day_counts(c, uid)
 
     assert [rule.name for rule in rules["OUT"]] == ["exp_cat", "First", "Third"]
-    assert {day for day, _, _ in counts} == {"2026-01-05"}
+    assert {day for day, _, _, _ in counts} == {"2026-01-05"}
     assert len(counts) == 2
 
 
@@ -263,9 +263,9 @@ def test_historical_day_counts_honour_the_source_arguments(tmp_path: Path) -> No
     only_sync = historical_day_counts(c, uid, (TransactionSource.SYNC,))
     only_manual = historical_day_counts(c, uid, (TransactionSource.MANUAL,))
 
-    assert sorted(key[2] for key in default) == ["bank row", "sheet row"]
-    assert [key[2] for key in only_sync] == ["bank row"]
-    assert [key[2] for key in only_manual] == ["typed row"]
+    assert sorted(key[3] for key in default) == ["bank row", "sheet row"]
+    assert [key[3] for key in only_sync] == ["bank row"]
+    assert [key[3] for key in only_manual] == ["typed row"]
 
 
 def test_load_rules_reads_every_column_by_its_own_name(tmp_path: Path) -> None:
@@ -448,10 +448,12 @@ def test_historical_day_counts_fuses_filter_join_and_grouping(
     counts = historical_day_counts(c, uid)
 
     assert counts == {
-        ("2026-01-05", -500, "cafe one"): 2,
-        ("2026-01-07", -900, "foreign feed"): 1,
+        ("2026-01-05", -500, "RUB", "cafe one"): 2,
+        ("2026-01-07", -900, "RUB", "foreign feed"): 1,
     }
-    assert historical_day_counts(c, int(other[0])) == {("2026-01-07", -900, "foreign feed"): 1}
+    assert historical_day_counts(c, int(other[0])) == {
+        ("2026-01-07", -900, "RUB", "foreign feed"): 1
+    }
     assert dedup_text("  CAFE, one! ") == "cafe one"
     assert dedup_text(None) == ""
 

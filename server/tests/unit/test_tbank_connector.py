@@ -45,7 +45,7 @@ from monori.server.app.connectors.playwright import Locator
 from monori.server.app.connectors.tbank_archive import _merge, _profile
 from monori.server.app.connectors.tbank_feed import INITIAL_POLLS, POLL_MS
 from monori.server.app.connectors.tbank_playwright import TBankPlaywrightConnector as TBankConnector
-from monori.server.app.connectors.tbank_playwright import _attach_statement_links
+from monori.server.app.connectors.tbank_playwright import _attach_statement_links, _parse_export
 from monori.server.app.importer import tx_hash
 
 STATEMENT = (
@@ -1508,6 +1508,32 @@ def test_header_like_description_is_data(pilot: SyncCapabilities) -> None:
     connector = TBankConnector(CREDS, account_ref="test")
     batch = connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
     assert [row.description for row in batch.rows] == ["дата операции"]
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        (RANGE_HEADER, (-80000, "RUB")),
+        (RANGE_HEADER.replace("Payment amount", "Other"), (-1000, "USD")),
+    ],
+)
+def test_tbank_export_pairs_amount_with_currency_across_sync_modes(
+    header: str, expected: tuple[int, str]
+) -> None:
+    text = header + DEBIT.replace("-2,00;RUB;-2,00;RUB", "-10;USD;-800;RUB")
+    for legacy in (False, True):
+        rows, errors = _parse_export(text, _connector().journey, legacy=legacy)
+        assert not errors
+        assert [(row.amount, row.currency) for row in rows] == [expected]
+
+
+@pytest.mark.parametrize("payment", [";RUB", "-800;", "-800;RUB."])
+def test_tbank_export_rejects_invalid_payment_pair_across_sync_modes(payment: str) -> None:
+    text = RANGE_HEADER + DEBIT.replace("-2,00;RUB;-2,00;RUB", f"-10;USD;{payment}")
+    for legacy in (False, True):
+        rows, errors = _parse_export(text, _connector().journey, legacy=legacy)
+        assert not rows
+        assert [error.line for error in errors] == [2]
 
 
 def test_quoted_multiline_statement(pilot: SyncCapabilities) -> None:

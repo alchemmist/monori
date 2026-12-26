@@ -48,6 +48,8 @@ TX_COLUMNS = (
     "id",
     "date",
     "amount",
+    "currency",
+    "base_amount",
     "description",
     "bank_category",
     "mcc",
@@ -61,6 +63,8 @@ TX_COLUMNS = (
 TX_VALUES: Cells = (
     11,
     "2026-03-10T09:00:00",
+    -5000,
+    "RUB",
     -5000,
     "coffee",
     "",
@@ -182,13 +186,14 @@ LINKABLE_COLUMNS = (
     "id",
     "date",
     "amount",
+    "currency",
     "description",
     "account_id",
     "transfer_id",
     "off_budget",
     "transaction_sign",
 )
-LINKABLE_CELLS: Cells = (11, "2026-03-10T09:00:00", -5000, "coffee", 7, None, 0, None)
+LINKABLE_CELLS: Cells = (11, "2026-03-10T09:00:00", -5000, "RUB", "coffee", 7, None, 0, None)
 
 
 def read_linkable(row: FakeRecord) -> list[FakeRecord]:
@@ -226,6 +231,7 @@ LINKABLE_BAD_CELLS: tuple[tuple[str, Cell, str], ...] = (
     ("id", "seven", "an int"),
     ("date", 42, "a str"),
     ("amount", "50.00", "an int"),
+    ("currency", 42, "a str"),
     ("description", 42, "a str"),
     ("account_id", 7.0, "an int"),
     ("transfer_id", 3, "a str"),
@@ -364,9 +370,10 @@ def ledger() -> Iterator[sqlite3.Connection]:
 def add_tx(connection: sqlite3.Connection, tx_id: int, amount: int, account: int) -> None:
     """Insert a minimal ledger transaction owned by the test user."""
     connection.execute(
-        "INSERT INTO transactions (id, amount, account_id, date, description, hash)"
-        " VALUES (?, ?, ?, '2026-03-10T09:00:00', 'coffee', ?)",
-        (tx_id, amount, account, "hash-" + str(tx_id)),
+        "INSERT INTO transactions"
+        " (id, amount, currency, base_amount, account_id, date, description, hash)"
+        " VALUES (?, ?, 'RUB', ?, ?, '2026-03-10T09:00:00', 'coffee', ?)",
+        (tx_id, amount, amount, account, "hash-" + str(tx_id)),
     )
 
 

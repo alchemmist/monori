@@ -60,11 +60,12 @@ export default function MergeTransferDialog({
         >
             <Stack gap="xs">
                 <Txt>
-                    {fmtDate(out.date)} · {out.description} · {money(out.amount)}
+                    {fmtDate(out.date)} · {out.description} · {money(out.amount, out.currency)}
                 </Txt>
                 <FSelect label="From account" value={from} onChange={setFrom} data={fromOptions} />
                 <Txt>
-                    {fmtDate(incoming.date)} · {incoming.description} · {money(incoming.amount)}
+                    {fmtDate(incoming.date)} · {incoming.description} ·{" "}
+                    {money(incoming.amount, incoming.currency)}
                 </Txt>
                 <FSelect label="To account" value={to} onChange={setTo} data={toOptions} />
                 {from === to && (

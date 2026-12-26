@@ -11,14 +11,16 @@ import pytest
 from fastapi import HTTPException
 
 from monori.server.app import transfer_service as service
+from monori.server.app.db_records import RowTypeError
 from monori.server.app.routers.transactions import _validate_links
 from monori.server.app.transfer_match import TransferCandidate
+from monori.server.tests.db_rows import postgres_row
 
 
-@pytest.fixture
-def ledger() -> Iterator[sqlite3.Connection]:
+@pytest.fixture(params=[sqlite3.Row, postgres_row], ids=["sqlite", "postgres-rows"])
+def ledger(request: pytest.FixtureRequest) -> Iterator[sqlite3.Connection]:
     c = sqlite3.connect(":memory:")
-    c.row_factory = sqlite3.Row
+    c.row_factory = request.param
     c.execute("PRAGMA foreign_keys=ON")
     schema = Path(service.__file__).resolve().parent.parent / "schema.sql"
     c.executescript(schema.read_text())
@@ -53,10 +55,12 @@ def add_tx(
     **details: str,
 ) -> int:
     c.execute(
-        "INSERT INTO transactions (id, amount, account_id, date, description, hash)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO transactions"
+        " (currency, id, amount, base_amount, account_id, date, description, hash)"
+        " VALUES ('RUB', ?, ?, ?, ?, ?, ?, ?)",
         (
             tx_id,
+            amount,
             amount,
             account,
             details.get("date", "2026-03-10T09:00:00"),
@@ -402,7 +406,9 @@ def test_rejections_are_idempotent_user_scoped_and_filter_candidates(
     add_pair(ledger)
     add_tx(ledger, 201, -7000, 21)
     add_tx(ledger, 202, 7000, 22)
-    assert service.candidates(ledger, 1) == [TransferCandidate(101, 102, 5000, 0, hint=False)]
+    assert service.candidates(ledger, 1) == [
+        TransferCandidate(101, 102, 5000, "RUB", 0, hint=False)
+    ]
     service.reject(ledger, 1, 101, 102)
     service.reject(ledger, 1, 101, 102)
     service.reject(ledger, 2, 201, 202)
@@ -434,13 +440,13 @@ def test_candidates_honor_day_window_and_preserve_description_hints(
 ) -> None:
     add_tx(ledger, 101, -5000, 11, description="transfer")
     add_tx(ledger, 102, 5000, 12, date="2026-03-15T23:00:00", description="transfer")
-    expected = TransferCandidate(101, 102, 5000, 5, hint=True)
+    expected = TransferCandidate(101, 102, 5000, "RUB", 5, hint=True)
     assert service.candidates(ledger, 1) == [expected]
     assert service.candidates(ledger, 1, max_days=4) == []
     ledger.execute("UPDATE transactions SET date='2026-03-16' WHERE id=102")
     assert service.candidates(ledger, 1) == []
     assert service.candidates(ledger, 1, max_days=6) == [
-        TransferCandidate(101, 102, 5000, 6, hint=True)
+        TransferCandidate(101, 102, 5000, "RUB", 6, hint=True)
     ]
 
 
@@ -461,8 +467,8 @@ def test_detect_merges_confident_pairs_and_returns_exact_metadata(
         result.id, 5000, 1, hint=True, mismatch=False, out_tx_id=101, in_tx_id=102
     )
     assert suggested == [
-        TransferCandidate(105, 106, 9000, 0, hint=True, mismatch=True),
-        TransferCandidate(103, 104, 7000, 3, hint=False),
+        TransferCandidate(105, 106, 9000, "RUB", 0, hint=True, mismatch=True),
+        TransferCandidate(103, 104, 7000, "RUB", 3, hint=False),
     ]
     [entity] = service.list_transfers(ledger, 1)
     assert (entity.id, entity.out_tx_id, entity.in_tx_id, entity.origin, entity.note) == (
@@ -483,7 +489,7 @@ def test_detect_honors_custom_auto_and_suggestion_windows(ledger: sqlite3.Connec
     assert service.detect(ledger, 1, auto_days=3, max_days=2) == ([], [])
     assert service.detect(ledger, 1, auto_days=2, max_days=3) == (
         [],
-        [TransferCandidate(101, 102, 5000, 3, hint=False)],
+        [TransferCandidate(101, 102, 5000, "RUB", 3, hint=False)],
     )
     merged, suggested = service.detect(ledger, 1, auto_days=3, max_days=3)
     assert len(merged) == 1
@@ -506,6 +512,34 @@ def test_detect_skips_unlinkable_pair_and_continues(ledger: sqlite3.Connection) 
     assert [row.id for row in service.list_transfers(ledger, 1)] == [merged[0].id]
 
 
+def test_candidates_keep_original_currencies_when_pairing(ledger: sqlite3.Connection) -> None:
+    add_pair(ledger)
+    ledger.execute("UPDATE transactions SET currency='USD' WHERE id=102")
+    assert service.candidates(ledger, 1) == []
+    ledger.execute("UPDATE transactions SET currency='USD' WHERE id=101")
+    assert service.candidates(ledger, 1) == [
+        TransferCandidate(101, 102, 5000, "USD", 0, hint=False)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("column", "statement"),
+    [
+        ("date", "UPDATE transactions SET date=x'323032362d30332d3130' WHERE id=101"),
+        ("amount", "UPDATE transactions SET amount=x'35303030' WHERE id=101"),
+        ("description", "UPDATE transactions SET description=x'53686f70' WHERE id=101"),
+        ("currency", "UPDATE transactions SET currency=x'555344' WHERE id=101"),
+    ],
+)
+def test_candidates_report_corrupt_money_columns(
+    ledger: sqlite3.Connection, column: str, statement: str
+) -> None:
+    add_pair(ledger)
+    ledger.execute(statement)
+    with pytest.raises(RowTypeError, match=rf"^SQL column '{column}' must be "):
+        service.candidates(ledger, 1)
+
+
 def test_link_rejects_adjustment_and_colliding_override(ledger: sqlite3.Connection) -> None:
     request = add_pair(ledger)
     with pytest.raises(service.LinkError, match="same account"):
@@ -513,6 +547,19 @@ def test_link_rejects_adjustment_and_colliding_override(ledger: sqlite3.Connecti
     ledger.execute("UPDATE transactions SET source='adjustment' WHERE id=101")
     with pytest.raises(service.LinkError, match="adjustments"):
         service.link(ledger, 1, request)
+
+
+def test_account_reviews_pair_only_equal_transaction_currencies(
+    ledger: sqlite3.Connection,
+) -> None:
+    add_tx(ledger, 101, -5000, 11, description="Transfer")
+    add_tx(ledger, 102, 5000, 11, description="Transfer")
+    ledger.execute("UPDATE transactions SET currency='USD' WHERE id=101")
+    assert service.candidates(ledger, 1, review=True) == []
+    ledger.execute("UPDATE transactions SET currency='USD' WHERE id=102")
+    assert service.candidates(ledger, 1, review=True) == [
+        TransferCandidate(101, 102, 5000, "USD", 0, hint=True)
+    ]
 
 
 def test_ambiguous_hinted_rows_are_not_account_reviews(ledger: sqlite3.Connection) -> None:

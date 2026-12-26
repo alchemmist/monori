@@ -15,9 +15,10 @@ RowValue = int | str | None
 _TX_SHAPE = (
     "CREATE TABLE r (id INTEGER, date TEXT, amount INTEGER, description TEXT,"
     " bank_category TEXT, mcc TEXT, category_id INTEGER, account_id INTEGER,"
-    " transfer_id INTEGER, comment TEXT, source TEXT, hidden INTEGER)"
+    " transfer_id INTEGER, comment TEXT, source TEXT, hidden INTEGER, currency TEXT,"
+    " base_amount INTEGER)"
 )
-_TX_INSERT = "INSERT INTO r VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+_TX_INSERT = "INSERT INTO r VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 _TX_VALUES: tuple[RowValue, ...] = (
     1,
     "2026-01-01",
@@ -31,6 +32,8 @@ _TX_VALUES: tuple[RowValue, ...] = (
     "",
     "manual",
     0,
+    "RUB",
+    -100,
 )
 _LINK_SHAPE = (
     "CREATE TABLE r (refund_tx_id INTEGER, original_tx_id INTEGER, amount INTEGER, part_uid TEXT)"
@@ -105,10 +108,15 @@ class _LinkCursor:
     """Return preset rows for the two serialize_transactions queries."""
 
     def __init__(self, split_rows: list[sqlite3.Row], link_rows: list[sqlite3.Row]) -> None:
+        self.connection = _new_conn()
+        self.connection.execute("CREATE TABLE accounts (id INTEGER, currency TEXT)")
+        self.connection.execute("INSERT INTO accounts VALUES (1, 'RUB')")
         self._split_rows = split_rows
         self._link_rows = link_rows
 
     def execute(self, sql: str, _params: tuple) -> _Result:
+        if "FROM accounts" in sql:
+            return _Result(self.connection.execute("SELECT * FROM accounts").fetchall())
         if "FROM splits" in sql:
             return _Result(self._split_rows)
         return _Result(self._link_rows)
@@ -140,8 +148,9 @@ class _EmptyResult:
 class _SnapshotCursor:
     """Serve an empty tx result and a configurable COUNT scalar."""
 
-    def __init__(self, count_mode: str) -> None:
+    def __init__(self, count_mode: str, connection: "_SnapshotConn") -> None:
         self._count_mode = count_mode
+        self.connection = connection
 
     def execute(self, sql: str, _params: tuple) -> _EmptyResult | _CountResult:
         if "COUNT(*)" in sql:
@@ -160,7 +169,7 @@ class _SnapshotConn:
         self._count_mode = count_mode
 
     def cursor(self) -> _SnapshotCursor:
-        return _SnapshotCursor(self._count_mode)
+        return _SnapshotCursor(self._count_mode, self)
 
     def execute(self, _sql: str, _params: tuple) -> _EmptyResult:
         return _EmptyResult()

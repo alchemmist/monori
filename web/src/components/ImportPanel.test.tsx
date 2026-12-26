@@ -243,7 +243,7 @@ describe("ImportPanel", () => {
     );
 
     it.each(["RUB", "USD"])(
-        "offers bulk assignment only for one statement currency (RUB + %s)",
+        "offers both account currencies for bulk assignment (RUB + %s)",
         async (currency) => {
             seed({
                 accounts: [
@@ -262,22 +262,29 @@ describe("ImportPanel", () => {
             const { user, container } = renderUI(<ImportPanel onClose={vi.fn()} />);
             upload(container);
             await screen.findByText("Second");
-            if (currency === "USD") {
-                expect(
-                    screen.queryByRole("button", { name: "Set account for all rows" }),
-                ).toBeNull();
-                return;
-            }
             await user.click(screen.getByRole("button", { name: "Set account for all rows" }));
             expect(await screen.findByRole("option", { name: "Card" })).toBeVisible();
-            expect(screen.queryByRole("option", { name: "Cash" })).toBeNull();
+            expect(screen.getByRole("option", { name: "Cash" })).toBeVisible();
         },
     );
 
-    it("assigns one account to all rows and checks duplicates in one request", async () => {
+    it("checks duplicates once and commits mixed currencies to one RUB account", async () => {
         const rows = [
-            { date: "2026-07-03", description: "Shop", amount: -500, accountId: null },
-            { date: "2026-07-04", description: "Cafe", amount: -300, accountId: 1, card: "*0012" },
+            {
+                date: "2026-07-03",
+                description: "Shop",
+                amount: -500,
+                accountId: null,
+                currency: "RUB",
+            },
+            {
+                date: "2026-07-04",
+                description: "Cafe",
+                amount: -300,
+                accountId: 1,
+                card: "*0012",
+                currency: "USD",
+            },
         ];
         vi.spyOn(api, "importPreview").mockResolvedValue({ rows, errors: [] });
         const dups = vi.spyOn(api, "importDuplicates").mockResolvedValue({
@@ -317,7 +324,7 @@ describe("ImportPanel", () => {
         ]);
     });
 
-    it("blocks import until every row has an account and re-checks duplicates on change", async () => {
+    it("refreshes predictions when assigning a USD row to a RUB account", async () => {
         vi.spyOn(api, "importPreview").mockResolvedValue({
             rows: [
                 {
@@ -325,6 +332,7 @@ describe("ImportPanel", () => {
                     card: "",
                     description: "Shop",
                     amount: -500,
+                    currency: "USD",
                     accountId: null,
                     categoryId: null,
                     duplicate: false,
@@ -353,7 +361,7 @@ describe("ImportPanel", () => {
         await user.click(await screen.findByRole("option", { name: "Cash" }));
         await waitFor(() =>
             expect(dups).toHaveBeenCalledWith([
-                expect.objectContaining({ accountId: 2, description: "Shop" }),
+                expect.objectContaining({ accountId: 2, description: "Shop", currency: "USD" }),
             ]),
         );
         await waitFor(() =>
@@ -553,7 +561,8 @@ describe("ImportPanel", () => {
         ["no merchant", { description: "123" }, { description: "REFUND 456" }, false],
         ["an exact refund", { amount: -2400 }, {}, true],
         ["over capacity", { amount: -2399 }, {}, false],
-        ["missing statement currency with matching accounts", {}, { currency: "" }, true],
+        ["omitted currency inherits the account currency", {}, {}, true],
+        ["explicitly blank statement currency", {}, { currency: "" }, false],
         ["zero purchase", { amount: 0 }, {}, false],
         ["other credit", { amount: 2400 }, {}, false],
         ["zero statement row", {}, { amount: 0 }, false],
@@ -562,6 +571,10 @@ describe("ImportPanel", () => {
         ["earlier refund", {}, { date: "2026-06-30" }, false],
         ["duplicate", {}, { duplicate: true }, false],
         ["other currency", {}, { accountId: 2 }, false],
+        ["different row currency", {}, { currency: "USD" }, false],
+        ["different purchase currency", { currency: "USD" }, {}, false],
+        ["matching row currencies", { currency: "USD" }, { currency: "USD", accountId: 2 }, true],
+        ["unassigned with other currency", {}, { accountId: null, currency: "USD" }, false],
         ["unassigned account", {}, { accountId: null }, true],
         ["transfer", { transferId: "linked" }, {}, false],
         ["hidden credit", { refundIds: Array.of(8), refundAmounts: { 8: 9000 } }, {}, false],
@@ -782,17 +795,23 @@ describe("ImportPanel", () => {
         expect(preview).not.toHaveBeenCalled();
     });
 
-    it.each(["USD", ""])("blocks invalid statement currency %s before commit", async (currency) => {
+    it.each(["", " ", "US1", "ZZZ"])("blocks invalid statement currency %j", async (currency) => {
         seed({ accounts: accounts.map((a) => ({ ...a, currency: "RUB" })) });
         vi.spyOn(api, "importPreview").mockResolvedValue({
             rows: [
-                { date: "2026-07-03", description: "Shop", amount: -500, accountId: 1, currency },
+                {
+                    date: "2026-07-03",
+                    description: "Shop",
+                    amount: -500,
+                    accountId: 1,
+                    currency,
+                },
             ],
             errors: [],
         });
         const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
         upload(container);
-        await screen.findByText("Check missing or mismatched statement currencies");
+        await screen.findByText("Check missing or invalid statement currencies");
         expect(screen.getByRole("button", { name: "Import 1" })).toBeDisabled();
     });
 

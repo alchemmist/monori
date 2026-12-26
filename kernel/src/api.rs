@@ -269,6 +269,7 @@ impl Book {
                         .filter(|d| Period::of(*d) >= first)
                         .map_or_else(|| format!("{floor}-01"), |d| d.to_string());
                     state.facts.push(Fact {
+                        valuation: None,
                         movement: Movement {
                             id: id.0,
                             amount,
@@ -342,6 +343,7 @@ impl Book {
                         i128::from(minor(&target, &id.0)?) - i128::from(minor(accepted, &id.0)?);
                     if delta != 0 {
                         state.facts.push(Fact {
+                            valuation: None,
                             movement: Movement {
                                 id: id.0,
                                 account: account.0,

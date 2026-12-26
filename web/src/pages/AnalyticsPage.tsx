@@ -8,8 +8,9 @@ import { Rectangle, type BarShapeProps } from "recharts";
 import InlineSelect, { type SelectOption } from "../ui/InlineSelect.jsx";
 import { ChartBoundary, observeChartWidth } from "../components/ChartCard.jsx";
 import { MoneyChartTooltip } from "../components/ChartTooltip.jsx";
-import { useStore } from "../store.js";
+import { useBaseCurrency, useStore } from "../store.js";
 import { rub, money, fmtDate, MONTHS_SHORT, normalizeKop } from "../format.js";
+import { currencySymbol } from "../currencies.js";
 import {
     monthlySeries,
     yearTotals,
@@ -206,6 +207,8 @@ export function useAnalyticsCards({
     firstYear: number;
     lastYear: number;
 }) {
+    const baseCurrency = useBaseCurrency();
+    const currency = currencySymbol(baseCurrency);
     const ledger = useStore((s) => s.snapshot);
     if (!ledger) throw new Error("Analytics requires a loaded snapshot");
     const now = useMemo(() => new Date(), []);
@@ -451,14 +454,14 @@ export function useAnalyticsCards({
             income: widgetCard(
                 112,
                 90,
-                <Kpi label="Income" value={`${rub(totals?.income ?? 0)} ₽`} sub={year} />,
+                <Kpi label="Income" value={`${rub(totals?.income ?? 0)} ${currency}`} sub={year} />,
             ),
             average: widgetCard(
                 112,
                 90,
                 <Kpi
                     label="Avg income / month"
-                    value={`${rub(Math.round((totals?.income ?? 0) / incomeMonths))} ₽`}
+                    value={`${rub(Math.round((totals?.income ?? 0) / incomeMonths))} ${currency}`}
                     color="var(--m-income)"
                     sub={`${incomeMonths} month${incomeMonths === 1 ? "" : "s"}`}
                 />,
@@ -466,14 +469,18 @@ export function useAnalyticsCards({
             expenses: widgetCard(
                 112,
                 90,
-                <Kpi label="Expenses" value={`${rub(totals?.expense ?? 0)} ₽`} sub={year} />,
+                <Kpi
+                    label="Expenses"
+                    value={`${rub(totals?.expense ?? 0)} ${currency}`}
+                    sub={year}
+                />,
             ),
             saved: widgetCard(
                 112,
                 90,
                 <Kpi
                     label="Net saved"
-                    value={`${rub(totals?.net ?? 0)} ₽`}
+                    value={`${rub(totals?.net ?? 0)} ${currency}`}
                     color={(totals?.net ?? 0) >= 0 ? "var(--m-income)" : "var(--m-expense)"}
                     sub={year}
                 />,
@@ -509,7 +516,7 @@ export function useAnalyticsCards({
                 90,
                 <Kpi
                     label="Over budget"
-                    value={`${rub(discipline.totalOverrun)} ₽`}
+                    value={`${rub(discipline.totalOverrun)} ${currency}`}
                     color={discipline.totalOverrun > 0 ? "var(--m-expense)" : "var(--m-text-faint)"}
                     sub={
                         discipline.worst
@@ -706,7 +713,12 @@ export function useAnalyticsCards({
                             </span>
                         </div>
                     </div>
-                    <DisciplineGrid rows={discipline.rows} year={year} years={selectedYears} />
+                    <DisciplineGrid
+                        rows={discipline.rows}
+                        year={year}
+                        years={selectedYears}
+                        currency={currency}
+                    />
                 </div>,
             ),
             expensesYoY: widgetCard(
@@ -1003,7 +1015,7 @@ export function useAnalyticsCards({
                             </div>
                             <div className="stat-list__row">
                                 <span>Median expense</span>
-                                <span className="num">{money(stats.median)}</span>
+                                <span className="num">{money(stats.median, baseCurrency)}</span>
                             </div>
                             <div className="stat-list__row">
                                 <span>Per month</span>
@@ -1021,7 +1033,7 @@ export function useAnalyticsCards({
                                         </div>
                                     </span>
                                     <span className="num" style={{ color: "var(--m-expense)" }}>
-                                        {money(stats.largest.amount)}
+                                        {money(stats.largest.amount, baseCurrency)}
                                     </span>
                                 </div>
                             )}
@@ -1044,7 +1056,7 @@ export function useAnalyticsCards({
                             </div>
                             <div className="stat-list__row">
                                 <span>Median income</span>
-                                <span className="num">{money(income.median)}</span>
+                                <span className="num">{money(income.median, baseCurrency)}</span>
                             </div>
                             <div className="stat-list__row">
                                 <span>Per month</span>
@@ -1062,7 +1074,7 @@ export function useAnalyticsCards({
                                         </div>
                                     </span>
                                     <span className="num" style={{ color: "var(--m-income)" }}>
-                                        {money(income.largest.amount)}
+                                        {money(income.largest.amount, baseCurrency)}
                                     </span>
                                 </div>
                             )}
@@ -1104,10 +1116,12 @@ function DisciplineGrid({
     rows,
     year,
     years,
+    currency,
 }: {
     rows: DisciplineRows;
     year: string;
     years: string[];
+    currency: string;
 }) {
     const labels =
         year === ALL_TIME
@@ -1135,7 +1149,7 @@ function DisciplineGrid({
                                 <td key={m}>
                                     <div
                                         className={`disc-cell ${discClass(cell)}`}
-                                        aria-label={discTitle(category, cell, labels[m]!)}
+                                        aria-label={discTitle(category, cell, labels[m]!, currency)}
                                     />
                                 </td>
                             ))}
@@ -1180,7 +1194,12 @@ function discClass(cell: DisciplineCell) {
     return "disc-cell_over";
 }
 
-function discTitle(category: DisciplineCategory, cell: DisciplineCell, label: string) {
+function discTitle(
+    category: DisciplineCategory,
+    cell: DisciplineCell,
+    label: string,
+    currency: string,
+) {
     if (cell.ratio == null) return `${category.name} · ${label}: —`;
     const pct = cell.ratio === Infinity ? "no budget" : `${Math.round(cell.ratio * 100)}%`;
     // available is the envelope (this month's budget plus what carried over), so
@@ -1189,7 +1208,7 @@ function discTitle(category: DisciplineCategory, cell: DisciplineCell, label: st
         normalizeKop(cell.available) !== normalizeKop(cell.budgeted)
             ? ` · budgeted ${rub(cell.budgeted)} + carry-over`
             : "";
-    return `${category.name} · ${label}: ${rub(cell.spent)} / ${rub(cell.available)} ₽ (${pct})${carried}`;
+    return `${category.name} · ${label}: ${rub(cell.spent)} / ${rub(cell.available)} ${currency} (${pct})${carried}`;
 }
 
 function Kpi({

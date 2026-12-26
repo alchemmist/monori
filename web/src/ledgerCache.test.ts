@@ -9,7 +9,7 @@ import { pageCache, localWindow, forgetLedger, ledgerCache } from "./ledgerCache
 
 const token = "one";
 const url = "/api/transactions?limit=1000&offset=0";
-const packet = new Uint8Array([77, 70, 75, 76, 1, 0, 0]);
+const packet = new Uint8Array([77, 70, 75, 76, 2, 0, 0]);
 function install() {
     localStorage.setItem("monori_token", token);
     vi.stubGlobal("crypto", webcrypto);
@@ -69,9 +69,9 @@ it("runs the actual WASM delta worker and retries a bad target once as a full re
     const cache = install();
     const cached = await ledgerCache(url, token);
     await cached?.save(packet.buffer);
-    const patch = new Uint8Array([77, 70, 75, 68, 1, 1, 0]);
+    const patch = new Uint8Array([77, 70, 75, 68, 2, 1, 0]);
     const { pageTag } = await import("./ledgerDelta.js");
-    const target = await pageTag(new Uint8Array([77, 70, 75, 76, 1, 1, 0]).buffer);
+    const target = await pageTag(new Uint8Array([77, 70, 75, 76, 2, 1, 0]).buffer);
     expect((await ledgerCache(url, token))?.etag).toBeDefined();
     const reply = (tag: string) =>
         new Response(patch, {
@@ -215,7 +215,7 @@ it("authenticates record identity and only rewrites changed slots", async () => 
     ]);
     const original = Uint8Array.from(
         atob(
-            "TUZLTAFkAgQKMjAyNi0wMi0wMWQG0KfQsNC5AAAGbWFudWFsAAABCgIAAQIBA2FiYwADUlVCBDEyMzQBE2h0dHBzOi8vZXhhbXBsZS5vcmcAAAIKMjAyNi0wMi0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAAIAAAABBAAAAAEGAQNhYmMK9QEAAQEyZA==",
+            "TUZLTAJkAgQKMjAyNi0wMi0wMWQBZAFkBtCn0LDQuQAABm1hbnVhbAAAAQoCAAECAQNhYmMAA1JVQgQxMjM0ARNodHRwczovL2V4YW1wbGUub3JnAAACCjIwMjYtMDItMDH1AQH1AQH1AQbQp9Cw0LkAAAZtYW51YWwAAAACAAAAAQQAAAABBgEDYWJjCvUBAAEBMmQ=",
         ),
         (c) => c.charCodeAt(0),
     );

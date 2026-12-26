@@ -505,6 +505,8 @@ it("replaces native windows and clears selection when applying SQL", async () =>
     const ledger = new Ledger(
         state.transactions.map((t) => ({
             ...t,
+            baseAmount: t.amount,
+            accountAmount: t.amount,
             hidden: false,
             currency: "RUB",
             card: "",

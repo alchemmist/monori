@@ -76,7 +76,9 @@ export default function TransferRow({
             {visible.includes("Amount") && (
                 <td>
                     {!visible.includes("Date") && fallbackToggle}
-                    <span className="money num tx-transfer__amount">{money(item.amount)}</span>
+                    <span className="money num tx-transfer__amount">
+                        {money(item.amount, item.in.currency)}
+                    </span>
                 </td>
             )}
             {details > 0 && (

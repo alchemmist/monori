@@ -1,3 +1,5 @@
+import { reportingAccounts } from "./reported.js";
+import { convertAmount } from "../money.js";
 import { remember } from "./reportCache.js";
 import { reportBasis, reports } from "./reportWorker.js";
 import { reportSources, ledgers, nativeSnapshots, partialSnapshots } from "./ledger.js";
@@ -149,9 +151,10 @@ export function historyIncomplete(snapshot: Snapshot) {
     );
 }
 function compile(snapshot: Snapshot, floor: string, grid = false) {
-    const { accounts, groups, categories, transactionsTotal, transfers } = snapshot;
+    const { accounts, groups, categories, transactionsTotal, transfers, baseCurrency } = snapshot;
     const metadata = {
-        accounts,
+        accounts: reportingAccounts(accounts, baseCurrency, snapshot.rates),
+        baseCurrency,
         groups,
         categories,
         transactionsTotal,
@@ -313,12 +316,21 @@ const grids = new WeakMap<
 >();
 export function budgetTable(snapshot: Snapshot, floor: string, through: string) {
     if (snapshot.budgetView) return viewTable(snapshot.budgetView, snapshot.budgets, through);
-    const { accounts, groups, categories, transactionsTotal, transfers, budgets } = snapshot;
+    const { accounts, groups, categories, transactionsTotal, transfers, budgets, baseCurrency } =
+        snapshot;
     const ledger = nativeSnapshots.get(snapshot);
     if (ledger) {
         const existing = nativeBases.get(ledger);
         if (existing?.floor === floor) return viewTable(existing.view, budgets, through);
-        const metadata = { accounts, groups, categories, transactionsTotal, transfers, budgets };
+        const metadata = {
+            accounts: reportingAccounts(accounts, baseCurrency, snapshot.rates),
+            baseCurrency,
+            groups,
+            categories,
+            transactionsTotal,
+            transfers,
+            budgets,
+        };
         const packet = reportBasis(ledger, {
             grid: encode({ snapshot: metadata, floor }),
             book: encode({ snapshot: metadata, floor: "0001-01" }),
@@ -335,7 +347,16 @@ export function budgetTable(snapshot: Snapshot, floor: string, through: string) 
     }
     const action = encode({ budget_grid: { context: context(floor, through), budgets } });
     const key = ledger ?? snapshot.transactions;
-    const inputs = [floor, accounts, groups, categories, transactionsTotal, transfers];
+    const inputs = [
+        floor,
+        accounts,
+        groups,
+        categories,
+        transactionsTotal,
+        transfers,
+        baseCurrency,
+        snapshot.rates,
+    ];
     const cached = grids.get(key);
     let grid: NonNullable<typeof cached>;
     if (!cached || inputs.some((input, i) => input !== cached.inputs[i])) {
@@ -349,7 +370,9 @@ export function budgetTable(snapshot: Snapshot, floor: string, through: string) 
 }
 export function balances(
     snapshot: {
-        accounts: { id: number; openingBalance?: number }[];
+        accounts: { id: number; openingBalance?: number; currency?: string }[];
+        rates?: Snapshot["rates"];
+        transactionsTotal?: number;
         transactions: Snapshot["transactions"];
     },
     actual: Record<number, number> = {},
@@ -378,7 +401,22 @@ export function balances(
             ),
         );
     }
-    return utility(schema, { balances: { snapshot, actual } });
+    const { accounts, rates, transactionsTotal } = snapshot;
+    const currencies = new Map(accounts.map((a) => [a.id, a.currency]));
+    const transactions = snapshot.transactions.map((t) => {
+        const target = currencies.get(t.accountId);
+        if (
+            t.accountAmount != null ||
+            t.currency == null ||
+            target == null ||
+            t.currency === target
+        )
+            return t;
+        return { ...t, accountAmount: convertAmount(t.amount, t.currency, target, rates ?? []) };
+    });
+    return utility(schema, {
+        balances: { snapshot: { accounts, transactions, transactionsTotal }, actual },
+    });
 }
 
 /** Preview against the already projected balance without replaying the ledger on each keystroke. */

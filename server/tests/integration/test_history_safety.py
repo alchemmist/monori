@@ -65,7 +65,6 @@ def test_keyword_history_requires_opt_in_for_custom_winner(api: Api, client: Tes
     assert api.tx_by(work).category_id is None
     assert api.tx_by(home).category_id == target
 
-    # Even edits that leave the same winner invalidate the explicit override.
     stale = client.post(url, json={}).json()["token"]
     saved["rules"][0]["comment"] = "Receipt"
     assert client.put("/api/rules", json=saved).status_code == 200
@@ -178,8 +177,9 @@ def test_history_reads_one_snapshot(
         with closing(db.connect()) as writer:
             writer.execute("DELETE FROM categories WHERE id=?", (cat,))
             writer.execute(
-                "INSERT INTO transactions(account_id,date,description,amount,hash)"
-                " VALUES(?,'2026-01-01','Coffee',-100,'abc')",
+                "INSERT INTO transactions"
+                " (account_id,date,description,amount,hash,currency,base_amount)"
+                " VALUES(?,'2026-01-01','Coffee',-100,'abc','RUB',-100)",
                 (account,),
             )
             writer.commit()

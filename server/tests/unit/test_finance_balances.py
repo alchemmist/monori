@@ -42,11 +42,12 @@ def ledger(tmp_path: Path) -> Iterator[sqlite3.Connection]:
                 VALUES (10,1,'Card',500),(11,1,'Cash',0),(30,2,'Vault',7000);
             INSERT INTO category_groups (id,user_id,name,sort,type_id) VALUES (1,1,'Out',1,2);
             INSERT INTO categories (id,group_id,name) VALUES (7,1,'Food');
-            INSERT INTO transactions (id,date,amount,description,account_id,category_id,hash,source)
-                VALUES (21,'2026-02-01T10:00:00',-100,'Shop',10,7,'a','manual'),
-                       (22,'2026-02-02T10:00:00',40,'Gift',11,NULL,'b','import'),
-                       (23,'2026-02-03T10:00:00',-60,'Mall',10,NULL,'c','manual'),
-                       (31,'2026-02-04T10:00:00',-999,'Rent',30,7,'d','manual');
+            INSERT INTO transactions
+                (id,date,amount,description,account_id,category_id,hash,source,currency,base_amount)
+                VALUES (21,'2026-02-01T10:00:00',-100,'Shop',10,7,'a','manual','RUB',-100),
+                       (22,'2026-02-02T10:00:00',40,'Gift',11,NULL,'b','import','RUB',40),
+                       (23,'2026-02-03T10:00:00',-60,'Mall',10,NULL,'c','manual','RUB',-60),
+                       (31,'2026-02-04T10:00:00',-999,'Rent',30,7,'d','manual','RUB',-999);
             UPDATE transactions SET hidden=1 WHERE id=22;
             UPDATE transactions SET transfer_id='t1' WHERE id=23;
             INSERT INTO splits (transaction_id,category_id,amount,comment,sort)
@@ -85,6 +86,7 @@ def test_snapshot_reads_only_the_callers_ledger(
         {
             "accountId": 10,
             "amount": -100,
+            "accountAmount": -100,
             "categoryId": 7,
             "source": "manual",
             "transferId": None,
@@ -94,6 +96,7 @@ def test_snapshot_reads_only_the_callers_ledger(
         {
             "accountId": 10,
             "amount": -60,
+            "accountAmount": -60,
             "categoryId": None,
             "source": "manual",
             "transferId": "t1",
@@ -103,6 +106,7 @@ def test_snapshot_reads_only_the_callers_ledger(
         {
             "accountId": 11,
             "amount": 40,
+            "accountAmount": 40,
             "categoryId": None,
             "source": "import",
             "transferId": None,

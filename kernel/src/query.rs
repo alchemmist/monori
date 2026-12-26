@@ -317,6 +317,7 @@ impl Book {
         let mut activity = vec![];
         let mut trace = Vec::new();
         let mut transit = 0i128;
+        let mut bank = 0i128;
         let mut months = Map::<Period, Month>::new();
         for (i, f) in facts.iter().enumerate() {
             let e = &self.entries[i];
@@ -327,8 +328,8 @@ impl Book {
             let balance = balances
                 .get_mut(&m.account)
                 .ok_or_else(|| m.error("missing_account"))?;
-            let n = i128::from(e.amount.minor());
-            balance[0] += n;
+            let native = i128::from(f.valuation.as_ref().map_or(e.amount.minor(), |v| v.account));
+            balance[0] += native;
             if !visible(i) {
                 continue;
             }
@@ -345,10 +346,14 @@ impl Book {
                 return Err(m.error("unavailable_target"));
             }
             if e.budget_income {
-                months.entry(period).or_default().income += n;
+                months.entry(period).or_default().income += i128::from(e.reported.minor());
             }
-            for post in self.postings(i)?.into_iter().flatten() {
-                balance[1] += post.bank;
+            let postings = self.postings(i)?;
+            if postings[0].is_some() {
+                balance[1] += native;
+            }
+            for post in postings.into_iter().flatten() {
+                bank += post.bank;
                 match post.kind {
                     Kind::Transfer => transit += post.offset(),
                     Kind::OpeningBalance if !e.off_budget => {
@@ -404,16 +409,19 @@ impl Book {
                 }
                 let credit = &self.entries[j];
                 let q = Period::of(credit.date);
-                net -= credit.amount.minor();
+                net = net
+                    .checked_sub(credit.reported.minor())
+                    .ok_or_else(|| f.movement.error("overflow"))?;
                 if c.explain {
                     trace.push(json!({
                         "rule": if p == q { "R1" } else { "R2" }, "fact": facts[j].movement.id,
                         "purchase": f.movement.id, "part": row.part,
-                        "amount": credit.amount.minor().to_string(), "period": q.label(),
+                        "amount": credit.reported.minor().to_string(), "period": q.label(),
                         "economic": p.label(), "remaining": net.to_string()
                     }));
                 }
             }
+            let refunded = checked(i128::from(row.gross.get()) - i128::from(net))?;
             if row.reversed {
                 net = -net;
             }
@@ -454,7 +462,7 @@ impl Book {
                     "date": f.movement.date, "account": f.movement.account,
                     "kind": if row.income { "income" } else { "expense" },
                     "gross": row.gross.get().to_string(), "net": net.to_string(),"signed": if row.income{net}else{-net}.to_string(),
-                    "refunded": (row.gross.get()-net.abs()).to_string(), "refunds": links,
+                    "refunded": refunded.to_string(), "refunds": links,
                     "refundable": (!row.income && !row.reversed).then(||row.remaining.to_string()),
                     "envelope_outflow": (!row.income).then(||net.to_string())
                 }));
@@ -476,9 +484,7 @@ impl Book {
             reports.stats[k].add(net, i, entry.date, &f.description);
         }
         let mut accounts = Map::new();
-        let mut bank = 0;
         for (a, [observed, accepted]) in balances {
-            bank += accepted;
             accounts.insert(
                 a,
                 json!({"observed":money(observed)?,"accepted":money(accepted)?}),

@@ -43,9 +43,9 @@ def test_previous_day_replay_is_discounted_through_the_posting_day_window(
     )
     stamp = str(int(dt.datetime(2024, 2, 29, 20, 59, 59, tzinfo=dt.UTC).timestamp() * 1000))
     c.execute(
-        "INSERT INTO transactions (date, amount, description, account_id, source, bank_operation,"
-        " batch_id, hash) VALUES ('2024-03-01T00:00:00', -100, 'Shop', ?, 'sync',"
-        " ?, ?, 'window')",
+        "INSERT INTO transactions (date, amount, currency, base_amount, description, account_id,"
+        " source, bank_operation, batch_id, hash) VALUES ('2024-03-01T00:00:00', -100, 'RUB',"
+        " -100, 'Shop', ?, 'sync', ?, ?, 'window')",
         (account, f"tbank:detail:123:{stamp}", batch),
     )
     c.commit()

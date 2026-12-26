@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import monori.server.app.db as dbmod
+from monori.server.app.rates import store_rates
 from monori.server.app.workbook.apply import _now
 from monori.server.app.workbook.apply import apply_workbook as _apply_workbook
 from monori.server.app.workbook.apply import budget_conflicts as _budget_conflicts
@@ -329,6 +330,27 @@ def test_apply_batches_per_account_with_source(tmp_path: Path) -> None:
     assert tx_sources == {"workbook"}
 
 
+def test_apply_preserves_foreign_amount_and_rejects_mismatched_category(tmp_path: Path) -> None:
+    c, uid, account = _db(tmp_path)
+    c.execute("UPDATE accounts SET currency='USD' WHERE id=?", (account,))
+    store_rates(c, "2026-01-01", {"USD": 2})
+    purchase = WorkbookTransaction(
+        "2026-01-05T10:00:00", -500, "Shop", "USD", monori_category="Groceries"
+    )
+    parsed = _parsed(transactions=[purchase, replace(purchase, amount=500)])
+    result = apply_workbook(c, uid, parsed, {"USD:": account})
+    assert result.inserted == 2
+    rows = c.execute(
+        "SELECT t.amount, t.currency, t.base_amount, cat.name FROM transactions t"
+        " LEFT JOIN categories cat ON cat.id=t.category_id ORDER BY t.amount"
+    )
+    assert [tuple(row) for row in rows] == [
+        (-500, "USD", -1000, "Groceries"),
+        (500, "USD", 1000, None),
+    ]
+    c.close()
+
+
 def test_apply_is_idempotent_on_rerun(tmp_path: Path) -> None:
     c, uid, acct = _db(tmp_path)
     apply_workbook(c, uid, _parsed(), {"RUB:": acct})
@@ -519,8 +541,9 @@ def test_apply_skips_rows_a_sync_already_delivered_to_another_account(tmp_path: 
     )
     other = c.execute("SELECT id FROM accounts WHERE name='Credit'").fetchone()[0]
     c.execute(
-        "INSERT INTO transactions (date, amount, description, account_id, hash, source)"
-        " VALUES ('2026-01-05T14:22:00', -12550, 'Lenta', ?, 'h-sync', 'sync')",
+        "INSERT INTO transactions"
+        " (date, amount, currency, base_amount, description, account_id, hash, source)"
+        " VALUES ('2026-01-05T14:22:00', -12550, 'RUB', -12550, 'Lenta', ?, 'h-sync', 'sync')",
         (other,),
     )
     c.commit()
@@ -539,8 +562,9 @@ def test_apply_keeps_a_manual_twin_out_of_the_dedup(tmp_path: Path) -> None:
 
     c, uid, acct = _db(tmp_path)
     c.execute(
-        "INSERT INTO transactions (date, amount, description, account_id, hash, source)"
-        " VALUES ('2026-01-05T14:22:00', -12550, 'Lenta', ?, 'h-man', 'manual')",
+        "INSERT INTO transactions"
+        " (date, amount, currency, base_amount, description, account_id, hash, source)"
+        " VALUES ('2026-01-05T14:22:00', -12550, 'RUB', -12550, 'Lenta', ?, 'h-man', 'manual')",
         (acct,),
     )
     c.commit()

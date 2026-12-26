@@ -126,6 +126,8 @@ export function withBudgets(snapshot: Snapshot, budgets: Snapshot["budgets"]): S
         transactions: [],
     };
     if (connections) base.connections = connections;
+    if (snapshot.baseCurrency != null) base.baseCurrency = snapshot.baseCurrency;
+    if (snapshot.rates) base.rates = snapshot.rates;
     return nativeSnapshot(base, ledger, transactionsTotal!);
 }
 
@@ -152,6 +154,8 @@ function createReportScope(
         categories,
         transfers,
         budgets,
+        ...(snapshot.baseCurrency != null && { baseCurrency: snapshot.baseCurrency }),
+        ...(snapshot.rates && { rates: snapshot.rates }),
         ...scope,
         transactionsTotal: transactionsTotal!,
         get transactions() {

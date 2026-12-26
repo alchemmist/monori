@@ -14,7 +14,13 @@ from monori.server.app.auth import AuthenticatedUser
 from monori.server.app.mcp_sql import _PROJECTION, _SCRIPT, _execute, _project
 
 _USER = AuthenticatedUser(
-    41, "test@example.com", "2026-01-01", is_admin=False, last_login=None, default_account_id=None
+    41,
+    "test@example.com",
+    "2026-01-01",
+    is_admin=False,
+    last_login=None,
+    base_currency="RUB",
+    default_account_id=None,
 )
 _QUERY = "SELECT id FROM transactions WHERE description='Кофе'"
 

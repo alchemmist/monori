@@ -188,6 +188,7 @@ def _account() -> AccountResponse:
         archived=False,
         icon_image=None,
         opening_balance=0,
+        opening_base_amount=0,
         opening_date=None,
         connection_id=None,
         bank_ref="",
@@ -224,6 +225,9 @@ def _transaction(
         id=record_id,
         date=f"{YEAR}-{month:02d}-{DAY_OF_MONTH:02d}T{TIMESTAMP}",
         amount=amount,
+        currency=CURRENCY,
+        base_amount=amount,
+        account_amount=amount,
         description=DESCRIPTION,
         mcc=MCC,
         comment=COMMENT,
@@ -316,6 +320,8 @@ def _snapshot() -> SnapshotResponse:
         transfers=[],
         budgets=[_budget(month, amount) for month, amount in EXPENSE_BUDGET_KOP.items()],
         connections=[],
+        base_currency=CURRENCY,
+        rates=[],
         transactions_total=len(spends) + 4,
     )
 

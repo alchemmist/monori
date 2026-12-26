@@ -4,8 +4,9 @@ import { useStore } from "../store.js";
 import { DateField } from "./TransactionDateFilter.jsx";
 import { useDateField } from "./useDateField.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
-import { money, rubExact, parseRub } from "../format.js";
+import { exactAmountInput, parseRub } from "../format.js";
 import { FSelect, FTextInput } from "../ui/fields.jsx";
+import { DEFAULT_CURRENCY, currencyOptions, currencySymbol } from "../currencies.js";
 import Tab from "../ui/Tab.jsx";
 import Txt from "../ui/Txt.jsx";
 import type { Transaction } from "../types.js";
@@ -53,13 +54,12 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
 
     const [direction, setDirection] = useState("expense");
     const [amount, setAmount] = useState("");
-    const [currency, setCurrency] = useState("");
     const [card, setCard] = useState("");
     const [description, setDescription] = useState("");
     const dateField = useDateField(today());
     const date = dateField.value;
     const [account, setAccount] = useState(accounts[0] ? String(accounts[0].id) : "");
-    const accountCurrency = accounts.find((a) => String(a.id) === account)?.currency;
+    const [currency, setCurrency] = useState(accounts[0]?.currency ?? DEFAULT_CURRENCY);
     const [category, setCategory] = useState<string | null>(null);
     const [comment, setComment] = useState("");
     const [busy, setBusy] = useState(false);
@@ -82,11 +82,17 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
             setAccount(String(accounts[0]!.id));
     }, [account, accounts]);
 
+    const accountCurrency = accounts.find(
+        (candidate) => String(candidate.id) === account,
+    )?.currency;
+    useEffect(() => {
+        if (accountCurrency !== undefined) setCurrency(accountCurrency || DEFAULT_CURRENCY);
+    }, [account, accountCurrency]);
+
     const amountKop = parseRub(amount);
     const valid =
-        (!currency || currency.length === 3) &&
         (!card || card.length === 4) &&
-        !!account &&
+        accountCurrency !== undefined &&
         !!date &&
         amountKop != null &&
         amountKop > 0;
@@ -99,11 +105,11 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                 date: `${date}T12:00:00`,
                 amount: direction === "income" ? amountKop : -amountKop,
                 accountId: +account,
-                ...(currency && { currency }),
                 ...(card && { card: `*${card}` }),
                 description: description.trim(),
                 categoryId: category == null || category === "" ? null : +category,
                 comment: comment.trim(),
+                ...(currency === accountCurrency ? {} : { currency }),
             });
             setRecent((prev) => [tx, ...prev].slice(0, RECENT_SHOWN));
             setAmount("");
@@ -164,22 +170,14 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                     onChange={(value) => {
                         setAccount(value);
                         setCard("");
-                        setCurrency("");
                     }}
                     data={accounts.map((a) => ({ value: String(a.id), label: a.name }))}
                 />
-                <FTextInput
-                    label="Currency"
-                    placeholder={accountCurrency ?? "USD"}
+                <FSelect
+                    label="Transaction currency"
                     value={currency}
-                    onChange={(e) =>
-                        setCurrency(
-                            e.target.value
-                                .toUpperCase()
-                                .replace(/[^A-Z]/g, "")
-                                .slice(0, 3),
-                        )
-                    }
+                    onChange={setCurrency}
+                    data={currencyOptions(currency)}
                 />
                 <FTextInput
                     label="Card (last 4 digits)"
@@ -218,10 +216,8 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                             <div key={t.id} className="addtx-recent__row">
                                 <span className="addtx-recent__desc">{t.description || "—"}</span>
                                 <span className={`money num ${t.amount > 0 ? "money_pos" : ""}`}>
-                                    {(t.currency ?? "") !== ""
-                                        ? `${rubExact(t.amount)} ${t.currency}`
-                                        : money(t.amount)}{" "}
-                                    {t.card}
+                                    {exactAmountInput(t.amount)}{" "}
+                                    {currencySymbol(t.currency ?? DEFAULT_CURRENCY)} {t.card}
                                 </span>
                             </div>
                         ))}

@@ -67,6 +67,7 @@
         "vitest": "^5.1.1"
     },
     "overrides": {
+        "playwright-core": "1.66.0",
         "qs": "^6.15.2",
         "js-yaml": "^5.2.2",
         "@asamuzakjp/css-color": "7.2.0"

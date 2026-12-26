@@ -32,8 +32,10 @@ The importer reads the bank's own statement export — one transaction per line:
 
 For named columns the importer uses the payment amount and currency, not the
 original foreign purchase amount. When only operation columns are available,
-check the currency before importing. A blank currency or one differing from the selected
-account blocks the entire commit. No exchange rate is guessed. For older
+use the operation amount and its currency together. A missing currency column
+falls back to the selected account's currency. A blank or unsupported code is
+not a fallback. A transaction can use a different currency from its account
+when the required dated rates are available. For older
 imports, compare the ledger and reconciliation adjustments with the original
 bank statement before making corrections.
 
@@ -46,7 +48,8 @@ errors and excluded from preview. Review those errors before importing the rest.
 After routing, the first compatible [custom rule](rules.md) wins. Its optional
 comment is shown before commit. Manual changes take priority. If the account
 changes, review the refreshed prediction before importing. An ambiguous card
-suffix or currency mismatch needs an explicit compatible destination.
+suffix or currency mismatch needs an explicit destination. Selecting an
+account does not change the currency printed on the statement.
 
 If no custom rule matches, monori checks the **keywords** you can edit for each
 category in the budget grid.
@@ -81,8 +84,8 @@ changing past transactions.
 
 ## Deduplication
 
-Statement identity uses the account, timestamp, signed minor-unit amount and
-exact description. The original import identity is retained after edits. Dedup
+Statement identity uses the account, timestamp, signed minor-unit amount,
+currency and exact description. The original import identity is retained after edits. Dedup
 happens at two levels:
 
 - **Preview** flags each row that is already covered by the database, so you can

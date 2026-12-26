@@ -39,7 +39,8 @@ export default function DeleteTxDialog({ tx, onClose }: { tx: Transaction; onClo
             applyDanger
         >
             <Txt block>
-                {fmtDate(tx.date)} · {tx.description || "no description"} · {money(tx.amount)}
+                {fmtDate(tx.date)} · {tx.description || "no description"} ·{" "}
+                {money(tx.amount, tx.currency)}
             </Txt>
             <Txt block tone="secondary">
                 This removes the row for good and every total that counts it. To keep it out of the

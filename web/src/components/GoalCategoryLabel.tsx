@@ -1,6 +1,7 @@
-import { rub } from "../format.js";
+import { money } from "../format.js";
 import { Tooltip } from "@mantine/core";
 import type { ReactNode } from "react";
+import { useBaseCurrency } from "../store.js";
 
 interface GoalProgressValue {
     funded: number;
@@ -18,11 +19,13 @@ export default function GoalCategoryLabel({
     progress?: GoalProgressValue | null;
     urgency?: ReactNode;
 }) {
+    const currency = useBaseCurrency();
     if (!progress) return <>{name}</>;
     const label = (
         <span className="goal-label__popup">
             <span>
-                {rub(progress.funded)} / {rub(progress.target)} ₽ · {progress.percent}%
+                {money(progress.funded, currency)} / {money(progress.target, currency)} ·
+                {progress.percent}%
             </span>
             {urgency}
         </span>

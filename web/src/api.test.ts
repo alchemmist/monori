@@ -28,6 +28,7 @@ const requireFile = (value: FormDataEntryValue | null): File => {
 };
 
 const userResponse = {
+    baseCurrency: "RUB",
     id: 1,
     email: "user@example.com",
     createdAt: "2026-01-01T00:00:00",
@@ -49,6 +50,8 @@ const connectionResponse = {
 };
 
 const snapshotResponse = {
+    baseCurrency: "RUB",
+    rates: [],
     accounts: [],
     groups: [],
     categories: [],
@@ -62,6 +65,15 @@ const snapshotResponse = {
 const responseFor = (url: string, method?: string): unknown => {
     if (url.startsWith("/api/transfers/from-transaction/")) return { transfer_id: "converted" };
     if (url.startsWith("/api/snapshot")) return snapshotResponse;
+    if (url.startsWith("/api/rates/refresh")) return { stored: 12, days: 1, repriced: 2 };
+    if (url.startsWith("/api/rates/")) return { code: "USD", day: "2026-02-28", repriced: 1 };
+    if (url.startsWith("/api/rates"))
+        return {
+            day: "2026-02-28",
+            baseCurrency: "RUB",
+            currencies: [{ code: "USD", name: "US dollar", symbol: "$", minorUnits: 2 }],
+            rates: [{ code: "USD", rate: 90, day: "2026-02-28", source: "manual", stale: false }],
+        };
     if (url.startsWith("/api/transactions?")) return { total: 0, rows: [] };
     if (url.endsWith("/keyword-history"))
         return { token: "preview", current: 1, other: 2, conflicts: [], uncategorized: 3 };
@@ -162,6 +174,30 @@ const responseFor = (url: string, method?: string): unknown => {
 type Endpoint = [string, () => Promise<unknown>, string, string | undefined, unknown];
 
 const ENDPOINTS: Endpoint[] = [
+    ["rates", () => api.rates(), "/api/rates", undefined, undefined],
+    [
+        "dated rates",
+        () => api.rates("2026-02-28"),
+        "/api/rates?day=2026-02-28",
+        undefined,
+        undefined,
+    ],
+    ["refresh rates", () => api.refreshRates(), "/api/rates/refresh?days=0", "POST", undefined],
+    ["backfill rates", () => api.refreshRates(30), "/api/rates/refresh?days=30", "POST", undefined],
+    [
+        "set historical rate",
+        () => api.setRate("USD", { rubPerUnit: 90, day: "2026-02-28" }),
+        "/api/rates/USD",
+        "PUT",
+        { rubPerUnit: 90, day: "2026-02-28" },
+    ],
+    [
+        "set reporting currency",
+        () => api.authPatchMe({ baseCurrency: "USD" }),
+        "/api/auth/me",
+        "PATCH",
+        { baseCurrency: "USD" },
+    ],
     [
         "snapshot",
         () => api.snapshot({ light: true, limit: 5 }),
@@ -600,6 +636,8 @@ describe("api", () => {
                 groups: [],
                 budgets: [],
                 connections: [],
+                baseCurrency: "RUB",
+                rates: [],
                 transactionsTotal: 12,
                 first: year - 1,
                 last: year,
@@ -716,6 +754,8 @@ describe("api", () => {
                 groups: [],
                 connections: [],
                 budgets: [],
+                baseCurrency: "RUB",
+                rates: [],
                 transactionsTotal: 12,
                 first: 2018,
                 last: 2027,
@@ -1239,7 +1279,7 @@ describe("api", () => {
             buffer.set(new TextEncoder().encode(magic));
             new DataView(buffer.buffer).setUint32(4, metadata.length, true);
             buffer.set(metadata, 8);
-            buffer.set([77, 70, 75, 76, 1, 0, 0], 8 + metadata.length);
+            buffer.set([77, 70, 75, 76, 2, 0, 0], 8 + metadata.length);
             return new Response(buffer, {
                 headers: {
                     "Content-Type": media,
@@ -1267,7 +1307,7 @@ describe("api", () => {
     it("keeps prefetched ledger rows in WASM until the legacy consumer asks for them", async () => {
         const packet = Uint8Array.from(
             atob(
-                "TUZLTAFkAgQKMjAyNi0wMi0wMWQG0KfQsNC5AAAGbWFudWFsAAABCgIAAQIBA2FiYwADUlVCBDEyMzQBE2h0dHBzOi8vZXhhbXBsZS5vcmcAAAIKMjAyNi0wMi0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAAIAAAABBAAAAAEGAQNhYmMK9QEAAQEyZA==",
+                "TUZLTAJkAgQKMjAyNi0wMi0wMWQBZAFkBtCn0LDQuQAABm1hbnVhbAAAAQoCAAECAQNhYmMAA1JVQgQxMjM0ARNodHRwczovL2V4YW1wbGUub3JnAAACCjIwMjYtMDItMDH1AQH1AQH1AQbQp9Cw0LkAAAZtYW51YWwAAAACAAAAAQQDUlVCAAABBgEDYWJjCvUBAAEBMmQ=",
             ),
             (c) => c.charCodeAt(0),
         );

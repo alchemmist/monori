@@ -283,7 +283,8 @@ def _facts(c: DatabaseConnection, user_id: int) -> str:
         else "SELECT COALESCE(CAST(json_group_array(json_array("
     )
     fields = """t.id, t.date, t.amount, t.category_id, t.account_id, t.transfer_id, t.source,
-                      r.original_tx_id, CAST(r.part_uid AS TEXT))) AS TEXT), '[]') AS facts
+                      r.original_tx_id, CAST(r.part_uid AS TEXT), t.currency, t.base_amount))
+                      AS TEXT), '[]') AS facts
                FROM transactions t JOIN accounts a ON a.id=t.account_id
                LEFT JOIN refund_links r ON r.refund_tx_id=t.id AND EXISTS (
                    SELECT 1 FROM transactions p JOIN accounts b ON b.id=p.account_id
@@ -386,6 +387,8 @@ def budget_view(
         source,
         refund,
         part_uid,
+        currency,
+        base_amount,
     ) in json.loads(facts):
         if tx_id not in parts and category_id is not None:
             counts[category_id] += 1
@@ -400,6 +403,8 @@ def budget_view(
                 "id": tx_id,
                 "date": date,
                 "amount": amount,
+                "currency": currency,
+                "baseAmount": base_amount,
                 "accountId": account,
                 "categoryId": category_id,
                 "source": source,

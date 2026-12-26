@@ -47,6 +47,7 @@ def _account(record_id: int, name: str) -> AccountResponse:
         archived=False,
         icon_image=None,
         opening_balance=0,
+        opening_base_amount=0,
         opening_date=None,
         connection_id=None,
         bank_ref="ref",
@@ -83,6 +84,9 @@ def _transaction(
         id=record_id,
         date=date,
         amount=amount,
+        currency="RUB",
+        base_amount=amount,
+        account_amount=amount,
         description="desc",
         mcc="5541",
         comment="",
@@ -128,6 +132,8 @@ def _snapshot() -> SnapshotResponse:
             BudgetResponse(year=2024, month=1, amount=2000, category_id=11),
         ],
         connections=[],
+        base_currency="RUB",
+        rates=[],
         transactions_total=6,
     )
 

@@ -48,10 +48,11 @@ def ledger(tmp_path: Path) -> Iterator[sqlite3.Connection]:
             INSERT INTO accounts (id,user_id,name) VALUES (10,1,'Card'), (11,1,'Cash');
             INSERT INTO category_groups (id,user_id,name,sort,type_id) VALUES (1,1,'Out',1,2);
             INSERT INTO categories (id,group_id,name) VALUES (7,1,'Food'),(8,1,'Other');
-            INSERT INTO transactions (id,date,amount,description,account_id,category_id,hash)
-                VALUES (21,'2026-02-01T10:00:00',-100,'Shop',10,7,'a'),
-                       (22,'2026-02-02T10:00:00',40,'Refund',11,NULL,'b'),
-                       (23,'2026-02-03T10:00:00',20,'Refund',11,NULL,'c');
+            INSERT INTO transactions
+                (id,date,amount,description,account_id,category_id,hash,currency,base_amount)
+                VALUES (21,'2026-02-01T10:00:00',-100,'Shop',10,7,'a','RUB',-100),
+                       (22,'2026-02-02T10:00:00',40,'Refund',11,NULL,'b','RUB',40),
+                       (23,'2026-02-03T10:00:00',20,'Refund',11,NULL,'c','RUB',20);
         """)
         yield c
 
@@ -164,9 +165,12 @@ def test_whole_purchase_request_and_partial_pages(
         {"id": "23", "account": "11", "amount": "20", "currency": "RUB", "date": "2026-02-03"},
     ]
     c.execute("UPDATE accounts SET currency='USD' WHERE id=11")
-    with pytest.raises(HTTPException, match="currency_mismatch") as mismatch:
+    _validate_links(c, 21)
+    c.execute("UPDATE transactions SET currency='USD' WHERE id=22")
+    with pytest.raises(HTTPException, match="refund currency must match") as mismatch:
         _validate_links(c, 21)
     assert mismatch.value.status_code == 400
+    c.execute("UPDATE transactions SET currency='RUB' WHERE id=22")
     c.execute("UPDATE accounts SET currency='RUB' WHERE id=11")
     c.execute("UPDATE transactions SET date='2026-02-01T10:00:00' WHERE id=22")
     _validate_links(c, 21)

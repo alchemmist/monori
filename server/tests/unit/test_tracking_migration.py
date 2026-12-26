@@ -21,7 +21,7 @@ def test_budget_flag_preserves_existing_accounts_and_types(tmp_path: Path) -> No
             "INSERT INTO transactions (id,account_id,date,amount,hash)"
             " VALUES (42,42,'2026-01-01',100,'test')"
         )
-    command.upgrade(config, "head")
+    command.upgrade(config, "0044")
     with sqlite3.connect(path) as connection:
         assert connection.execute(
             "SELECT name,type,opening_balance,off_budget FROM accounts WHERE id=42"

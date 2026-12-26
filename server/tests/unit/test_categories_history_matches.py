@@ -64,9 +64,9 @@ def _tx(
 ) -> int:
     cursor = connection.execute(
         "INSERT INTO transactions"
-        " (date, amount, description, account_id, category_id, hash)"
-        " VALUES ('2026-01-01', ?, ?, ?, ?, ?)",
-        (amount, description, account_id, category_id, description),
+        " (date, amount, description, account_id, category_id, hash, currency, base_amount)"
+        " VALUES ('2026-01-01', ?, ?, ?, ?, ?, 'RUB', ?)",
+        (amount, description, account_id, category_id, description, amount),
     )
     assert cursor.lastrowid is not None
     return cursor.lastrowid

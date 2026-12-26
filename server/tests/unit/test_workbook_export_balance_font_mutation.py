@@ -50,6 +50,7 @@ def _account(record_id: int) -> AccountResponse:
         archived=False,
         icon_image=None,
         opening_balance=0,
+        opening_base_amount=0,
         opening_date=None,
         connection_id=None,
         bank_ref="ref",
@@ -80,6 +81,9 @@ def _transaction(record_id: int, date: str, amount: int, category_id: int) -> Tr
         id=record_id,
         date=date,
         amount=amount,
+        currency="RUB",
+        base_amount=amount,
+        account_amount=amount,
         description="desc",
         mcc="5541",
         comment="cmt",
@@ -110,6 +114,8 @@ def _snapshot(
         transfers=[],
         budgets=budgets,
         connections=[],
+        base_currency="RUB",
+        rates=[],
         transactions_total=len(transactions),
     )
 

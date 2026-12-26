@@ -124,7 +124,7 @@ export function summary(g: Group): string {
             if ("nodes" in n) return `(${summary(n)})`;
             const format = (value: string) => (n.field === "amount" ? decimal(value) : value);
             const range = n.op === "between" && n.end != null ? ` – ${format(n.end)}` : "";
-            const unit = n.field === "amount" ? " (account currency)" : "";
+            const unit = n.field === "amount" ? " (transaction currency)" : "";
             return `${n.field.replace("_", " ")} ${n.op} ${format(n.value)}${range}${unit}`;
         })
         .join(g.mode === "all" ? " AND " : " OR ");

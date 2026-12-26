@@ -138,6 +138,9 @@ pub(crate) enum Operation {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Fact {
+    // Only the Monori adapter supplies dated valuations. Standalone facts stay single-currency.
+    #[serde(skip)]
+    pub valuation: Option<Valuation>,
     pub movement: Movement,
     pub operation: Option<Operation>,
     pub known: Option<String>,
@@ -192,8 +195,40 @@ pub(crate) struct Context {
     pub through: Option<String>,
 }
 #[derive(Clone)]
-pub(crate) struct Positive(i64);
-impl Positive {
+pub(crate) struct Valuation {
+    pub base: i64,
+    pub account: i64,
+}
+
+// Round the cumulative allocation to nearest, ties to even. Differences between
+// successive boundaries preserve the total even when a part rounds to zero.
+#[derive(Default)]
+pub(crate) struct SplitRatio {
+    cumulative: i128,
+    allocated: i128,
+}
+impl SplitRatio {
+    pub fn allocate(&mut self, part: i64, total: i64, base: i64, id: &str) -> Result<i64> {
+        let total = i128::from(total).abs();
+        self.cumulative += i128::from(part).abs();
+        if total == 0 || self.cumulative > total {
+            return Err(err("split_mismatch", id));
+        }
+        let product = self.cumulative * i128::from(base).abs();
+        let mut next = product / total;
+        let twice = 2 * (product % total);
+        if twice > total || (twice == total && next % 2 != 0) {
+            next += 1;
+        }
+        let value = next - self.allocated;
+        self.allocated = next;
+        checked(value)
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Magnitude(i64);
+impl Magnitude {
     pub fn get(&self) -> i64 {
         self.0
     }
@@ -205,7 +240,7 @@ pub(crate) struct Row {
     pub category: CategoryId,
     pub income: bool,
     pub reversed: bool,
-    pub gross: Positive,
+    pub gross: Magnitude,
     pub remaining: i64,
     pub refunds: Vec<usize>,
 }
@@ -221,6 +256,7 @@ pub(crate) struct Entry {
     pub date: Date,
     pub known: Date,
     pub amount: Money,
+    pub reported: Money,
     pub off_budget: bool,
     pub budget_income: bool,
     pub peer: Option<usize>,
@@ -308,7 +344,8 @@ impl Book {
             }
         }
         let cells = Self::assignments(&categories, &state.assignments)?;
-        for f in &mut state.facts {
+        // Monori allocates converted minor units in snapshot order, not by random part UID.
+        for f in state.facts.iter_mut().filter(|f| f.valuation.is_none()) {
             if let Some(Operation::Income { parts, .. } | Operation::Expense { parts, .. }) =
                 &mut f.operation
             {
@@ -339,14 +376,19 @@ impl Book {
             {
                 return Err(m.error("overflow"));
             }
-            if m.currency != state.currency {
+            if f.valuation.is_none() && m.currency != state.currency {
                 return Err(m.error("currency_mismatch"));
+            }
+            let reported = f.valuation.as_ref().map_or(amount, |v| v.base);
+            if reported != 0 && reported.signum() != amount.signum() {
+                return Err(m.error("invalid_sign"));
             }
             let known = f.known.as_deref().map(day).transpose()?.unwrap_or(date);
             entries.push(Entry {
                 date,
                 known,
                 amount: Money(amount),
+                reported: Money(reported),
                 off_budget: account.off_budget,
                 budget_income: !account.off_budget
                     && matches!(f.operation, Some(Operation::Income { .. })),
@@ -367,7 +409,8 @@ impl Book {
                            category: &CategoryId,
                            part: Option<PartId>,
                            income: bool,
-                           gross: i64|
+                           gross: i64,
+                           reported: i64|
              -> Result<()> {
                 let kind = categories
                     .get(category)
@@ -384,7 +427,7 @@ impl Book {
                     category: category.clone(),
                     income,
                     reversed: legacy.contains(&m.id),
-                    gross: Positive(gross),
+                    gross: Magnitude(reported),
                     remaining: gross,
                     refunds: vec![],
                 });
@@ -397,13 +440,27 @@ impl Book {
                         return Err(m.error("invalid_sign"));
                     }
                     let gross = amount.checked_abs().ok_or_else(|| m.error("overflow"))?;
+                    let base = entries[i]
+                        .reported
+                        .minor()
+                        .checked_abs()
+                        .ok_or_else(|| m.error("overflow"))?;
                     match (category, parts.len()) {
-                        (Some(c), 0) => add(i, c, None, income, gross)?,
+                        (Some(c), 0) => add(i, c, None, income, gross, base)?,
                         (None, 2..) => {
                             let mut total = 0i128;
+                            let mut ratio = SplitRatio::default();
                             for part in parts {
                                 let value = minor(&part.amount, &m.id)?;
-                                add(i, &part.category, Some(part.id.clone()), income, value)?;
+                                let reported = ratio.allocate(value, gross, base, &m.id)?;
+                                add(
+                                    i,
+                                    &part.category,
+                                    Some(part.id.clone()),
+                                    income,
+                                    value,
+                                    reported,
+                                )?;
                                 total += i128::from(value);
                             }
                             if total != i128::from(gross) {
@@ -445,19 +502,32 @@ impl Book {
                             .minor()
                             .checked_abs()
                             .ok_or_else(|| m.error("overflow"))?;
-                        add(budget_leg, category, None, from_tracking, gross)?;
+                        let reported = entries[budget_leg]
+                            .reported
+                            .minor()
+                            .checked_abs()
+                            .ok_or_else(|| m.error("overflow"))?;
+                        add(budget_leg, category, None, from_tracking, gross, reported)?;
                     } else if category.is_some() {
                         return Err(m.error("invalid_transfer_category"));
                     }
                     if let Some(part) = fee {
                         let value = minor(&part.amount, &m.id)?;
-                        add(i, &part.category, Some(part.id.clone()), false, value)?;
+                        add(
+                            i,
+                            &part.category,
+                            Some(part.id.clone()),
+                            false,
+                            value,
+                            value,
+                        )?;
                         entries[i].fee = value;
                     }
                     if i128::from(amount)
                         + i128::from(entries[j].amount.minor())
                         + i128::from(entries[i].fee)
                         != 0
+                        && m.currency == peer.movement.currency
                         && !(manual_pairs.contains(&m.id)
                             && f.source.as_deref() != Some("transfer")
                             && peer.source.as_deref() != Some("transfer")
@@ -492,6 +562,9 @@ impl Book {
                 }
                 if entries[i].off_budget != entries[row.fact].off_budget {
                     return Err(m.error("refund_budget_boundary"));
+                }
+                if m.currency != state.facts[row.fact].movement.currency {
+                    return Err(m.error("currency_mismatch"));
                 }
                 let original = &entries[row.fact];
                 let credit = &entries[i];

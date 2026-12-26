@@ -14,7 +14,7 @@ import { buildSnapshot } from "../test/render.js";
 
 function fixture() {
     const bytes = Uint8Array.from(
-        atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
+        atob("TUZLTAIDAQYKMjAyNi0wMy0wMfUBAfUBAfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
         (c) => c.charCodeAt(0),
     );
     bytes[5] = 1;

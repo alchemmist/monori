@@ -42,6 +42,7 @@ def _user(db: sqlite3.Connection, email: str = "u@e.co") -> AuthenticatedUser:
         created_at=str(row["created_at"]),
         is_admin=False,
         last_login=None,
+        base_currency="RUB",
         default_account_id=None,
     )
 
@@ -81,7 +82,7 @@ def test_patch_me_rejects_a_user_vanishing_under_the_update(
     db.close()
     monkeypatch.setattr(dbmod, "DB_PATH", str(tmp_path / "t.db"))
     with pytest.raises(RuntimeError, match="updated user was not found"):
-        patch_me(MePatch(), user)
+        patch_me(MePatch(defaultAccountId=None), user)
 
 
 def test_group_kinds_are_rejected_when_the_seed_types_are_missing(

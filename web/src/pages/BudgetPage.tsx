@@ -4,7 +4,8 @@ import { ActionIcon, Button, SegmentedControl } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import RowMenu from "../ui/RowMenu.jsx";
 import { ArrowRightToLine, Plus, ChevronDown, EllipsisVertical } from "@gravity-ui/icons";
-import { useStore } from "../store.js";
+import { useBaseCurrency, useStore } from "../store.js";
+import { currencySymbol } from "../currencies.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import { MONTHS_SHORT, MONTHS, normalizeKop, rub } from "../format.js";
 import BudgetCell from "../components/BudgetCell.jsx";
@@ -103,6 +104,7 @@ function BudgetContent({
     lastYear: number;
 }) {
     useEffect(reportBudget, []);
+    const currency = currencySymbol(useBaseCurrency());
     const setBudget = useStore((s) => s.setBudget);
     const setBudgets = useStore((s) => s.setBudgets);
     const copyBudgetYear = useStore((s) => s.copyBudgetYear);
@@ -394,23 +396,28 @@ function BudgetContent({
                                     color: available < 0 ? "var(--m-expense)" : "var(--m-income)",
                                 }}
                             >
-                                {rub(available)} ₽
+                                {rub(available)} {currency}
                             </div>
                             <div className="hero-card__hint">
                                 end of {MONTHS[month]}
-                                {refunds > 0 && ` · includes ${rub(refunds)} ₽ in refunds`}
+                                {refunds > 0 &&
+                                    ` · includes ${rub(refunds)} ${currency} in refunds`}
                             </div>
                         </div>
                         <div className="card hero-card">
                             <div className="hero-card__label">Income</div>
-                            <div className="hero-card__value num">{rub(income)} ₽</div>
+                            <div className="hero-card__value num">
+                                {rub(income)} {currency}
+                            </div>
                             <div className="hero-card__hint">
                                 {MONTHS[month]} {year}
                             </div>
                         </div>
                         <div className="card hero-card">
                             <div className="hero-card__label">Budgeted</div>
-                            <div className="hero-card__value num">{rub(budgetedTotal)} ₽</div>
+                            <div className="hero-card__value num">
+                                {rub(budgetedTotal)} {currency}
+                            </div>
                             <div className="hero-card__hint">across all categories</div>
                         </div>
                         <div className="card hero-card">
@@ -422,7 +429,7 @@ function BudgetContent({
                                         overspent < 0 ? "var(--m-expense)" : "var(--m-text-faint)",
                                 }}
                             >
-                                {rub(overspent)} ₽
+                                {rub(overspent)} {currency}
                             </div>
                             <div className="hero-card__hint">uncovered this month</div>
                         </div>

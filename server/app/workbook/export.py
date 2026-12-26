@@ -40,6 +40,7 @@ class EffectiveTransaction:
     date: str
     account_id: int
     amount: int
+    currency: str
     bank_category: str
     mcc: str
     description: str
@@ -136,6 +137,7 @@ def _effective_transaction(tx: TransactionResponse) -> EffectiveTransaction:
         date=tx.date,
         account_id=tx.account_id,
         amount=tx.amount,
+        currency=tx.currency,
         bank_category=tx.bank_category,
         mcc=tx.mcc,
         description=tx.description,
@@ -159,6 +161,7 @@ def _effective_transactions(snap: SnapshotResponse) -> list[EffectiveTransaction
                     date=tx.date,
                     account_id=tx.account_id,
                     amount=part.amount,
+                    currency=tx.currency,
                     bank_category=tx.bank_category,
                     mcc=tx.mcc,
                     description=tx.description,
@@ -184,7 +187,7 @@ def _transactions_sheet(
     row = 2
     for tx in _effective_transactions(snap):
         dt = _parse_dt(tx.date)
-        currency = acct_currency.get(tx.account_id, "RUB")
+        currency = tx.currency or acct_currency.get(tx.account_id, "RUB")
         rub = spec.kop_to_rub(tx.amount)
         ws.cell(row=row, column=1, value=dt.strftime("%d.%m.%Y %H:%M:%S"))
         ws.cell(row=row, column=2, value=dt.strftime("%d.%m.%Y"))

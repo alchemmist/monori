@@ -659,8 +659,9 @@ def test_import_batch_reports_the_rows_it_inserted_and_dropped(
     other = c.execute("SELECT id FROM accounts WHERE name='Credit'").fetchone()
     assert other is not None
     c.execute(
-        "INSERT INTO transactions (date, amount, description, account_id, hash, source)"
-        " VALUES ('2026-01-05T10:00:00', -900, 'Shop already', ?, 'h-sync', 'sync')",
+        "INSERT INTO transactions"
+        " (date, amount, currency, base_amount, description, account_id, hash, source)"
+        " VALUES ('2026-01-05T10:00:00', -900, 'RUB', -900, 'Shop already', ?, 'h-sync', 'sync')",
         (int(other[0]),),
     )
     c.commit()

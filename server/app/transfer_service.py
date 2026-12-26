@@ -31,6 +31,7 @@ from monori.server.app.db_records import (
 )
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.importer import tx_hash
+from monori.server.app.money import validate_account_valuations
 from monori.server.app.transfer_match import (
     AUTO_DAYS,
     SUGGEST_DAYS,
@@ -45,7 +46,7 @@ PAIR_SIZE = 2
 SQL_CHUNK = 500
 
 LINKABLE_COLUMNS = (
-    "SELECT t.id, t.date, t.amount, t.description, t.account_id, t.transfer_id,"
+    "SELECT t.id, t.date, t.amount, t.currency, t.description, t.account_id, t.transfer_id,"
     " a.off_budget, gt.transaction_sign"
     " FROM transactions t JOIN accounts a ON a.id = t.account_id"
     " LEFT JOIN categories cat ON cat.id=t.category_id"
@@ -200,7 +201,7 @@ def _move_leg(c: DatabaseConnection, row: TransactionRecord, account: int) -> No
         return
     c.execute(
         "UPDATE transactions SET account_id=?, hash=? WHERE id=?",
-        (account, tx_hash(account, row.date, row.amount, row.description), row.id),
+        (account, tx_hash(account, row.date, row.amount, row.description, row.currency), row.id),
     )
 
 
@@ -252,6 +253,8 @@ def link(
     budget_category = _budget_category(c, uid, request, (source, target), (out_row, in_row))
     _move_leg(c, out_row, source)
     _move_leg(c, in_row, target)
+    if (source, target) != (out_row.account_id, in_row.account_id):
+        validate_account_valuations(c, [out_row.account_id, in_row.account_id, source, target])
     transfer_id = uuid.uuid4().hex
 
     try:
@@ -382,17 +385,22 @@ def _account_reviews(
     rejected: set[tuple[int, int]],
 ) -> list[TransferCandidate]:
     """Review only unique, explicitly hinted same-day pairs left over after normal matching."""
-    groups: dict[tuple[int, str, int], list[TransferMatchRow]] = {}
+    groups: dict[tuple[int, str, str, int], list[TransferMatchRow]] = {}
     for row in rows:
         if row.id not in used and row.amount and has_hint(row.description):
-            groups.setdefault((row.account_id, row.date[:10], abs(row.amount)), []).append(row)
+            key = (row.account_id, row.date[:10], row.currency, abs(row.amount))
+            groups.setdefault(key, []).append(row)
     reviews = []
     for group in groups.values():
         if len(group) != PAIR_SIZE:
             continue
         out, incoming = sorted(group, key=lambda row: row.amount)
         if out.amount < 0 < incoming.amount and (out.id, incoming.id) not in rejected:
-            reviews.append(TransferCandidate(out.id, incoming.id, incoming.amount, 0, hint=True))
+            reviews.append(
+                TransferCandidate(
+                    out.id, incoming.id, incoming.amount, incoming.currency, 0, hint=True
+                )
+            )
     return reviews
 
 
@@ -418,6 +426,7 @@ def candidates(
             description=db_str(row["description"], "description"),
             account_id=db_int(row["account_id"], "account_id"),
             transfer_id=db_optional_str(row["transfer_id"], "transfer_id"),
+            currency=db_str(row["currency"], "currency"),
         )
         for row in records
     ]

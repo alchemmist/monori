@@ -104,7 +104,7 @@ it("keeps exact minor units through nested amounts and rejects incomplete ranges
     };
     const nested: engine.Group = { mode: "all", nodes: [range] };
     const stored = engine.amounts(nested, true);
-    expect(engine.summary(stored)).toContain("0.01 – 19.99 (account currency)");
+    expect(engine.summary(stored)).toContain("0.01 – 19.99 (transaction currency)");
     expect(engine.amounts(stored, false)).toEqual(nested);
     expect(engine.complete({ mode: "all", nodes: [engine.blank()] })).toBe(false);
 });
@@ -451,7 +451,7 @@ it("switches nested comparisons without leaking the previous upper bound", async
     await choose(1, "Amount");
     await choose(2, "between");
     change("Upper bound", "125");
-    expect(screen.getByText(/non-negative amount/)).toBeVisible();
+    expect(screen.getByText(/non-negative amount in each transaction’s currency/)).toBeVisible();
     await choose(1, "Account");
     await choose(1, "Direction");
     await choose(3, "income");
@@ -698,7 +698,7 @@ it("distinguishes accounts, denominations and minor units in the server confirma
     const rows = [
         { ...purchase, account_id: 1, currency: "RUB" },
         purchase,
-        { ...purchase, amount: -1202 },
+        { ...purchase, amount: -1202, currency: "EUR" },
         { ...purchase, amount: -1 },
     ].map((tx, i) => ({ ...result.rows[0]!, id: i + 1, tx }));
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ token: "fresh", rows }));
@@ -715,7 +715,7 @@ it("distinguishes accounts, denominations and minor units in the server confirma
     for (const label of [
         "Savings · -12,01 RUB",
         "Travel · -12,01 USD",
-        "Travel · -12,02 USD",
+        "Travel · -12,02 EUR",
         "Travel · -0,01 USD",
     ]) {
         expect(screen.getByText(`2026-03-01 · ${label}`)).toBeVisible();

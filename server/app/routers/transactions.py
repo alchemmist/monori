@@ -5,6 +5,7 @@ import hashlib
 import json
 import sqlite3
 from dataclasses import replace
+from fractions import Fraction
 from threading import Lock
 from typing import Annotated, NamedTuple
 
@@ -16,6 +17,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from monori.server.app import db as dbmod
 from monori.server.app import load_trace
 from monori.server.app.auth import AuthenticatedUser, current_user
+from monori.server.app.currencies import validate as validate_currency
 from monori.server.app.db import begin_write
 from monori.server.app.db_records import (
     CategorySignRecord,
@@ -33,6 +35,12 @@ from monori.server.app.deps import (
     serialize_transactions,
 )
 from monori.server.app.importer import tx_hash
+from monori.server.app.money import (
+    base_currency,
+    resolve_currency,
+    to_base,
+    validate_account_valuations,
+)
 from monori.server.app.transfer_service import delete_transactions
 from monori.server.app.value_types import Money, TransactionDate
 
@@ -49,8 +57,8 @@ class TxCreate:
     date: TransactionDate
     amount: Money
     account_id: int = Field(alias="accountId")
+    currency: str | None = None
     description: str = ""
-    currency: str = Field(default="", pattern="^([A-Z]{3})?$")
     card: str = Field(default="", pattern=r"^(\*[0-9]{4})?$")
     bank_category: str = Field(default="", alias="bankCategory")
     mcc: str = ""
@@ -65,6 +73,7 @@ class TxPatch:
     date: TransactionDate | None = None
     amount: Money | None = None
     account_id: int | None = Field(default=None, alias="accountId")
+    currency: str | None = None
     description: str | None = None
     bank_category: str | None = Field(default=None, alias="bankCategory")
     mcc: str | None = None
@@ -244,8 +253,8 @@ def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
     for row in c.execute(
         """
         SELECT p.date AS purchased, COALESCE(s.amount,p.amount) AS debit,
-        p.account_id AS bank, a.currency AS currency, CAST(r.part_uid AS TEXT) AS part,
-        t.id, t.date, t.amount, t.account_id, b.currency AS credit_currency,
+        p.account_id AS bank, p.currency AS currency, CAST(r.part_uid AS TEXT) AS part,
+        t.id, t.date, t.amount, t.account_id, t.currency AS credit_currency,
         a.off_budget AS purchase_off_budget, b.off_budget AS refund_off_budget,
         s.id AS split_id FROM refund_links r
         JOIN transactions p ON p.id=r.original_tx_id JOIN accounts a ON a.id=p.account_id
@@ -255,6 +264,8 @@ def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
         """,
         (purchase,),
     ):
+        if row["currency"] != row["credit_currency"]:
+            raise HTTPException(400, "refund currency must match the original purchase")
         if row["purchase_off_budget"] != row["refund_off_budget"]:
             raise HTTPException(400, "refunds cannot cross the budget boundary; use a transfer")
         if row["part"] is not None and row["split_id"] is None:
@@ -435,6 +446,14 @@ def list_transactions(
     return page
 
 
+def _page_with_currency(query: str) -> str:
+    projection = (
+        "SELECT page.*, a.currency AS account_currency FROM page "
+        "JOIN accounts a ON a.id=page.account_id ORDER BY page.date DESC, page.id DESC"
+    )
+    return f"WITH page AS ({query}) {projection}"
+
+
 def _next_window(
     c: dbmod.DatabaseConnection, user_id: int, limit: int, previous: _Window
 ) -> TransactionListResponse:
@@ -450,7 +469,9 @@ def _next_window(
             "AND account_id IN (SELECT id FROM accounts WHERE user_id=?) "
             "ORDER BY date DESC,id DESC LIMIT ?"
         )
-        rows = c.execute(query, (previous.date, previous.last_id, user_id, limit))
+        rows = c.execute(
+            _page_with_currency(query), (previous.date, previous.last_id, user_id, limit)
+        )
         with load_trace.stage("transactions.hydrate"):
             return TransactionListResponse(
                 total=previous.total, rows=serialize_transactions(c.cursor(), rows)
@@ -503,7 +524,7 @@ def _read_page(
     else:
         query = "SELECT *" + page
     with load_trace.stage("db.transactions.page"):
-        rows = c.execute(query, params)
+        rows = c.execute(_page_with_currency(query), params)
         cursor = c.cursor()
         with load_trace.stage("transactions.hydrate"):
             return TransactionListResponse(total=total, rows=serialize_transactions(cursor, rows))
@@ -518,27 +539,33 @@ def create_transaction(
     uid = user.id
     c = conn()
     try:
+        begin_write(c)
         category = _resolve_category(c, body.category_id, uid, body.amount)
         account = _resolve_account(c, body.account_id, uid)
+        currency = validate_currency(resolve_currency(c, account, body.currency))
+        converted = to_base(c, body.amount, currency, base_currency(c, uid), body.date)
         cur = c.execute(
             """INSERT INTO transactions
-               (date, amount, description, bank_category, mcc, category_id, account_id,
-                comment, hash, source, currency, card)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)""",
+               (date, amount, currency, base_amount, description, bank_category, mcc,
+                category_id, account_id, comment, hash, source, card)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?)
+            """,
             (
                 body.date,
                 body.amount,
+                currency,
+                converted,
                 body.description,
                 body.bank_category,
                 body.mcc,
                 category,
                 account,
                 body.comment,
-                tx_hash(account, body.date, body.amount, body.description),
-                body.currency,
+                tx_hash(account, body.date, body.amount, body.description, currency),
                 body.card,
             ),
         )
+        validate_account_valuations(c, [account])
         c.commit()
         return IdResponse(id=cur.lastrowid)
     finally:
@@ -617,16 +644,54 @@ def patch_transaction(
         if patch.account_id is not None:
             account = _resolve_account(c, patch.account_id, uid)
         hidden = int(patch.hidden) if patch.hidden is not None else int(transaction.hidden)
+        currency = (
+            validate_currency(patch.currency)
+            if patch.currency is not None
+            else transaction.currency
+        )
+        if (
+            currency != transaction.currency
+            and c.execute(
+                "SELECT 1 FROM refund_links WHERE refund_tx_id=? OR original_tx_id=? LIMIT 1",
+                (tx_id, tx_id),
+            ).fetchone()
+        ):
+            raise HTTPException(400, "unlink refunds before changing currency")
+        if (
+            currency != transaction.currency
+            and transaction.transfer_id
+            and c.execute(
+                "SELECT 1 FROM transactions WHERE transfer_id=? AND id<>? LIMIT 1",
+                (transaction.transfer_id, tx_id),
+            ).fetchone()
+        ):
+            raise HTTPException(
+                400,
+                "a linked transfer leg keeps its currency; delete the transfer instead",
+            )
+        reprice = (amount, currency, date) != (
+            transaction.amount,
+            transaction.currency,
+            transaction.date,
+        )
+        converted = (
+            to_base(c, amount, currency, base_currency(c, uid), date)
+            if reprice
+            else transaction.base_amount
+        )
         c.execute(
             """
             UPDATE transactions
-               SET date=?, amount=?, description=?, bank_category=?, mcc=?, category_id=?,
+               SET date=?, amount=?, currency=?, base_amount=?, description=?,
+                   bank_category=?, mcc=?, category_id=?,
                    account_id=?, comment=?, hidden=?, hash=?
                WHERE id=?
             """,
             (
                 date,
                 amount,
+                currency,
+                converted,
                 description,
                 bank_category,
                 mcc,
@@ -634,10 +699,12 @@ def patch_transaction(
                 account,
                 comment,
                 hidden,
-                tx_hash(account, date, amount, description),
+                tx_hash(account, date, amount, description, currency),
                 tx_id,
             ),
         )
+        if reprice or account != transaction.account_id:
+            validate_account_valuations(c, [transaction.account_id, account])
         _validate_links(c, tx_id if link is None else row_int(link, "original_tx_id"))
         if not is_refund and category != transaction.category_id:
             c.execute(
@@ -709,10 +776,15 @@ def _extract_credit(c: dbmod.DatabaseConnection, tx: TransactionRecord, body: Re
             "UPDATE transactions SET category_id=?, comment=? WHERE id=?",
             (last.category_id, "\n".join(filter(None, [tx.comment, last.comment])), tx.id),
         )
-    c.execute("UPDATE transactions SET amount=amount-? WHERE id=?", (part.amount, tx.id))
+    part_base = round(Fraction(tx.base_amount * part.amount, tx.amount))
+    c.execute(
+        "UPDATE transactions SET amount=amount-?, base_amount=base_amount-? WHERE id=?",
+        (part.amount, part_base, tx.id),
+    )
     cur = c.execute(
         "INSERT INTO transactions (date, amount, description, bank_category, mcc, account_id,"
-        " comment, hash, source, currency, card, hidden) VALUES (?,?,?,?,?,?,?,?,'manual',?,?,?)",
+        " comment, hash, source, currency, card, hidden, base_amount)"
+        " VALUES (?,?,?,?,?,?,?,?,'manual',?,?,?,?)",
         (
             tx.date,
             part.amount,
@@ -721,10 +793,11 @@ def _extract_credit(c: dbmod.DatabaseConnection, tx: TransactionRecord, body: Re
             tx.mcc,
             tx.account_id,
             part.comment,
-            tx_hash(tx.account_id, tx.date, part.amount, tx.description),
+            tx_hash(tx.account_id, tx.date, part.amount, tx.description, tx.currency),
             tx.currency,
             tx.card,
             int(tx.hidden),
+            part_base,
         ),
     )
     return db_int(cur.lastrowid, "refund_tx_id")
@@ -769,15 +842,15 @@ def refund_suggestions(
         current_id = row_int(current, "original_tx_id") if current is not None else None
         rows = c.execute(
             "SELECT t.* FROM transactions t JOIN accounts a ON a.id=t.account_id"
-            " JOIN accounts b ON b.id=? AND b.currency=a.currency"
-            " AND a.off_budget=b.off_budget"
-            " WHERE a.user_id=? AND t.amount<0 AND t.date<=? AND t.transfer_id IS NULL"
+            " JOIN accounts b ON b.id=? AND a.off_budget=b.off_budget"
+            " WHERE a.user_id=? AND t.currency=? AND t.amount<0 AND t.date<=?"
+            " AND t.transfer_id IS NULL"
             " AND (t.category_id IS NULL OR EXISTS (SELECT 1 FROM categories c"
             " JOIN category_groups g ON g.id=c.group_id"
             " JOIN category_group_types gt ON gt.id=g.type_id"
             " WHERE c.id=t.category_id AND gt.transaction_sign=-1))"
             " ORDER BY t.date DESC,t.id DESC",
-            (refund.account_id, uid, refund.date),
+            (refund.account_id, uid, refund.currency, refund.date),
         ).fetchall()
         descriptions = [refund.description, *(row_str(row, "description") for row in rows)]
         result = json.loads(monori_mfk.calculate(json.dumps({"refund_keys": descriptions})))
@@ -1026,8 +1099,15 @@ def delete_transaction(
     uid = user.id
     c = conn()
     try:
-        if not delete_transactions(c, uid, [tx_id]):
+        begin_write(c)
+        row = c.execute(
+            "SELECT t.account_id FROM transactions t JOIN accounts a ON a.id=t.account_id"
+            " WHERE t.id=? AND a.user_id=?",
+            (tx_id, uid),
+        ).fetchone()
+        if row is None or not delete_transactions(c, uid, [tx_id]):
             raise HTTPException(404, "transaction not found")
+        validate_account_valuations(c, [row_int(row, "account_id")])
         c.commit()
         return OkResponse(ok=True)
     finally:
@@ -1087,7 +1167,17 @@ def bulk_transactions(
         if body.action in ("hide", "unhide"):
             affected = _bulk_visibility(c, uid, body)
         elif body.action == "delete":
+            affected_accounts = [
+                row_int(row, "account_id")
+                for row in c.execute(
+                    "SELECT DISTINCT t.account_id FROM transactions t"
+                    " JOIN accounts a ON a.id=t.account_id"
+                    " WHERE a.user_id=? AND t.id IN (SELECT value FROM json_each(?))",
+                    (uid, json.dumps(body.ids)),
+                )
+            ]
             affected = delete_transactions(c, uid, body.ids)
+            validate_account_valuations(c, affected_accounts)
         else:
             category = _resolve_category(c, body.category_id, uid)
             selected = set(body.ids)

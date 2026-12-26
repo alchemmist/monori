@@ -103,7 +103,7 @@ export default function ConvertTransferDialog({
             <Stack gap="xs">
                 <Txt block>
                     {fmtDate(transaction.date)} · {transaction.description} ·{" "}
-                    {money(transaction.amount)}
+                    {money(transaction.amount, transaction.currency)}
                 </Txt>
                 {refreshError !== null && (
                     <Txt role="alert" tone="danger" block>

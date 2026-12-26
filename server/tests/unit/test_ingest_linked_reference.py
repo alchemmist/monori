@@ -46,8 +46,8 @@ def test_midnight_detail_reference_without_receipt_refines_the_stored_stamp(
     stored_ref = f"tbank:detail:9:{epoch_ms}"
     c.execute(
         "INSERT INTO transactions (date, amount, description, account_id, source, bank_operation,"
-        " batch_id, hash) VALUES ('2026-01-05T00:00:00', -100, 'Lenta', ?, 'sync', ?,"
-        " ?, 'seedd')",
+        " batch_id, hash, currency, base_amount) VALUES ('2026-01-05T00:00:00', -100,"
+        " 'Lenta', ?, 'sync', ?, ?, 'seedd', 'RUB', -100)",
         (account, stored_ref, batch),
     )
     c.commit()

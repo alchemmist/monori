@@ -2,6 +2,7 @@ import { historyIncomplete } from "../engine/kernel.js";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "@mantine/core";
 import { api, ApiConflict } from "../api.js";
+import { CURRENCIES, normalizeCurrency } from "../currencies.js";
 import { readStatementFile } from "../importFile.js";
 import { refundMerchantKeys, reserveRefunds } from "../engine/refunds.js";
 import { useStore } from "../store.js";
@@ -12,6 +13,8 @@ import Tag from "../ui/Tag.jsx";
 import Txt from "../ui/Txt.jsx";
 import "./ImportPanel.css";
 import type { ImportRow, Transaction } from "../types.js";
+
+const supportedCurrencies = new Set(CURRENCIES.map((currency) => currency.code));
 
 /* A statement is reviewed in a wide tab, rather than a dialog, because a
  * mixed-card CSV needs several decisions at once. The tab can be collapsed to
@@ -54,6 +57,10 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         const keys = refundMerchantKeys(rows.map((row) => row.description));
         const requests = rows.map((row, index): [number, number[]] => {
             if (row.duplicate === true) return [row.amount, []];
+            const accountCurrency =
+                row.accountId == null ? undefined : currencies.get(row.accountId);
+            const currency =
+                row.currency === undefined ? accountCurrency : normalizeCurrency(row.currency, "");
             const candidates = purchasesByMerchant.get(keys[index]!) ?? [];
             return [
                 row.amount,
@@ -61,8 +68,9 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                     .filter(
                         (t) =>
                             t.date <= row.date &&
-                            (row.accountId == null ||
-                                currencies.get(t.accountId) === currencies.get(row.accountId)),
+                            (currency === undefined ||
+                                normalizeCurrency(t.currency ?? currencies.get(t.accountId)) ===
+                                    currency),
                     )
                     .map((t) => t.id),
             ];
@@ -71,11 +79,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         return plan.targets.map((id) => purchases.get(id));
     }, [purchasesByMerchant, rows, snapshot.transactions, snapshot.accounts]);
 
-    const accountOptions = (currency?: string) =>
-        accounts
-            .filter((a) => (currency ?? "") === "" || currency === a.currency.toUpperCase())
-            .map((a) => ({ value: String(a.id), label: a.name }));
-    const currencies = new Set(rows?.map((row) => row.currency).filter(Boolean));
+    const accountOptions = accounts.map((a) => ({ value: String(a.id), label: a.name }));
     const categoryOptionsFor = (amount: number) => [
         { value: "", label: "Uncategorized" },
         ...categories
@@ -88,16 +92,13 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     ];
     const unassigned = rows?.filter((r) => r.accountId == null).length ?? 0;
     const fresh = rows?.filter((r) => r.duplicate !== true).length ?? 0;
-    const currencyByAccount = new Map(accounts.map((account) => [account.id, account.currency]));
-    const currencyConflict =
+    const invalidCurrency =
         rows?.some(
             (row) =>
-                row.currency === "" ||
-                (row.accountId != null &&
-                    row.currency !== undefined &&
-                    currencyByAccount.get(row.accountId) !== row.currency),
+                row.currency !== undefined &&
+                !supportedCurrencies.has(normalizeCurrency(row.currency, "")),
         ) === true;
-    const allAssigned = Boolean(rows?.length) && unassigned === 0 && !currencyConflict;
+    const allAssigned = Boolean(rows?.length) && unassigned === 0 && !invalidCurrency;
 
     const pickFile = async (file?: File) => {
         if (file == null) return;
@@ -253,13 +254,13 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                             marginBottom: 12,
                         }}
                     >
-                        {rows.length > 1 && currencies.size <= 1 && (
+                        {rows.length > 1 && (
                             <InlineSelect
                                 searchable
                                 disabled={busy}
                                 value={null}
                                 placeholder="Set account for all rows"
-                                data={accountOptions([...currencies][0])}
+                                data={accountOptions}
                                 onChange={(value) => changeAccount("all", value)}
                             />
                         )}
@@ -275,10 +276,8 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                 Refresh preview
                             </Button>
                         )}
-                        {currencyConflict && (
-                            <Tag theme="danger">
-                                Check missing or mismatched statement currencies
-                            </Tag>
+                        {invalidCurrency && (
+                            <Tag theme="danger">Check missing or invalid statement currencies</Tag>
                         )}
                         {unassigned > 0 && <Tag theme="danger">{unassigned} need an account</Tag>}
                         {errors.length > 0 && (
@@ -286,8 +285,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                         )}
                         {unassigned > 0 && (
                             <Txt tone="warning" caption>
-                                Choose an account for every unassigned row before importing. Only
-                                accounts with a matching currency are shown.
+                                Choose an account for every unassigned row before importing.
                             </Txt>
                         )}
                     </div>
@@ -382,7 +380,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                                         changeAccount(index, value)
                                                     }
                                                     disabled={busy}
-                                                    data={accountOptions(row.currency)}
+                                                    data={accountOptions}
                                                     placeholder="Choose account"
                                                 />
                                             </td>

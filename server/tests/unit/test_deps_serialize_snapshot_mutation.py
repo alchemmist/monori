@@ -33,9 +33,10 @@ _NO_ROW_MESSAGE = "transaction count query returned no row"
 _TX_SHAPE = (
     "CREATE TABLE r (id INTEGER, date TEXT, amount INTEGER, description TEXT,"
     " bank_category TEXT, mcc TEXT, category_id INTEGER, account_id INTEGER,"
-    " transfer_id INTEGER, comment TEXT, source TEXT, hidden INTEGER)"
+    " transfer_id INTEGER, comment TEXT, source TEXT, hidden INTEGER, currency TEXT,"
+    " base_amount INTEGER)"
 )
-_TX_INSERT = "INSERT INTO r VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+_TX_INSERT = "INSERT INTO r VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RUB', -100)"
 _TX_VALUES: tuple[int | str | None, ...] = (
     1,
     "2026-01-01",
@@ -130,6 +131,10 @@ class _LinkCursor:
         """
         Route the refund-link query to the preset rows; empty for the rest.
         """
+        if "FROM accounts" in sql:
+            return _Result(
+                [_row("CREATE TABLE r (id, currency)", "INSERT INTO r VALUES (1,'RUB')", ())]
+            )
         if "FROM splits" in sql:
             return _Result([])
         return _Result(self._link_rows)

@@ -197,14 +197,18 @@ describe("RefundDialog", () => {
     });
 
     it("loads a suggestion, links it and closes", async () => {
-        vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([purchase]);
+        vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([
+            { ...purchase, currency: "EUR" },
+        ]);
         const link = vi.spyOn(useStore.getState(), "linkRefund").mockResolvedValue();
         const notify = vi.spyOn(useStore.getState(), "notify");
         const close = vi.fn();
-        const { user } = renderUI(<RefundDialog transaction={refund} onClose={close} />);
-
+        const { user } = renderUI(
+            <RefundDialog transaction={{ ...refund, currency: "EUR" }} onClose={close} />,
+        );
+        expect(screen.getByText(/Shop refund/)).toHaveTextContent("24 €");
         await user.click(screen.getByRole("button", { name: /original purchase/i }));
-        await user.click(await screen.findByRole("option", { name: /Shop/ }));
+        await user.click(await screen.findByRole("option", { name: /Shop · 100 €/ }));
         await user.click(screen.getByRole("button", { name: "Link refund" }));
 
         await waitFor(() => expect(link).toHaveBeenCalledWith(2, 1));

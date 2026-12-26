@@ -8,8 +8,9 @@ import monori_mfk
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 
-from monori.server.app.db_records import row_int, row_optional_int
+from monori.server.app.db_records import row_int, row_optional_int, row_str
 from monori.server.app.db_types import DatabaseConnection
+from monori.server.app.money import to_base
 from monori.server.app.value_types import Money
 
 
@@ -30,6 +31,7 @@ def balances(
     """Use the caller's transaction for both persisted movements and opening amounts."""
     rows = c.execute(
         "SELECT t.account_id, t.amount, t.category_id, t.source, t.transfer_id, t.hidden,"
+        " t.date, t.currency, a.currency AS account_currency,"
         " EXISTS(SELECT 1 FROM splits s WHERE s.transaction_id=t.id) AS has_parts"
         " FROM transactions t JOIN accounts a ON a.id=t.account_id"
         " WHERE a.user_id=? AND t.account_id IN (SELECT value FROM json_each(?))",
@@ -41,6 +43,13 @@ def balances(
             {
                 "accountId": row_int(row, "account_id"),
                 "amount": row_int(row, "amount"),
+                "accountAmount": to_base(
+                    c,
+                    row_int(row, "amount"),
+                    row_str(row, "currency"),
+                    row_str(row, "account_currency"),
+                    row_str(row, "date"),
+                ),
                 "categoryId": row_optional_int(row, "category_id"),
                 "source": row["source"],
                 "transferId": row["transfer_id"],

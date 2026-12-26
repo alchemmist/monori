@@ -1,5 +1,5 @@
 """
-Transfer Monori revisions 0021 through 0045 into an empty PostgreSQL database atomically.
+Transfer Monori revisions 0021 through 0046 into an empty PostgreSQL database atomically.
 
 Usage: DATABASE_URL (from secret) python scripts/import_postgres_0021.py /path/to/monori.db
 The source is opened read-only. Use a cold source for the final switch.
@@ -32,6 +32,8 @@ def fingerprints(rows):
                 tag, data = b"N", b""
             elif isinstance(value, bytes):
                 tag, data = b"B", value
+            elif isinstance(value, float):
+                tag, data = b"F", value.hex().encode()
             elif isinstance(value, int):
                 tag, data = b"I", str(value).encode()
             elif isinstance(value, (str, UUID)):
@@ -76,6 +78,7 @@ def transfer(src, dst):
         "0043_tracking_accounts.sql",
         "0044_fns_receipts.sql",
         "0045_import_identity.sql",
+        "0046_transaction_currency.sql",
     )
     supported = {name[:4] for name in (SCHEMA.name, *migrations, after_copy)}
     if len(versions) != 1 or versions[0][0] not in supported:

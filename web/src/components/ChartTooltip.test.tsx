@@ -1,23 +1,11 @@
+import { useStore } from "../store.js";
+import { buildSnapshot, resetStore, renderUI, screen } from "../test/render.js";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MantineProvider } from "@mantine/core";
-import { chartMoney, trendUnit } from "../pages/chartTheme.js";
 import { MoneyChartTooltip, TrendChartTooltip } from "./ChartTooltip.jsx";
 
-const NB = "\u00a0";
-
 describe("chart tooltip formatting", () => {
-    it("formats chart values as rounded, grouped rubles", () => {
-        expect(chartMoney(84070.5)).toBe(`84${NB}071${NB}₽`);
-        expect(chartMoney(12345)).toBe(`12${NB}345${NB}₽`);
-    });
-
-    it("uses percent only for the savings-rate series", () => {
-        expect(trendUnit("Income")).toBe(`${NB}₽`);
-        expect(trendUnit("Expenses")).toBe(`${NB}₽`);
-        expect(trendUnit("Savings rate %")).toBe("%");
-    });
-
     it("omits null series instead of rendering a unit-only row", () => {
         const html = renderToStaticMarkup(
             <MantineProvider>
@@ -77,4 +65,26 @@ describe("chart tooltip formatting", () => {
 
         expect(html).not.toContain("₽");
     });
+});
+
+it("uses the reporting currency for money while keeping savings a percentage", () => {
+    useStore.setState({ snapshot: buildSnapshot({ baseCurrency: "USD" }) });
+    try {
+        renderUI(
+            <MantineProvider>
+                <TrendChartTooltip
+                    label="July"
+                    payload={[
+                        { name: "Income", value: 100, payload: { Income: 100 } },
+                        { name: "Savings rate %", value: 25, payload: { "Savings rate %": 25 } },
+                    ]}
+                />
+            </MantineProvider>,
+        );
+        expect(screen.getByText(/100\s+\$/)).toBeInTheDocument();
+        expect(screen.getByText("25%")).toBeInTheDocument();
+        expect(screen.queryByText(/₽/)).not.toBeInTheDocument();
+    } finally {
+        resetStore();
+    }
 });

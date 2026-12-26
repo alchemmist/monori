@@ -42,7 +42,7 @@ from monori.server.app.connectors.base import (
     SyncResult,
     SyncRow,
 )
-from monori.server.app.domain_types import ConnectionStatus
+from monori.server.app.domain_types import ConnectionStatus, TransactionSource
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
@@ -316,8 +316,8 @@ def test_finish_account_counts_redelivered_rows_on_the_synced_account(
     c = _db(tmp_path)
     c.execute(
         "INSERT INTO transactions"
-        " (date, amount, description, account_id, source, hash)"
-        " VALUES ('2026-01-01', -500, 'coffee', 2, 'workbook', 'seed-hash')"
+        " (date, amount, currency, base_amount, description, account_id, source, hash)"
+        " VALUES ('2026-01-01', -500, 'RUB', -500, 'coffee', 2, 'workbook', 'seed-hash')"
     )
     c.commit()
     result = SyncResult(rows=_feed(("4321", -500, "coffee"), ("4321", -700, "groceries")))
@@ -338,14 +338,15 @@ def test_finish_account_adds_the_dropped_rows_to_the_batch_it_counted_them(
     c = _db(tmp_path)
     _bind_tails(c, 2, "4321")
     ledger = (
-        "INSERT INTO transactions (date, amount, description, account_id, source, hash)"
-        " VALUES (?, ?, ?, ?, 'workbook', ?)"
+        "INSERT INTO transactions"
+        " (date, amount, currency, base_amount, description, account_id, source, hash)"
+        " VALUES (?, ?, 'RUB', ?, ?, ?, 'workbook', ?)"
     )
     for date, amount, text in (
         ("2026-01-01", -100, "alpha"),
         ("2026-01-06", -400, "echo"),
     ):
-        c.execute(ledger, (date, amount, text, 2, ingest.tx_hash(2, date, amount, text)))
+        c.execute(ledger, (date, amount, amount, text, 2, ingest.tx_hash(2, date, amount, text)))
     c.commit()
     result = SyncResult(
         rows=[
@@ -362,6 +363,38 @@ def test_finish_account_adds_the_dropped_rows_to_the_batch_it_counted_them(
     assert [summary.inserted for summary in summaries] == [3]
     assert [summary.skipped for summary in summaries] == [2]
     assert _batch_rows(c) == [(2, 3, 2, 1)]
+    c.close()
+
+
+def test_finish_account_reserves_foreign_imports_before_currency_specific_fuzzy_matches(
+    tmp_path: Path,
+) -> None:
+    c = _db(tmp_path)
+    c.execute("UPDATE accounts SET currency='GEL' WHERE id=2")
+    c.execute(
+        "INSERT INTO exchange_rates (day, code, rub_per_unit, source)"
+        " VALUES ('2026-01-01', 'GEL', 30, 'manual')"
+    )
+    day = "2026-01-01"
+    imported = [_row_on("4321", day, -100, text) for text in ("Bakery", "Milk")]
+    ingest.commit_rows(c, 2, imported, TransactionSource.IMPORT)
+    c.execute(
+        "UPDATE transactions SET description='Bread', hash=? WHERE description='Bakery'",
+        (ingest.tx_hash(2, day, -100, "Bread", "GEL"),),
+    )
+    feed = [_row_on("4321", day, -100, text) for text in ("Bakery", "BREAD", "Milk", "MILK")]
+    feed[2].currency = " rub "
+    summaries, _ = _finish_account(
+        SyncContext(c, _connection_row(), {}, None, 1), 2, SyncResult(rows=feed)
+    )
+    assert [(s.inserted, s.skipped) for s in summaries] == [(2, 2)]
+    assert [
+        (row[0], row[1], row[2])
+        for row in c.execute(
+            "SELECT description, currency, base_amount FROM transactions WHERE source='sync'"
+            " ORDER BY id"
+        )
+    ] == [("BREAD", "GEL", -3000), ("Milk", "RUB", -100)]
     c.close()
 
 

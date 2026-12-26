@@ -22,6 +22,7 @@ from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.connectors.base import SyncRow
+from monori.server.app.currencies import DEFAULT_CURRENCY, normalize
 from monori.server.app.value_types import bank_amount
 
 type ImportValue = str | int | bool | None
@@ -65,16 +66,21 @@ HEADER_ALIASES = {
     "дата операции": "op_date",
     "operation date": "op_date",
     "op_date": "op_date",
+    "сумма операции": "op_amount",
+    "operation amount": "op_amount",
+    "payment amount": "amount",
     "сумма платежа": "amount",
     "сумма в валюте счёта": "amount",
     "сумма в валюте счета": "amount",
-    "payment amount": "amount",
+    "operation currency": "op_currency",
+    "transaction currency": "op_currency",
+    "валюта операции": "op_currency",
+    "payment currency": "currency",
     "валюта платежа": "currency",
     "валюта счёта": "currency",
     "валюта счета": "currency",
-    "payment currency": "currency",
-    "сумма операции": "op_amount",
-    "operation amount": "op_amount",
+    "currency": "generic_currency",
+    "валюта": "generic_currency",
     "номер карты": "card",
     "card number": "card",
     "статус": "status",
@@ -84,11 +90,6 @@ HEADER_ALIASES = {
     "категория": "bank_category",
     "категория по умолчанию": "bank_category",
     "bank category": "bank_category",
-    "валюта операции": "op_currency",
-    "operation currency": "op_currency",
-    "transaction currency": "op_currency",
-    "currency": "currency",
-    "валюта": "currency",
     "mcc": "mcc",
     "описание": "description",
     "description": "description",
@@ -305,22 +306,47 @@ def parse_amount_kop(raw: str) -> int | None:
     return bank_amount(re.sub(r"^([+-]?[0-9]+)\.$", r"\1", decimal))
 
 
-def tx_hash(account_id: int, date_iso: str, amount_kop: int, description: str) -> str:
+def tx_hash(
+    account_id: int,
+    date_iso: str,
+    amount_kop: int,
+    description: str,
+    currency: str = DEFAULT_CURRENCY,
+) -> str:
     """
-    Dedup key of a transaction. Always scoped to the account: the same.
+    Bind the account-scoped fingerprint to its currency.
 
-    date/amount/description legitimately occurs on two different accounts.
-    (transfer legs, mirrored cards) and must not collide.
+    Revision 0045 retains only the original fingerprint after an imported row
+    is edited. Using it as the first stage lets 0046 migrate that identity too.
     """
-    return hashlib.sha256(
+    identity = hashlib.sha256(
         f"{account_id}|{date_iso}|{amount_kop}|{description}".encode(),
     ).hexdigest()
+    return hashlib.sha256(f"{identity}|{normalize(currency)}".encode()).hexdigest()
 
 
 def masked_card(value: str) -> str:
     """Keep only a four-digit card suffix, including leading zeroes."""
     tail = re.search(r"[0-9]{4}$", re.sub(r"[ -]", "", value.strip()))
     return "*" + tail[0] if tail else ""
+
+
+def _statement_header(parts: list[str]) -> dict[str, int] | None:
+    if not parts or DATE_RE.fullmatch(parts[0]):
+        return None
+    fields = {
+        field: index
+        for index, part in enumerate(parts)
+        if (field := HEADER_ALIASES.get(part.lower())) is not None
+    }
+    if parts[0].lower() in HEADER_FIRST_CELLS or (
+        "op_date" in fields and ("amount" in fields or "op_amount" in fields)
+    ):
+        if "generic_currency" in fields:
+            selected = "currency" if "amount" in fields else "op_currency"
+            fields.setdefault(selected, fields.pop("generic_currency"))
+        return fields
+    return None
 
 
 def parse_statement(
@@ -343,16 +369,9 @@ def parse_statement(
             continue
         delim = delimiter or ("\t" if "\t" in line else ";" if ";" in line else ",")
         parts = [p.strip() for p in next(csv.reader([line.lstrip("\ufeff")], delimiter=delim))]
-        if not rows and header_map is None and parts and not DATE_RE.fullmatch(parts[0]):
-            fields = {
-                field: index
-                for index, part in enumerate(parts)
-                if (field := HEADER_ALIASES.get(part.lower())) is not None
-            }
-            if parts[0].lower() in HEADER_FIRST_CELLS or (
-                "op_date" in fields and ("amount" in fields or "op_amount" in fields)
-            ):
-                header_map = fields
+        if not rows and header_map is None:
+            header_map = _statement_header(parts)
+            if header_map is not None:
                 continue
         if len(parts) < MIN_STATEMENT_COLUMNS:
             errors.append(ParseError(ln, f"expected >=12 columns, got {len(parts)}", line[:200]))
@@ -370,10 +389,11 @@ def parse_statement(
             continue
         if rec["status"] and rec["status"].upper() == "FAILED":
             continue
-        currency = rec["currency"] if settlement else rec["op_currency"] or rec["currency"]
-        if (settlement and not currency and rec["op_currency"]) or (
-            currency and not re.fullmatch("[A-Za-z]{3}", currency)
-        ):
+        currency = rec["currency"] if settlement else rec["op_currency"]
+        has_currency_column = (
+            header_map is None or "currency" in header_map or "op_currency" in header_map
+        )
+        if has_currency_column and not re.fullmatch("[A-Za-z]{3}", currency):
             errors.append(ParseError(ln, "invalid or missing statement currency", line[:200]))
             continue
         date_iso = date.strftime("%Y-%m-%dT%H:%M:%S")

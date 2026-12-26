@@ -448,9 +448,6 @@ function Projection({
             return { results: computeRange(snapshot, firstYear, view?.initial?.year ?? lastYear) };
         } catch (reason) {
             if (reason instanceof PendingReport) throw reason;
-            if (String(reason).includes("currency_mismatch")) {
-                return { message: "Budget and analytics require accounts in one currency." };
-            }
             return { message: "Cannot calculate this ledger. Check the transactions and reload." };
         }
     }, [snapshot, firstYear, lastYear]);

@@ -112,8 +112,9 @@ def test_page_sql_count(client: TestClient, api: Api, monkeypatch: pytest.Monkey
     account = api.account("Synthetic")
     with closing(pg_runtime.Connection(os.environ["MONORI_DATABASE_URL"])) as db:
         db.execute(
-            "INSERT INTO transactions(date,amount,description,account_id,hash) "
-            "SELECT '2026-03-01T10:00:00',-i,'Synthetic',?,CAST(i AS TEXT) "
+            "INSERT INTO transactions "
+            "(date,amount,description,account_id,hash,currency,base_amount) "
+            "SELECT '2026-03-01T10:00:00',-i,'Synthetic',?,CAST(i AS TEXT),'RUB',-i "
             "FROM generate_series(1,5000) i",
             (account,),
         )

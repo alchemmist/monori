@@ -530,92 +530,84 @@ it("does not render a retained previous-user ledger when a new user's load fails
     expect(screen.queryByText("Private previous ledger")).not.toBeInTheDocument();
 });
 
-it.each([
-    "mixed",
-    "incomplete",
-    "loading",
-    "dashboard",
-    "accounts",
-    "transactions",
-    "budgetLoading",
-])("withholds projections for %s history", async (mode) => {
-    localStorage.setItem("monori_token", "session");
-    const user = { id: 1, email: "test@example.com" };
-    vi.mocked(api.authMe).mockResolvedValue(user);
-    useStore.setState({ user, authChecked: true });
-    const snapshot = seed({
-        accounts: [
-            { id: 1, currency: "RUB" },
-            { id: 2, currency: "USD" },
-        ],
-    });
-    vi.mocked(api.snapshot).mockResolvedValue({
-        ...snapshot,
-        transactionsTotal: mode === "mixed" ? 0 : 10,
-    });
-    // Exercise cold entry, not a refresh of the complete list installed by seed().
-    if (mode === "loading") useStore.setState({ snapshot: null, loading: true });
-    if (mode === "loading" || mode === "budgetLoading")
-        vi.mocked(api.transactions).mockReturnValue(new Promise(() => {}));
-    else vi.mocked(api.transactions).mockRejectedValue(new Error("offline"));
-    renderRoute(
-        mode === "transactions"
-            ? "/transactions"
-            : mode === "dashboard"
-              ? "/dashboard"
-              : mode === "loading" || mode === "accounts"
-                ? "/accounts"
-                : "/budget",
-    );
-    if (mode === "loading")
-        await waitFor(() => expect(useStore.getState().txProgress).not.toBeNull());
-    if (mode === "budgetLoading") {
-        await waitFor(() => expect(useStore.getState().txProgress).not.toBeNull());
-        act(() => useStore.setState({ snapshot: { ...snapshot, transactionsTotal: 0 } }));
-    }
-    if (mode === "transactions") {
-        await waitFor(() => expect(useStore.getState().snapshot?.transactionsTotal).toBe(10));
-        expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();
-        return;
-    }
-    if (mode === "loading" || mode === "budgetLoading")
-        expect(await screen.findByRole("status", { name: "Loading" })).toBeInTheDocument();
-    else
-        expect(
-            await screen.findByText(
-                mode === "mixed" ? /require accounts in one currency/ : /history is incomplete/,
-            ),
-        ).toBeInTheDocument();
-    if (mode === "loading" || mode === "accounts")
-        expect(screen.queryByText(/New account/i)).not.toBeInTheDocument();
-    if (mode !== "mixed")
-        expect(
-            screen.queryByText(/require accounts in one currency|Cannot calculate this ledger/),
-        ).not.toBeInTheDocument();
-    if (mode === "loading")
-        expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();
-});
+it.each(["incomplete", "loading", "dashboard", "accounts", "transactions", "budgetLoading"])(
+    "withholds projections for %s history",
+    async (mode) => {
+        localStorage.setItem("monori_token", "session");
+        const user = { id: 1, email: "test@example.com" };
+        vi.mocked(api.authMe).mockResolvedValue(user);
+        useStore.setState({ user, authChecked: true });
+        const snapshot = seed({
+            baseCurrency: "RUB",
+            rates: [{ code: "USD", rate: 80 }],
+            accounts: [
+                { id: 1, currency: "RUB" },
+                { id: 2, currency: "USD" },
+            ],
+        });
+        vi.mocked(api.snapshot).mockResolvedValue({
+            ...snapshot,
+            transactionsTotal: 10,
+        });
+        // Exercise cold entry, not a refresh of the complete list installed by seed().
+        if (mode === "loading") useStore.setState({ snapshot: null, loading: true });
+        if (mode === "loading" || mode === "budgetLoading")
+            vi.mocked(api.transactions).mockReturnValue(new Promise(() => {}));
+        else vi.mocked(api.transactions).mockRejectedValue(new Error("offline"));
+        renderRoute(
+            mode === "transactions"
+                ? "/transactions"
+                : mode === "dashboard"
+                  ? "/dashboard"
+                  : mode === "loading" || mode === "accounts"
+                    ? "/accounts"
+                    : "/budget",
+        );
+        if (mode === "loading")
+            await waitFor(() => expect(useStore.getState().txProgress).not.toBeNull());
+        if (mode === "budgetLoading") {
+            await waitFor(() => expect(useStore.getState().txProgress).not.toBeNull());
+            act(() => useStore.setState({ snapshot: { ...snapshot, transactionsTotal: 0 } }));
+        }
+        if (mode === "transactions") {
+            await waitFor(() => expect(useStore.getState().snapshot?.transactionsTotal).toBe(10));
+            expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();
+            return;
+        }
+        if (mode === "loading" || mode === "budgetLoading")
+            expect(await screen.findByRole("status", { name: "Loading" })).toBeInTheDocument();
+        else expect(await screen.findByText(/history is incomplete/)).toBeInTheDocument();
+        if (mode === "loading" || mode === "accounts")
+            expect(screen.queryByText(/New account/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Cannot calculate this ledger/)).not.toBeInTheDocument();
+        if (mode === "loading")
+            expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();
+    },
+);
 
 it.each(["accounts", "transactions", "categories", "budget", "dashboard"])(
-    "does not calculate the mixed currency ledger outside reporting pages: %s",
+    "opens a complete mixed-currency ledger on %s",
     async (page) => {
         localStorage.setItem("monori_token", "session");
         const user = { id: 1, email: "test@example.com" };
         vi.mocked(api.authMe).mockResolvedValue(user);
         useStore.setState({ user, authChecked: true });
         const snapshot = seed({
+            baseCurrency: "RUB",
+            rates: [{ code: "USD", rate: 80 }],
             accounts: [
                 { id: 1, currency: "RUB" },
-                { id: 2, currency: "USD" },
+                { id: 2, currency: "USD", openingBalance: 100, openingBaseAmount: 8000 },
             ],
         });
         vi.mocked(api.snapshot).mockResolvedValue({ ...snapshot, transactionsTotal: 0 });
         const { container } = renderRoute(`/${page}`);
         await waitFor(() => expect(container.querySelector(".sidebar")).toBeInTheDocument());
         if (page !== "accounts") expect(screen.queryByText("New account")).not.toBeInTheDocument();
-        if (page === "budget" || page === "dashboard")
-            expect(await screen.findByText(/require accounts in one currency/)).toBeVisible();
-        else expect(screen.queryByText(/require accounts in one currency/)).not.toBeInTheDocument();
+        if (page === "budget")
+            expect(await screen.findByRole("heading", { name: "Budget" })).toBeVisible();
+        if (page === "dashboard") expect(await screen.findByText("Groceries")).toBeVisible();
+        expect(screen.queryByText(/Cannot calculate this ledger/)).not.toBeInTheDocument();
         expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();
     },
 );

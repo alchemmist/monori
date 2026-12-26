@@ -11,7 +11,7 @@ from typing import Annotated
 
 import monori_mfk
 from fastapi import Depends, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from opentelemetry.trace import get_current_span
 from pydantic import TypeAdapter
@@ -29,6 +29,7 @@ from monori.server.app.deps import (
     conn,
     snapshot,
 )
+from monori.server.app.rates import ConversionRangeError, RateUnavailableError
 from monori.server.app.routers import (
     accounts,
     admin,
@@ -45,6 +46,7 @@ from monori.server.app.routers import (
     imports,
     mcp_access,
     oidc,
+    rates,
     rules,
     transaction_links,
     transactions,
@@ -78,6 +80,17 @@ async def _scheduler() -> AsyncIterator[None]:
 
 
 app = FastAPI(lifespan=lifespan, title="monori", docs_url="/api-docs", redoc_url="/api-redoc")
+
+
+@app.exception_handler(ConversionRangeError)
+@app.exception_handler(RateUnavailableError)
+def unavailable_rate(
+    _request: Request, error: RateUnavailableError | ConversionRangeError
+) -> JSONResponse:
+    """
+    Return an actionable client error when dated conversion cannot be performed.
+    """
+    return JSONResponse(status_code=400, content={"detail": str(error)})
 
 
 app.include_router(auth_router.router)
@@ -180,6 +193,7 @@ for _router in (
     transfers.router,
     budgets.router,
     imports.router,
+    rates.router,
     connections.router,
     export.router,
 ):

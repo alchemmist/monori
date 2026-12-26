@@ -96,6 +96,24 @@ describe("TransactionsPage", () => {
         expect(summary).toHaveTextContent("Count 2Sum -11,45 ₽");
     });
 
+    it("shows original currencies on rows and sums their reporting amounts", () => {
+        seed({
+            baseCurrency: "GBP",
+            accounts: [{ ...accounts[0]!, currency: "USD" }],
+            transactions: [
+                tx(1, { amount: -1245, baseAmount: -990 }),
+                tx(2, { currency: "EUR", amount: 100, baseAmount: 85 }),
+            ],
+        });
+        renderUI(<TransactionsPage />);
+        expect(screen.getByText("-12,45 $")).toBeInTheDocument();
+        expect(screen.getByText("1,00 €")).toBeInTheDocument();
+        const summary = screen.getByLabelText("Transaction summary");
+        expect(summary).toHaveTextContent("Count 2Sum -9,05 £");
+        fireEvent.click(screen.getByLabelText("Select transaction 2"));
+        expect(summary).toHaveTextContent("Selected 1Sum 0,85 £");
+    });
+
     function copy(target: HTMLElement = document.body) {
         const setData = vi.fn();
         fireEvent.copy(target, { clipboardData: { setData } });
@@ -396,7 +414,15 @@ describe("TransactionsPage", () => {
             tx(1),
             tx(3, { transferId: "p", amount: -300 }),
             tx(4, { transferId: "p", amount: 300, accountId: 2 }),
-        ].map((t) => ({ ...t, hidden: false, splits: [], refundIds: [], refundAmounts: {} }));
+        ].map((t) => ({
+            ...t,
+            baseAmount: t.amount,
+            accountAmount: t.amount,
+            hidden: false,
+            splits: [],
+            refundIds: [],
+            refundAmounts: {},
+        }));
         const state = seed({ accounts, transactions: rows });
         if (native)
             useStore.setState({ snapshot: nativeSnapshot(state, new Ledger(rows), rows.length) });
@@ -2415,6 +2441,8 @@ it("renders and selects a native window without requesting the history", async (
     const rows = Array.from({ length: 500 }, (_, i) => ({
         ...tx(i + 1),
         amount: -(i + 1),
+        accountAmount: -(i + 1),
+        baseAmount: -2 * (i + 1),
         currency: i === 0 ? "" : "RUB",
         card: "Visa",
         hidden: false,
@@ -2423,16 +2451,24 @@ it("renders and selects a native window without requesting the history", async (
         refundAmounts: {},
     }));
     const ledger = new Ledger(rows);
-    const state = seed({ accounts: [{ ...accounts[0]!, currency: "RUB" }], transactions: [] });
+    const state = seed({
+        baseCurrency: "USD",
+        accounts: [{ ...accounts[0]!, currency: "RUB" }],
+        transactions: [],
+    });
     useStore.setState({ snapshot: nativeSnapshot(state, ledger, 500) });
     const full = vi.spyOn(ledger, "window");
     const lookup = vi.spyOn(ledger, "lookup");
     renderUI(<TransactionsPage />);
+    const summary = screen.getByLabelText("Transaction summary");
+    expect(summary).toHaveTextContent("Count 500Sum -2 505,00 $");
     fireEvent.click(screen.getByLabelText("Select transaction 500"));
     expect(screen.getByLabelText("Select transaction 500")).toBeChecked();
+    expect(summary).toHaveTextContent("Selected 1Sum -10,00 $");
     const before = lookup.mock.calls.length;
     fireEvent.keyDown(document, { key: "a", ctrlKey: true });
     expect(screen.getByLabelText("Deselect all transactions")).toBeChecked();
+    expect(summary).toHaveTextContent("Selected 500Sum -2 505,00 $");
     expect(lookup.mock.calls.length).toBe(before);
     expect(lookup.mock.calls.length).toBeLessThan(150);
     expect(full).not.toHaveBeenCalled();
@@ -2448,7 +2484,13 @@ it("focuses a private link in a native window without materializing other transa
     const id = "0195a72c-8e42-7b31-a5f0-92c8e71d460a";
     window.history.replaceState({}, "", `/transactions?selection=${id}`);
     vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids: [1], size: 1 });
-    const row = { ...tx(1), hidden: false, splits: [], refundIds: [], refundAmounts: {} };
+    const row = {
+        ...tx(1, { amount: -1000, baseAmount: -1000, accountAmount: -1000 }),
+        hidden: false,
+        splits: [],
+        refundIds: [],
+        refundAmounts: {},
+    };
     const ledger = new Ledger([row]);
     const state = seed({ transactions: [] });
     useStore.setState({

@@ -1,11 +1,10 @@
 import { nativeSnapshots, partialSnapshots } from "./ledger.js";
 import { amounts, budgetTable, number, utility, period } from "./kernel.js";
-import type { Account, BudgetCell, Category, Id, Snapshot, Transaction } from "../types.js";
+import { reportingAccounts, type OpeningAccount } from "./reported.js";
+import type { BudgetCell, Category, Id, Snapshot, Transaction } from "../types.js";
 
 type BudgetTransaction = Pick<Transaction, "date" | "amount" | "categoryId"> &
-    Partial<Pick<Transaction, "id" | "refundOfId" | "transferId" | "splits">>;
-type OpeningAccount = Pick<Account, "id" | "openingBalance"> &
-    Partial<Pick<Account, "openingDate" | "offBudget">>;
+    Partial<Pick<Transaction, "id" | "refundOfId" | "transferId" | "splits" | "baseAmount">>;
 type AccountTransaction = Pick<Transaction, "accountId" | "date">;
 type BudgetCategory = Pick<Category, "id" | "groupId">;
 
@@ -44,10 +43,16 @@ export function buildOpeningIndex(
     accounts: OpeningAccount[] | undefined,
     firstYear: number,
     transactions: AccountTransaction[] = [],
+    baseCurrency?: string,
+    rates?: Snapshot["rates"],
 ) {
     return index({
         openings: {
-            snapshot: { accounts: accounts ?? [], transactions },
+            snapshot: {
+                accounts: reportingAccounts(accounts ?? [], baseCurrency, rates),
+                transactions,
+                baseCurrency,
+            },
             floor: period(firstYear, 1),
         },
     });

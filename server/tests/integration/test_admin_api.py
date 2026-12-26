@@ -7,7 +7,7 @@ from pydantic import TypeAdapter
 
 import monori.server.app.connectors.fake
 from monori.server.app.deps import IdResponse, SnapshotResponse
-from monori.server.tests.conftest import Api, login_as
+from monori.server.tests.conftest import Api, TransactionOptions, login_as
 
 pytestmark = pytest.mark.integration
 
@@ -343,6 +343,56 @@ def test_usage_middleware_ignores_anonymous_and_garbage_tokens(
     body = anon.get("/api/admin/activity").json()
     features = {r["feature"]: r["count"] for r in body["features"]}
     assert features.get("snapshot", 0) == 0
+
+
+def test_admin_account_balance_converts_transaction_currency(
+    client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    email = client.get("/api/auth/me").json()["email"]
+    client.headers.update(_make_admin(client, monkeypatch, email))
+    account = api.default_account()
+    category = api.category("Income", api.group("Income", kind="income"))
+    response = client.put("/api/rates/USD", json={"rubPerUnit": 90, "day": "2026-07-01"})
+    assert response.status_code == 200, response.text
+    for currency in ("RUB", "USD"):
+        api.tx(
+            "2026-07-01",
+            10000,
+            TransactionOptions(account_id=account, category_id=category, currency=currency),
+        )
+    uid = client.get("/api/auth/me").json()["id"]
+    response = client.get(f"/api/admin/users/{uid}")
+    assert response.status_code == 200, response.text
+    summary = next(row for row in response.json()["accounts"] if row["id"] == account)
+    assert summary["balance"] == 910000
+    assert summary["transactions"] == 2
+
+
+def test_admin_rates_invalidate_all_ledgers_but_base_currency_only_its_owner(
+    anon: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = _make_admin(anon, monkeypatch)
+    user = login_as(anon, "reader@example.com")
+
+    def revision(headers: dict[str, str]) -> str:
+        response = anon.get(
+            "/api/transactions", headers={**headers, "Accept": "application/vnd.monori.ledger"}
+        )
+        return response.headers["X-Monori-Ledger"]
+
+    admin_before, user_before = revision(admin), revision(user)
+    rate = anon.put("/api/rates/USD", headers=admin, json={"rubPerUnit": 90})
+    assert rate.json()["repriced"] == 0
+    admin_revision, user_revision = revision(admin), revision(user)
+    assert admin_revision != admin_before
+    assert user_revision != user_before
+    changed = anon.patch("/api/auth/me", headers=user, json={"baseCurrency": "USD"})
+    assert changed.status_code == 200, changed.text
+    new_revision = revision(user)
+    assert new_revision != user_revision
+    assert revision(admin) == admin_revision
+    assert anon.patch("/api/auth/me", headers=user, json={"baseCurrency": "USD"}).is_success
+    assert revision(user) == new_revision
 
 
 def test_admin_balance_counts_visible_split_parent_once(

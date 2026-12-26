@@ -6,6 +6,7 @@ use std::collections::{BTreeMap as Map, BTreeSet};
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct Snapshot {
+    base_currency: Option<String>,
     accounts: Vec<Bank>,
     groups: Vec<Family>,
     categories: Vec<Envelope>,
@@ -22,6 +23,7 @@ struct Bank {
     off_budget: bool,
     currency: Option<String>,
     opening_balance: Option<i64>,
+    opening_base_amount: Option<i64>,
     opening_date: Option<String>,
 }
 #[derive(Deserialize)]
@@ -69,7 +71,10 @@ pub(crate) struct Cell {
 struct Transaction {
     id: Option<i64>,
     account_id: i64,
+    currency: Option<String>,
     amount: i64,
+    base_amount: Option<i64>,
+    account_amount: Option<i64>,
     date: String,
     category_id: Option<i64>,
     source: Option<String>,
@@ -81,6 +86,30 @@ struct Transaction {
     hidden: bool,
     has_parts: bool,
 }
+impl Transaction {
+    fn valuation(&self) -> Valuation {
+        Valuation {
+            base: self.base_amount.unwrap_or(self.amount),
+            account: self.account_amount.unwrap_or(self.amount),
+        }
+    }
+    fn report_categories(&self, mut add: impl FnMut(i64, i64)) -> Result<()> {
+        let base = self.valuation().base;
+        if self.splits.is_empty() {
+            if let Some(category) = self.category_id {
+                add(category, base);
+            }
+        } else {
+            let mut ratio = SplitRatio::default();
+            for part in &self.splits {
+                let value = ratio.allocate(part.amount, self.amount, base, "part")?;
+                add(part.category_id, value * base.signum());
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn budget_assignments(
     budgets: Vec<Cell>,
     kind: impl Fn(i64) -> Option<Group>,
@@ -128,7 +157,10 @@ impl Snapshot {
             .map(|row| Transaction {
                 id: Some(row.id),
                 account_id: row.account_id,
+                currency: Some(row.currency.clone()),
                 amount: row.amount,
+                base_amount: row.base_amount,
+                account_amount: row.account_amount,
                 date: row.date.clone(),
                 category_id: row.category_id,
                 source: Some(row.source.clone()),
@@ -214,11 +246,12 @@ impl Snapshot {
     }
     fn compile_book(self, floor: Period, pairs: Map<i64, (i64, Option<i64>)>) -> Result<Book> {
         let currency = self
-            .accounts
-            .iter()
-            .find_map(|a| a.currency.clone())
+            .base_currency
+            .clone()
+            .or_else(|| self.accounts.iter().find_map(|a| a.currency.clone()))
             .unwrap_or_else(|| "RUB".into());
         let mut accounts = Map::new();
+        let mut currencies = Map::new();
         let mut facts = Vec::new();
         let first = self.earliest();
         for a in &self.accounts {
@@ -230,17 +263,20 @@ impl Snapshot {
             if accounts.insert(a.id, account).is_some() {
                 return Err(err("duplicate_account", &id));
             }
-            if a.currency.as_ref().is_some_and(|s| s != &currency) {
-                return Err(err("currency_mismatch", &id));
-            }
+            let native = a.currency.as_ref().unwrap_or(&currency);
+            currencies.insert(a.id, native);
             if let Some(amount) = a.opening_balance.filter(|n| *n != 0) {
                 let p = opening(a, first.get(&a.id).copied(), floor);
                 facts.push(Fact {
+                    valuation: Some(Valuation {
+                        base: a.opening_base_amount.unwrap_or(amount),
+                        account: amount,
+                    }),
                     movement: Movement {
                         id: format!("opening:{id}"),
                         account: id,
                         date: format!("{}-01", p.label()),
-                        currency: currency.clone(),
+                        currency: native.clone(),
                         amount: amount.to_string(),
                     },
                     known: None,
@@ -297,6 +333,7 @@ impl Snapshot {
         for (pos, t) in self.transactions.into_iter().enumerate() {
             let id = t.id.map_or_else(|| format!("row:{pos}"), |n| n.to_string());
             let account = t.account_id.to_string();
+            let valuation = t.valuation();
             accounts.entry(t.account_id).or_insert_with(|| Account {
                 id: AccountId(account.clone()),
                 off_budget: false,
@@ -371,12 +408,19 @@ impl Snapshot {
                 None
             };
             facts.push(Fact {
+                valuation: Some(valuation),
                 movement: Movement {
                     id,
                     account,
                     date,
                     amount: t.amount.to_string(),
-                    currency: currency.clone(),
+                    currency: t.currency.filter(|s| !s.is_empty()).unwrap_or_else(|| {
+                        currencies
+                            .get(&t.account_id)
+                            .copied()
+                            .unwrap_or(&currency)
+                            .clone()
+                    }),
                 },
                 operation,
                 hidden: t.hidden,
@@ -493,18 +537,9 @@ impl Utility {
                         && !t.id.is_some_and(|id| boundary.contains(&id))
                 }) {
                     let period = Period::of(day(t.date.get(..10).unwrap_or_default())?);
-                    if t.splits.is_empty()
-                        && let Some(category) = t.category_id
-                    {
-                        sheets.record(&CategoryId(category.to_string()), period, t.amount);
-                    }
-                    for part in &t.splits {
-                        sheets.record(
-                            &CategoryId(part.category_id.to_string()),
-                            period,
-                            part.amount,
-                        );
-                    }
+                    t.report_categories(|id, amount| {
+                        sheets.record(&CategoryId(id.to_string()), period, amount);
+                    })?;
                 }
                 snapshot
                     .compile_book(Period::parse("0001-01")?, pairs)?
@@ -528,7 +563,7 @@ impl Utility {
                                 || t.source.as_deref() == Some("transfer")))
                         && let Some(balance) = balances.get_mut(&t.account_id)
                     {
-                        *balance += i128::from(t.amount);
+                        *balance += i128::from(t.valuation().account);
                     }
                 }
                 let mut out = Map::new();
@@ -766,7 +801,11 @@ impl Utility {
                     if a.off_budget {
                         continue;
                     }
-                    if let Some(v) = a.opening_balance.filter(|n| *n != 0) {
+                    if let Some(v) = a
+                        .opening_base_amount
+                        .or(a.opening_balance)
+                        .filter(|n| *n != 0)
+                    {
                         let period = opening(a, first.get(&a.id).copied(), p);
                         *sums
                             .entry(format!("{}-{}", period.0 / 12, period.0 % 12 + 1))
@@ -790,7 +829,7 @@ impl Utility {
                     }
                     let p = Period::of(day(t.date.get(..10).unwrap_or_default())?);
                     let ym = format!("{}-{}", p.0 / 12, p.0 % 12 + 1);
-                    let mut add = |category: i64, n: i64| {
+                    t.report_categories(|category, n| {
                         let key = if t
                             .refund_of_id
                             .is_some_and(|i| dates.get(&i) != Some(&t.date.get(..7)))
@@ -800,16 +839,7 @@ impl Utility {
                             format!("{ym}-{category}")
                         };
                         *sums.entry(key).or_default() += i128::from(n);
-                    };
-                    if t.splits.is_empty() {
-                        if let Some(c) = t.category_id {
-                            add(c, t.amount);
-                        }
-                    } else {
-                        for part in &t.splits {
-                            add(part.category_id, part.amount);
-                        }
-                    }
+                    })?;
                 }
                 amounts(sums)
             }

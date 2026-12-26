@@ -15,7 +15,13 @@ from monori.server.app.routers import fns_receipts as fns
 from monori.server.app.routers.fns_receipts import _revision, _save
 
 USER = AuthenticatedUser(
-    7, "test@example.com", "2026-01-01", is_admin=False, last_login=None, default_account_id=None
+    7,
+    "test@example.com",
+    "2026-01-01",
+    is_admin=False,
+    last_login=None,
+    base_currency="RUB",
+    default_account_id=None,
 )
 PURCHASE = Receipt("abc", "2026-01-05T05:30:22", 10000, -3001, 1, "Cafe", "0123", "Airport")
 BATCH = [
@@ -35,9 +41,11 @@ def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             INSERT INTO users (id, email, email_canonical, password_hash, created_at)
             VALUES (7, 'a', 'a', 'test', '2026-01-01'), (9, 'b', 'b', 'test', '2026-01-01');
             INSERT INTO accounts (id,user_id,name) VALUES (10,7,'Card'), (11,9,'Other');
-            INSERT INTO transactions (id,date,amount,account_id,hash) VALUES
-                (20,'2026-01-05',-3001,10,'a'), (21,'2026-01-05',3001,10,'b'),
-                (22,'2026-01-05',-3001,11,'c'), (23,'2026-01-09',-5000,10,'d');
+            INSERT INTO transactions (id,date,amount,account_id,hash,currency,base_amount) VALUES
+                (20,'2026-01-05',-3001,10,'a','RUB',-3001),
+                (21,'2026-01-05',3001,10,'b','RUB',3001),
+                (22,'2026-01-05',-3001,11,'c','RUB',-3001),
+                (23,'2026-01-09',-5000,10,'d','RUB',-5000);
         """)
     monkeypatch.setattr(fns, "conn", lambda: connect(path))
 

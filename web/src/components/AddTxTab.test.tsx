@@ -1,3 +1,5 @@
+import { useLayoutEffect } from "react";
+import { act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AddTxTab from "./AddTxTab.jsx";
 import { atDemo, renderUI, resetStore, screen, seed, waitFor } from "../test/render.jsx";
@@ -71,7 +73,10 @@ describe("AddTxTab", () => {
         const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
         await fillAmount(user, "12.50");
         await user.type(screen.getByLabelText("Description"), "Coffee");
-        await user.type(screen.getByLabelText("Currency"), "usd");
+        await user.click(screen.getByRole("button", { name: /Transaction currency/ }));
+        await user.click(
+            await screen.findByRole("option", { name: "USD · US dollar", hidden: true }),
+        );
         await user.type(screen.getByLabelText("Card (last 4 digits)"), "0012");
         await user.type(screen.getByLabelText("Comment"), "  latte  ");
         await user.click(screen.getByRole("button", { name: "Add" }));
@@ -90,6 +95,7 @@ describe("AddTxTab", () => {
         expect(add.mock.calls[0]![0].date).toMatch(/^\d{4}-\d{2}-\d{2}T12:00:00$/);
         expect(await screen.findByText("Added in this session")).toBeInTheDocument();
         expect(screen.getByText("Coffee")).toBeInTheDocument();
+        expect(screen.getByText("-12,5 $ *0012")).toBeInTheDocument();
         expect(screen.getByLabelText("Amount")).toHaveValue("");
     });
 
@@ -197,5 +203,99 @@ describe("AddTxTab", () => {
             expect(useStore.getState().snapshot!.transactions.length).toBe(before + 1),
         );
         expect(await screen.findByText("Demo spend")).toBeInTheDocument();
+    });
+    it("records a currency override and labels the new row in that currency", async () => {
+        const add = vi
+            .spyOn(useStore.getState(), "addTransaction")
+            .mockImplementation(async (body) => created(99, body));
+        const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
+        await user.click(screen.getByRole("button", { name: /Transaction currency/ }));
+        await user.click(
+            await screen.findByRole("option", { name: "USD · US dollar", hidden: true }),
+        );
+        await fillAmount(user, "10");
+        await user.click(screen.getByRole("button", { name: "Add" }));
+        await waitFor(() =>
+            expect(add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    amount: -1000,
+                    currency: "USD",
+                    accountId: 1,
+                }),
+            ),
+        );
+        expect(screen.getByText("-10 $")).toBeInTheDocument();
+    });
+    it("keeps the chosen currency when the snapshot reloads", async () => {
+        const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
+        await user.click(screen.getByRole("button", { name: /Transaction currency/ }));
+        await user.click(
+            await screen.findByRole("option", { name: "USD · US dollar", hidden: true }),
+        );
+        await act(async () => {
+            seed();
+        });
+        await waitFor(() =>
+            expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
+                "USD",
+            ),
+        );
+    });
+    it("defaults to each selected foreign account's currency", async () => {
+        seed({
+            accounts: [
+                { id: 1, name: "Dollars", currency: "USD" },
+                { id: 2, name: "Euros", currency: "EUR" },
+            ],
+        });
+        const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
+        expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
+            "USD",
+        );
+        await user.click(screen.getByRole("button", { name: /Account.*Dollars/ }));
+        await user.click(await screen.findByRole("option", { name: "Euros", hidden: true }));
+        expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
+            "EUR",
+        );
+        await user.click(screen.getByRole("button", { name: /Transaction currency/ }));
+        await user.click(
+            await screen.findByRole("option", { name: "GBP · Pound sterling", hidden: true }),
+        );
+        await user.type(screen.getByLabelText("Card (last 4 digits)"), "1234");
+        await user.click(screen.getByRole("button", { name: /Account.*Euros/ }));
+        await user.click(await screen.findByRole("option", { name: "Dollars", hidden: true }));
+        expect(screen.getByLabelText("Card (last 4 digits)")).toHaveValue("");
+        expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
+            "USD",
+        );
+    });
+    it("shows the account currency on the first paint", () => {
+        seed({ accounts: [{ id: 1, name: "Dollars", currency: "USD" }] });
+        let firstCurrency: string | null = null;
+        function FirstPaint() {
+            useLayoutEffect(() => {
+                firstCurrency = screen.getByRole("button", {
+                    name: /Transaction currency/,
+                }).textContent;
+            }, []);
+            return <AddTxTab onClose={vi.fn()} />;
+        }
+        renderUI(<FirstPaint />);
+        expect(firstCurrency).toContain("USD");
+    });
+
+    it("retains the entered denomination while no account is available", async () => {
+        const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
+        await user.click(screen.getByRole("button", { name: /Transaction currency/ }));
+        await user.click(await screen.findByRole("option", { name: "EUR · Euro", hidden: true }));
+        await fillAmount(user);
+        await act(async () => {
+            seed({ accounts: [] });
+        });
+        expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
+            "EUR",
+        );
+        expect(screen.getByText(/Create an account first/)).toBeInTheDocument();
     });
 });

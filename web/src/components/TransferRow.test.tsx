@@ -61,6 +61,11 @@ describe("TransferRow", () => {
         expect(screen.queryByText(/-2\D?500/)).not.toBeInTheDocument();
     });
 
+    it("uses the currency of the incoming leg for its received amount", () => {
+        row(transfer({ out: { currency: "RUB" }, in: { currency: "USD", amount: 250000 } }));
+        expect(screen.getByText(/2\D?500 \$/)).toBeInTheDocument();
+    });
+
     it("hides the second date when both legs land on the same day", () => {
         const { container } = row(transfer());
         expect(screen.getByText("04.03.2026")).toBeInTheDocument();
