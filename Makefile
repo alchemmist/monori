@@ -23,7 +23,7 @@ CLOC_EXCLUDE_DIRS := .git,.worktrees,.claude,node_modules,.venv,__pycache__,.pyt
         lint lint-web lint-css lint-html lint-server lint-no-comments lint-sql lint-yaml lint-md lint-docs lint-actions lint-docker lint-shell spell \
         docs-links \
         type type-casts type-front type-back analyze analyze-python-dead-code analyze-javascript-dead-code time-bombs audit audit-deps audit-deps-py audit-secrets \
-        test t-workflow t-fast t-medium t-ci t-ci-unit t-slow t-slow-ui t-front t-back t-e2e t-e2e-ui coverage coverage-baseline coverage-diff perf-front-diff mutation mutation-diff mutation-python m-front m-front-diff m-front-file m-back m-back-diff \
+        test t-workflow t-fast t-medium t-ci t-ci-unit t-slow t-slow-ui t-front t-back t-e2e t-e2e-ui t-visual t-visual-update coverage coverage-baseline coverage-diff perf-front-diff mutation mutation-diff mutation-python m-front m-front-diff m-front-file m-back m-back-diff \
         load load-api load-api-auth load-api-read load-api-write load-api-import load-e2e load-fe load-sqlite load-report \
         schema-diagram check
 
@@ -169,7 +169,7 @@ fmt-ci:
 	@(uv run --locked --group format ruff check common ci --fix >/dev/null 2>&1 || true)
 	uv run --locked --group format ruff format common ci
 	@-$(WEBBIN)/markdownlint-cli2 --fix >/dev/null 2>&1
-	@files=$$(git ls-files '*.sh'); [ -z "$$files" ] || shfmt -w $$files
+	@files=$$(git ls-files '*.sh' scripts/pre-commit); [ -z "$$files" ] || shfmt -w $$files
 
 fmt-check: prettier ruff ruff-format lint-sql
 
@@ -235,10 +235,10 @@ lint-docker:
 lint-shell: shellcheck shfmt
 
 shellcheck:
-	@files=$$(git ls-files '*.sh'); [ -z "$$files" ] || shellcheck $$files
+	@files=$$(git ls-files '*.sh' scripts/pre-commit); [ -z "$$files" ] || shellcheck $$files
 
 shfmt:
-	@files=$$(git ls-files '*.sh'); [ -z "$$files" ] || shfmt -d $$files
+	@files=$$(git ls-files '*.sh' scripts/pre-commit); [ -z "$$files" ] || shfmt -d $$files
 
 spell:
 	uvx codespell --skip='*/mutants/*,server/data/*' web/src $(PYTHON_SOURCES) \
@@ -354,6 +354,12 @@ t-back:
 t-e2e:
 	COMPOSE="$(COMPOSE)" bash scripts/e2e.sh
 
+t-visual:
+	COMPOSE="$(COMPOSE)" bash scripts/e2e.sh --visual
+
+t-visual-update:
+	COMPOSE="$(COMPOSE)" bash scripts/e2e.sh --visual --update-snapshots=changed
+
 t-e2e-ui:
 	COMPOSE="$(COMPOSE)" bash scripts/e2e.sh --ui
 
@@ -361,7 +367,7 @@ coverage:
 	COMPOSE="$(COMPOSE)" bash scripts/coverage-tree.sh
 
 coverage-baseline:
-	uv run --locked --group test python -m monori.ci.lib.coverage_diff baseline \
+	uv run --locked --group ci python -m monori.ci.lib.coverage_diff baseline \
 		--frontend web/coverage/coverage-summary.json \
 		--backend server/coverage.json \
 		--output coverage-baseline/baseline.json
@@ -475,8 +481,8 @@ m-front-diff:
 	if [ -z "$$ranges" ]; then \
 		echo "mutation-diff: no changed frontend lines — pass"; exit 0; \
 	fi; \
-	( cd web && GITHUB_STEP_SUMMARY= MUTATION_THRESHOLD=0 ./node_modules/.bin/stryker run stryker.conf.ts --incremental --mutate "$$ranges" ); web=$$?; \
-	node scripts/mutation-diff-gate.mjs "$(BASE)" web/reports/stryker-incremental.json "$(MUTATION_DIFF_THRESHOLD)"; gate=$$?; \
+	( cd web && GITHUB_STEP_SUMMARY= MUTATION_THRESHOLD=0 MUTATION_DIFF=1 ./node_modules/.bin/stryker run stryker.conf.ts --incremental --incrementalFile reports/stryker-diff.json --mutate "$$ranges" ); web=$$?; \
+	node scripts/mutation-diff-gate.mjs "$(BASE)" web/reports/stryker-diff.json "$(MUTATION_DIFF_THRESHOLD)"; gate=$$?; \
 	if [ $$web -ne 0 ] || [ $$gate -ne 0 ]; then exit 1; fi
 
 # Same reason as m-front, and the same worktree-scoped lock rather than a process scan: mutmut
@@ -620,16 +626,16 @@ release-patch release-minor release-major:
 
 .PHONY: coverage-backend-merge coverage-frontend-merge coverage-backend-diff coverage-frontend-diff
 coverage-backend-merge:
-	uv run --locked --group test coverage combine coverage-parts/unit.cov coverage-parts/integration.cov
-	uv run --locked --group test coverage json --include='server/app/*,common/*' --fail-under=0 -o server/coverage.json
-	uv run --locked --group test coverage xml --include='server/app/*,common/*' --fail-under=0 -o server/coverage.xml
+	uv run --locked --group ci coverage combine coverage-parts/unit.cov coverage-parts/integration.cov
+	uv run --locked --group ci coverage json --include='server/app/*,common/*' --fail-under=0 -o server/coverage.json
+	uv run --locked --group ci coverage xml --include='server/app/*,common/*' --fail-under=0 -o server/coverage.xml
 
 coverage-frontend-merge:
 	test -s web/blobs/unit.json && test -s web/blobs/components.json
 	cd web && npx vitest --run --mergeReports=blobs --coverage
 
 coverage-backend-diff: coverage-backend-merge
-	uv run --locked --group test diff-cover server/coverage.xml --compare-branch "$(BASE)" --include 'server/app/**' 'common/**' --fail-under=100 --total-percent-float
+	uv run --locked --group ci diff-cover server/coverage.xml --compare-branch "$(BASE)" --include 'server/app/**' 'common/**' --fail-under=100 --total-percent-float
 	uv run --locked --group ci python -m monori.ci.lib.coverage_diff check-total backend server/coverage.json --base "$(BASE)"
 
 coverage-frontend-diff: coverage-frontend-merge

@@ -759,7 +759,7 @@ def test_legacy_bodyless_sync_passes_last_success_as_since(
     [
         pytest.param((2, 2), [(2, 0), (0, 2)], id="whole-day-replay"),
         pytest.param((1, 1), [(1, 0), (0, 1)], id="adjacent-pages-lose-second-payment"),
-        pytest.param((1, 2), [(1, 0), (0, 2)], id="expanded-day-double-discount"),
+        pytest.param((1, 2), [(1, 0), (1, 1)], id="expanded-day-new-occurrence"),
     ],
 )
 def test_legacy_payment_multiplicity_per_delivery(
@@ -875,3 +875,62 @@ def test_split_reuses_pay_login_and_session(
         ).status_code
         == 400
     )
+
+
+def test_sync_ambiguous_short_suffix_stays_on_source_and_warns(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(base.REGISTRY, ("multicard", "multicard"), MultiCardConnector)
+    monkeypatch.setattr(MultiCardConnector, "rows", [MultiCardConnector.rows[1]])
+    main = api.default_account()
+    api.account("One", AccountOptions(card_tails=["11222947"]))
+    api.account("Two", AccountOptions(card_tails=["33442947"]))
+    cid = _connect_multicard(client, main)
+    result = client.post(f"/api/connections/{cid}/sync").json()
+    assert result["unmappedTails"] == [{"tail": "2947", "rows": 1}]
+    assert [t.account_id for t in api.snapshot().transactions] == [main]
+
+
+def test_sync_rejects_currency_mismatch_before_inserting_any_rows(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(base.REGISTRY, ("multicard", "multicard"), MultiCardConnector)
+    rows = [
+        MultiCardConnector.rows[0],
+        SyncRow("2026-03-01", -200, "B", "", "", "*2947", currency="RUB"),
+    ]
+    monkeypatch.setattr(MultiCardConnector, "rows", rows)
+    api.account("USD", AccountOptions(currency="USD", card_tails=["2947"]))
+    cid = _connect_multicard(client, api.default_account())
+    result = client.post(f"/api/connections/{cid}/sync")
+    assert result.status_code == 502
+    assert "currency" in result.json()["detail"]
+    assert not api.snapshot().transactions
+
+
+def test_sync_ignores_archived_routes_and_losing_comments(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(base.REGISTRY, ("multicard", "multicard"), MultiCardConnector)
+    main = api.default_account()
+    archived = api.account("Old", AccountOptions(card_tails=["2947"]))
+    assert client.patch(f"/api/accounts/{archived}", json={"archived": True}).status_code == 200
+    group = api.group("Expenses")
+    food = api.category("Food", group)
+    winner = {
+        "id": "a",
+        "name": "A",
+        "enabled": True,
+        "category": food,
+        "when": {"mode": "all", "nodes": [{"field": "source", "op": "equals", "value": "sync"}]},
+    }
+    loser = {**winner, "id": "b", "category": api.category("Travel", group), "comment": "wrong"}
+    assert (
+        client.put("/api/rules", json={"revision": 0, "rules": [winner, loser]}).status_code == 200
+    )
+    cid = _connect_multicard(client, main)
+    result = client.post(f"/api/connections/{cid}/sync")
+    assert result.json()["inserted"] == 3
+    assert {(t.account_id, t.category_id, t.comment) for t in api.snapshot().transactions} == {
+        (main, food, "")
+    }

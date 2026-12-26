@@ -96,6 +96,9 @@ test("hiding a transaction removes it everywhere and the toggle brings it back",
         (r) => r.request().method() === "PATCH" && r.url().includes("/api/transactions/") && r.ok(),
     );
     await back.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Create rule", exact: true }).click();
+    await expect(page.getByText(/Unhide or deselect hidden transactions/)).toBeVisible();
+    await expect(back.getByRole("checkbox")).toBeChecked();
     await page.getByRole("button", { name: "Unhide transaction", exact: true }).click();
     await unhidden;
     await expect(page.locator(".tx-grid .tx-hidden-row")).toHaveCount(0);

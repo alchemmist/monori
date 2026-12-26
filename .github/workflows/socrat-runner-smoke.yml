@@ -1,0 +1,19 @@
+name: Socrat runner smoke
+"on":
+    workflow_dispatch:
+permissions: {}
+jobs:
+    smoke:
+        if: github.ref == 'refs/heads/main' && vars.SOCRAT_RUNNER_SMOKE == 'enabled'
+        environment: socrat-main
+        runs-on: monori-main
+        timeout-minutes: 5
+        steps:
+            - name: Verify the isolated Linux runner without checking out code
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$RUNNER_OS" = Linux
+                  test ! -e /var/run/docker.sock
+                  test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token
+                  test -w "$RUNNER_TEMP"
