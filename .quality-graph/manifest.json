@@ -3210,7 +3210,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "6775dee96a27ec6b42852a617c56601618f95f96d7970123d98f70f18f8cb91d",
+  "graphDigest": "7a6edb599bd38ac9744db1ca1851b307ed15bf5f2283ed1de4b8a13cb071ce9b",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3801,7 +3801,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "run": "make MFK_PYTHON=\"$(uv python find 3.15)\" mfk-parity-check\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\n"
+        "run": "set -euo pipefail\nuv python install 3.15\ninterpreter=$(uv python find --managed-python 3.15)\nmake MFK_PYTHON=\"$interpreter\" mfk-parity-check\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\n"
       },
       "title": "Mfk parity"
     },
