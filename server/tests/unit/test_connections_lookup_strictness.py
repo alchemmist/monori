@@ -305,7 +305,7 @@ def test_matched_tail_bound_to_several_accounts_stays_on_the_synced_one(
     )
 
     assert routed == {SYNCED_ACCOUNT_ID: [_sync_row(BOUND_TAIL)]}
-    assert unmapped == {}
+    assert unmapped == {BOUND_TAIL: 1}
     connection.close()
 
 

@@ -80,6 +80,8 @@ def _routing_repository(
         "server/tests/unit/test_api.py",
         "web/src/api.test.ts",
         "web/src/components/Panel.test.tsx",
+        "web/e2e/visual/baselines/light/dashboard.png",
+        "web/playwright.visual.config.ts",
         "web/e2e/login.spec.ts",
         "tools/frontend-perf/config.json",
         "deploy/Dockerfile.front",
@@ -121,7 +123,7 @@ def _routing_repository(
 @pytest.fixture(scope="module")
 def selected(tmp_path_factory: pytest.TempPathFactory) -> StringSetFunction:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
-    nodes = graph["flows"]["review"]["nodes"]
+    nodes = graph["dags"]["quality"]
     tmp_path = tmp_path_factory.mktemp("routing")
     with pytest.MonkeyPatch.context() as monkeypatch:
         paths, git = _routing_repository(tmp_path, monkeypatch)
@@ -168,6 +170,7 @@ def test_css_reaches_both_test_suites_and_delivery_without_code_gates(
         "web-vitest-unit",
         "web-vitest-components",
         "test-slow",
+        "visual-regression",
         "build",
         "bundle-size",
         "frontend-performance",
@@ -198,8 +201,11 @@ def test_npm_audits_follow_their_own_inputs(selected: StringSetFunction) -> None
 
 def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFunction) -> None:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
-    nodes = graph["flows"]["review"]["nodes"]
-    browser = {"test-slow", "frontend-performance"}
+    nodes = graph["dags"]["quality"]
+    browser = {"test-slow", "frontend-performance", "visual-regression"}
+    assert graph["operations"]["visual-regression"]["policy"]["blocking"] is False
+    for path in ("web/e2e/visual/baselines/light/dashboard.png", "web/playwright.visual.config.ts"):
+        assert "visual-regression" in selected(path)
     for path in (
         "server/app/api.py",
         "web/src/page.tsx",
@@ -370,7 +376,7 @@ def test_domain_routes(
 
 
 def test_review_graph_has_one_entry_and_staged_branches() -> None:
-    nodes = yaml.safe_load(Path("qg.yaml").read_text())["flows"]["review"]["nodes"]
+    nodes = yaml.safe_load(Path("qg.yaml").read_text())["dags"]["quality"]
     assert [key for key, node in nodes.items() if not node.get("needs")] == ["workflow-graph"]
     upstream: dict[str, set[str]] = {}
     for key, node in nodes.items():

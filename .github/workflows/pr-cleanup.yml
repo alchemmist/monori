@@ -1,0 +1,54 @@
+name: Cancel stale PR checks
+on:
+    pull_request:
+        types: [closed, synchronize]
+    schedule:
+        - cron: '7,22,37,52 * * * *'
+    workflow_dispatch:
+permissions:
+    actions: write
+    pull-requests: read
+jobs:
+    cleanup:
+        if: >-
+            github.event_name != 'pull_request' ||
+            (github.event.pull_request.head.repo.full_name == github.repository &&
+             github.actor != 'dependabot[bot]')
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - uses: actions/github-script@v7
+              with:
+                  script: |
+                      const target = context.payload.pull_request?.number;
+                      const candidates = new Map();
+                      for (const status of ['requested', 'waiting', 'pending', 'queued', 'in_progress']) {
+                        const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo,
+                          {...context.repo, status, per_page: 100});
+                        for (const run of runs) {
+                          let number;
+                          if (run.event === 'pull_request' && run.pull_requests?.length === 1 &&
+                              ['.github/workflows/quality-graph.yml', '.github/workflows/pr-beta-build.yml'].includes(run.path)) {
+                            number = run.pull_requests[0].number;
+                          } else if (run.event === 'dynamic' && run.name === 'CodeQL') {
+                            number = Number(/^refs\/pull\/(\d+)\/head$/.exec(run.head_branch)?.[1]);
+                          }
+                          if (!Number.isSafeInteger(number) || (target && number !== target)) continue;
+                          candidates.set(run.id, {number, sha: run.head_sha});
+                        }
+                      }
+                      const pulls = new Map();
+                      for (const [run_id, {number, sha}] of candidates) {
+                        if (!pulls.has(number)) {
+                          const {data} = await github.rest.pulls.get({...context.repo, pull_number: number});
+                          pulls.set(number, data);
+                        }
+                        const pr = pulls.get(number);
+                        if (pr.state === 'open' && sha === pr.head.sha) continue;
+                        core.info(`Cancelling stale run ${run_id} for PR #${number}`);
+                        try {
+                          await github.rest.actions.cancelWorkflowRun({...context.repo, run_id});
+                        } catch (error) {
+                          if (error.status !== 409) throw error;
+                        }
+                      }
