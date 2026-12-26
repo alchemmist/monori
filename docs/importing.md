@@ -23,12 +23,21 @@ The importer reads the bank's own statement export — one transaction per line:
   | 5 | operation amount | — |
   | 6 | operation currency | — |
   | 7 | amount | the signed amount used |
-  | 8 | currency | — |
+  | 8 | currency | settlement currency |
   | 9 | cashback | — |
   | 10 | bank category | stored, shown, and searchable |
   | 11 | MCC | stored |
   | 12 | description | categorization + display |
   | 13+ | bonuses, rounding, total | optional, ignored |
+
+For named columns the importer uses the payment amount and currency, not the
+original foreign purchase amount. When only operation columns are available,
+use the operation amount and its currency together. A missing currency column
+falls back to the selected account's currency. A blank or unsupported code is
+not a fallback. A transaction can use a different currency from its account
+when the required dated rates are available. For older
+imports, compare the ledger and reconciliation adjustments with the original
+bank statement before making corrections.
 
 Lines with fewer than 12 columns, or an unparseable date or amount, are collected
 as errors and reported back rather than silently dropped.
@@ -67,14 +76,15 @@ changing past transactions.
 
 ## Deduplication
 
-Every transaction has a content hash — `sha1(date | amount | description)`. A row
-counts as a duplicate of another only when all three match. Dedup happens at two
-levels:
+Statement identity uses the account, timestamp, signed minor-unit amount,
+currency and exact description. The original import identity is retained after edits. Dedup
+happens at two levels:
 
 - **Preview** flags each row that is already covered by the database, so you can
   see what would be skipped before committing.
-- **Commit** re-checks on the server and never trusts the hash sent by the
-  client.
+- **Commit** submits the complete reviewed statement, including flagged rows.
+  The server recalculates the hashes and checks stored counts under a write lock.
+  Do not remove flagged rows from the request: they are needed for counting.
 
 The rule is count-based, not "collapse everything identical". For each hash, the
 server knows how many copies the database already holds; on commit it skips that

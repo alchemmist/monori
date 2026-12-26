@@ -495,7 +495,7 @@ def test_currency_routing_preserves_overrides_batches_and_redelivery_counts(tmp_
         c.commit()
         context = SyncContext(c, _row(id=1), {}, None, 1)
         summaries, unmapped = _finish_account(context, 2, SyncResult(rows))
-        assert unmapped == {"1234": 2, "2345": 1}
+        assert unmapped == {"1234": 1, "2345": 1}
         assert [(r.account_id, r.inserted, r.skipped) for r in summaries] == [(2, 2, 2), (1, 2, 0)]
         for summary in summaries:
             assert (

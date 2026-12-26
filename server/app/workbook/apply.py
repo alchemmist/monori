@@ -12,8 +12,15 @@ from monori.server.app.currencies import normalize
 from monori.server.app.db_records import db_int, db_str
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.domain_types import TransactionSource
-from monori.server.app.importer import ImportRow
-from monori.server.app.ingest import commit_rows, dedup_text, historical_day_counts
+from monori.server.app.importer import ImportRow, tx_hash
+from monori.server.app.ingest import (
+    DeliveryScope,
+    PeriodDelta,
+    commit_rows,
+    dedup_text,
+    historical_day_counts,
+    reserve_exact_rows,
+)
 from monori.server.app.workbook.models import (
     ParsedWorkbook,
     WorkbookApplyResult,
@@ -161,7 +168,28 @@ def _import_transactions(
     """
     index, signs = _category_index(c, uid)
 
-    transactions, already = _drop_already_present(transactions, historical_day_counts(c, uid))
+    delivery = list(transactions)
+    hashes = [
+        tx_hash(mapping[account_slot(tx)], tx.date, tx.amount, tx.description, tx.currency)
+        for tx in delivery
+    ]
+    matched, reserved = reserve_exact_rows(c, uid, hashes)
+    pending: dict[int, list[WorkbookTransaction]] = {}
+    for i, tx in enumerate(delivery):
+        if i not in matched:
+            pending.setdefault(mapping[account_slot(tx)], []).append(tx)
+    already = len(matched)
+    kept: list[WorkbookTransaction] = []
+    for target, items in pending.items():
+        counts = historical_day_counts(
+            c,
+            uid,
+            scope=DeliveryScope(target, reserved, len(set(mapping.values())) == 1, workbook=True),
+        )
+        fresh, dropped = _drop_already_present(items, counts)
+        already += dropped
+        kept.extend(fresh)
+    transactions = kept
     by_account: dict[int, list[ImportRow]] = {}
     unmatched: set[str] = set()
     blank = 0
@@ -206,7 +234,7 @@ def _import_transactions(
         ins, skip = commit_rows(
             c,
             account_id,
-            [row.to_sync_dict() for row in rows],
+            PeriodDelta([row.to_sync_dict() for row in rows], 0),
             source=TransactionSource.WORKBOOK,
             batch_id=batch_id,
         )

@@ -20,6 +20,7 @@ import logging
 import os
 import secrets
 import threading
+from collections import Counter
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
@@ -62,12 +63,16 @@ from monori.server.app.db_types import DatabaseRow
 from monori.server.app.deps import conn
 from monori.server.app.domain_types import ConnectionStatus, TransactionSource
 from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED
+from monori.server.app.importer import tx_hash
 from monori.server.app.ingest import (
+    DeliveryScope,
+    PeriodDelta,
     commit_rows,
     drop_already_present,
     fill_missing_details,
     historical_day_counts,
     period_deltas,
+    reserve_exact_rows,
 )
 from monori.server.app.routers import fns_receipts, manual_sync, sync_progress
 from monori.server.app.sync_protocol import (
@@ -441,6 +446,40 @@ def _route_rows(
     return routed, unmapped
 
 
+def _legacy_delivery(
+    c: dbmod.DatabaseConnection,
+    uid: int,
+    pending: list[tuple[int, SyncRow]],
+    other_product: str | None,
+    *,
+    mirrored: bool,
+) -> tuple[dict[int, list[SyncRow]], int]:
+    """Keep the original routing decisions through both occurrence checks."""
+    hashes = [
+        tx_hash(target, item.date, item.amount, item.description, item.currency)
+        for target, item in pending
+    ]
+    matched, reserved = reserve_exact_rows(c, uid, hashes, exclude_bank=other_product)
+    remaining: dict[int, list[SyncRow]] = {}
+    for i, (target, item) in enumerate(pending):
+        if i not in matched:
+            remaining.setdefault(target, []).append(item)
+    redelivered = len(matched)
+    routed: dict[int, list[SyncRow]] = {}
+    for target, items in remaining.items():
+        counts = historical_day_counts(
+            c,
+            uid,
+            exclude_bank=other_product,
+            scope=DeliveryScope(target, reserved, mirrored),
+        )
+        kept, dropped = drop_already_present(items, counts)
+        if kept:
+            routed[target] = kept
+        redelivered += dropped
+    return routed, redelivered
+
+
 def _finish_account(
     context: SyncContext, account_id: int, result: SyncResult, *, scoped: bool = False
 ) -> tuple[list[AccountSyncSummary], dict[str, int]]:
@@ -455,15 +494,16 @@ def _finish_account(
     routed, unmapped = _route_rows(c, uid, account_id, rows, scoped=scoped)
     manual = isinstance(result, PeriodResult)
     if not manual:
+        pending = [(target, item) for target, items in routed.items() for item in items]
         if any(item.bank_operation for item in rows):
-            pending = [(target, item) for target, items in routed.items() for item in items]
             fill_missing_details(c, pending, set(), source=(uid, row.id, account_id))
         other_product = {"split": "yandex_pay", "yandex_pay": "split"}.get(row.bank)
-        counts = historical_day_counts(c, uid, exclude_bank=other_product)
-        rows, redelivered = drop_already_present(rows, counts)
-        routed = {}
-        for item in rows:
-            routed.setdefault(item.account_id or account_id, []).append(item)
+        routed, redelivered = _legacy_delivery(
+            c, uid, pending, other_product, mirrored=len(routed) == 1 and not scoped
+        )
+        tails = Counter(_card_digits(item.card)[-4:] for items in routed.values() for item in items)
+        tails.pop("", None)
+        unmapped = {tail: n for tail, n in tails.items() if tail in unmapped and len(tails) > 1}
     routed.setdefault(account_id, [])
     deltas = period_deltas(c, routed, uid=uid, cid=row.id, source_id=account_id) if manual else {}
     summaries: list[AccountSyncSummary] = []
@@ -482,7 +522,7 @@ def _finish_account(
         inserted, skipped = commit_rows(
             c,
             target_id,
-            deltas[target_id] if manual else rows,
+            deltas[target_id] if manual else PeriodDelta(rows, 0),
             source=TransactionSource.SYNC,
             batch_id=batch_id,
         )

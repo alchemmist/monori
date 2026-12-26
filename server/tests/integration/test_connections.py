@@ -793,7 +793,7 @@ def test_legacy_bodyless_sync_passes_last_success_as_since(
     [
         pytest.param((2, 2), [(2, 0), (0, 2)], id="whole-day-replay"),
         pytest.param((1, 1), [(1, 0), (0, 1)], id="adjacent-pages-lose-second-payment"),
-        pytest.param((1, 2), [(1, 0), (0, 2)], id="expanded-day-double-discount"),
+        pytest.param((1, 2), [(1, 0), (1, 1)], id="expanded-day-new-occurrence"),
     ],
 )
 def test_legacy_payment_multiplicity_per_delivery(

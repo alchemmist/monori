@@ -30,6 +30,7 @@ def row(
         date=f"2026-03-{day:02d}T12:00:00",
         amount=amount,
         account_id=account,
+        currency="RUB",
         description=description,
         transfer_id=None,
     )
@@ -103,8 +104,8 @@ def test_repeated_amount_matching_is_bounded_by_the_date_window(
     rows = []
     for index in range(2000):
         current = (start + timedelta(days=index)).isoformat()
-        rows.append(TransferMatchRow(index * 2 + 1, current, -5000, 1))
-        rows.append(TransferMatchRow(index * 2 + 2, current, 5000, 2))
+        rows.append(TransferMatchRow(index * 2 + 1, current, -5000, 1, "RUB"))
+        rows.append(TransferMatchRow(index * 2 + 2, current, 5000, 2, "RUB"))
 
     calls = 0
     original_day_number = transfer_match.day_number
@@ -181,6 +182,7 @@ def test_optimized_matching_matches_the_quadratic_reference() -> None:
             date=(date(2026, 1, 1) + timedelta(days=(index * 7) % 13)).isoformat(),
             amount=(-1 if index % 2 == 0 else 1) * (1000 + (index % 3) * 500),
             account_id=index % 4,
+            currency="GEL" if index % 5 == 0 else "RUB",
             description="Transfer" if index % 5 == 0 else "",
         )
         for index in range(36)

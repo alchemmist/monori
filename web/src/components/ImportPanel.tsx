@@ -2,6 +2,7 @@ import { historyIncomplete } from "../engine/kernel.js";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "@mantine/core";
 import { api } from "../api.js";
+import { CURRENCIES, normalizeCurrency } from "../currencies.js";
 import { readStatementFile } from "../importFile.js";
 import { refundMerchantKeys, reserveRefunds } from "../engine/refunds.js";
 import { useStore } from "../store.js";
@@ -12,6 +13,8 @@ import Tag from "../ui/Tag.jsx";
 import Txt from "../ui/Txt.jsx";
 import "./ImportPanel.css";
 import type { ImportRow, Transaction } from "../types.js";
+
+const supportedCurrencies = new Set(CURRENCIES.map((currency) => currency.code));
 
 /* A statement is reviewed in a wide tab, rather than a dialog, because a
  * mixed-card CSV needs several decisions at once. The tab can be collapsed to
@@ -43,6 +46,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     const [errors, setErrors] = useState<Array<{ line: number; error: string }>>([]);
     const [busy, setBusy] = useState(false);
     const [checkingDuplicates, setCheckingDuplicates] = useState(false);
+    const [duplicateError, setDuplicateError] = useState(false);
     const duplicateEpoch = useRef(0);
     const refundHints = useMemo(() => {
         if (!rows) return [];
@@ -53,6 +57,10 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         const keys = refundMerchantKeys(rows.map((row) => row.description));
         const requests = rows.map((row, index): [number, number[]] => {
             if (row.duplicate === true) return [row.amount, []];
+            const accountCurrency =
+                row.accountId == null ? undefined : currencies.get(row.accountId);
+            const currency =
+                row.currency === undefined ? accountCurrency : normalizeCurrency(row.currency, "");
             const candidates = purchasesByMerchant.get(keys[index]!) ?? [];
             return [
                 row.amount,
@@ -60,8 +68,9 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                     .filter(
                         (t) =>
                             t.date <= row.date &&
-                            (row.accountId == null ||
-                                currencies.get(t.accountId) === currencies.get(row.accountId)),
+                            (currency === undefined ||
+                                normalizeCurrency(t.currency ?? currencies.get(t.accountId)) ===
+                                    currency),
                     )
                     .map((t) => t.id),
             ];
@@ -83,12 +92,21 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     ];
     const unassigned = rows?.filter((r) => r.accountId == null).length ?? 0;
     const fresh = rows?.filter((r) => r.duplicate !== true).length ?? 0;
-    const allAssigned = Boolean(rows?.length) && unassigned === 0;
+    const invalidCurrency =
+        rows?.some(
+            (row) =>
+                row.currency !== undefined &&
+                !supportedCurrencies.has(normalizeCurrency(row.currency, "")),
+        ) === true;
+    const allAssigned = Boolean(rows?.length) && unassigned === 0 && !invalidCurrency;
 
     const preview = async (source: string) => {
         setBusy(true);
         try {
             const p = await api.importPreview(source);
+            duplicateEpoch.current++;
+            setCheckingDuplicates(false);
+            setDuplicateError(false);
             setRows(p.rows);
             setErrors(p.errors);
         } catch (e) {
@@ -119,6 +137,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
 
     const refreshDuplicates = async (nextRows: ImportRow[]) => {
         const epoch = ++duplicateEpoch.current;
+        setDuplicateError(false);
         setCheckingDuplicates(true);
         try {
             const { duplicates } = await api.importDuplicates(nextRows);
@@ -132,6 +151,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
             );
         } catch (e) {
             if (epoch === duplicateEpoch.current) {
+                setDuplicateError(true);
                 notify({
                     title: "Could not check duplicates",
                     theme: "danger",
@@ -150,15 +170,15 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                 ? { ...row, accountId: value == null || value === "" ? null : Number(value) }
                 : row,
         );
-        setRows(nextRows);
+        setRows(nextRows.map((row) => ({ ...row, duplicate: false })));
         void refreshDuplicates(nextRows);
     };
 
     const commit = async () => {
-        if (!allAssigned || checkingDuplicates || !rows) return;
+        if (!allAssigned || duplicateError || checkingDuplicates || !rows) return;
         setBusy(true);
         try {
-            const { inserted } = await commitImport(rows.filter((row) => row.duplicate !== true));
+            const { inserted } = await commitImport(rows);
             notify({ title: `Imported ${inserted} transactions`, theme: "success" });
             onClose();
         } catch (e) {
@@ -177,7 +197,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                 size="l"
                 variant="filled"
                 loading={busy && !!rows}
-                disabled={!allAssigned || checkingDuplicates}
+                disabled={!allAssigned || duplicateError || checkingDuplicates}
                 onClick={() => void commit()}
             >
                 Import {fresh}
@@ -243,9 +263,21 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                 onChange={(value) => changeAccount("all", value)}
                             />
                         )}
-                        <Tag theme="success">{fresh} new</Tag>
-                        <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
+                        {!duplicateError && !checkingDuplicates && (
+                            <>
+                                <Tag theme="success">{fresh} new</Tag>
+                                <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
+                            </>
+                        )}
+                        {duplicateError && (
+                            <Tag theme="danger">
+                                Duplicate check failed. Re-select the account to retry.
+                            </Tag>
+                        )}
                         {checkingDuplicates && <Tag theme="info">checking duplicates</Tag>}
+                        {invalidCurrency && (
+                            <Tag theme="danger">Check missing or invalid statement currencies</Tag>
+                        )}
                         {unassigned > 0 && <Tag theme="danger">{unassigned} need an account</Tag>}
                         {errors.length > 0 && (
                             <Tag theme="danger">{errors.length} unparsed lines</Tag>

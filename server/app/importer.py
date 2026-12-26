@@ -79,8 +79,8 @@ HEADER_ALIASES = {
     "валюта платежа": "currency",
     "валюта счёта": "currency",
     "валюта счета": "currency",
-    "currency": "currency",
-    "валюта": "currency",
+    "currency": "generic_currency",
+    "валюта": "generic_currency",
     "номер карты": "card",
     "card number": "card",
     "статус": "status",
@@ -330,6 +330,24 @@ def masked_card(value: str) -> str:
     return "*" + tail[0] if tail else ""
 
 
+def _statement_header(parts: list[str]) -> dict[str, int] | None:
+    if not parts or DATE_RE.fullmatch(parts[0]):
+        return None
+    fields = {
+        field: index
+        for index, part in enumerate(parts)
+        if (field := HEADER_ALIASES.get(part.lower())) is not None
+    }
+    if parts[0].lower() in HEADER_FIRST_CELLS or (
+        "op_date" in fields and ("amount" in fields or "op_amount" in fields)
+    ):
+        if "generic_currency" in fields:
+            selected = "currency" if "amount" in fields else "op_currency"
+            fields.setdefault(selected, fields.pop("generic_currency"))
+        return fields
+    return None
+
+
 def parse_statement(
     text: str, *, delimiter: str | None = None
 ) -> tuple[list[ImportRow], list[ParseError]]:
@@ -350,38 +368,32 @@ def parse_statement(
             continue
         delim = delimiter or ("\t" if "\t" in line else ";" if ";" in line else ",")
         parts = [p.strip() for p in next(csv.reader([line.lstrip("\ufeff")], delimiter=delim))]
-        if not rows and header_map is None and parts and not DATE_RE.fullmatch(parts[0]):
-            fields = {
-                field: index
-                for index, part in enumerate(parts)
-                if (field := HEADER_ALIASES.get(part.lower())) is not None
-            }
-            if parts[0].lower() in HEADER_FIRST_CELLS or {"op_date", "op_amount"} <= fields.keys():
-                header_map = fields
+        if not rows and header_map is None:
+            header_map = _statement_header(parts)
+            if header_map is not None:
                 continue
         if len(parts) < MIN_STATEMENT_COLUMNS:
             errors.append(ParseError(ln, f"expected >=12 columns, got {len(parts)}", line[:200]))
             continue
         if header_map is None:
             rec = dict(zip(COLUMNS, parts + [""] * (len(COLUMNS) - len(parts)), strict=False))
-            available_fields = set(COLUMNS)
         else:
             rec = {field: parts[index] for field, index in header_map.items() if index < len(parts)}
-            available_fields = set(header_map)
             rec = {column: rec.get(column, "") for column in COLUMNS}
         date = parse_date(rec["op_date"])
-        amount_field, currency_field = (
-            ("amount", "currency") if rec["amount"] else ("op_amount", "op_currency")
-        )
-        other_currency_field = "op_currency" if currency_field == "currency" else "currency"
-        raw_currency = (
-            rec[currency_field] if currency_field in available_fields else rec[other_currency_field]
-        )
-        amount = parse_amount_kop(rec[amount_field])
+        settlement = header_map is None or "amount" in header_map
+        amount = parse_amount_kop(rec["amount"] if settlement else rec["op_amount"])
         if date is None or amount is None:
             errors.append(ParseError(ln, "unparseable date or amount", line[:200]))
             continue
         if rec["status"] and rec["status"].upper() == "FAILED":
+            continue
+        currency = rec["currency"] if settlement else rec["op_currency"]
+        has_currency_column = (
+            header_map is None or "currency" in header_map or "op_currency" in header_map
+        )
+        if has_currency_column and not re.fullmatch("[A-Za-z]{3}", currency):
+            errors.append(ParseError(ln, "invalid or missing statement currency", line[:200]))
             continue
         date_iso = date.strftime("%Y-%m-%dT%H:%M:%S")
         rows.append(
@@ -392,7 +404,7 @@ def parse_statement(
                 bank_category=rec["bank_category"],
                 mcc=rec["mcc"],
                 card=rec["card"],
-                currency=normalize(raw_currency, ""),
+                currency=currency.upper(),
             ),
         )
     return rows, errors

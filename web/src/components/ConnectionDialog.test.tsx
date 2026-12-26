@@ -620,12 +620,8 @@ describe("ConnectionDialog", () => {
             try {
                 await user.click(screen.getByRole("button", { name: "Confirm" }));
                 await waitFor(() => expect(sms).toHaveBeenCalledWith(7, "1234"));
-                if (remember === "saved") {
-                    await waitFor(() => expect(sms).toHaveBeenLastCalledWith(7, "0987"));
-                    await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
-                    expect(sms).toHaveBeenCalledTimes(2);
-                    return;
-                }
+                expect(sms).toHaveBeenCalledTimes(1);
+                expect(localStorage.getItem(key)).toBeNull();
                 expect(await screen.findByText("Enter your Yandex Pay PIN.")).toBeVisible();
                 const pin = screen.getByLabelText("Yandex Pay PIN");
                 expect(pin).toHaveValue("");
@@ -635,13 +631,19 @@ describe("ConnectionDialog", () => {
                     timer.mock.calls.filter((call) => String(call[0]).includes("setResendSeconds")),
                 ).toHaveLength(0);
                 const choice = screen.getByRole("checkbox", {
-                    name: "Remember PIN for future syncs (unencrypted in this browser)",
+                    name: "Remember PIN for future syncs (encrypted on the server)",
                 });
                 expect(choice).toBeChecked();
                 if (remember === false) await user.click(choice);
                 await user.type(pin, "0123");
                 await user.click(screen.getByRole("button", { name: "Confirm" }));
-                await waitFor(() => expect(sms).toHaveBeenLastCalledWith(7, "0123"));
+                await waitFor(() =>
+                    expect(sms).toHaveBeenLastCalledWith(
+                        7,
+                        remember === false ? "0123" : "remember:0123",
+                    ),
+                );
+                expect(localStorage.getItem(key)).toBeNull();
                 await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
             } finally {
                 timer.mockRestore();

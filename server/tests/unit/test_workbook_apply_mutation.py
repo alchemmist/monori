@@ -15,6 +15,7 @@ from dataclasses import replace
 import pytest
 
 import monori.server.app.db as dbmod
+from monori.server.app.rates import store_rates
 from monori.server.app.workbook.apply import _drop_already_present, apply_workbook
 from monori.server.app.workbook.models import (
     ParsedWorkbook,
@@ -288,3 +289,26 @@ def test_historical_dedup_never_consumes_another_currency() -> None:
     )
     assert kept == [rubles, dollars]
     assert dropped == 1
+
+
+def test_workbook_exact_match_does_not_consume_a_different_currency(tmp_path: pathlib.Path) -> None:
+    c, uid, acct = _db(tmp_path)
+    try:
+        store_rates(c, "2026-01-05", {"USD": 80.0}, source="manual")
+        statement = _parsed([])
+        assert apply_workbook(c, uid, statement, {"RUB:": acct}).inserted == 1
+        statement.transactions[0] = replace(statement.transactions[0], currency="USD")
+        assert apply_workbook(c, uid, statement, {"USD:": acct}).inserted == 1
+        assert apply_workbook(c, uid, statement, {"USD:": acct}).inserted == 0
+    finally:
+        c.close()
+
+
+def test_expanded_workbook_discounts_each_purchase_once(tmp_path: pathlib.Path) -> None:
+    c, uid, acct = _db(tmp_path)
+    statement = _parsed([])
+    assert apply_workbook(c, uid, statement, {"RUB:": acct}).inserted == 1
+    statement.transactions.append(statement.transactions[0])
+    assert apply_workbook(c, uid, statement, {"RUB:": acct}).inserted == 1
+    assert apply_workbook(c, uid, statement, {"RUB:": acct}).inserted == 0
+    c.close()

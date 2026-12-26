@@ -1527,6 +1527,15 @@ def test_tbank_export_pairs_amount_with_currency_across_sync_modes(
         assert [(row.amount, row.currency) for row in rows] == [expected]
 
 
+@pytest.mark.parametrize("payment", [";RUB", "-800;", "-800;RUB."])
+def test_tbank_export_rejects_invalid_payment_pair_across_sync_modes(payment: str) -> None:
+    text = RANGE_HEADER + DEBIT.replace("-2,00;RUB;-2,00;RUB", f"-10;USD;{payment}")
+    for legacy in (False, True):
+        rows, errors = _parse_export(text, _connector().journey, legacy=legacy)
+        assert not rows
+        assert [error.line for error in errors] == [2]
+
+
 def test_quoted_multiline_statement(pilot: SyncCapabilities) -> None:
     text = "sep=;\r\n" + RANGE_HEADER + "\n" + DEBIT.replace("Cafe", '"Cafe;\r\nShop"') + CREDIT
     page = FakePage(scenario="logged_in", csv=text)

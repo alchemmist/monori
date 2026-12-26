@@ -65,11 +65,27 @@ def load_rules(c: DatabaseConnection) -> dict[str, list[CategoryRule]]:
     return build_rules(cats, groups)
 
 
-def existing_hash_counts(c: DatabaseConnection, account_id: int) -> dict[str, int]:
+def existing_hash_counts(
+    c: DatabaseConnection, account_id: int, candidates: set[str] | None = None
+) -> dict[str, int]:
     """Count both current and original keys, once per transaction per key."""
-    return {
-        db_str(r["hash"], "hash"): db_int(r["n"], "n")
-        for r in c.execute(
+    if candidates is not None:
+        keys = json.dumps(sorted(candidates))
+        rows = c.execute(
+            """
+            SELECT hash, COUNT(*) n FROM (
+                SELECT hash FROM transactions WHERE account_id=?
+                AND hash IN (SELECT value FROM json_each(?))
+                UNION ALL
+                SELECT import_hash AS hash FROM transactions
+                WHERE import_account_id=? AND import_hash<>hash
+                AND import_hash IN (SELECT value FROM json_each(?))
+            ) AS identities GROUP BY hash
+            """,
+            (account_id, keys, account_id, keys),
+        )
+    else:
+        rows = c.execute(
             """
             SELECT hash, COUNT(*) n FROM (
                 SELECT hash FROM transactions WHERE account_id=?
@@ -80,7 +96,7 @@ def existing_hash_counts(c: DatabaseConnection, account_id: int) -> dict[str, in
             """,
             (account_id, account_id),
         )
-    }
+    return {db_str(r["hash"], "hash"): db_int(r["n"], "n") for r in rows}
 
 
 def dedup_text(description: str) -> str:
@@ -95,6 +111,51 @@ def dedup_text(description: str) -> str:
     return " ".join(kept.split())
 
 
+def reserve_exact_rows(
+    c: DatabaseConnection, uid: int, hashes: list[str], *, exclude_bank: str | None = None
+) -> tuple[set[int], list[str]]:
+    """Reserve stored identities before using the remaining ledger for fuzzy matches."""
+    positions: dict[str, list[int]] = {}
+    for index in reversed(range(len(hashes))):
+        positions.setdefault(hashes[index], []).append(index)
+    if not positions:
+        return set(), []
+    keys = json.dumps(list(positions))
+    matched: set[int] = set()
+    reserved: list[str] = []
+    for row in c.execute(
+        "SELECT t.id,t.hash,t.import_hash FROM transactions t"
+        " JOIN accounts a ON a.id=t.account_id WHERE a.user_id=?"
+        " AND (t.hash IN (SELECT value FROM json_each(?))"
+        " OR t.import_hash IN (SELECT value FROM json_each(?)))"
+        " AND NOT EXISTS (SELECT 1 FROM import_batches b"
+        " JOIN bank_connections bc ON bc.id=b.connection_id"
+        " WHERE b.id=t.batch_id AND bc.bank=?) ORDER BY t.id",
+        (uid, keys, keys, exclude_bank),
+    ):
+        for column in ("hash", "import_hash"):
+            candidates = positions.get(db_optional_str(row[column], column) or "")
+            if candidates:
+                matched.add(candidates.pop())
+                reserved.append(str(db_int(row["id"], "id")))
+                break
+    return matched, reserved
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryScope:
+    """
+    Limit historical matches to compatible accounts.
+
+    Only a single destination can safely consume a mirrored feed.
+    """
+
+    account_id: int
+    reserved: list[str]
+    allow_mirror: bool
+    workbook: bool = False
+
+
 def historical_day_counts(
     c: DatabaseConnection,
     uid: int,
@@ -106,6 +167,7 @@ def historical_day_counts(
     ),
     *,
     exclude_bank: str | None = None,
+    scope: DeliveryScope | None = None,
 ) -> dict[tuple[str, int, str, str], int]:
     """
     ``(day, amount, currency, normalized description) -> count`` over every transaction.
@@ -129,8 +191,23 @@ def historical_day_counts(
         " AND NOT EXISTS (SELECT 1 FROM import_batches b"
         " JOIN bank_connections bc ON bc.id=b.connection_id"
         " WHERE b.id=t.batch_id AND bc.bank=?)"
+        " AND CAST(t.id AS TEXT) NOT IN (SELECT value FROM json_each(?))"
+        " AND (?=0 OR t.account_id=? OR (?=1 AND t.source='sync' AND EXISTS ("
+        " SELECT 1 FROM accounts target WHERE target.id=? AND target.user_id=a.user_id"
+        " AND target.currency=a.currency AND (?=1 OR (target.connection_id=a.connection_id"
+        " AND target.bank_ref='' AND a.bank_ref='')))))"
         " GROUP BY day, t.bank_operation, t.amount, t.currency, t.description",
-        (uid, json.dumps(sources), exclude_bank),
+        (
+            uid,
+            json.dumps(sources),
+            exclude_bank,
+            json.dumps(scope.reserved if scope else []),
+            int(scope is not None),
+            scope.account_id if scope else 0,
+            int(scope.allow_mirror) if scope else 0,
+            scope.account_id if scope else 0,
+            int(scope.workbook) if scope else 0,
+        ),
     ):
         key = (
             tbank_operation_stamp(db_str(r["day"], "day"), db_optional_str(r["bank_operation"]))[
@@ -459,15 +536,20 @@ def commit_rows(
     batch_id: int | None = None,
 ) -> tuple[int, int]:
     """Apply one multiplicity discount. The caller owns the transaction."""
+    held = account_currency(c, account_id)
+    reporting_currency = base_currency_of_account(c, account_id)
     if isinstance(rows, PeriodDelta):
         skipped = rows.skipped
         rows = rows.rows
         existing: dict[str, int] = {}
     else:
         skipped = 0
-        existing = existing_hash_counts(c, account_id)
-    held = account_currency(c, account_id)
-    reporting_currency = base_currency_of_account(c, account_id)
+        rows = list(rows)
+        candidates = {
+            tx_hash(account_id, r.date, r.amount, r.description, normalize(r.currency, held))
+            for r in rows
+        }
+        existing = existing_hash_counts(c, account_id, candidates)
     seen: dict[str, int] = {}
     inserted = 0
     owner = c.execute("SELECT user_id FROM accounts WHERE id=?", (account_id,)).fetchone()

@@ -12,7 +12,6 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.connectors.base import SyncRow
-from monori.server.app.currencies import normalize
 from monori.server.app.currencies import validate as validate_currency
 from monori.server.app.db import begin_write
 from monori.server.app.db_records import db_optional_str, row_int
@@ -325,22 +324,30 @@ def _detect_row_accounts(
 
 def _mark_duplicates(c: DatabaseConnection, rows: list[ImportRow]) -> None:
     """Mark duplicate rows using each row's currently selected account."""
-    existing_by_account: dict[int, dict[str, int]] = {}
+    candidates: dict[int, set[str]] = {}
     currencies: dict[int, str] = {}
+    for row in rows:
+        if row.currency:
+            row.currency = validate_currency(row.currency, "")
+        account_id = row.account_id
+        if account_id is None:
+            continue
+        if not row.currency:
+            if account_id not in currencies:
+                currencies[account_id] = account_currency(c, account_id)
+            row.currency = currencies[account_id]
+        row.hash = tx_hash(account_id, row.date, row.amount, row.description, row.currency)
+        candidates.setdefault(account_id, set()).add(row.hash)
+    existing_by_account = {
+        aid: existing_hash_counts(c, aid, keys) for aid, keys in candidates.items()
+    }
     seen_in_batch: dict[tuple[int, str], int] = {}
     for row in rows:
         account_id = row.account_id
         if account_id is None:
             row.duplicate = False
             continue
-        existing = existing_by_account.get(account_id)
-        if existing is None:
-            existing = existing_hash_counts(c, account_id)
-            existing_by_account[account_id] = existing
-            currencies[account_id] = account_currency(c, account_id)
-        named = normalize(row.currency, "")
-        row.currency = validate_currency(named) if named else currencies[account_id]
-        row.hash = tx_hash(account_id, row.date, row.amount, row.description, row.currency)
+        existing = existing_by_account[account_id]
         key = (account_id, row.hash)
         n_batch = seen_in_batch.get(key, 0)
         row.duplicate = existing.get(row.hash, 0) > n_batch
@@ -424,11 +431,7 @@ def import_commit(
     body: CommitBody,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> ImportCommitResponse:
-    """
-    Server-side dedup: rows whose hash already exists — or repeats within the.
-
-    batch — are skipped, so a double-submit can't create duplicates.
-    """
+    """Discount stored occurrences once per complete statement under a write lock."""
     uid = user.id
     c = _connection()
     try:
@@ -441,6 +444,8 @@ def import_commit(
             account_id = body.account_id if body.account_id is not None else r.account_id
             if account_id is None:
                 raise HTTPException(400, "every import row needs an account")
+            if r.currency is not None and not r.currency.strip():
+                raise HTTPException(400, "Statement currency is required before importing")
             grouped.setdefault(account_id, []).append(
                 SyncRow(
                     date=r.date,
@@ -533,7 +538,7 @@ def _workbook_preview_summary(
 def _parse_or_400(data: bytes) -> ParsedWorkbook:
     try:
         return parse_workbook(data)
-    except WorkbookError as exc:
+    except (WorkbookError, ValidationError) as exc:
         raise HTTPException(400, str(exc)) from exc
 
 

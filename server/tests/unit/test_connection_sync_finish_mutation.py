@@ -42,7 +42,7 @@ from monori.server.app.connectors.base import (
     SyncResult,
     SyncRow,
 )
-from monori.server.app.domain_types import ConnectionStatus
+from monori.server.app.domain_types import ConnectionStatus, TransactionSource
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
@@ -334,15 +334,7 @@ def test_finish_account_counts_redelivered_rows_on_the_synced_account(
 def test_finish_account_adds_the_dropped_rows_to_the_batch_it_counted_them(
     tmp_path: Path,
 ) -> None:
-    """
-    Count the feed-level drops in every batch that also skipped rows itself.
-
-    Rows the feed de-duplicated away are not attributed to a slice, so they are
-    added to the per-slice skip count of each account that skipped something on
-    its own.  Overwriting instead of adding makes both batches report the same
-    number and hides one account's own duplicates. Account currencies are resolved
-    before deduplication, so both raw rows with an unmapped tail are reported.
-    """
+    """Each of the two stored purchases discounts one occurrence, never two."""
     c = _db(tmp_path)
     _bind_tails(c, 2, "4321")
     ledger = (
@@ -366,11 +358,43 @@ def test_finish_account_adds_the_dropped_rows_to_the_batch_it_counted_them(
         ]
     )
     summaries, unmapped = _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, result)
-    assert unmapped == {"5150": 1, "4444": 2}
+    assert unmapped == {"5150": 1, "4444": 1}
     assert [summary.account_id for summary in summaries] == [2]
-    assert [summary.inserted for summary in summaries] == [2]
-    assert [summary.skipped for summary in summaries] == [3]
-    assert _batch_rows(c) == [(2, 2, 3, 1)]
+    assert [summary.inserted for summary in summaries] == [3]
+    assert [summary.skipped for summary in summaries] == [2]
+    assert _batch_rows(c) == [(2, 3, 2, 1)]
+    c.close()
+
+
+def test_finish_account_reserves_foreign_imports_before_currency_specific_fuzzy_matches(
+    tmp_path: Path,
+) -> None:
+    c = _db(tmp_path)
+    c.execute("UPDATE accounts SET currency='GEL' WHERE id=2")
+    c.execute(
+        "INSERT INTO exchange_rates (day, code, rub_per_unit, source)"
+        " VALUES ('2026-01-01', 'GEL', 30, 'manual')"
+    )
+    day = "2026-01-01"
+    imported = [_row_on("4321", day, -100, text) for text in ("Bakery", "Milk")]
+    ingest.commit_rows(c, 2, imported, TransactionSource.IMPORT)
+    c.execute(
+        "UPDATE transactions SET description='Bread', hash=? WHERE description='Bakery'",
+        (ingest.tx_hash(2, day, -100, "Bread", "GEL"),),
+    )
+    feed = [_row_on("4321", day, -100, text) for text in ("Bakery", "BREAD", "Milk", "MILK")]
+    feed[2].currency = " rub "
+    summaries, _ = _finish_account(
+        SyncContext(c, _connection_row(), {}, None, 1), 2, SyncResult(rows=feed)
+    )
+    assert [(s.inserted, s.skipped) for s in summaries] == [(2, 2)]
+    assert [
+        (row[0], row[1], row[2])
+        for row in c.execute(
+            "SELECT description, currency, base_amount FROM transactions WHERE source='sync'"
+            " ORDER BY id"
+        )
+    ] == [("BREAD", "GEL", -3000), ("Milk", "RUB", -100)]
     c.close()
 
 

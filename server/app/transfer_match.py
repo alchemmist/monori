@@ -29,8 +29,6 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from monori.server.app.currencies import DEFAULT_CURRENCY
-
 AUTO_DAYS = 1
 SUGGEST_DAYS = 5
 FEBRUARY = 2
@@ -60,7 +58,7 @@ class TransferMatchRow:
     date: str
     amount: int
     account_id: int
-    currency: str = DEFAULT_CURRENCY
+    currency: str
     description: str = ""
     transfer_id: str | None = None
 
