@@ -146,6 +146,7 @@ also_copy = [
   "scripts",
   "Makefile",
   "server/tests",
+  "ci/compute",
   "ci/tests",
   "performance",
   "tools/frontend-perf",
