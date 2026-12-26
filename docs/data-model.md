@@ -490,6 +490,14 @@ expense in analytics — this is enforced by construction, not by convention.
 
 ### `recurring_transactions` and `recurring_occurrences`
 
+Migration 0047 adds storage only. Leave `MONORI_RECURRING` unset on every API
+worker until import and sync reconciliation and the scheduling UI are deployed.
+Without reconciliation, a scheduled payment and a bank import could both be
+recorded. Only `MONORI_RECURRING=1` enables the routes. Otherwise authenticated
+requests to list, create, edit or delete schedules return HTTP 409. No worker
+processes schedules in the background, so existing due dates stay pending and
+no payments or reminders are generated, even if only the migration and API ship.
+
 A schedule records its original start date and next due date.
 `GET /api/recurring` processes up to 200 due dates per schedule.
 Monthly and yearly schedules preserve the original day or month-end. Editing a

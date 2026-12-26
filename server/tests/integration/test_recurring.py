@@ -30,6 +30,38 @@ def rent_schedule(api: Api) -> dict[str, str | int | bool]:
     }
 
 
+@pytest.fixture(autouse=True)
+def enable_recurring(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MONORI_RECURRING", "1")
+
+
+@pytest.mark.parametrize("flag", [None, "0", "true"])
+def test_disabled_recurring_preserves_due_schedules(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch, flag: str | None
+) -> None:
+    body = rent_schedule(api)
+    path = "/api/recurring"
+    payment = client.post(path, json=body).json()["id"]
+    reminder = client.post(path, json={**body, "autoCreate": False}).json()["id"]
+    with monkeypatch.context() as disabled:
+        if flag is None:
+            disabled.delenv("MONORI_RECURRING")
+        else:
+            disabled.setenv("MONORI_RECURRING", flag)
+        response = client.get(path)
+        assert response.status_code == 409
+        assert response.json()["detail"] == "recurring payments are disabled"
+        assert client.post(path, json=body).status_code == 409
+        assert client.put(f"{path}/{payment}", json={**body, "amount": -1}).status_code == 409
+        assert client.delete(f"{path}/{reminder}").status_code == 409
+        assert api.snapshot().transactions == []
+
+    result = client.get(path).json()
+    assert result["dueReminderIds"] == [reminder]
+    (tx_id,) = result["createdTransactionIds"]
+    assert api.tx_by(tx_id).amount == body["amount"]
+
+
 def test_materialize_once(api: Api, client: TestClient) -> None:
     body = rent_schedule(api)
     assert client.post("/api/recurring", json=body).status_code == 200

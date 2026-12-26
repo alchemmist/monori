@@ -4,6 +4,7 @@ Manage recurring payments and advance due schedules under the ledger write lock.
 """
 
 import calendar
+import os
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -27,7 +28,15 @@ from monori.server.app.deps import IdResponse, conn
 from monori.server.app.importer import tx_hash
 from monori.server.app.value_types import Money
 
-router = APIRouter(prefix="/api/recurring", tags=["recurring"])
+
+def _require_enabled() -> None:
+    if os.getenv("MONORI_RECURRING") != "1":
+        raise HTTPException(409, "recurring payments are disabled")
+
+
+router = APIRouter(
+    prefix="/api/recurring", tags=["recurring"], dependencies=[Depends(_require_enabled)]
+)
 User = Annotated[AuthenticatedUser, Depends(current_user)]
 MAX_MATERIALIZED_OCCURRENCES = 200
 
