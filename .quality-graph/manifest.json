@@ -3150,7 +3150,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "a11dbbb3b5e0e667fe2381830b9e36823c865dfb05cea1c471f6755de2f240a9",
+  "graphDigest": "a4e0cd9f6e443da9e2b835613ce5368ee34a2659652bcdbedee78c2d7671e0f8",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -5293,7 +5293,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5302,9 +5302,6 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
-        },
-        {
-          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "name": "Install Lychee",

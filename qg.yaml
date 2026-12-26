@@ -42,7 +42,7 @@ profiles:
             - name: Install project dependencies
               run: scripts/setup-quality-graph.sh
     docs:
-        extends: portable
+        extends: minimal
         setup:
             - name: Install Lychee
               run: scripts/install-lychee.sh
