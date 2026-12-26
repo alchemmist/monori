@@ -475,8 +475,8 @@ m-front-diff:
 	if [ -z "$$ranges" ]; then \
 		echo "mutation-diff: no changed frontend lines — pass"; exit 0; \
 	fi; \
-	( cd web && GITHUB_STEP_SUMMARY= MUTATION_THRESHOLD=0 ./node_modules/.bin/stryker run stryker.conf.ts --incremental --mutate "$$ranges" ); web=$$?; \
-	node scripts/mutation-diff-gate.mjs "$(BASE)" web/reports/stryker-incremental.json "$(MUTATION_DIFF_THRESHOLD)"; gate=$$?; \
+	( cd web && GITHUB_STEP_SUMMARY= MUTATION_THRESHOLD=0 MUTATION_DIFF=1 ./node_modules/.bin/stryker run stryker.conf.ts --incremental --incrementalFile reports/stryker-diff.json --mutate "$$ranges" ); web=$$?; \
+	node scripts/mutation-diff-gate.mjs "$(BASE)" web/reports/stryker-diff.json "$(MUTATION_DIFF_THRESHOLD)"; gate=$$?; \
 	if [ $$web -ne 0 ] || [ $$gate -ne 0 ]; then exit 1; fi
 
 # Same reason as m-front, and the same worktree-scoped lock rather than a process scan: mutmut
