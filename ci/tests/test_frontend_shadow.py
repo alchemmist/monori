@@ -50,3 +50,14 @@ def test_frontend_shadow_uses_fresh_loopback_stack() -> None:
     assert "$PERF_BASE_URL/openapi.json" in script
     assert "down --volumes" in script
     assert "git checkout" not in script
+
+
+def test_frontend_shadow_preflights_browsers_before_building() -> None:
+    script = Path("scripts/frontend-shadow.sh").read_text()
+    assert script.index("node check-browser.mjs") < script.index("up --build")
+    root = Path("tools/frontend-perf")
+    for module in ("browser", "check-browser", "socrat", "navigation", "prepare"):
+        source = (root / f"{module}.mjs").read_text()
+        assert "--no-sandbox" not in source
+        if module in {"prepare", "navigation"}:
+            assert "await launchBrowser()" in source

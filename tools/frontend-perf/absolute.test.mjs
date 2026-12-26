@@ -127,3 +127,14 @@ test("hosted reports match native quality semantics and cover the entire invento
     assert.equal(failure.findings[0].id, "perf.login");
     assert.equal(failure.findings[0].severity, "error");
 });
+
+test("hosted Chrome is shared without overriding other browser profiles", async () => {
+    const { browserOptions } = await import("./browser.mjs");
+    assert.deepEqual(browserOptions("hosted-shadow", "github-hosted"), {
+        executablePath: "/opt/google/chrome/chrome",
+        chromiumSandbox: true,
+    });
+    assert.deepEqual(browserOptions("hosted-shadow", "self-hosted"), {});
+    assert.deepEqual(browserOptions("linux-shadow", "github-hosted"), {});
+    assert.deepEqual(browserOptions(undefined, "github-hosted"), {});
+});

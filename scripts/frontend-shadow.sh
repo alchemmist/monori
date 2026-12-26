@@ -16,7 +16,10 @@ npm install --no-audit --no-fund --ignore-scripts --prefix tools/frontend-perf
 (
     cd tools/frontend-perf
     node --test absolute.test.mjs
-    ./node_modules/.bin/playwright install --with-deps chromium
+    if [[ ${RUNNER_ENVIRONMENT:-} != github-hosted ]]; then
+        ./node_modules/.bin/playwright install --with-deps chromium
+    fi
+    node check-browser.mjs
 )
 trap '"${compose[@]}" down --volumes --timeout 5' EXIT
 "${compose[@]}" up --build --wait --wait-timeout 180

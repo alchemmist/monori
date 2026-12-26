@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { browserOptions } from "./browser.mjs";
 import { chromium } from "@playwright/test";
 import lighthouse from "lighthouse";
 import puppeteer from "puppeteer-core";
@@ -18,9 +19,8 @@ if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || base.username 
 const budgets = JSON.parse(await readFile(process.argv[2], "utf8"));
 const metrics = validateProfile(config, budgets, process.env.COMPUTE_PROFILE);
 const chrome =
-    budgets.profile === "hosted-shadow" && process.env.RUNNER_ENVIRONMENT === "github-hosted"
-        ? "/opt/google/chrome/chrome"
-        : chromium.executablePath();
+    browserOptions(budgets.profile, process.env.RUNNER_ENVIRONMENT).executablePath ??
+    chromium.executablePath();
 const environment = {
     profile: budgets.profile,
     revision: process.env.SOURCE_SHA,

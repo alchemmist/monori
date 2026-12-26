@@ -21,3 +21,9 @@ No checkout or arbitrary inputs reach the credential-bearing job. If the selecte
 fails, it does not silently substitute hosted data. Unset the variable to use hosted execution
 again. The remote native report is separate from local calibration records. Do not enable
 remote routing on the bounded Compute pilot or the shared release runner.
+
+On GitHub-hosted Ubuntu the runner uses `/opt/google/chrome/chrome` for Playwright and
+Puppeteer, including the SPA transitions. The system installation can use Ubuntu's sandbox
+profile. Both launchers must open a page before the Compose build starts. A missing or broken
+installation stops the job; the check does not weaken AppArmor or disable Chrome's sandbox.
+The browser version in recorded samples is part of the calibration identity.

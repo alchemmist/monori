@@ -1,5 +1,5 @@
+import { launchBrowser } from "./browser.mjs";
 import fs from "node:fs/promises";
-import { chromium } from "@playwright/test";
 import config from "./config.json" with { type: "json" };
 
 const [tokenFile, outputFile, single] = process.argv.slice(2);
@@ -13,7 +13,7 @@ if (!baseURL) throw new Error("PERF_BASE_URL is required");
 const { token } = JSON.parse(await fs.readFile(tokenFile, "utf8"));
 if (typeof token !== "string" || token === "") throw new Error("perf token is missing");
 
-const browser = await chromium.launch();
+const browser = await launchBrowser();
 const results = [];
 
 try {

@@ -1,5 +1,6 @@
+import { launchBrowser } from "./browser.mjs";
 import fs from "node:fs/promises";
-import { chromium, request } from "@playwright/test";
+import { request } from "@playwright/test";
 
 const [tokenFile] = process.argv.slice(2);
 const baseURL = process.env.PERF_BASE_URL;
@@ -27,7 +28,7 @@ try {
     const token = loginBody.access_token;
     if (typeof token !== "string" || token === "") throw new Error("login returned no token");
 
-    const browser = await chromium.launch();
+    const browser = await launchBrowser();
     try {
         const page = await browser.newPage();
         await page.addInitScript((accessToken) => {
