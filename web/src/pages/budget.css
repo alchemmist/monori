@@ -190,6 +190,8 @@
 }
 
 .tx-ledger {
+    font-size: 13px;
+    line-height: 18px;
     padding-bottom: calc(68px + env(safe-area-inset-bottom));
 }
 
