@@ -64,7 +64,7 @@ def test_selective_routes_preserve_cross_domain_checks() -> None:
                 join = any if node.get("join") == "active" else all
                 if join(edge in active for edge in node.get("needs", [])):
                     active.add(name)
-        return active.intersection(graph["operations"])
+        return active.intersection(nodes)
 
     docs = selected("README.md")
     assert {"docs-links", "lint-md", "spell", "prettier"} <= docs
@@ -82,11 +82,11 @@ def test_selective_routes_preserve_cross_domain_checks() -> None:
     )
     assert {"postgres-finance", "lint-sql-postgres"} <= selected("server/postgres/data.sql")
     for path in ("Makefile", "qg.yaml", "scripts/setup-mfk.sh", "pyproject.toml"):
-        assert selected(path) == set(graph["operations"])
+        assert selected(path) == set(nodes).intersection(graph["operations"])
 
 
 def test_artifact_consumers_wait_for_their_producers() -> None:
-    for workflow in ("quality-graph", "release"):
+    for workflow in ("quality-graph", "quality-graph-push"):
         jobs = yaml.safe_load(Path(f".github/workflows/{workflow}.yml").read_text())["jobs"]
         producers = {
             step["with"]["name"]: name
@@ -98,8 +98,7 @@ def test_artifact_consumers_wait_for_their_producers() -> None:
             for step in job["steps"]:
                 if step.get("uses", "").startswith("actions/download-artifact@"):
                     assert producers[step["with"]["name"]] in job["needs"], name
-            if job.get("permissions", {}).get("packages") == "write":
-                assert (workflow, name) == ("release", "publish")
+            assert job.get("permissions", {}).get("packages") != "write"
         assert producers["mfk-wasm"] == "wasm-build"
         assert producers["web-vitest-unit"] == "web-vitest-unit"
         assert producers["python-pytest-integration"] == "python-pytest-integration"

@@ -8,6 +8,509 @@
   },
   "defaultBranch": "main",
   "flows": {
+    "release": {
+      "branches": [
+        "main"
+      ],
+      "concurrency": "monori-production",
+      "dependencies": "graph",
+      "execution": "github-actions",
+      "inputs": {},
+      "nodes": [
+        {
+          "checkpoint": {},
+          "id": "wasm-build",
+          "needs": [],
+          "operation": "wasm-build"
+        },
+        {
+          "checkpoint": {},
+          "id": "workflow-graph",
+          "needs": [],
+          "operation": "workflow-graph"
+        },
+        {
+          "checkpoint": {},
+          "id": "suppressions",
+          "needs": [],
+          "operation": "suppressions"
+        },
+        {
+          "checkpoint": {},
+          "id": "time-bombs",
+          "needs": [],
+          "operation": "time-bombs"
+        },
+        {
+          "checkpoint": {},
+          "id": "triple-quotes",
+          "needs": [],
+          "operation": "triple-quotes"
+        },
+        {
+          "checkpoint": {},
+          "id": "object-annotations",
+          "needs": [],
+          "operation": "object-annotations"
+        },
+        {
+          "checkpoint": {},
+          "id": "type-casts",
+          "needs": [],
+          "operation": "type-casts"
+        },
+        {
+          "checkpoint": {},
+          "id": "rounded-left-accent",
+          "needs": [],
+          "operation": "rounded-left-accent"
+        },
+        {
+          "checkpoint": {},
+          "id": "shared-select",
+          "needs": [],
+          "operation": "shared-select"
+        },
+        {
+          "checkpoint": {},
+          "id": "shared-calendar",
+          "needs": [],
+          "operation": "shared-calendar"
+        },
+        {
+          "checkpoint": {},
+          "id": "hardcoded-colors",
+          "needs": [],
+          "operation": "hardcoded-colors"
+        },
+        {
+          "checkpoint": {},
+          "id": "docs-links",
+          "needs": [],
+          "operation": "docs-links"
+        },
+        {
+          "checkpoint": {},
+          "id": "test-slow",
+          "needs": [],
+          "operation": "test-slow"
+        },
+        {
+          "checkpoint": {},
+          "id": "flaky-tests",
+          "needs": [],
+          "operation": "flaky-tests"
+        },
+        {
+          "checkpoint": {},
+          "id": "frontend-performance",
+          "needs": [],
+          "operation": "frontend-performance"
+        },
+        {
+          "checkpoint": {},
+          "id": "build",
+          "needs": [
+            "wasm-build"
+          ],
+          "operation": "build"
+        },
+        {
+          "checkpoint": {},
+          "id": "python-ruff",
+          "needs": [],
+          "operation": "python-ruff"
+        },
+        {
+          "checkpoint": {},
+          "id": "python-ruff-format",
+          "needs": [],
+          "operation": "python-ruff-format"
+        },
+        {
+          "checkpoint": {},
+          "id": "python-lint-no-comments",
+          "needs": [],
+          "operation": "python-lint-no-comments"
+        },
+        {
+          "checkpoint": {},
+          "id": "python-bandit",
+          "needs": [],
+          "operation": "python-bandit"
+        },
+        {
+          "checkpoint": {},
+          "id": "python-vulture",
+          "needs": [],
+          "operation": "python-vulture"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-eslint",
+          "needs": [],
+          "operation": "web-eslint"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-oxlint",
+          "needs": [],
+          "operation": "web-oxlint"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-stylelint",
+          "needs": [],
+          "operation": "web-stylelint"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-htmlhint",
+          "needs": [],
+          "operation": "web-htmlhint"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-knip",
+          "needs": [],
+          "operation": "web-knip"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-typescript",
+          "needs": [
+            "wasm-build"
+          ],
+          "operation": "web-typescript"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-oxlint-types",
+          "needs": [
+            "wasm-build"
+          ],
+          "operation": "web-oxlint-types"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-vitest-unit",
+          "needs": [
+            "wasm-build"
+          ],
+          "operation": "web-vitest-unit"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-vitest-components",
+          "needs": [
+            "wasm-build"
+          ],
+          "operation": "web-vitest-components"
+        },
+        {
+          "checkpoint": {},
+          "id": "python-mypy",
+          "needs": [],
+          "operation": "python-mypy"
+        },
+        {
+          "checkpoint": {},
+          "id": "python-pytest-unit",
+          "needs": [],
+          "operation": "python-pytest-unit"
+        },
+        {
+          "checkpoint": {},
+          "id": "python-pytest-integration",
+          "needs": [],
+          "operation": "python-pytest-integration"
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-fmt",
+          "needs": [],
+          "operation": "rust-fmt"
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-clippy",
+          "needs": [],
+          "operation": "rust-clippy"
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-cargo-test",
+          "needs": [],
+          "operation": "rust-cargo-test"
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-cargo-replay",
+          "needs": [],
+          "operation": "rust-cargo-replay"
+        },
+        {
+          "checkpoint": {},
+          "id": "prettier",
+          "needs": [],
+          "operation": "prettier"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-sql-general",
+          "needs": [],
+          "operation": "lint-sql-general"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-sql-postgres",
+          "needs": [],
+          "operation": "lint-sql-postgres"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-yaml",
+          "needs": [],
+          "operation": "lint-yaml"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-md",
+          "needs": [],
+          "operation": "lint-md"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-docs",
+          "needs": [],
+          "operation": "lint-docs"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-actions",
+          "needs": [],
+          "operation": "lint-actions"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-docker",
+          "needs": [],
+          "operation": "lint-docker"
+        },
+        {
+          "checkpoint": {},
+          "id": "shellcheck",
+          "needs": [],
+          "operation": "shellcheck"
+        },
+        {
+          "checkpoint": {},
+          "id": "shfmt",
+          "needs": [],
+          "operation": "shfmt"
+        },
+        {
+          "checkpoint": {},
+          "id": "spell",
+          "needs": [],
+          "operation": "spell"
+        },
+        {
+          "checkpoint": {},
+          "id": "semgrep",
+          "needs": [],
+          "operation": "semgrep"
+        },
+        {
+          "checkpoint": {},
+          "id": "audit-deps-py",
+          "needs": [],
+          "operation": "audit-deps-py"
+        },
+        {
+          "checkpoint": {},
+          "id": "audit-secrets",
+          "needs": [],
+          "operation": "audit-secrets"
+        },
+        {
+          "checkpoint": {},
+          "id": "ci-unit",
+          "needs": [],
+          "operation": "ci-unit"
+        },
+        {
+          "checkpoint": {},
+          "id": "mfk-proofs",
+          "needs": [],
+          "operation": "mfk-proofs"
+        },
+        {
+          "checkpoint": {},
+          "id": "mfk-parity",
+          "needs": [],
+          "operation": "mfk-parity"
+        },
+        {
+          "checkpoint": {},
+          "id": "mfk-compare",
+          "needs": [
+            "wasm-build"
+          ],
+          "operation": "mfk-compare"
+        },
+        {
+          "checkpoint": {},
+          "id": "postgres-finance",
+          "needs": [],
+          "operation": "postgres-finance"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-mutation",
+          "needs": [
+            "wasm-build"
+          ],
+          "operation": "web-mutation"
+        },
+        {
+          "checkpoint": {},
+          "id": "python-mutation",
+          "needs": [],
+          "operation": "python-mutation"
+        },
+        {
+          "checkpoint": {},
+          "id": "bundle-size",
+          "needs": [
+            "build"
+          ],
+          "operation": "bundle-size"
+        },
+        {
+          "checkpoint": {},
+          "id": "python-coverage",
+          "needs": [
+            "python-pytest-unit",
+            "python-pytest-integration"
+          ],
+          "operation": "python-coverage"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-coverage",
+          "needs": [
+            "web-vitest-unit",
+            "web-vitest-components"
+          ],
+          "operation": "web-coverage"
+        },
+        {
+          "checkpoint": {},
+          "id": "audit-web",
+          "needs": [],
+          "operation": "audit-web"
+        },
+        {
+          "checkpoint": {},
+          "id": "audit-perf",
+          "needs": [],
+          "operation": "audit-perf"
+        },
+        {
+          "checkpoint": {},
+          "id": "coverage-full",
+          "needs": [
+            "python-pytest-unit",
+            "python-pytest-integration",
+            "web-vitest-unit",
+            "web-vitest-components"
+          ],
+          "operation": "coverage-full"
+        },
+        {
+          "checkpoint": {},
+          "id": "accept",
+          "needs": [
+            "wasm-build",
+            "workflow-graph",
+            "suppressions",
+            "time-bombs",
+            "triple-quotes",
+            "object-annotations",
+            "type-casts",
+            "rounded-left-accent",
+            "shared-select",
+            "shared-calendar",
+            "hardcoded-colors",
+            "docs-links",
+            "test-slow",
+            "flaky-tests",
+            "frontend-performance",
+            "build",
+            "python-ruff",
+            "python-ruff-format",
+            "python-lint-no-comments",
+            "python-bandit",
+            "python-vulture",
+            "web-eslint",
+            "web-oxlint",
+            "web-stylelint",
+            "web-htmlhint",
+            "web-knip",
+            "web-typescript",
+            "web-oxlint-types",
+            "web-vitest-unit",
+            "web-vitest-components",
+            "python-mypy",
+            "python-pytest-unit",
+            "python-pytest-integration",
+            "rust-fmt",
+            "rust-clippy",
+            "rust-cargo-test",
+            "rust-cargo-replay",
+            "prettier",
+            "lint-sql-general",
+            "lint-sql-postgres",
+            "lint-yaml",
+            "lint-md",
+            "lint-docs",
+            "lint-actions",
+            "lint-docker",
+            "shellcheck",
+            "shfmt",
+            "spell",
+            "semgrep",
+            "audit-deps-py",
+            "audit-secrets",
+            "ci-unit",
+            "mfk-proofs",
+            "mfk-parity",
+            "mfk-compare",
+            "postgres-finance",
+            "web-mutation",
+            "python-mutation",
+            "bundle-size",
+            "python-coverage",
+            "web-coverage",
+            "audit-web",
+            "audit-perf",
+            "coverage-full"
+          ],
+          "operation": "release-accept"
+        },
+        {
+          "checkpoint": {},
+          "id": "image",
+          "needs": [
+            "accept"
+          ],
+          "operation": "release-build"
+        }
+      ],
+      "presentation": "none",
+      "trigger": "push"
+    },
     "review": {
       "branches": [],
       "concurrency": null,
@@ -1063,7 +1566,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "0decacfbcff29ec9a21d5937d8f0c5828fcfe770f7bfb440893d5cc38c783b82",
+  "graphDigest": "c8ef6b77e67d6dfdd62dc96d591c3727d55c30b21ba339863450211b9bfc0a43",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -1210,7 +1713,7 @@
     "bundle-size": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}",
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
         "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
         "PR_NUMBER": "${{ github.event.pull_request.number || '0' }}"
       },
@@ -1268,6 +1771,70 @@
       },
       "title": "CI tests and coverage"
     },
+    "coverage-full": {
+      "diffOnly": false,
+      "env": {},
+      "id": "coverage-full",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "steps": [
+        {
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "python-pytest-unit",
+            "path": "coverage-parts"
+          }
+        },
+        {
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "python-pytest-integration",
+            "path": "coverage-parts"
+          }
+        },
+        {
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "web-vitest-unit",
+            "path": "web/blobs"
+          }
+        },
+        {
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "web-vitest-components",
+            "path": "web/blobs"
+          }
+        },
+        {
+          "run": "make coverage-backend-merge coverage-frontend-merge"
+        },
+        {
+          "run": "make coverage-baseline"
+        },
+        {
+          "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "coverage-baseline-v1-${{ github.sha }}",
+            "path": "coverage-baseline"
+          }
+        }
+      ],
+      "title": "Full coverage"
+    },
     "docs-links": {
       "diffOnly": false,
       "env": {},
@@ -1295,7 +1862,7 @@
     "flaky-tests": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "flaky-tests",
       "policy": {
@@ -1315,7 +1882,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "scripts/flaky-quality-graph.sh"
       },
@@ -1325,7 +1892,7 @@
     "frontend-performance": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "frontend-performance",
       "policy": {
@@ -1345,7 +1912,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "make BASE=\"$BASE\" perf-front-diff"
       },
@@ -1355,7 +1922,7 @@
     "hardcoded-colors": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}",
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
         "QG_HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
         "QG_PULL_REQUEST": "${{ github.event.pull_request.number || '0' }}"
       },
@@ -1378,7 +1945,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}",
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
           "QG_HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
           "QG_PULL_REQUEST": "${{ github.event.pull_request.number || '0' }}"
         },
@@ -1638,7 +2205,7 @@
     "object-annotations": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "object-annotations",
       "policy": {
@@ -1658,7 +2225,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "uv run --locked --group quality-graph qg-python-object-annotations --base \"$BASE\""
       },
@@ -1739,7 +2306,7 @@
     "python-coverage": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "python-coverage",
       "policy": {
@@ -1775,7 +2342,7 @@
         {
           "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
           "with": {
-            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha }}",
+            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}",
             "path": "coverage-baseline"
           }
         },
@@ -1812,7 +2379,7 @@
     "python-mutation": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "python-mutation",
       "policy": {
@@ -1832,7 +2399,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "make BASE=\"$BASE\" m-back-diff"
       },
@@ -2007,10 +2574,104 @@
       },
       "title": "Vulture"
     },
+    "release-accept": {
+      "diffOnly": false,
+      "env": {},
+      "id": "release-accept",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "release",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "steps": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": "false"
+          }
+        },
+        {
+          "uses": "astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78"
+        },
+        {
+          "run": "scripts/setup-mfk.sh"
+        },
+        {
+          "run": "make release-acceptance"
+        },
+        {
+          "run": "set -euo pipefail\nuv python install 3.15\ninterpreter=$(uv python find --managed-python 3.15)\nmake MFK_PYTHON=\"$interpreter\" mfk-runtime\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\n"
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "mfk-${{ github.sha }}",
+            "overwrite": "true",
+            "path": "${{ runner.temp }}/mfk"
+          }
+        }
+      ],
+      "title": "Release Accept"
+    },
+    "release-build": {
+      "diffOnly": false,
+      "env": {},
+      "id": "release-build",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "release",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "steps": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": "false"
+          }
+        },
+        {
+          "uses": "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069"
+        },
+        {
+          "run": "scripts/release/build-images.sh \"$RUNNER_TEMP/images\""
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "images-${{ github.sha }}",
+            "overwrite": "true",
+            "path": "${{ runner.temp }}/images"
+          }
+        }
+      ],
+      "title": "Release Build"
+    },
     "rounded-left-accent": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "rounded-left-accent",
       "policy": {
@@ -2030,7 +2691,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "node --test ci/tests/rounded-left-accent.test.mjs\nnode ci/quality_graph/checks/rounded-left-accent.mjs \"$BASE\"\n"
       },
@@ -2279,7 +2940,7 @@
     "suppressions": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "suppressions",
       "policy": {
@@ -2299,7 +2960,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "uv run --locked --group quality-graph qg-python-suppressions --base \"$BASE\""
       },
@@ -2332,7 +2993,7 @@
     "time-bombs": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "time-bombs",
       "policy": {
@@ -2352,7 +3013,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "uv run --locked --group quality-graph qg-python-time-bombs --base \"$BASE\""
       },
@@ -2361,7 +3022,7 @@
     "triple-quotes": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "triple-quotes",
       "policy": {
@@ -2381,7 +3042,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "uv run --locked --group quality-graph qg-python-triple-quotes --base \"$BASE\""
       },
@@ -2449,7 +3110,7 @@
     "web-coverage": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "web-coverage",
       "policy": {
@@ -2485,7 +3146,7 @@
         {
           "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
           "with": {
-            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha }}",
+            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}",
             "path": "coverage-baseline"
           }
         },
@@ -2570,7 +3231,7 @@
     "web-mutation": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "web-mutation",
       "policy": {
@@ -2590,7 +3251,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "make BASE=\"$BASE\" m-front-diff"
       },
@@ -2785,7 +3446,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "run": "uv run --locked --group quality-graph qg validate\nuv run --locked --group quality-graph python scripts/render_release.py --check\npython scripts/check_quality_paths.py\n"
+        "run": "uv run --locked --group quality-graph qg validate\npython scripts/check_quality_paths.py\n"
       },
       "title": "Workflow graph validation"
     }
@@ -3089,6 +3750,15 @@
           "run": "uv lock"
         }
       ]
+    },
+    "release": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "ubuntu-latest",
+      "services": {},
+      "setup": []
     },
     "rust": {
       "env": {},

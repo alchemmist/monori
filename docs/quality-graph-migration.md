@@ -19,18 +19,16 @@ Regenerate from the repository root:
 ```sh
 uv lock
 uv run --locked --group quality-graph qg generate
-uv run --locked --group quality-graph python scripts/render_release.py
 uv run --locked --group quality-graph qg validate
-uv run --locked --group quality-graph python scripts/render_release.py --check
 python3 scripts/check_quality_paths.py
 ```
 
-The GitHub provider accepts read-only execution permissions. The main-only
-Release workflow is rendered separately from the expanded manifest and
-`ci/release.yaml`. All operations without a PR `BASE` run unconditionally
-on main, followed by acceptance, image build, publication and promotion.
-Only publication can write packages. `coverage-full` combines the four test
-artifacts before saving the baseline. Do not edit the workflows by hand.
+The `main-checks` DAG runs every review operation on main without PR routing.
+Keep its artifact dependencies aligned with the review nodes. `coverage-full`
+combines the four test artifacts before saving the baseline. Acceptance waits
+for all required checks, then `image` uploads the built images. The separate
+`github-release.yml` workflow publishes and promotes only after a successful
+main push. Both Quality Graph workflows remain read-only.
 
 The PR builds WebAssembly once for web consumers. The bundle check downloads
 `web-dist` and only rebuilds the base revision. Browser performance still

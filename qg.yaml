@@ -160,25 +160,26 @@ profiles:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
                   persist-credentials: "false"
+    release:
+        runner: ubuntu-latest
 operations:
     workflow-graph:
         title: Workflow graph validation
         run: |
             uv run --locked --group quality-graph qg validate
-            uv run --locked --group quality-graph python scripts/render_release.py --check
             python scripts/check_quality_paths.py
         profile: python
     triple-quotes:
         title: Triple-quoted string style
         run: uv run --locked --group quality-graph qg-python-triple-quotes --base "$BASE"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         profile: python
     suppressions:
         title: Lint suppression gate
         run: uv run --locked --group quality-graph qg-python-suppressions --base "$BASE"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         policy:
             approvals:
                 files: true
@@ -190,7 +191,7 @@ operations:
             node --test ci/tests/rounded-left-accent.test.mjs
             node ci/quality_graph/checks/rounded-left-accent.mjs "$BASE"
         env:
-            BASE: ${{ github.event.pull_request.base.sha }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         profile: web
     shared-select:
         title: Shared select gate
@@ -208,7 +209,7 @@ operations:
         title: Hardcoded color gate
         run: uv run --locked --group quality-graph --group ci python -m monori.ci.quality_graph.checks.hardcoded_colors --base "$BASE"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
             QG_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
             QG_PULL_REQUEST: ${{ github.event.pull_request.number || '0' }}
         results:
@@ -227,7 +228,7 @@ operations:
         title: Python object annotation gate
         run: uv run --locked --group quality-graph qg-python-object-annotations --base "$BASE"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         policy:
             approvals:
                 files: true
@@ -245,7 +246,7 @@ operations:
         title: Time bomb guardrail
         run: uv run --locked --group quality-graph qg-python-time-bombs --base "$BASE"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         profile: python
     test-slow:
         title: Playwright end-to-end tests
@@ -255,7 +256,7 @@ operations:
         title: Flaky test detection
         run: scripts/flaky-quality-graph.sh
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         timeout-minutes: 180
     build:
         title: Build frontend
@@ -271,7 +272,7 @@ operations:
     bundle-size:
         title: Frontend bundle size
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
             PR_NUMBER: ${{ github.event.pull_request.number || '0' }}
             HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         policy:
@@ -292,7 +293,7 @@ operations:
         profile: performance
         run: make BASE="$BASE" perf-front-diff
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         timeout-minutes: 90
         policy:
             approvals:
@@ -517,7 +518,7 @@ operations:
         title: Web mutation
         run: make BASE="$BASE" m-front-diff
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         timeout-minutes: 360
         policy:
             approvals:
@@ -527,7 +528,7 @@ operations:
         title: Python mutation
         run: make BASE="$BASE" m-back-diff
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         timeout-minutes: 360
         policy:
             approvals:
@@ -537,7 +538,7 @@ operations:
         profile: backend
         title: Python coverage
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         steps:
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
               with:
@@ -550,13 +551,13 @@ operations:
             - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
               with:
                   path: coverage-baseline
-                  key: coverage-baseline-v1-${{ github.event.pull_request.base.sha }}
+                  key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}
             - run: make BASE="$BASE" coverage-backend-diff
     web-coverage:
         profile: web-coverage
         title: Web coverage
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         steps:
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
               with:
@@ -569,7 +570,7 @@ operations:
             - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
               with:
                   path: coverage-baseline
-                  key: coverage-baseline-v1-${{ github.event.pull_request.base.sha }}
+                  key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}
             - run: make BASE="$BASE" coverage-frontend-diff
     wasm-build:
         profile: shallow
@@ -590,6 +591,149 @@ operations:
         profile: audit-node
         title: npm audit (perf)
         run: make audit-perf
+    coverage-full:
+        title: Full coverage
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: python-pytest-unit
+                  path: coverage-parts
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: python-pytest-integration
+                  path: coverage-parts
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: web-vitest-unit
+                  path: web/blobs
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: web-vitest-components
+                  path: web/blobs
+            - run: make coverage-backend-merge coverage-frontend-merge
+            - run: make coverage-baseline
+            - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+              with:
+                  path: coverage-baseline
+                  key: coverage-baseline-v1-${{ github.sha }}
+    release-accept:
+        profile: release
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: "false"
+            - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+            - run: scripts/setup-mfk.sh
+            - run: make release-acceptance
+            - run: |
+                  set -euo pipefail
+                  uv python install 3.15
+                  interpreter=$(uv python find --managed-python 3.15)
+                  make MFK_PYTHON="$interpreter" mfk-runtime
+                  scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: mfk-${{ github.sha }}
+                  path: ${{ runner.temp }}/mfk
+                  if-no-files-found: error
+                  overwrite: "true"
+    release-build:
+        profile: release
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: "false"
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+            - run: scripts/release/build-images.sh "$RUNNER_TEMP/images"
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: images-${{ github.sha }}
+                  path: ${{ runner.temp }}/images
+                  if-no-files-found: error
+                  overwrite: "true"
+dags:
+    main-checks:
+        wasm-build: {}
+        workflow-graph: {}
+        suppressions: {}
+        time-bombs: {}
+        triple-quotes: {}
+        object-annotations: {}
+        type-casts: {}
+        rounded-left-accent: {}
+        shared-select: {}
+        shared-calendar: {}
+        hardcoded-colors: {}
+        docs-links: {}
+        test-slow: {}
+        flaky-tests: {}
+        frontend-performance: {}
+        build:
+            needs: [wasm-build]
+        python-ruff: {}
+        python-ruff-format: {}
+        python-lint-no-comments: {}
+        python-bandit: {}
+        python-vulture: {}
+        web-eslint: {}
+        web-oxlint: {}
+        web-stylelint: {}
+        web-htmlhint: {}
+        web-knip: {}
+        web-typescript:
+            needs: [wasm-build]
+        web-oxlint-types:
+            needs: [wasm-build]
+        web-vitest-unit:
+            needs: [wasm-build]
+        web-vitest-components:
+            needs: [wasm-build]
+        python-mypy: {}
+        python-pytest-unit: {}
+        python-pytest-integration: {}
+        rust-fmt: {}
+        rust-clippy: {}
+        rust-cargo-test: {}
+        rust-cargo-replay: {}
+        prettier: {}
+        lint-sql-general: {}
+        lint-sql-postgres: {}
+        lint-yaml: {}
+        lint-md: {}
+        lint-docs: {}
+        lint-actions: {}
+        lint-docker: {}
+        shellcheck: {}
+        shfmt: {}
+        spell: {}
+        semgrep: {}
+        audit-deps-py: {}
+        audit-secrets: {}
+        ci-unit: {}
+        mfk-proofs: {}
+        mfk-parity: {}
+        mfk-compare:
+            needs: [wasm-build]
+        postgres-finance: {}
+        web-mutation:
+            needs: [wasm-build]
+        python-mutation: {}
+        bundle-size:
+            needs: [build]
+        python-coverage:
+            needs: [python-pytest-unit, python-pytest-integration]
+        web-coverage:
+            needs: [web-vitest-unit, web-vitest-components]
+        audit-web: {}
+        audit-perf: {}
+        coverage-full:
+            needs:
+                [
+                    python-pytest-unit,
+                    python-pytest-integration,
+                    web-vitest-unit,
+                    web-vitest-components,
+                ]
 flows:
     review:
         trigger: pull-request
@@ -1044,3 +1188,17 @@ flows:
                     - frontend-changed.true
                     - infra-changed.true
                 join: active
+    release:
+        trigger:
+            push:
+                branches: [main]
+        dependencies: graph
+        concurrency: monori-production
+        dag: main-checks
+        nodes:
+            accept:
+                operation: release-accept
+                after-required: true
+            image:
+                operation: release-build
+                needs: [accept]
