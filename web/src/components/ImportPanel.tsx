@@ -84,7 +84,16 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     ];
     const unassigned = rows?.filter((r) => r.accountId == null).length ?? 0;
     const fresh = rows?.filter((r) => r.duplicate !== true).length ?? 0;
-    const allAssigned = Boolean(rows?.length) && unassigned === 0;
+    const currencyByAccount = new Map(accounts.map((account) => [account.id, account.currency]));
+    const currencyConflict =
+        rows?.some(
+            (row) =>
+                row.currency === "" ||
+                (row.accountId != null &&
+                    row.currency !== undefined &&
+                    currencyByAccount.get(row.accountId) !== row.currency),
+        ) === true;
+    const allAssigned = Boolean(rows?.length) && unassigned === 0 && !currencyConflict;
 
     const preview = async (source: string) => {
         setBusy(true);
@@ -156,7 +165,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                 ? { ...row, accountId: value == null || value === "" ? null : Number(value) }
                 : row,
         );
-        setRows(nextRows);
+        setRows(nextRows.map((row) => ({ ...row, duplicate: false })));
         void refreshDuplicates(nextRows);
     };
 
@@ -249,9 +258,23 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                 onChange={(value) => changeAccount("all", value)}
                             />
                         )}
-                        <Tag theme="success">{fresh} new</Tag>
-                        <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
+                        {!duplicateError && !checkingDuplicates && (
+                            <>
+                                <Tag theme="success">{fresh} new</Tag>
+                                <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
+                            </>
+                        )}
+                        {duplicateError && (
+                            <Tag theme="danger">
+                                Duplicate check failed. Re-select the account to retry.
+                            </Tag>
+                        )}
                         {checkingDuplicates && <Tag theme="info">checking duplicates</Tag>}
+                        {currencyConflict && (
+                            <Tag theme="danger">
+                                Check missing or mismatched statement currencies
+                            </Tag>
+                        )}
                         {unassigned > 0 && <Tag theme="danger">{unassigned} need an account</Tag>}
                         {errors.length > 0 && (
                             <Tag theme="danger">{errors.length} unparsed lines</Tag>

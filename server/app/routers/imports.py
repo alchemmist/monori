@@ -453,7 +453,9 @@ def import_commit(
             currency = (
                 db_optional_str(account["currency"], "currency") or DEFAULT_CURRENCY
             ).upper()
-            if any(row.currency and row.currency != currency for row in rows):
+            if any(not row.currency for row in rows):
+                raise HTTPException(400, "Statement currency is required before importing")
+            if any(row.currency != currency for row in rows):
                 raise HTTPException(400, f"Statement currency does not match {currency} account")
         inserted = skipped = 0
         for account_id, rows in grouped.items():
