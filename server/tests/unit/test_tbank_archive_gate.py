@@ -3,7 +3,7 @@
 
 from collections import Counter
 
-from monori.server.app.connectors.tbank_archive import _bank_json
+from monori.server.app.connectors.tbank_archive import _MAX_RESPONSE_BYTES, _bank_json
 from monori.server.app.sync_protocol import MAX_BATCH_BYTES
 
 
@@ -98,14 +98,23 @@ def test_rejects_failed_or_non_json_responses() -> None:
     assert stats["json"] == 0
 
 
+def test_history_larger_than_a_sync_batch_is_parsed() -> None:
+    body = b'{"payload": [{"operationTime": 1}]}' + b" " * MAX_BATCH_BYTES
+    request = _Request("https://www.tbank.ru/api/history", response=_Response(body=body))
+    stats: Counter[str] = Counter()
+    assert _bank_json(request, stats) == {"payload": [{"operationTime": 1}]}
+    assert stats["large_response"] == stats["large_candidates"] == 1
+    assert stats["response_limit"] == 0
+
+
 def test_rejects_an_oversized_body() -> None:
     request = _Request(
         "https://www.tbank.ru/api/history",
-        response=_Response(body=b" " * (MAX_BATCH_BYTES + 1)),
+        response=_Response(body=b" " * (_MAX_RESPONSE_BYTES + 1)),
     )
     stats: Counter[str] = Counter()
     assert _bank_json(request, stats) is None
-    assert stats["requests"] == 1
+    assert stats["requests"] == stats["response_limit"] == 1
     assert stats["json"] == 0
 
 
