@@ -80,9 +80,10 @@ def test_empty_keywords_skip_matching(tmp_path: Path) -> None:
     connection = _db(tmp_path)
     cat_id = _category(connection, EXPENSE_GROUP, "food", "")
     _tx(connection, "lenta", -100)
-    matches, conflicts = _history_matches(
+    matches, conflicts, digest = _history_matches(
         connection, 1, _record(cat_id, "", CategoryGroupKind.EXPENSE)
     )
+    assert len(bytes.fromhex(digest)) == 32
     assert matches == {}
     assert conflicts == {}
 
@@ -95,9 +96,10 @@ def test_matches_keep_current_assignment_and_sign(tmp_path: Path) -> None:
     assigned = _tx(connection, "okey market", -200, category_id=other_id)
     _tx(connection, "lenta refund", 300)
     _tx(connection, "unrelated", -400)
-    matches, conflicts = _history_matches(
+    matches, conflicts, digest = _history_matches(
         connection, 1, _record(cat_id, "lenta|Okey", CategoryGroupKind.EXPENSE)
     )
+    assert len(bytes.fromhex(digest)) == 32
     assert matches == {plain: None, assigned: other_id}
     assert conflicts == {}
 
@@ -107,9 +109,10 @@ def test_income_matches_positive_amounts_only(tmp_path: Path) -> None:
     cat_id = _category(connection, INCOME_GROUP, "salary", "payday")
     match = _tx(connection, "payday transfer", 9000)
     _tx(connection, "payday fee", -50)
-    matches, _ = _history_matches(
+    matches, _, digest = _history_matches(
         connection, 1, _record(cat_id, "payday", CategoryGroupKind.INCOME)
     )
+    assert len(bytes.fromhex(digest)) == 32
     assert matches == {match: None}
 
 
@@ -133,9 +136,10 @@ def test_excluded_rows_never_match(tmp_path: Path) -> None:
         (refunded, original),
     )
     _tx(connection, "lenta foreign", -600, account_id=2)
-    matches, conflicts = _history_matches(
+    matches, conflicts, digest = _history_matches(
         connection, 1, _record(cat_id, "lenta", CategoryGroupKind.EXPENSE)
     )
+    assert len(bytes.fromhex(digest)) == 32
     assert matches == {}
     assert conflicts == {}
 
@@ -150,9 +154,10 @@ def test_conflicts_report_other_active_same_sign_categories(tmp_path: Path) -> N
     matched = _tx(connection, "BIG LENTA MARKET", -100, category_id=category_id)
     ambiguous = _tx(connection, "small lenta", -200)
     _tx(connection, "plain market", -300)
-    matches, conflicts = _history_matches(
+    matches, conflicts, digest = _history_matches(
         connection, 1, _record(cat_id, "lenta", CategoryGroupKind.EXPENSE)
     )
+    assert len(bytes.fromhex(digest)) == 32
     assert matches == {matched: category_id, ambiguous: None}
     assert sorted(conflicts) == [matched, ambiguous]
     hot = conflicts[matched]
