@@ -123,6 +123,7 @@ def test_move_rejects_group_owned_by_another_user(tmp_path: Path) -> None:
             c, cat_id, uid, _owned(c, cat_id, uid), _PATCH.validate_python({"groupId": other})
         )
     assert e.value.status_code == 400
+    assert e.value.detail == "unknown group"
     assert int(_row(c, cat_id)["group_id"]) != other
     c.close()
 
@@ -138,6 +139,7 @@ def test_move_rejects_missing_category(tmp_path: Path) -> None:
     with pytest.raises(HTTPException) as e:
         _move_category(c, cat_id, uid, category, _PATCH.validate_python({"groupId": group_id}))
     assert e.value.status_code == 404
+    assert e.value.detail == "category not found"
     c.close()
 
 
@@ -154,6 +156,7 @@ def test_move_rejects_duplicate_name_in_target_group(tmp_path: Path) -> None:
             c, cat_id, uid, _owned(c, cat_id, uid), _PATCH.validate_python({"groupId": second})
         )
     assert e.value.status_code == 409
+    assert e.value.detail == "category with this name already exists"
     assert int(_row(c, cat_id)["group_id"]) == first
     c.close()
 
@@ -191,6 +194,7 @@ def test_move_to_goal_group_requires_goal_target(tmp_path: Path) -> None:
             c, cat_id, uid, _owned(c, cat_id, uid), _PATCH.validate_python({"groupId": goals})
         )
     assert e.value.status_code == 400
+    assert e.value.detail == "goalTarget is required for goal categories"
     assert int(_row(c, cat_id)["group_id"]) == income
     c.close()
 

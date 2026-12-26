@@ -8,19 +8,22 @@ from monori.server.app.db import connect
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.routers import transfers
 from monori.server.app.transfer_service import LinkError, LinkRequest
-from monori.server.tests.conftest import Api, TransactionOptions, login_as
+from monori.server.tests.conftest import AccountOptions, Api, TransactionOptions, login_as
 
 pytestmark = pytest.mark.integration
 
 
 @pytest.mark.parametrize("amount", [15000000, -15000000])
+@pytest.mark.parametrize("tracking", [False, True])
 def test_convert_preserves_original_and_creates_only_missing_leg(
     api: Api,
     client: TestClient,
     amount: int,
+    *,
+    tracking: bool,
 ) -> None:
     account = api.default_account()
-    other = api.account("Other bank")
+    other = api.account("Other bank", AccountOptions(off_budget=tracking))
     category = api.category("Original", api.group("Group", "income" if amount > 0 else "expense"))
     original_id = api.tx(
         "2026-03-10T09:12:34",
