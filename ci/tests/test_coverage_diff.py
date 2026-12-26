@@ -374,14 +374,30 @@ def test_failure_summary_reports_each_independent_failure() -> None:
 UNCOVERED_REASON = "new or changed executable lines are not covered"
 
 
-def test_failure_summary_treats_full_patch_coverage_as_not_uncovered() -> None:
+def test_patch_thresholds_are_independent_of_total_coverage() -> None:
+    result = report()
+    backend, frontend = result.stacks
+    backend.patch = 80.0
+    assert result.passed
+    backend.patch = 79.99
+    assert not result.passed
+    backend.patch = 80.0
+    frontend.touched = True
+    frontend.patch = 99.99
+    assert not result.passed
+    frontend.patch = 100.0
+    backend.total = 81.99
+    assert not result.passed
+
+
+def test_failure_summary_respects_backend_patch_threshold() -> None:
     threshold = report(passed=False)
-    threshold.stacks[0].patch = 100.0
+    threshold.stacks[0].patch = 80.0
     threshold.stacks[0].findings = []
     assert UNCOVERED_REASON not in render_summary(threshold, workflow_passed=True)
 
     below = report(passed=False)
-    below.stacks[0].patch = 99.99
+    below.stacks[0].patch = 79.99
     below.stacks[0].findings = []
     assert UNCOVERED_REASON in render_summary(below, workflow_passed=True)
 

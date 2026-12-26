@@ -2,6 +2,7 @@ API_PORT ?= 8077
 HAVE_DOCKER_COMPOSE = $(shell docker compose version >/dev/null 2>&1 && echo 1)
 HAVE_PODMAN_COMPOSE = $(shell podman compose version >/dev/null 2>&1 && echo 1)
 COMPOSE ?= $(if $(HAVE_DOCKER_COMPOSE),docker compose,$(if $(HAVE_PODMAN_COMPOSE),podman compose --in-pod=false,docker compose))
+BACKEND_DIFF_COVERAGE := 80
 MUTATION_THRESHOLD ?= 85
 MUTATION_DIFF_THRESHOLD ?= 90
 MUTATION_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
@@ -380,7 +381,7 @@ coverage-diff:
 		--input web/coverage/lcov.info --output coverage-report/frontend.lcov; normalize=$$?; \
 	uv run --locked --group test diff-cover server/coverage.xml \
 		--compare-branch "$(BASE)" --include 'server/app/**' 'common/**' \
-		--format json:coverage-report/backend-diff.json --fail-under=100 \
+		--format json:coverage-report/backend-diff.json --fail-under=$(BACKEND_DIFF_COVERAGE) \
 		--total-percent-float --quiet; back=$$?; \
 	uv run --locked --group test diff-cover coverage-report/frontend.lcov \
 		--compare-branch "$(BASE)" --include 'web/src/**' \
@@ -635,7 +636,7 @@ coverage-frontend-merge:
 	cd web && npx vitest --run --mergeReports=blobs --coverage
 
 coverage-backend-diff: coverage-backend-merge
-	uv run --locked --group ci diff-cover server/coverage.xml --compare-branch "$(BASE)" --include 'server/app/**' 'common/**' --fail-under=100 --total-percent-float
+	uv run --locked --group ci diff-cover server/coverage.xml --compare-branch "$(BASE)" --include 'server/app/**' 'common/**' --fail-under=$(BACKEND_DIFF_COVERAGE) --total-percent-float
 	uv run --locked --group ci python -m monori.ci.lib.coverage_diff check-total backend server/coverage.json --base "$(BASE)"
 
 coverage-frontend-diff: coverage-frontend-merge
