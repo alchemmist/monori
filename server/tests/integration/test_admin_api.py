@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 
+import monori.server.app.connectors.fake
 from monori.server.app.deps import IdResponse, SnapshotResponse
 from monori.server.tests.conftest import Api, login_as
 
@@ -419,3 +420,28 @@ def test_deleted_account_cannot_access_replacement_inbox(
     assert anon.patch(url, headers=old, json={"ids": [key], "read": True}).status_code == 401
     assert anon.delete(f"{url}/{key}", headers=old).status_code == 401
     assert anon.get(url, headers=new).json()[0]["read"] is False
+
+
+def test_users_list_includes_the_bank_connection_summary(
+    anon: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    other = login_as(anon, "conn-holder@example.com")
+    anon.headers.update(other)
+    created = anon.post(
+        "/api/connections",
+        json={
+            "bank": "fake",
+            "kind": "fake",
+            "credentials": {"phone": "+70000000000", "password": "pw"},
+        },
+    )
+    assert created.status_code == 200, created.text
+    anon.headers.clear()
+    anon.headers.update(_make_admin(anon, monkeypatch))
+    users = {u["email"]: u for u in anon.get("/api/admin/users").json()}
+    assert users["conn-holder@example.com"]["connection"] == {
+        "status": "disconnected",
+        "lastSync": None,
+        "lastError": None,
+    }

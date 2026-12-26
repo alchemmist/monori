@@ -411,6 +411,28 @@ describe("budgetYears", () => {
 });
 
 describe("linked refunds and budgeting", () => {
+    it.each([3000, 8000])(
+        "carries a refund of %i in the original envelope across years",
+        (amount) => {
+            const ledger = buildSnapshot({
+                accounts: [{ id: 1, openingBalance: 10000 }],
+                budgets: [{ year: 2025, month: 12, categoryId: 2, amount: 10000 }],
+                transactions: [
+                    { id: 1, date: "2025-12-01", amount: -8000 },
+                    { id: 2, date: "2026-02-01", amount, refundOfId: 1 },
+                ],
+            });
+            const years = computeRange(ledger, 2025, 2026);
+            const year = years.get(2026)!;
+            expect(years.get(2025)!.byCategory.get(2)![11]!.outflows).toBe(amount - 8000);
+            for (const cell of year.byCategory.get(2)!.slice(0, 3)) {
+                expect(cell.balance).toBe(2000 + amount);
+                expect(cell.outflows).toBe(0);
+            }
+            expect(year.available.slice(0, 3)).toEqual([0, 0, 0]);
+        },
+    );
+
     it("charges only the diner's share without carrying friends' repayments as extra cash", () => {
         const ledger = buildSnapshot({
             accounts: [{ id: 1, openingBalance: 100_000_00 }],
@@ -427,11 +449,11 @@ describe("linked refunds and budgeting", () => {
             { budgeted: 0, outflows: 0, balance: 0 },
         ]);
         expect(year.overspent[0]).toBe(0);
-        expect(year.cashDeficit[0]).toBe(-47_000_00);
+        expect(year.cashDeficit[0]).toBe(0);
         expect(year.available.slice(1, 3)).toEqual([97_000_00, 97_000_00]);
     });
 
-    it("restates spending but settles the original cash shortfall only once", () => {
+    it("removes the original shortfall without a new credit", () => {
         const ledger = buildSnapshot({
             accounts: [{ id: 1, openingBalance: 0 }],
             budgets: [11, 12].map((month) => ({
@@ -452,13 +474,13 @@ describe("linked refunds and budgeting", () => {
             { budgeted: 1000_00, outflows: 0, balance: 1000_00 },
         ]);
         expect(year.overspent.slice(10)).toEqual([0, 0]);
-        expect(year.cashDeficit.slice(10)).toEqual([-1000_00, 0]);
-        expect(year.refunds.slice(10)).toEqual([0, 1000_00]);
+        expect(year.cashDeficit.slice(10)).toEqual([0, 0]);
+        expect(year.refunds.slice(10)).toEqual([0, 0]);
         expect(year.income.slice(10)).toEqual([3000_00, 0]);
         expect(year.available.slice(10)).toEqual([2000_00, 1000_00]);
     });
 
-    it("separates same-month and later partial refunds across years regardless of row order", () => {
+    it("combines same-month and later partial refunds across years regardless of row order", () => {
         const ledger = buildSnapshot({
             accounts: [{ id: 1, openingBalance: 0 }],
             transactions: [
@@ -470,9 +492,9 @@ describe("linked refunds and budgeting", () => {
         });
         const years = computeRange(ledger, 2025, 2026);
         expect(years.get(2025)!.byCategory.get(2)![11]!.outflows).toBe(0);
-        expect(years.get(2025)!.cashDeficit[11]).toBe(-500);
+        expect(years.get(2025)!.cashDeficit[11]).toBe(0);
         expect(years.get(2025)!.refunds[11]).toBe(0);
-        expect(years.get(2026)!.refunds[0]).toBe(500);
+        expect(years.get(2026)!.refunds[0]).toBe(0);
         expect(years.get(2026)!.byCategory.get(2)![0]!.balance).toBe(0);
         expect(years.get(2026)!.available.slice(0, 2)).toEqual([0, 0]);
     });

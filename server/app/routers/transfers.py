@@ -247,10 +247,7 @@ def create_transfer(
                     tx_hash(account_id, body.date, amount, description),
                 ),
             )
-            if cur.lastrowid is None:
-                msg = "transaction insert did not return an id"
-                raise RuntimeError(msg)
-            legs.append(cur.lastrowid)
+            legs.append(db_int(cur.lastrowid, "transaction id"))
         transfer_id = link_pair(
             c, uid, LinkRequest(legs[0], legs[1], note=body.comment, category_id=body.category_id)
         )

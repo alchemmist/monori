@@ -208,10 +208,13 @@ _DETAIL_CARD = (
 )
 
 
+_CARD_POLL_ATTEMPTS = 12
+
+
 def _wait_for_card(page: Page, before: str, ref: str) -> tuple[str, Stage]:
     """Allow an asynchronously populated dialog to settle before reporting a missing source."""
     stage: Stage = "pay_card_no_navigation"
-    for _ in range(12):
+    for _ in range(_CARD_POLL_ATTEMPTS):
         page.wait_for_timeout(100)
         if page.url == before:
             continue

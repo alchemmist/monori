@@ -41,6 +41,15 @@
     z-index: 4;
 }
 
+.year-grid .yg-msum + .yg-msum,
+.year-grid [data-month-start="true"] {
+    border-left-color: color-mix(
+        in srgb,
+        var(--m-text) calc(var(--ledger-divider-opacity) + 4%),
+        var(--m-surface)
+    );
+}
+
 .year-grid thead th {
     font-weight: 600;
 }

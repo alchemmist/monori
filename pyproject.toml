@@ -20,10 +20,10 @@ members = ["common", "ci", "server", "mfk/bindings/python"]
 format = ["monori-ci", "ruff==0.17.6"]
 ci = ["monori-ci", "pytest>=8"]
 quality-graph = [
-  "quality-graph-core==0.2.17",
-  "quality-graph-cli==0.2.17",
-  "quality-graph-github==0.2.17",
-  "quality-graph-python==0.2.17",
+  "quality-graph-core==0.2.19",
+  "quality-graph-cli==0.2.19",
+  "quality-graph-github==0.2.19",
+  "quality-graph-python==0.2.19",
 ]
 lint = ["monori-ci", "ruff==0.17.6"]
 test = [
@@ -95,6 +95,9 @@ known-first-party = ["monori"]
   "D102", "D103", "PLR2004", "S101", "D101", "S106", "S107",
   "D100", "S105", "D107", "D105", "D104", "F401"
 ]
+"server/tests/unit/test_workbook_parser_seam_balance.py" = ["SLF001"]
+"server/tests/integration/test_tbank_dom.py" = ["SLF001"]
+"server/tests/integration/test_yandex_card_dom.py" = ["SLF001"]
 "server/migrations/**/*.py" = ["S101", "INP001"]
 "server/app/workbook/parser.py" = ["RUF001"]
 "server/app/connectors/tbank_playwright.py" = ["RUF001"]

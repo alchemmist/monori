@@ -519,3 +519,27 @@ def test_ambiguous_hinted_rows_are_not_account_reviews(ledger: sqlite3.Connectio
     for index, amount in enumerate([-100, 100, -100, 100], start=1):
         add_tx(ledger, index, amount, 11, description="Transfer")
     assert service.candidates(ledger, 1, review=True) == []
+
+
+def test_detect_survives_a_link_that_becomes_invalid_mid_cycle(
+    ledger: sqlite3.Connection,
+) -> None:
+    add_pair(ledger)
+    add_tx(ledger, 103, -7000, 11)
+    add_tx(ledger, 104, 7000, 12)
+    ledger.execute(
+        """
+        CREATE TRIGGER block_second_link AFTER INSERT ON transfers
+        WHEN (SELECT COUNT(*) FROM transfers) = 1
+        BEGIN
+            UPDATE transactions SET transfer_id='gone-mid-cycle' WHERE id=104;
+        END
+        """
+    )
+    merged, suggested = service.detect(ledger, 1)
+    assert suggested == []
+    assert len(merged) == 1
+    assert (merged[0].out_tx_id, merged[0].in_tx_id) == (101, 102)
+    assert ledger.execute("SELECT transfer_id FROM transactions WHERE id=104").fetchone()[0] == (
+        "gone-mid-cycle"
+    )

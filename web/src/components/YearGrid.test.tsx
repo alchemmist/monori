@@ -235,11 +235,9 @@ describe("YearGrid", () => {
         rerender(<YearGrid {...props} prevRes={prevRes} />);
 
         expect(screen.getByText("Not budgeted in Dec").previousSibling).toHaveTextContent("600");
-        expect(screen.getByText("Cash shortfall in Dec").previousSibling).toHaveTextContent("-40");
+        expect(screen.getByText("Overspend in Dec").previousSibling).toHaveTextContent("-40");
         expect(screen.getByText("Not budgeted in Jan").previousSibling).toHaveTextContent("1 100");
-        expect(screen.getByText("Prior purchase refunds in Feb").previousSibling).toHaveTextContent(
-            "350",
-        );
+        expect(screen.queryByText(/Prior purchase refunds/)).not.toBeInTheDocument();
         expect(screen.getByText("Income for Feb").previousSibling).toHaveTextContent("800");
         expect(screen.getByText("Budgeted in Feb").previousSibling).toHaveTextContent("-400");
     });

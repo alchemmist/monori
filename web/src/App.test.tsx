@@ -269,61 +269,46 @@ describe("App", () => {
         await screen.findByRole("link", { name: "Budget" });
         const nav = container.querySelector<HTMLElement>(".sidebar")!;
         const main = container.querySelector("main")!;
-        const motion = () => ({ play: vi.fn(), pause: vi.fn(), cancel: vi.fn() });
-        const rail = motion();
-        const page = motion();
+        const rail = { cancel: vi.fn(), onfinish: null as (() => void) | null };
+        const page = { cancel: vi.fn() };
         const animateRail = vi.fn(() => rail);
         const animatePage = vi.fn(() => page);
         Object.defineProperty(nav, "animate", { value: animateRail });
         Object.defineProperty(main, "animate", { value: animatePage });
-        vi.spyOn(nav, "getBoundingClientRect").mockImplementation(
-            () => new DOMRect(0, 0, nav.classList.contains("sidebar_collapsed") ? 60 : 208, 900),
+        const bounds = vi
+            .spyOn(nav, "getBoundingClientRect")
+            .mockImplementation(
+                () =>
+                    new DOMRect(0, 0, nav.classList.contains("sidebar_collapsed") ? 60 : 208, 900),
+            );
+        vi.spyOn(main, "getBoundingClientRect").mockReturnValue(new DOMRect(208, 0, 1000, 900));
+        await user.click(screen.getByLabelText("Collapse sidebar"));
+        expect(nav).toHaveAttribute("data-rail", "false");
+        expect(animateRail).toHaveBeenCalledWith(
+            [{ width: "208px" }, { width: "60px" }],
+            expect.anything(),
         );
-        vi.spyOn(main, "getBoundingClientRect").mockReturnValue(new DOMRect(60, 0, 1000, 900));
-        const frames = new Map<number, FrameRequestCallback>();
-        let nextFrame = 0;
-        const request = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-            frames.set(++nextFrame, callback);
-            return nextFrame;
+        expect(animatePage).toHaveBeenCalledWith(
+            [{ transform: "translateX(0px)" }, { transform: "translateX(-148px)" }],
+            expect.anything(),
+        );
+        bounds.mockReturnValueOnce(new DOMRect(0, 0, 120, 900));
+        await user.click(screen.getByLabelText("Expand sidebar"));
+        expect(rail.cancel).toHaveBeenCalledOnce();
+        expect(page.cancel).toHaveBeenCalledOnce();
+        expect(animatePage).toHaveBeenLastCalledWith(
+            [{ transform: "translateX(-88px)" }, { transform: "translateX(0px)" }],
+            expect.anything(),
+        );
+        act(() => {
+            rail.onfinish!();
         });
-        const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
-            frames.delete(id);
+        expect(nav).toHaveAttribute("data-rail", "false");
+        await user.click(screen.getByLabelText("Collapse sidebar"));
+        act(() => {
+            rail.onfinish!();
         });
-        const advance = () => {
-            const current = [...frames.values()];
-            frames.clear();
-            for (const callback of current) callback(performance.now());
-        };
-        try {
-            await user.click(screen.getByLabelText("Collapse sidebar"));
-            expect(animateRail).toHaveBeenCalledWith(
-                [{ width: "208px" }, { width: "60px" }],
-                expect.objectContaining({ duration: 210 }),
-            );
-            expect(animatePage).toHaveBeenCalledWith(
-                [{ transform: "scaleX(0.852)" }, { transform: "scaleX(1)" }],
-                expect.objectContaining({ duration: 210 }),
-            );
-            expect(rail.pause).toHaveBeenCalledOnce();
-            expect(page.pause).toHaveBeenCalledOnce();
-            advance();
-            advance();
-            expect(page.play).not.toHaveBeenCalled();
-            advance();
-            expect(page.play).toHaveBeenCalledOnce();
-            expect(rail.play).toHaveBeenCalledOnce();
-            await user.click(screen.getByLabelText("Expand sidebar"));
-            expect(rail.cancel).toHaveBeenCalledOnce();
-            expect(page.cancel).toHaveBeenCalledOnce();
-            await user.click(screen.getByLabelText("Collapse sidebar"));
-            advance();
-            advance();
-            advance();
-            expect(page.play).toHaveBeenCalledTimes(2);
-        } finally {
-            request.mockRestore();
-            cancel.mockRestore();
-        }
+        expect(nav).toHaveAttribute("data-rail", "true");
     });
 
     it("changes width without animating when motion is reduced", async () => {

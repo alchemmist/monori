@@ -108,8 +108,17 @@ interface StoreState {
         txId: Id,
         parts: Array<Omit<TransactionSplit, "id">>,
     ) => Promise<TransactionSplit[] | undefined>;
-    refundSuggestions: (txId: Id, includeAll?: boolean) => Promise<Transaction[]>;
-    linkRefund: (txId: Id, originalId: Id, partUid?: string) => Promise<void>;
+    refundSuggestions: (
+        txId: Id,
+        includeAll?: boolean,
+        sourceUid?: string,
+    ) => Promise<Transaction[]>;
+    linkRefund: (
+        txId: Id,
+        originalId: Id,
+        partUid?: string,
+        source?: TransactionSplit,
+    ) => Promise<void>;
     unlinkRefund: (txId: Id) => Promise<void>;
     bulkTransactions: (
         action: "hide" | "unhide" | "delete",
@@ -1281,9 +1290,15 @@ export const useStore = create<StoreState>((set, get) => ({
         }
     },
 
-    async refundSuggestions(txId, includeAll = false) {
+    async refundSuggestions(txId, includeAll = false, sourceUid) {
         const snapshot = requireSnapshot(get().snapshot);
-        if (!isDemo()) return (await api.refundSuggestions(txId, includeAll)).rows;
+        if (!isDemo()) {
+            const result =
+                sourceUid !== undefined
+                    ? await api.refundSuggestions(txId, includeAll, sourceUid)
+                    : await api.refundSuggestions(txId, includeAll);
+            return result.rows;
+        }
         const refund = snapshot.transactions.find((transaction) => transaction.id === txId);
         if (
             !refund ||
@@ -1319,7 +1334,7 @@ export const useStore = create<StoreState>((set, get) => ({
             .reverse();
     },
 
-    async linkRefund(txId, originalId, partUid) {
+    async linkRefund(txId, originalId, partUid, source) {
         const stamp = sessionStamp();
         const replacementEpoch = snapshotReplacementEpoch;
         return chainedRefundMutation(txId, async () => {
@@ -1328,6 +1343,19 @@ export const useStore = create<StoreState>((set, get) => ({
             const before = requireSnapshot(get().snapshot);
             const refund = before.transactions.find((transaction) => transaction.id === txId);
             if (!refund) throw new Error("Refund transaction no longer exists");
+            if (source) {
+                if (source.uid == null || isDemo()) throw new Error("Select a saved split part");
+                await api.linkRefund(txId, originalId, partUid, source);
+                if (stamp.epoch !== sessionEpoch) return;
+                const error = await get().load({ preserveView: true });
+                if (error !== null)
+                    get().notify({
+                        title: "Refund saved. Reload to refresh transactions.",
+                        content: error,
+                        theme: "danger",
+                    });
+                return;
+            }
             let refundOfId = originalId;
             let refundPartId = partUid ?? null;
             let categoryId: Id | null;

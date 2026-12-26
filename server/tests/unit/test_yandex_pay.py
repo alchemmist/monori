@@ -23,12 +23,14 @@ from monori.server.app.connectors.tbank_playwright import (
     TBankPlaywrightConnector,
 )
 from monori.server.app.connectors.yandex_pay import (
+    _CARD_POLL_ATTEMPTS,
     AUTH_REJECTED,
     CAPTCHA_REFRESH,
     CODE_RESEND,
     YandexPayConnector,
     _detail_card,
     _Feed,
+    _wait_for_card,
     history_pilot_capabilities,
     history_years,
     parse_amount,
@@ -2075,6 +2077,29 @@ def test_card_detail_diagnoses_skipped_link_without_dismissing_dialog(
     assert _detail_card(page, "yandex_pay:history:test:expected") == ("", stage)
     assert page.evaluate.call_count == (2 if status == "busy" else 1)
     page.keyboard.press.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("value", "card", "stage"),
+    [
+        ("*1234", "*1234", "pay_card_found"),
+        ("unmasked", "", "pay_card_missing"),
+        ("no_source", "", "pay_card_no_source"),
+        (None, "", "pay_card_no_dialog"),
+    ],
+)
+def test_wait_for_card_maps_dialog_states_to_diagnostic_stages(
+    value: str | None, card: str, stage: str
+) -> None:
+    before = YandexPayConnector.HISTORY_URL + "?filterId=test"
+    page = Mock(url=before + "&modal=expected")
+    page.evaluate.return_value = value
+    ref = "yandex_pay:history:test:expected"
+    assert _wait_for_card(page, before, ref) == (card, stage)
+    if card:
+        page.wait_for_timeout.assert_called_once()
+    else:
+        assert page.wait_for_timeout.call_count == _CARD_POLL_ATTEMPTS
 
 
 def test_desktop_pin_panel_consumes_remembered_pin_only_once() -> None:
