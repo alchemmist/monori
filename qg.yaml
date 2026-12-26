@@ -4,10 +4,12 @@ provider:
     configuration:
         default-branch: main
         runtime:
-            action: alchemmist/quality-graph@6ba37792700751a3184421a6e6bdc1986fd18a21
-            publisher-action: alchemmist/quality-graph@6ba37792700751a3184421a6e6bdc1986fd18a21
+            action: alchemmist/quality-graph@d604116778ac4ba3e5cd54faabc314e56c94c2bc
+            publisher-action: alchemmist/quality-graph@d604116778ac4ba3e5cd54faabc314e56c94c2bc
 administration:
-    roles: [admin, maintain]
+    roles:
+        - admin
+        - maintain
 labels:
     enabled: true
     failing:
@@ -17,12 +19,8 @@ labels:
         create: true
 profiles:
     default:
-        runner: ubuntu-latest
+        extends: minimal
         setup:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-              with:
-                  fetch-depth: "0"
-                  persist-credentials: "false"
             - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
               with:
                   node-version: "22"
@@ -33,27 +31,16 @@ profiles:
             - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
               with:
                   enable-cache: "true"
-                  cache-dependency-glob: |
-                      pyproject.toml
-                      common/pyproject.toml
-                      ci/pyproject.toml
-                      server/pyproject.toml
-                      mfk/bindings/python/pyproject.toml
-                      Cargo.lock
+                  cache-dependency-glob: "**/pyproject.toml"
             - name: Install project dependencies
               run: scripts/setup-quality-graph.sh
-    lint:
-        extends: default
-        setup:
-            - name: Install external linters
-              run: scripts/install-ci-linters.sh
     docs:
-        extends: default
+        extends: shallow
         setup:
             - name: Install Lychee
               run: scripts/install-lychee.sh
     analyze:
-        extends: default
+        extends: shallow
         setup:
             - run: python -m pip install semgrep
     slow:
@@ -62,36 +49,132 @@ profiles:
             - run: npx playwright install --with-deps chromium
               working-directory: web
     performance:
-        extends: default
+        extends: audit-node
         setup:
+            - run: uv sync --group ci
+            - run: npm install --no-audit --no-fund --prefix tools/frontend-perf
             - run: npx playwright install --with-deps chromium
               working-directory: tools/frontend-perf
+    minimal:
+        runner: ubuntu-latest
+        setup:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  fetch-depth: "0"
+                  persist-credentials: "false"
+    python:
+        extends: minimal
+        setup:
+            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+              with:
+                  enable-cache: "true"
+                  cache-dependency-glob: "**/pyproject.toml"
+            - run: uv lock
+    node:
+        extends: minimal
+        setup:
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+              with:
+                  node-version: "22"
+                  cache: npm
+                  cache-dependency-path: |
+                      web/package.json
+                      tools/frontend-perf/package.json
+            - run: npm install --global npm@11.6.2
+    web:
+        extends: node
+        setup:
+            - run: npm install --no-audit --no-fund --prefix web
+    rust:
+        extends: shallow
+        setup:
+            - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+              with:
+                  path: |
+                      ~/.cargo/registry
+                      ~/.cargo/git
+                  key: cargo-source-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+            - run: |
+                  rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+                  echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
+    backend:
+        extends: python
+        setup:
+            - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+              with:
+                  path: |
+                      ~/.cargo/registry
+                      ~/.cargo/git
+                  key: cargo-source-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+            - run: |
+                  rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+                  echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
+    wasm:
+        extends: web
+        setup:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: mfk-wasm
+                  path: web/mfk
+    security:
+        extends: minimal
+        setup:
+            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+              with:
+                  enable-cache: "true"
+                  cache-dependency-glob: "**/pyproject.toml"
+    audit-node:
+        extends: node
+        setup:
+            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+              with:
+                  enable-cache: "true"
+                  cache-dependency-glob: "**/pyproject.toml"
+    web-bundle:
+        extends: node
+        setup:
+            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+              with:
+                  enable-cache: "true"
+                  cache-dependency-glob: "**/pyproject.toml"
+            - run: uv lock
+            - run: |
+                  rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+                  echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
+    web-coverage:
+        extends: web
+        setup:
+            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+              with:
+                  enable-cache: "true"
+                  cache-dependency-glob: "**/pyproject.toml"
+            - run: uv lock
+    e2e:
+        extends: web
+        setup:
+            - run: npx playwright install --with-deps chromium
+              working-directory: web
+    shallow:
+        runner: ubuntu-latest
+        setup:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: "false"
     release:
         runner: ubuntu-latest
 operations:
-    finance-kernel:
-        title: Finance kernel verification
-        run: |
-            set -euo pipefail
-            uv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs
-            (cd web && npx playwright install --with-deps chromium)
-            make MFK_PYTHON="$(uv python find 3.15)" mfk-parity
-            scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
-            make mfk-compare
-            pg_bin=$(pg_config --bindir)
-            export PATH="$pg_bin:$PATH"
-            bash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace'
     workflow-graph:
         title: Workflow graph validation
-        run: uv run --locked --group quality-graph qg validate
-    fmt-check:
-        title: Format check
-        run: make fmt-check
+        run: |
+            uv run --locked --group quality-graph qg validate
+            python scripts/check_quality_paths.py
+        profile: python
     triple-quotes:
         title: Triple-quoted string style
         run: uv run --locked --group quality-graph qg-python-triple-quotes --base "$BASE"
         env:
             BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        profile: python
     suppressions:
         title: Lint suppression gate
         run: uv run --locked --group quality-graph qg-python-suppressions --base "$BASE"
@@ -101,6 +184,7 @@ operations:
             approvals:
                 files: true
                 findings: true
+        profile: python
     rounded-left-accent:
         title: Rounded left accent gate
         run: |
@@ -108,19 +192,22 @@ operations:
             node ci/quality_graph/checks/rounded-left-accent.mjs "$BASE"
         env:
             BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        profile: web
     shared-select:
         title: Shared select gate
         run: |
             node --test ci/tests/shared-controls.test.mjs
             node ci/quality_graph/checks/shared-controls.mjs select
+        profile: web
     shared-calendar:
         title: Shared calendar gate
         run: |
             node --test ci/tests/shared-controls.test.mjs
             node ci/quality_graph/checks/shared-controls.mjs calendar
+        profile: web
     hardcoded-colors:
         title: Hardcoded color gate
-        run: uv run --locked --group quality-graph python -m monori.ci.quality_graph.checks.hardcoded_colors --base "$BASE"
+        run: uv run --locked --group quality-graph --group ci python -m monori.ci.quality_graph.checks.hardcoded_colors --base "$BASE"
         env:
             BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
             QG_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -132,14 +219,11 @@ operations:
                 files: true
                 findings: true
                 node: true
+        profile: python
     docs-links:
         title: Documentation links
         profile: docs
         run: make docs-links
-    lint:
-        title: Lint
-        profile: lint
-        run: make lint
     object-annotations:
         title: Python object annotation gate
         run: uv run --locked --group quality-graph qg-python-object-annotations --base "$BASE"
@@ -149,34 +233,24 @@ operations:
             approvals:
                 files: true
                 findings: true
+        profile: python
     type-casts:
         title: Unsafe type cast gate
-        run: make type-casts
+        run: uv run --locked --group ci python -m monori.ci.quality_graph.checks.type_casts --all --output reports/type-casts.json
         policy:
             approvals:
                 files: true
                 findings: true
-    type:
-        title: Type check
-        run: make type
-    analyze:
-        title: Static analysis
-        profile: analyze
-        run: make analyze
+        profile: python
     time-bombs:
         title: Time bomb guardrail
         run: uv run --locked --group quality-graph qg-python-time-bombs --base "$BASE"
         env:
             BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-    test-fast:
-        title: Fast tests
-        run: make t-fast
-    test-medium:
-        title: Medium tests
-        run: make t-medium
+        profile: python
     test-slow:
-        title: Slow tests
-        profile: slow
+        title: Playwright end-to-end tests
+        profile: e2e
         run: make t-slow
     flaky-tests:
         title: Flaky test detection
@@ -186,24 +260,17 @@ operations:
         timeout-minutes: 180
     build:
         title: Build frontend
-        run: make build
-    coverage:
-        title: Coverage
-        run: make BASE="$BASE" coverage-diff
-        env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-    mutation:
-        title: Mutation testing
-        run: make BASE="$BASE" mutation-diff
-        env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        timeout-minutes: 360
-        policy:
-            approvals:
-                node: true
+        profile: wasm
+        steps:
+            - run: npm run build --prefix web
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: web-dist
+                  path: web/dist
+                  if-no-files-found: error
+                  overwrite: "true"
     bundle-size:
         title: Frontend bundle size
-        run: scripts/bundle-size-quality-graph.sh
         env:
             BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
             PR_NUMBER: ${{ github.event.pull_request.number || '0' }}
@@ -211,6 +278,16 @@ operations:
         policy:
             approvals:
                 node: true
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: web-dist
+                  path: web/dist
+            - run: |
+                  rustup target add wasm32-unknown-unknown
+                  scripts/install-wasm-bindgen.sh
+                  scripts/bundle-size-quality-graph.sh
+        profile: web-bundle
     frontend-performance:
         title: Frontend performance regression
         profile: performance
@@ -221,13 +298,319 @@ operations:
         policy:
             approvals:
                 node: true
-    audit:
-        title: Dependency and security audit
-        run: make audit
+    python-ruff:
+        title: Python Ruff
+        profile: python
+        run: make ruff
+    python-ruff-format:
+        title: Python Ruff format
+        profile: python
+        run: make ruff-format
+    python-lint-no-comments:
+        title: Python lint no comments
+        profile: python
+        run: make lint-no-comments
+    python-bandit:
+        title: Python Bandit
+        profile: python
+        run: make bandit
+    python-vulture:
+        title: Vulture
+        profile: python
+        run: make analyze-python-dead-code
+    web-eslint:
+        title: ESLint
+        profile: web
+        run: make lint-eslint
+    web-oxlint:
+        title: Oxlint
+        profile: web
+        run: make lint-oxlint
+    web-stylelint:
+        title: Stylelint
+        profile: web
+        run: make lint-css
+    web-htmlhint:
+        title: HTMLHint
+        profile: web
+        run: make lint-html
+    web-knip:
+        title: Knip
+        profile: web
+        run: make analyze-javascript-dead-code
+    web-typescript:
+        title: TypeScript
+        profile: wasm
+        run: make typescript
+    web-oxlint-types:
+        title: Oxlint (type-aware)
+        profile: wasm
+        run: make oxlint-types
+    web-vitest-unit:
+        title: Web Vitest unit
+        profile: wasm
+        steps:
+            - run: make vitest-unit VITEST_ARGS="--coverage --reporter=default --reporter=blob --outputFile.blob=blobs/unit.json"
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: web-vitest-unit
+                  path: web/blobs/unit.json
+                  if-no-files-found: error
+                  overwrite: "true"
+                  retention-days: "1"
+    web-vitest-components:
+        title: Web Vitest components
+        profile: wasm
+        steps:
+            - run: make vitest-components VITEST_ARGS="--coverage --reporter=default --reporter=blob --outputFile.blob=blobs/components.json"
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: web-vitest-components
+                  path: web/blobs/components.json
+                  if-no-files-found: error
+                  overwrite: "true"
+                  retention-days: "1"
+    python-mypy:
+        title: Mypy
+        profile: backend
+        run: make type-back
+    python-pytest-unit:
+        title: Python pytest unit
+        profile: backend
+        steps:
+            - run: |
+                  mkdir -p coverage-parts
+                  COVERAGE_FILE=coverage-parts/unit.cov PYTEST_ADDOPTS="--cov=server/app --cov=common --cov-report= --cov-fail-under=0" make pytest-unit
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: python-pytest-unit
+                  path: coverage-parts/unit.cov
+                  if-no-files-found: error
+                  overwrite: "true"
+                  retention-days: "1"
+    python-pytest-integration:
+        title: Python pytest integration
+        profile: backend
+        steps:
+            - run: |
+                  mkdir -p coverage-parts
+                  COVERAGE_FILE=coverage-parts/integration.cov PYTEST_ADDOPTS="--cov=server/app --cov=common --cov-report= --cov-fail-under=0" make pytest-integration
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: python-pytest-integration
+                  path: coverage-parts/integration.cov
+                  if-no-files-found: error
+                  overwrite: "true"
+                  retention-days: "1"
+    rust-fmt:
+        title: Rustfmt
+        profile: rust
+        run: make rustfmt
+    rust-clippy:
+        title: Rust Clippy
+        profile: rust
+        run: make clippy
+    rust-cargo-test:
+        title: Rust cargo test
+        profile: rust
+        run: make cargo-test
+    rust-cargo-replay:
+        title: Rust cargo replay
+        profile: rust
+        run: make cargo-replay
+    prettier:
+        title: Prettier
+        profile: web
+        run: make prettier
+    lint-sql-general:
+        title: SQLFluff
+        profile: security
+        run: make lint-sql-general
+    lint-sql-postgres:
+        title: SQLFluff (PostgreSQL)
+        profile: security
+        run: make lint-sql-postgres
+    lint-yaml:
+        title: Yamllint
+        profile: security
+        run: make lint-yaml
+    lint-md:
+        title: Markdownlint
+        profile: web
+        run: make lint-md
+    lint-docs:
+        title: Schema diagram
+        profile: shallow
+        run: make lint-docs
+    lint-actions:
+        title: Actionlint
+        profile: shallow
+        run: |
+            scripts/install-ci-linters.sh actionlint
+            make lint-actions
+    lint-docker:
+        title: Hadolint
+        profile: shallow
+        run: |
+            scripts/install-ci-linters.sh hadolint
+            make lint-docker
+    shellcheck:
+        title: Shellcheck
+        profile: shallow
+        run: |
+            scripts/install-ci-linters.sh shellcheck
+            make shellcheck
+    shfmt:
+        title: Shfmt
+        profile: shallow
+        run: |
+            scripts/install-ci-linters.sh shfmt
+            make shfmt
+    spell:
+        title: Codespell
+        profile: security
+        run: make spell
+    semgrep:
+        title: Semgrep
+        profile: analyze
+        run: make semgrep
+    audit-deps-py:
+        title: pip-audit
+        profile: backend
+        run: make audit-deps-py
+    audit-secrets:
+        title: Gitleaks
+        profile: security
+        run: make audit-secrets
+    ci-unit:
+        title: CI tests and coverage
+        profile: backend
+        run: |
+            PYTEST_ADDOPTS="--cov=ci --cov-report= --cov-fail-under=0" make t-ci-unit
+            uv run --locked --group test coverage report --include="ci/*" --fail-under=90
+    mfk-proofs:
+        title: Mfk proofs
+        profile: security
+        run: uv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs
+    mfk-parity:
+        title: Mfk parity
+        profile: slow
+        run: |
+            make MFK_PYTHON="$(uv python find 3.15)" mfk-parity-check
+            scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
+    mfk-compare:
+        title: Mfk compare
+        profile: node
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: mfk-wasm
+                  path: target/mfk-web
+            - run: TZ=UTC node mfk/tests/compare.mjs
+    postgres-finance:
+        title: Postgres finance
+        profile: backend
+        run: |
+            pg_bin=$(pg_config --bindir)
+            export PATH="$pg_bin:$PATH"
+            bash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace'
+    web-mutation:
+        title: Web mutation
+        run: make BASE="$BASE" m-front-diff
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        timeout-minutes: 360
+        policy:
+            approvals:
+                node: true
+        profile: wasm
+    python-mutation:
+        title: Python mutation
+        run: make BASE="$BASE" m-back-diff
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        timeout-minutes: 360
+        policy:
+            approvals:
+                node: true
+        profile: backend
+    python-coverage:
+        profile: backend
+        title: Python coverage
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: python-pytest-unit
+                  path: coverage-parts
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: python-pytest-integration
+                  path: coverage-parts
+            - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+              with:
+                  path: coverage-baseline
+                  key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}
+            - run: make BASE="$BASE" coverage-backend-diff
+    web-coverage:
+        profile: web-coverage
+        title: Web coverage
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: web-vitest-unit
+                  path: web/blobs
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: web-vitest-components
+                  path: web/blobs
+            - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+              with:
+                  path: coverage-baseline
+                  key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}
+            - run: make BASE="$BASE" coverage-frontend-diff
+    wasm-build:
+        profile: shallow
+        title: Compile MFK for WebAssembly
+        steps:
+            - run: scripts/setup-mfk.sh
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: mfk-wasm
+                  path: web/mfk
+                  if-no-files-found: error
+                  overwrite: "true"
+    audit-web:
+        profile: audit-node
+        title: npm audit (web)
+        run: make audit-web
+    audit-perf:
+        profile: audit-node
+        title: npm audit (perf)
+        run: make audit-perf
     coverage-full:
         title: Full coverage
         steps:
-            - run: make coverage
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: python-pytest-unit
+                  path: coverage-parts
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: python-pytest-integration
+                  path: coverage-parts
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: web-vitest-unit
+                  path: web/blobs
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: web-vitest-components
+                  path: web/blobs
+            - run: make coverage-backend-merge coverage-frontend-merge
             - run: make coverage-baseline
             - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
               with:
@@ -269,99 +652,549 @@ operations:
                   if-no-files-found: error
                   overwrite: "true"
 dags:
-    quality:
+    main-checks:
+        wasm-build: {}
         workflow-graph: {}
-        finance-kernel:
-            needs:
-                - workflow-graph
-        fmt-check:
-            needs:
-                - workflow-graph
-        triple-quotes:
-            needs:
-                - workflow-graph
-        suppressions:
-            needs:
-                - workflow-graph
-        rounded-left-accent:
-            needs:
-                - workflow-graph
-        shared-select:
-            needs:
-                - workflow-graph
-        shared-calendar:
-            needs:
-                - workflow-graph
-        hardcoded-colors:
-            needs:
-                - workflow-graph
-        docs-links:
-            needs:
-                - workflow-graph
-        lint:
-            needs:
-                - suppressions
-        object-annotations:
-            needs:
-                - workflow-graph
-        type-casts:
-            needs:
-                - workflow-graph
-        type:
-            needs:
-                - object-annotations
-                - type-casts
-        analyze:
-            needs:
-                - lint
-        time-bombs:
-            needs:
-                - analyze
-                - type
-        test-fast:
-            needs:
-                - analyze
-        test-medium:
-            needs:
-                - analyze
-        test-slow:
-            needs:
-                - test-fast
-                - test-medium
-        flaky-tests:
-            needs:
-                - test-slow
+        suppressions: {}
+        time-bombs: {}
+        triple-quotes: {}
+        object-annotations: {}
+        type-casts: {}
+        rounded-left-accent: {}
+        shared-select: {}
+        shared-calendar: {}
+        hardcoded-colors: {}
+        docs-links: {}
+        test-slow: {}
+        flaky-tests: {}
+        frontend-performance: {}
         build:
-            needs:
-                - test-slow
-        coverage:
-            needs:
-                - test-slow
-        mutation:
-            needs:
-                - coverage
+            needs: [wasm-build]
+        python-ruff: {}
+        python-ruff-format: {}
+        python-lint-no-comments: {}
+        python-bandit: {}
+        python-vulture: {}
+        web-eslint: {}
+        web-oxlint: {}
+        web-stylelint: {}
+        web-htmlhint: {}
+        web-knip: {}
+        web-typescript:
+            needs: [wasm-build]
+        web-oxlint-types:
+            needs: [wasm-build]
+        web-vitest-unit:
+            needs: [wasm-build]
+        web-vitest-components:
+            needs: [wasm-build]
+        python-mypy: {}
+        python-pytest-unit: {}
+        python-pytest-integration: {}
+        rust-fmt: {}
+        rust-clippy: {}
+        rust-cargo-test: {}
+        rust-cargo-replay: {}
+        prettier: {}
+        lint-sql-general: {}
+        lint-sql-postgres: {}
+        lint-yaml: {}
+        lint-md: {}
+        lint-docs: {}
+        lint-actions: {}
+        lint-docker: {}
+        shellcheck: {}
+        shfmt: {}
+        spell: {}
+        semgrep: {}
+        audit-deps-py: {}
+        audit-secrets: {}
+        ci-unit: {}
+        mfk-proofs: {}
+        mfk-parity: {}
+        mfk-compare:
+            needs: [wasm-build]
+        postgres-finance: {}
+        web-mutation:
+            needs: [wasm-build]
+        python-mutation: {}
         bundle-size:
+            needs: [build]
+        python-coverage:
+            needs: [python-pytest-unit, python-pytest-integration]
+        web-coverage:
+            needs: [web-vitest-unit, web-vitest-components]
+        audit-web: {}
+        audit-perf: {}
+        coverage-full:
             needs:
-                - build
-        frontend-performance:
-            needs:
-                - build
-        audit:
-            needs:
-                - build
+                [
+                    python-pytest-unit,
+                    python-pytest-integration,
+                    web-vitest-unit,
+                    web-vitest-components,
+                ]
 flows:
     review:
         trigger: pull-request
+        dependencies: graph
         presentation: github-pr
-        dag: quality
+        nodes:
+            backend-changed:
+                type: decision
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - server/**
+                        - common/**
+                        - .editorconfig
+                        - .gitattributes
+            frontend-changed:
+                type: decision
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - web/**
+                        - docs/*.md
+                        - .editorconfig
+                        - .gitattributes
+            rust-changed:
+                type: decision
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - mfk/**
+                        - kernel/**
+                        - Cargo.*
+            docs-changed:
+                type: decision
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - "**/*.md"
+                        - docs/**
+                        - .lychee.toml
+                        - .markdownlint*
+            sql-changed:
+                type: decision
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - "**/*.sql"
+                        - .sqlfluff*
+            infra-changed:
+                type: decision
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - deploy/**
+                        - "**/*.sh"
+                        - "**/*.yml"
+                        - "**/*.yaml"
+                        - "**/*.json"
+                        - "**/*.jsonc"
+                        - .yamllint.yaml
+                        - .dockerignore
+                        - tools/**
+                        - performance/**
+            style-changed:
+                type: decision
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - .prettier*
+                        - .editorconfig
+                        - .codespellrc
+                        - .git*
+                        - .gitleaks*
+                        - .agents/**
+                        - .claude/**
+                        - "**/*.mjs"
+                        - "**/*.cjs"
+                        - "**/*.ts"
+                        - "**/*.tsx"
+                        - "**/*.html"
+                        - "**/*.css"
+            python-changed:
+                type: decision
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - "**/*.py"
+            ci-changed:
+                type: decision
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - .editorconfig
+                        - .gitattributes
+            wasm-build:
+                needs:
+                    - frontend-changed.true
+                    - rust-changed.true
+                join: active
+            workflow-graph: {}
+            suppressions:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                    - frontend-changed.true
+                join: active
+            time-bombs:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                    - frontend-changed.true
+                join: active
+            triple-quotes:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                join: active
+            object-annotations:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                join: active
+            type-casts:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                join: active
+            rounded-left-accent:
+                needs:
+                    - frontend-changed.true
+                    - rust-changed.true
+                join: active
+            shared-select:
+                needs:
+                    - frontend-changed.true
+                    - rust-changed.true
+                join: active
+            shared-calendar:
+                needs:
+                    - frontend-changed.true
+                    - rust-changed.true
+                join: active
+            hardcoded-colors:
+                needs:
+                    - frontend-changed.true
+                    - rust-changed.true
+                join: active
+            docs-links:
+                needs:
+                    - docs-changed.true
+                    - backend-changed.true
+                    - frontend-changed.true
+                    - rust-changed.true
+                    - infra-changed.true
+                join: active
+            test-slow:
+                needs:
+                    - backend-changed.true
+                    - frontend-changed.true
+                    - rust-changed.true
+                    - infra-changed.true
+                join: active
+            flaky-tests:
+                needs:
+                    - backend-changed.true
+                    - frontend-changed.true
+                    - rust-changed.true
+                    - infra-changed.true
+                join: active
+            frontend-performance:
+                needs:
+                    - backend-changed.true
+                    - frontend-changed.true
+                    - rust-changed.true
+                    - infra-changed.true
+                join: active
+            build:
+                needs:
+                    - wasm-build
+            python-ruff:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                join: active
+            python-ruff-format:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                join: active
+            python-lint-no-comments:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                join: active
+            python-bandit:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                join: active
+            python-vulture:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                join: active
+            web-eslint:
+                needs:
+                    - frontend-changed.true
+                    - rust-changed.true
+                join: active
+            web-oxlint:
+                needs:
+                    - frontend-changed.true
+                    - rust-changed.true
+                join: active
+            web-stylelint:
+                needs:
+                    - frontend-changed.true
+                    - rust-changed.true
+                join: active
+            web-htmlhint:
+                needs:
+                    - frontend-changed.true
+                    - rust-changed.true
+                join: active
+            web-knip:
+                needs:
+                    - frontend-changed.true
+                    - rust-changed.true
+                join: active
+            web-typescript:
+                needs:
+                    - wasm-build
+            web-oxlint-types:
+                needs:
+                    - wasm-build
+            web-vitest-unit:
+                needs:
+                    - wasm-build
+            web-vitest-components:
+                needs:
+                    - wasm-build
+            python-mypy:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                join: active
+            python-pytest-unit:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                join: active
+            python-pytest-integration:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                join: active
+            rust-fmt:
+                needs:
+                    - rust-changed.true
+            rust-clippy:
+                needs:
+                    - rust-changed.true
+            rust-cargo-test:
+                needs:
+                    - rust-changed.true
+            rust-cargo-replay:
+                needs:
+                    - rust-changed.true
+            prettier:
+                needs:
+                    - docs-changed.true
+                    - frontend-changed.true
+                    - infra-changed.true
+                    - style-changed.true
+                    - rust-changed.true
+                    - backend-changed.true
+                join: active
+            lint-sql-general:
+                needs:
+                    - sql-changed.true
+                    - backend-changed.true
+                join: active
+            lint-sql-postgres:
+                needs:
+                    - sql-changed.true
+                    - backend-changed.true
+                join: active
+            lint-yaml:
+                needs:
+                    - infra-changed.true
+            lint-md:
+                needs:
+                    - docs-changed.true
+            lint-docs:
+                needs:
+                    - docs-changed.true
+                    - backend-changed.true
+                join: active
+            lint-actions:
+                needs:
+                    - infra-changed.true
+            lint-docker:
+                needs:
+                    - infra-changed.true
+            shellcheck:
+                needs:
+                    - infra-changed.true
+            shfmt:
+                needs:
+                    - infra-changed.true
+            spell:
+                needs:
+                    - docs-changed.true
+                    - backend-changed.true
+                    - frontend-changed.true
+                    - rust-changed.true
+                    - style-changed.true
+                join: active
+            semgrep:
+                needs:
+                    - backend-changed.true
+                    - frontend-changed.true
+                    - rust-changed.true
+                    - infra-changed.true
+                    - python-changed.true
+                join: active
+            audit-deps-py:
+                needs:
+                    - backend-changed.true
+                    - rust-changed.true
+                    - python-changed.true
+                join: active
+            audit-secrets: {}
+            ci-unit:
+                needs:
+                    - ci-changed.true
+            mfk-proofs:
+                needs:
+                    - rust-changed.true
+            mfk-parity:
+                needs:
+                    - rust-changed.true
+            mfk-compare:
+                needs:
+                    - wasm-build
+            postgres-finance:
+                needs:
+                    - backend-changed.true
+                    - sql-changed.true
+                    - rust-changed.true
+                join: active
+            web-mutation:
+                needs:
+                    - wasm-build
+            python-mutation:
+                needs:
+                    - backend-changed.true
+            bundle-size:
+                needs:
+                    - build
+            python-coverage:
+                needs:
+                    - python-pytest-unit
+                    - python-pytest-integration
+            web-coverage:
+                needs:
+                    - web-vitest-unit
+                    - web-vitest-components
+            audit-web:
+                needs:
+                    - frontend-changed.true
+                    - infra-changed.true
+                join: active
+            audit-perf:
+                needs:
+                    - frontend-changed.true
+                    - infra-changed.true
+                join: active
     release:
         trigger:
             push:
                 branches: [main]
+        dependencies: graph
         concurrency: monori-production
-        dag: quality
-        overrides:
-            coverage: coverage-full
+        dag: main-checks
         nodes:
             accept:
                 operation: release-accept

@@ -14,17 +14,23 @@ def test_main_runs_review_graph_before_building_images() -> None:
     assert "workflow-graph" in jobs
     assert not jobs["workflow-graph"].get("needs")
     assert "build" in review
-    assert set(jobs) == set(review) | {"accept", "image"}
-    for node, check in review.items():
-        assert jobs[node].get("needs") == check.get("needs")
-        operation = "coverage-full" if node == "coverage" else check["env"]["QG_OPERATION_ID"]
-        assert jobs[node]["env"]["QG_OPERATION_ID"] == operation
-        if "BASE" in check["env"] and node != "coverage":
+    checks = {name for name, job in review.items() if "QG_OPERATION_ID" in job.get("env", {})}
+    assert checks == set(yaml.safe_load(Path("qg.yaml").read_text())["dags"]["main-checks"]) - {
+        "coverage-full"
+    }
+    assert set(jobs) == checks | {"coverage-full", "accept", "image"}
+    for node in checks:
+        check = review[node]
+        assert jobs[node].get("needs", []) == [
+            dep for dep in check.get("needs", []) if dep in checks
+        ]
+        assert jobs[node]["env"]["QG_OPERATION_ID"] == check["env"]["QG_OPERATION_ID"]
+        if "BASE" in check["env"]:
             assert "github.event.before" in jobs[node]["env"]["BASE"]
-    assert set(jobs["accept"]["needs"]) == set(review)
+    assert set(jobs["accept"]["needs"]) == checks | {"coverage-full"}
     assert jobs["image"]["needs"] == ["accept"]
-    coverage = jobs["coverage"]["steps"]
-    assert {"run": "make coverage"} in coverage
+    coverage = jobs["coverage-full"]["steps"]
+    assert {"run": "make coverage-backend-merge coverage-frontend-merge"} in coverage
     assert {"run": "make coverage-baseline"} in coverage
     assert any(
         step.get("uses", "").startswith("actions/cache/save@")
