@@ -144,12 +144,16 @@ for (const n of [1000, 10000, 100000]) {
         );
         for (let i = 0; i < 12; i++) {
             const month = budget.months[`2026-${String(i + 1).padStart(2, "0")}`];
-            for (const key of ["available", "refunds"])
-                equal(month[key], String(baseline.year[key][i]));
-            equal(month.cash_deficit, String(baseline.year.overspent[i]));
+            // All synthetic refunds follow their food purchase by one month.
+            // Food remains in deficit, so the smaller deficit replaces the old credit exactly.
+            const restored = baseline.year.refunds[i + 1] ?? 0;
+            equal(month.available, String(baseline.year.available[i]));
+            equal(month.refunds, "0");
+            equal(month.cash_deficit, String(baseline.year.overspent[i] + restored));
             for (const [key, cells] of baseline.year.byCategory) {
-                equal(month.categories[key].cash_balance, String(cells[i].balance));
-                equal(month.categories[key].cash_outflow, String(cells[i].outflows));
+                const credit = key === "food" ? restored : 0;
+                equal(month.categories[key].cash_balance, String(cells[i].balance + credit));
+                equal(month.categories[key].cash_outflow, String(cells[i].outflows + credit));
             }
             equal(month.categories.trip.goal.percent, baseline.percent[i]);
         }

@@ -117,9 +117,10 @@ const ledger = new LedgerPage(
         `import monori_mfk, sys
 from types import SimpleNamespace as Record
 part = Record(id=3, uid="split-a", category_id=5, amount=-123, comment="")
-row = Record(id=1, date="2026-02-01", amount=-123, description="Чай", mcc="", comment="",
+row = Record(id=1, date="2026-02-01", amount=-123, base_amount=-9840, account_amount=-111,
+    description="Чай", mcc="", comment="",
     source="manual", hidden=False, bank_category="", category_id=None, account_id=1,
-    transfer_id=None, refund_of_id=None, refund_part_id=None, refund_ids=[2], currency="RUB",
+    transfer_id=None, refund_of_id=None, refund_part_id=None, refund_ids=[2], currency="USD",
     card="", bank_url=None, splits=[part], refund_amounts={2:50})
 sys.stdout.buffer.write(monori_mfk.ledger_page(100, [row]))`,
     ]),
@@ -129,6 +130,9 @@ deepStrictEqual(ledger.count(), 1);
 const [entry] = ledger.window(0, 1, 5n);
 deepStrictEqual(entry.description, "Чай");
 deepStrictEqual(entry.amount, -123);
+deepStrictEqual(entry.currency, "USD");
+deepStrictEqual(entry.baseAmount, -9840);
+deepStrictEqual(entry.accountAmount, -111);
 deepStrictEqual(entry.refundAmounts, { 2: 50 });
 deepStrictEqual(entry.splits[0].uid, "split-a");
 deepStrictEqual(ledger.window(0, 1, 6n), []);
@@ -139,7 +143,8 @@ const [base, delta, target] = execFileSync("target/mfk-env/bin/python", [
     `import monori_mfk as m, base64
 from types import SimpleNamespace as Record
 def row(i, text):
-    return Record(id=i, date="2026-02-01", amount=-100, description=text, mcc="", comment="",
+    return Record(id=i, date="2026-02-01", amount=-100, base_amount=-100, account_amount=-100,
+        description=text, mcc="", comment="",
         source="manual", hidden=False, bank_category="", category_id=None, account_id=1,
         transfer_id=None, refund_of_id=None, refund_part_id=None, refund_ids=[], currency="RUB",
         card="", bank_url=None, splits=[], refund_amounts={})

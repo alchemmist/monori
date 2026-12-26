@@ -157,7 +157,7 @@ fn available_witness() {
     let v = run(&req);
     let e = &v["effects"];
     let mut carried = 0;
-    let mut late = std::collections::BTreeMap::new();
+
     for step in e["derivation"].as_array().unwrap() {
         let period = step["period"].as_str().unwrap();
         match step["rule"].as_str().unwrap() {
@@ -170,7 +170,7 @@ fn available_witness() {
                     .unwrap();
                 assert_eq!(source["operation"]["refund"]["part"], step["part"]);
                 assert_eq!(source["movement"]["amount"], step["amount"]);
-                *late.entry(period).or_insert(0i128) += num(&step["amount"]);
+                assert_ne!(step["economic"], step["period"]);
             }
             "B2" => assert_eq!(
                 num(&step["carry"]) + num(&step["assigned"]) + num(&step["outflow"]),
@@ -179,11 +179,8 @@ fn available_witness() {
             "B1" => {
                 let samples = e["budget"]["months"][period].as_object().unwrap();
                 assert_eq!(num(&step["previous"]), carried);
-                assert_eq!(num(&step["late"]), late.remove(period).unwrap_or_default());
-                carried += num(&step["income"])
-                    + num(&step["opening"])
-                    + num(&step["debt"])
-                    + num(&step["late"])
+                assert_eq!(num(&step["late"]), 0);
+                carried += num(&step["income"]) + num(&step["opening"]) + num(&step["debt"])
                     - num(&step["assigned"]);
                 assert_eq!(num(&samples["available"]), carried);
             }
@@ -191,8 +188,7 @@ fn available_witness() {
             other => panic!("unexpected rule: {other}"),
         }
     }
-    assert!(late.is_empty());
-    assert_eq!(carried, 192500);
+    assert_eq!(carried, 192000);
 }
 
 #[test]
@@ -257,7 +253,7 @@ fn historical_gaps_charge_debt_once() {
     assert_eq!(dense["effects"]["budget"], sparse["effects"]["budget"]);
     assert_eq!(
         sparse["effects"]["budget"]["months"]["2026-01"]["available"],
-        "-5000"
+        "-4000"
     );
 }
 #[test]
@@ -586,7 +582,7 @@ proptest! {
 }
 
 #[test]
-fn later_reimbursement_restates_consumption_but_never_funds_earlier_months() {
+fn visible_reimbursement_restores_split_envelope_regardless_of_posting_month() {
     for assigned in ["1000", "3000"] {
         let mut req = fixture("SPLIT-001");
         req["state"]["assignments"][1]["amount"] = json!(assigned);
@@ -600,22 +596,11 @@ fn later_reimbursement_restates_consumption_but_never_funds_earlier_months() {
         assert_eq!(old["2026-01"]["categories"]["home"]["outflow"], "-2000");
         let jan = &new["2026-01"]["categories"]["home"];
         assert_eq!(jan["outflow"], "-1000");
-        assert_eq!(num(&jan["balance"]), num(&jan["cash_balance"]) + 1000);
+        assert_eq!(jan["balance"], jan["cash_balance"]);
         assert_eq!(new["2026-01"]["overspent"], "0");
-        for m in 1..=7 {
-            let key = format!("2026-{m:02}");
-            assert_eq!(
-                num(&new[&key]["available"]) - num(&old[&key]["available"]),
-                if m == 7 { 1000 } else { 0 }
-            );
-            assert_eq!(
-                new[&key]["categories"]["home"]["cash_balance"],
-                old[&key]["categories"]["home"]["balance"]
-            );
-            if m > 1 {
-                assert_eq!(new[&key]["categories"], old[&key]["categories"]);
-            }
-        }
+        req["state"]["facts"][2]["movement"]["date"] = json!("2026-01-31");
+        let same_month = run(&req);
+        assert_eq!(new, &same_month["effects"]["budget"]["months"]);
     }
 }
 
@@ -862,10 +847,9 @@ fn converted_parts_preserve_zero_shares_and_native_refund_limits() {
     assert_eq!(row["net"], "-2");
     assert_eq!(row["refundable"], "0");
     assert_eq!(result["effects"]["activity"][1]["gross"], "1");
-    assert_eq!(
-        result["effects"]["budget"]["months"]["2026-02"]["refunds"],
-        "2"
-    );
+    let months = &result["effects"]["budget"]["months"];
+    assert_eq!(months["2026-01"]["categories"]["1"]["spent"], "-2");
+    assert_eq!(months["2026-02"]["refunds"], "0");
     input["snapshot"]["transactions"][1]["amount"] = json!(3);
     assert!(
         Session::load(&input.to_string())
