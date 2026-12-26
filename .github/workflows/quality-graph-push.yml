@@ -45,7 +45,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -71,7 +71,7 @@ jobs:
       QG_OPERATION_ID: workflow-graph
       QG_NODE_ID: workflow-graph
       QG_NODE_TITLE: Workflow graph validation
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   audit-secrets:
     name: Gitleaks
     runs-on: ubuntu-latest
@@ -101,7 +101,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -129,7 +129,7 @@ jobs:
       QG_OPERATION_ID: audit-secrets
       QG_NODE_ID: audit-secrets
       QG_NODE_TITLE: Gitleaks
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   prettier:
     name: Prettier
     runs-on: ubuntu-latest
@@ -166,7 +166,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -194,7 +194,7 @@ jobs:
       QG_OPERATION_ID: prettier
       QG_NODE_ID: prettier
       QG_NODE_TITLE: Prettier
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   suppressions:
     name: Lint suppression gate
     runs-on: ubuntu-latest
@@ -227,7 +227,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -250,13 +250,14 @@ jobs:
         run: exit "${EXIT_CODE:-2}"
     needs:
       - workflow-graph
+      - prettier
     env:
       BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       QG_FLOW_ID: release
       QG_OPERATION_ID: suppressions
       QG_NODE_ID: suppressions
       QG_NODE_TITLE: Lint suppression gate
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   lint-md:
     name: Markdownlint
     runs-on: ubuntu-latest
@@ -293,7 +294,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -321,7 +322,7 @@ jobs:
       QG_OPERATION_ID: lint-md
       QG_NODE_ID: lint-md
       QG_NODE_TITLE: Markdownlint
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   lint-yaml:
     name: Yamllint
     runs-on: ubuntu-latest
@@ -351,7 +352,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -379,7 +380,7 @@ jobs:
       QG_OPERATION_ID: lint-yaml
       QG_NODE_ID: lint-yaml
       QG_NODE_TITLE: Yamllint
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   shellcheck:
     name: Shellcheck
     runs-on: ubuntu-latest
@@ -408,7 +409,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -436,7 +437,7 @@ jobs:
       QG_OPERATION_ID: shellcheck
       QG_NODE_ID: shellcheck
       QG_NODE_TITLE: Shellcheck
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   lint-docker:
     name: Hadolint
     runs-on: ubuntu-latest
@@ -465,7 +466,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -493,7 +494,7 @@ jobs:
       QG_OPERATION_ID: lint-docker
       QG_NODE_ID: lint-docker
       QG_NODE_TITLE: Hadolint
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   lint-actions:
     name: Actionlint
     runs-on: ubuntu-latest
@@ -522,7 +523,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -550,7 +551,7 @@ jobs:
       QG_OPERATION_ID: lint-actions
       QG_NODE_ID: lint-actions
       QG_NODE_TITLE: Actionlint
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   shfmt:
     name: Shfmt
     runs-on: ubuntu-latest
@@ -579,7 +580,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -607,7 +608,7 @@ jobs:
       QG_OPERATION_ID: shfmt
       QG_NODE_ID: shfmt
       QG_NODE_TITLE: Shfmt
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   ci-unit:
     name: CI tests and coverage
     runs-on: ubuntu-latest
@@ -655,7 +656,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -683,7 +684,7 @@ jobs:
       QG_OPERATION_ID: ci-unit
       QG_NODE_ID: ci-unit
       QG_NODE_TITLE: CI tests and coverage
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   rust-fmt:
     name: Rustfmt
     runs-on: ubuntu-latest
@@ -721,7 +722,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -749,7 +750,7 @@ jobs:
       QG_OPERATION_ID: rust-fmt
       QG_NODE_ID: rust-fmt
       QG_NODE_TITLE: Rustfmt
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   rust-clippy:
     name: Rust Clippy
     runs-on: ubuntu-latest
@@ -787,7 +788,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -815,7 +816,7 @@ jobs:
       QG_OPERATION_ID: rust-clippy
       QG_NODE_ID: rust-clippy
       QG_NODE_TITLE: Rust Clippy
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   rust-cargo-test:
     name: Rust cargo test
     runs-on: ubuntu-latest
@@ -853,7 +854,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -881,7 +882,7 @@ jobs:
       QG_OPERATION_ID: rust-cargo-test
       QG_NODE_ID: rust-cargo-test
       QG_NODE_TITLE: Rust cargo test
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   mfk-proofs:
     name: Mfk proofs
     runs-on: ubuntu-latest
@@ -911,7 +912,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -939,7 +940,7 @@ jobs:
       QG_OPERATION_ID: mfk-proofs
       QG_NODE_ID: mfk-proofs
       QG_NODE_TITLE: Mfk proofs
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   rust-cargo-replay:
     name: Rust cargo replay
     runs-on: ubuntu-latest
@@ -977,7 +978,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1005,7 +1006,7 @@ jobs:
       QG_OPERATION_ID: rust-cargo-replay
       QG_NODE_ID: rust-cargo-replay
       QG_NODE_TITLE: Rust cargo replay
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   mfk-parity:
     name: Mfk parity
     runs-on: ubuntu-latest
@@ -1052,7 +1053,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1081,7 +1082,7 @@ jobs:
       QG_OPERATION_ID: mfk-parity
       QG_NODE_ID: mfk-parity
       QG_NODE_TITLE: Mfk parity
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   python-ruff-format:
     name: Python Ruff format
     runs-on: ubuntu-latest
@@ -1112,7 +1113,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1140,7 +1141,7 @@ jobs:
       QG_OPERATION_ID: python-ruff-format
       QG_NODE_ID: python-ruff-format
       QG_NODE_TITLE: Python Ruff format
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   triple-quotes:
     name: Triple-quoted string style
     runs-on: ubuntu-latest
@@ -1173,7 +1174,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1202,7 +1203,7 @@ jobs:
       QG_OPERATION_ID: triple-quotes
       QG_NODE_ID: triple-quotes
       QG_NODE_TITLE: Triple-quoted string style
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   object-annotations:
     name: Python object annotation gate
     runs-on: ubuntu-latest
@@ -1235,7 +1236,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1264,7 +1265,7 @@ jobs:
       QG_OPERATION_ID: object-annotations
       QG_NODE_ID: object-annotations
       QG_NODE_TITLE: Python object annotation gate
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   python-ruff:
     name: Python Ruff
     runs-on: ubuntu-latest
@@ -1295,7 +1296,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1323,7 +1324,7 @@ jobs:
       QG_OPERATION_ID: python-ruff
       QG_NODE_ID: python-ruff
       QG_NODE_TITLE: Python Ruff
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   python-lint-no-comments:
     name: Python lint no comments
     runs-on: ubuntu-latest
@@ -1354,7 +1355,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1382,7 +1383,7 @@ jobs:
       QG_OPERATION_ID: python-lint-no-comments
       QG_NODE_ID: python-lint-no-comments
       QG_NODE_TITLE: Python lint no comments
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   python-bandit:
     name: Python Bandit
     runs-on: ubuntu-latest
@@ -1413,7 +1414,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1442,7 +1443,7 @@ jobs:
       QG_OPERATION_ID: python-bandit
       QG_NODE_ID: python-bandit
       QG_NODE_TITLE: Python Bandit
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   python-vulture:
     name: Vulture
     runs-on: ubuntu-latest
@@ -1473,7 +1474,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1502,7 +1503,7 @@ jobs:
       QG_OPERATION_ID: python-vulture
       QG_NODE_ID: python-vulture
       QG_NODE_TITLE: Vulture
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   type-casts:
     name: Unsafe type cast gate
     runs-on: ubuntu-latest
@@ -1533,7 +1534,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1562,7 +1563,7 @@ jobs:
       QG_OPERATION_ID: type-casts
       QG_NODE_ID: type-casts
       QG_NODE_TITLE: Unsafe type cast gate
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   python-mypy:
     name: Mypy
     runs-on: ubuntu-latest
@@ -1606,7 +1607,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1635,7 +1636,7 @@ jobs:
       QG_OPERATION_ID: python-mypy
       QG_NODE_ID: python-mypy
       QG_NODE_TITLE: Mypy
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   lint-sql-general:
     name: SQLFluff
     runs-on: ubuntu-latest
@@ -1665,7 +1666,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1694,7 +1695,7 @@ jobs:
       QG_OPERATION_ID: lint-sql-general
       QG_NODE_ID: lint-sql-general
       QG_NODE_TITLE: SQLFluff
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   lint-sql-postgres:
     name: SQLFluff (PostgreSQL)
     runs-on: ubuntu-latest
@@ -1724,7 +1725,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1753,7 +1754,7 @@ jobs:
       QG_OPERATION_ID: lint-sql-postgres
       QG_NODE_ID: lint-sql-postgres
       QG_NODE_TITLE: SQLFluff (PostgreSQL)
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   postgres-finance:
     name: Postgres finance
     runs-on: ubuntu-latest
@@ -1803,7 +1804,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1833,7 +1834,7 @@ jobs:
       QG_OPERATION_ID: postgres-finance
       QG_NODE_ID: postgres-finance
       QG_NODE_TITLE: Postgres finance
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   web-eslint:
     name: ESLint
     runs-on: ubuntu-latest
@@ -1870,7 +1871,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1893,12 +1894,13 @@ jobs:
         run: exit "${EXIT_CODE:-2}"
     needs:
       - suppressions
+      - prettier
     env:
       QG_FLOW_ID: release
       QG_OPERATION_ID: web-eslint
       QG_NODE_ID: web-eslint
       QG_NODE_TITLE: ESLint
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   web-oxlint:
     name: Oxlint
     runs-on: ubuntu-latest
@@ -1935,7 +1937,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1958,12 +1960,13 @@ jobs:
         run: exit "${EXIT_CODE:-2}"
     needs:
       - suppressions
+      - prettier
     env:
       QG_FLOW_ID: release
       QG_OPERATION_ID: web-oxlint
       QG_NODE_ID: web-oxlint
       QG_NODE_TITLE: Oxlint
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   wasm-build:
     name: Compile MFK for WebAssembly
     runs-on: ubuntu-latest
@@ -1991,7 +1994,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2013,13 +2016,13 @@ jobs:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
     needs:
-      - suppressions
+      - prettier
     env:
       QG_FLOW_ID: release
       QG_OPERATION_ID: wasm-build
       QG_NODE_ID: wasm-build
       QG_NODE_TITLE: Compile MFK for WebAssembly
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   web-stylelint:
     name: Stylelint
     runs-on: ubuntu-latest
@@ -2056,7 +2059,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2079,12 +2082,13 @@ jobs:
         run: exit "${EXIT_CODE:-2}"
     needs:
       - web-oxlint
+      - prettier
     env:
       QG_FLOW_ID: release
       QG_OPERATION_ID: web-stylelint
       QG_NODE_ID: web-stylelint
       QG_NODE_TITLE: Stylelint
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   web-htmlhint:
     name: HTMLHint
     runs-on: ubuntu-latest
@@ -2121,7 +2125,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2149,7 +2153,7 @@ jobs:
       QG_OPERATION_ID: web-htmlhint
       QG_NODE_ID: web-htmlhint
       QG_NODE_TITLE: HTMLHint
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   rounded-left-accent:
     name: Rounded left accent gate
     runs-on: ubuntu-latest
@@ -2192,7 +2196,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2221,7 +2225,7 @@ jobs:
       QG_OPERATION_ID: rounded-left-accent
       QG_NODE_ID: rounded-left-accent
       QG_NODE_TITLE: Rounded left accent gate
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   hardcoded-colors:
     name: Hardcoded color gate
     runs-on: ubuntu-latest
@@ -2256,7 +2260,7 @@ jobs:
           adapter: native
           report-path: reports/hardcoded-colors.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2287,7 +2291,7 @@ jobs:
       QG_OPERATION_ID: hardcoded-colors
       QG_NODE_ID: hardcoded-colors
       QG_NODE_TITLE: Hardcoded color gate
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   shared-select:
     name: Shared select gate
     runs-on: ubuntu-latest
@@ -2328,7 +2332,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2356,7 +2360,7 @@ jobs:
       QG_OPERATION_ID: shared-select
       QG_NODE_ID: shared-select
       QG_NODE_TITLE: Shared select gate
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   shared-calendar:
     name: Shared calendar gate
     runs-on: ubuntu-latest
@@ -2397,7 +2401,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2425,7 +2429,7 @@ jobs:
       QG_OPERATION_ID: shared-calendar
       QG_NODE_ID: shared-calendar
       QG_NODE_TITLE: Shared calendar gate
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   web-typescript:
     name: TypeScript
     runs-on: ubuntu-latest
@@ -2466,7 +2470,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2495,7 +2499,7 @@ jobs:
       QG_OPERATION_ID: web-typescript
       QG_NODE_ID: web-typescript
       QG_NODE_TITLE: TypeScript
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   web-oxlint-types:
     name: Oxlint (type-aware)
     runs-on: ubuntu-latest
@@ -2536,7 +2540,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2565,73 +2569,7 @@ jobs:
       QG_OPERATION_ID: web-oxlint-types
       QG_NODE_ID: web-oxlint-types
       QG_NODE_TITLE: Oxlint (type-aware)
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
-  web-knip:
-    name: Knip
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: '0'
-          persist-credentials: 'false'
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: 'web/package.json
-
-            tools/frontend-perf/package.json
-
-            '
-      - run: npm install --global npm@11.6.2
-      - run: npm install --no-audit --no-fund --prefix web
-      - run: make analyze-javascript-dead-code
-        name: Run Knip
-        id: quality-command
-        continue-on-error: true
-      - name: Collect Knip result
-        id: quality-result
-        if: always()
-        uses: alchemmist/quality-graph@d604116778ac4ba3e5cd54faabc314e56c94c2bc
-        with:
-          operation: collect
-          node-id: web-knip
-          title: Knip
-          adapter: exit-code
-          report-path: ''
-          command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
-          approval-findings: 'false'
-          approval-files: 'false'
-          approval-node: 'false'
-          flow-id: release
-          operation-id: web-knip
-          presentation: none
-      - name: Upload Knip result
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: quality-result-web-knip-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/quality-graph/web-knip.json
-          if-no-files-found: error
-          retention-days: 7
-      - name: Enforce Knip result
-        if: always()
-        shell: bash
-        env:
-          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
-        run: exit "${EXIT_CODE:-2}"
-    needs:
-      - web-eslint
-      - web-oxlint
-    env:
-      QG_FLOW_ID: release
-      QG_OPERATION_ID: web-knip
-      QG_NODE_ID: web-knip
-      QG_NODE_TITLE: Knip
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   mfk-compare:
     name: Mfk compare
     runs-on: ubuntu-latest
@@ -2668,7 +2606,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2691,12 +2629,13 @@ jobs:
         run: exit "${EXIT_CODE:-2}"
     needs:
       - wasm-build
+      - prettier
     env:
       QG_FLOW_ID: release
       QG_OPERATION_ID: mfk-compare
       QG_NODE_ID: mfk-compare
       QG_NODE_TITLE: Mfk compare
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   semgrep:
     name: Semgrep
     runs-on: ubuntu-latest
@@ -2722,7 +2661,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2752,7 +2691,74 @@ jobs:
       QG_OPERATION_ID: semgrep
       QG_NODE_ID: semgrep
       QG_NODE_TITLE: Semgrep
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
+  web-knip:
+    name: Knip
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: '0'
+          persist-credentials: 'false'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: 'web/package.json
+
+            tools/frontend-perf/package.json
+
+            '
+      - run: npm install --global npm@11.6.2
+      - run: npm install --no-audit --no-fund --prefix web
+      - run: make analyze-javascript-dead-code
+        name: Run Knip
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Knip result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@d604116778ac4ba3e5cd54faabc314e56c94c2bc
+        with:
+          operation: collect
+          node-id: web-knip
+          title: Knip
+          adapter: exit-code
+          report-path: ''
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
+          approval-findings: 'false'
+          approval-files: 'false'
+          approval-node: 'false'
+          flow-id: release
+          operation-id: web-knip
+          presentation: none
+      - name: Upload Knip result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: quality-result-web-knip-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/web-knip.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Knip result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - web-eslint
+      - web-oxlint
+      - semgrep
+    env:
+      QG_FLOW_ID: release
+      QG_OPERATION_ID: web-knip
+      QG_NODE_ID: web-knip
+      QG_NODE_TITLE: Knip
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   time-bombs:
     name: Time bomb guardrail
     runs-on: ubuntu-latest
@@ -2785,7 +2791,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2817,7 +2823,7 @@ jobs:
       QG_OPERATION_ID: time-bombs
       QG_NODE_ID: time-bombs
       QG_NODE_TITLE: Time bomb guardrail
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   lint-docs:
     name: Schema diagram
     runs-on: ubuntu-latest
@@ -2842,7 +2848,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2871,7 +2877,7 @@ jobs:
       QG_OPERATION_ID: lint-docs
       QG_NODE_ID: lint-docs
       QG_NODE_TITLE: Schema diagram
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   docs-links:
     name: Documentation links
     runs-on: ubuntu-latest
@@ -2898,7 +2904,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2928,7 +2934,7 @@ jobs:
       QG_OPERATION_ID: docs-links
       QG_NODE_ID: docs-links
       QG_NODE_TITLE: Documentation links
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   spell:
     name: Codespell
     runs-on: ubuntu-latest
@@ -2958,7 +2964,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2988,7 +2994,7 @@ jobs:
       QG_OPERATION_ID: spell
       QG_NODE_ID: spell
       QG_NODE_TITLE: Codespell
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   python-pytest-unit:
     name: Python pytest unit
     runs-on: ubuntu-latest
@@ -3040,7 +3046,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3070,7 +3076,7 @@ jobs:
       QG_OPERATION_ID: python-pytest-unit
       QG_NODE_ID: python-pytest-unit
       QG_NODE_TITLE: Python pytest unit
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   python-pytest-integration:
     name: Python pytest integration
     runs-on: ubuntu-latest
@@ -3122,7 +3128,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3152,7 +3158,7 @@ jobs:
       QG_OPERATION_ID: python-pytest-integration
       QG_NODE_ID: python-pytest-integration
       QG_NODE_TITLE: Python pytest integration
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   web-vitest-unit:
     name: Web Vitest unit
     runs-on: ubuntu-latest
@@ -3197,7 +3203,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3220,16 +3226,16 @@ jobs:
         run: exit "${EXIT_CODE:-2}"
     needs:
       - wasm-build
+      - web-stylelint
       - web-knip
       - web-typescript
       - web-oxlint-types
-      - semgrep
     env:
       QG_FLOW_ID: release
       QG_OPERATION_ID: web-vitest-unit
       QG_NODE_ID: web-vitest-unit
       QG_NODE_TITLE: Web Vitest unit
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   web-vitest-components:
     name: Web Vitest components
     runs-on: ubuntu-latest
@@ -3274,7 +3280,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3297,16 +3303,16 @@ jobs:
         run: exit "${EXIT_CODE:-2}"
     needs:
       - wasm-build
+      - web-stylelint
       - web-knip
       - web-typescript
       - web-oxlint-types
-      - semgrep
     env:
       QG_FLOW_ID: release
       QG_OPERATION_ID: web-vitest-components
       QG_NODE_ID: web-vitest-components
       QG_NODE_TITLE: Web Vitest components
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   python-coverage:
     name: Python coverage
     runs-on: ubuntu-latest
@@ -3359,7 +3365,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3389,7 +3395,7 @@ jobs:
       QG_OPERATION_ID: python-coverage
       QG_NODE_ID: python-coverage
       QG_NODE_TITLE: Python coverage
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   web-coverage:
     name: Web coverage
     runs-on: ubuntu-latest
@@ -3440,7 +3446,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3464,13 +3470,14 @@ jobs:
     needs:
       - web-vitest-unit
       - web-vitest-components
+      - prettier
     env:
       BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       QG_FLOW_ID: release
       QG_OPERATION_ID: web-coverage
       QG_NODE_ID: web-coverage
       QG_NODE_TITLE: Web coverage
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   python-mutation:
     name: Python mutation
     runs-on: ubuntu-latest
@@ -3516,7 +3523,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3546,7 +3553,7 @@ jobs:
       QG_OPERATION_ID: python-mutation
       QG_NODE_ID: python-mutation
       QG_NODE_TITLE: Python mutation
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
     timeout-minutes: 360
   web-mutation:
     name: Web mutation
@@ -3590,7 +3597,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3620,7 +3627,7 @@ jobs:
       QG_OPERATION_ID: web-mutation
       QG_NODE_ID: web-mutation
       QG_NODE_TITLE: Web mutation
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
     timeout-minutes: 360
   audit-deps-py:
     name: pip-audit
@@ -3665,7 +3672,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3694,7 +3701,7 @@ jobs:
       QG_OPERATION_ID: audit-deps-py
       QG_NODE_ID: audit-deps-py
       QG_NODE_TITLE: pip-audit
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   test-slow:
     name: Playwright end-to-end tests
     runs-on: ubuntu-latest
@@ -3733,7 +3740,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3765,7 +3772,7 @@ jobs:
       QG_OPERATION_ID: test-slow
       QG_NODE_ID: test-slow
       QG_NODE_TITLE: Playwright end-to-end tests
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   flaky-tests:
     name: Flaky test detection
     runs-on: ubuntu-latest
@@ -3808,7 +3815,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3837,7 +3844,7 @@ jobs:
       QG_OPERATION_ID: flaky-tests
       QG_NODE_ID: flaky-tests
       QG_NODE_TITLE: Flaky test detection
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
     timeout-minutes: 180
   build:
     name: Build frontend
@@ -3882,7 +3889,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3911,7 +3918,7 @@ jobs:
       QG_OPERATION_ID: build
       QG_NODE_ID: build
       QG_NODE_TITLE: Build frontend
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   bundle-size:
     name: Frontend bundle size
     runs-on: ubuntu-latest
@@ -3964,7 +3971,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3995,7 +4002,7 @@ jobs:
       QG_OPERATION_ID: bundle-size
       QG_NODE_ID: bundle-size
       QG_NODE_TITLE: Frontend bundle size
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   frontend-performance:
     name: Frontend performance regression
     runs-on: ubuntu-latest
@@ -4041,7 +4048,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4070,7 +4077,7 @@ jobs:
       QG_OPERATION_ID: frontend-performance
       QG_NODE_ID: frontend-performance
       QG_NODE_TITLE: Frontend performance regression
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
     timeout-minutes: 90
   audit-web:
     name: npm audit (web)
@@ -4111,7 +4118,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4133,14 +4140,13 @@ jobs:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
     needs:
-      - build
-      - lint-actions
+      - prettier
     env:
       QG_FLOW_ID: release
       QG_OPERATION_ID: audit-web
       QG_NODE_ID: audit-web
       QG_NODE_TITLE: npm audit (web)
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   audit-perf:
     name: npm audit (perf)
     runs-on: ubuntu-latest
@@ -4180,7 +4186,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4202,14 +4208,13 @@ jobs:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
     needs:
-      - build
-      - lint-actions
+      - prettier
     env:
       QG_FLOW_ID: release
       QG_OPERATION_ID: audit-perf
       QG_NODE_ID: audit-perf
       QG_NODE_TITLE: npm audit (perf)
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   coverage-full:
     name: Full coverage
     runs-on: ubuntu-latest
@@ -4268,7 +4273,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4299,7 +4304,7 @@ jobs:
       QG_OPERATION_ID: coverage-full
       QG_NODE_ID: coverage-full
       QG_NODE_TITLE: Full coverage
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   accept:
     name: Release Accept (accept)
     runs-on: ubuntu-latest
@@ -4340,7 +4345,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4402,9 +4407,9 @@ jobs:
       - shared-calendar
       - web-typescript
       - web-oxlint-types
-      - web-knip
       - mfk-compare
       - semgrep
+      - web-knip
       - time-bombs
       - lint-docs
       - docs-links
@@ -4431,7 +4436,7 @@ jobs:
       QG_OPERATION_ID: release-accept
       QG_NODE_ID: accept
       QG_NODE_TITLE: Release Accept (accept)
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
   image:
     name: Release Build (image)
     runs-on: ubuntu-latest
@@ -4460,7 +4465,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+          graph-digest: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4488,4 +4493,4 @@ jobs:
       QG_OPERATION_ID: release-build
       QG_NODE_ID: image
       QG_NODE_TITLE: Release Build (image)
-      QG_GRAPH_DIGEST: 1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541
+      QG_GRAPH_DIGEST: 1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d

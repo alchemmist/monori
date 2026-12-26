@@ -43,7 +43,8 @@
           "checkpoint": {},
           "id": "suppressions",
           "needs": [
-            "workflow-graph"
+            "workflow-graph",
+            "prettier"
           ],
           "operation": "suppressions"
         },
@@ -260,7 +261,8 @@
           "checkpoint": {},
           "id": "web-eslint",
           "needs": [
-            "suppressions"
+            "suppressions",
+            "prettier"
           ],
           "operation": "web-eslint"
         },
@@ -268,7 +270,8 @@
           "checkpoint": {},
           "id": "web-oxlint",
           "needs": [
-            "suppressions"
+            "suppressions",
+            "prettier"
           ],
           "operation": "web-oxlint"
         },
@@ -276,7 +279,7 @@
           "checkpoint": {},
           "id": "wasm-build",
           "needs": [
-            "suppressions"
+            "prettier"
           ],
           "operation": "wasm-build"
         },
@@ -284,7 +287,8 @@
           "checkpoint": {},
           "id": "web-stylelint",
           "needs": [
-            "web-oxlint"
+            "web-oxlint",
+            "prettier"
           ],
           "operation": "web-stylelint"
         },
@@ -348,18 +352,10 @@
         },
         {
           "checkpoint": {},
-          "id": "web-knip",
-          "needs": [
-            "web-eslint",
-            "web-oxlint"
-          ],
-          "operation": "web-knip"
-        },
-        {
-          "checkpoint": {},
           "id": "mfk-compare",
           "needs": [
-            "wasm-build"
+            "wasm-build",
+            "prettier"
           ],
           "operation": "mfk-compare"
         },
@@ -372,6 +368,16 @@
             "lint-yaml"
           ],
           "operation": "semgrep"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-knip",
+          "needs": [
+            "web-eslint",
+            "web-oxlint",
+            "semgrep"
+          ],
+          "operation": "web-knip"
         },
         {
           "checkpoint": {},
@@ -438,10 +444,10 @@
           "id": "web-vitest-unit",
           "needs": [
             "wasm-build",
+            "web-stylelint",
             "web-knip",
             "web-typescript",
-            "web-oxlint-types",
-            "semgrep"
+            "web-oxlint-types"
           ],
           "operation": "web-vitest-unit"
         },
@@ -450,10 +456,10 @@
           "id": "web-vitest-components",
           "needs": [
             "wasm-build",
+            "web-stylelint",
             "web-knip",
             "web-typescript",
-            "web-oxlint-types",
-            "semgrep"
+            "web-oxlint-types"
           ],
           "operation": "web-vitest-components"
         },
@@ -471,7 +477,8 @@
           "id": "web-coverage",
           "needs": [
             "web-vitest-unit",
-            "web-vitest-components"
+            "web-vitest-components",
+            "prettier"
           ],
           "operation": "web-coverage"
         },
@@ -551,8 +558,7 @@
           "checkpoint": {},
           "id": "audit-web",
           "needs": [
-            "build",
-            "lint-actions"
+            "prettier"
           ],
           "operation": "audit-web"
         },
@@ -560,8 +566,7 @@
           "checkpoint": {},
           "id": "audit-perf",
           "needs": [
-            "build",
-            "lint-actions"
+            "prettier"
           ],
           "operation": "audit-perf"
         },
@@ -620,9 +625,9 @@
             "shared-calendar",
             "web-typescript",
             "web-oxlint-types",
-            "web-knip",
             "mfk-compare",
             "semgrep",
+            "web-knip",
             "time-bombs",
             "lint-docs",
             "docs-links",
@@ -728,7 +733,8 @@
               "kernel/**",
               "Cargo.*",
               "server/**",
-              "common/**"
+              "common/**",
+              ".npmrc"
             ]
           },
           "id": "format-changed",
@@ -760,6 +766,69 @@
               "ci/**",
               "pyproject.toml",
               "uv.lock",
+              "web/*",
+              "web/e2e/**",
+              "web/public/**",
+              "web/prototypes/**",
+              "web/src/**/*.ts",
+              "web/src/**/*.tsx",
+              "web/src/**/*.js",
+              "web/src/**/*.jsx",
+              "web/src/**/*.mts",
+              "web/src/**/*.cts",
+              "web/src/**/*.mjs",
+              "web/src/**/*.cjs",
+              "web/src/**/*.json",
+              "web/src/**/*.svg",
+              "web/src/**/*.png",
+              "web/src/**/*.woff2",
+              "docs/*.md",
+              ".editorconfig",
+              ".gitattributes",
+              "mfk/**",
+              "kernel/**",
+              "Cargo.*"
+            ]
+          },
+          "id": "web-code-changed",
+          "needs": [
+            "prettier"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".github/**",
+              ".quality-graph/**",
+              "scripts/**",
+              "ci/**",
+              "pyproject.toml",
+              "uv.lock",
+              "web/src/**/*.css"
+            ]
+          },
+          "id": "stylesheet-changed",
+          "needs": [
+            "prettier"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".github/**",
+              ".quality-graph/**",
+              "scripts/**",
+              "ci/**",
+              "pyproject.toml",
+              "uv.lock",
               "server/**",
               "common/**",
               ".editorconfig",
@@ -767,9 +836,7 @@
               "mfk/**",
               "kernel/**",
               "Cargo.*",
-              "**/*.py",
-              "web/**",
-              "docs/*.md"
+              "**/*.py"
             ]
           },
           "id": "source-changed",
@@ -781,12 +848,15 @@
         {
           "checkpoint": {},
           "id": "suppressions",
+          "joinActive": true,
           "needs": [
-            "source-changed"
+            "source-changed",
+            "web-code-changed"
           ],
           "operation": "suppressions",
           "ports": {
-            "source-changed": true
+            "source-changed": true,
+            "web-code-changed": true
           }
         },
         {
@@ -890,8 +960,7 @@
               "**/*.tsx",
               "**/*.mts",
               "**/*.cts",
-              "**/*.html",
-              "**/*.css"
+              "**/*.html"
             ]
           },
           "id": "style-changed",
@@ -1251,54 +1320,26 @@
         },
         {
           "checkpoint": {},
-          "condition": {
-            "changed": [
-              "qg.yaml",
-              "Makefile",
-              ".github/**",
-              ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
-              "pyproject.toml",
-              "uv.lock",
-              "web/**",
-              "docs/*.md",
-              ".editorconfig",
-              ".gitattributes"
-            ]
-          },
-          "id": "frontend-changed",
-          "needs": [
-            "suppressions"
-          ],
-          "type": "decision"
-        },
-        {
-          "checkpoint": {},
           "id": "web-eslint",
-          "joinActive": true,
           "needs": [
-            "frontend-changed",
-            "rust-changed"
+            "suppressions",
+            "web-code-changed"
           ],
           "operation": "web-eslint",
           "ports": {
-            "frontend-changed": true,
-            "rust-changed": true
+            "web-code-changed": true
           }
         },
         {
           "checkpoint": {},
           "id": "web-oxlint",
-          "joinActive": true,
           "needs": [
-            "frontend-changed",
-            "rust-changed"
+            "suppressions",
+            "web-code-changed"
           ],
           "operation": "web-oxlint",
           "ports": {
-            "frontend-changed": true,
-            "rust-changed": true
+            "web-code-changed": true
           }
         },
         {
@@ -1306,22 +1347,27 @@
           "id": "wasm-build",
           "joinActive": true,
           "needs": [
-            "frontend-changed",
-            "rust-changed"
+            "web-code-changed",
+            "stylesheet-changed"
           ],
           "operation": "wasm-build",
           "ports": {
-            "frontend-changed": true,
-            "rust-changed": true
+            "stylesheet-changed": true,
+            "web-code-changed": true
           }
         },
         {
           "checkpoint": {},
           "id": "web-stylelint",
+          "joinActive": true,
           "needs": [
-            "web-oxlint"
+            "web-oxlint",
+            "stylesheet-changed"
           ],
-          "operation": "web-stylelint"
+          "operation": "web-stylelint",
+          "ports": {
+            "stylesheet-changed": true
+          }
         },
         {
           "checkpoint": {},
@@ -1383,20 +1429,15 @@
         },
         {
           "checkpoint": {},
-          "id": "web-knip",
-          "needs": [
-            "web-eslint",
-            "web-oxlint"
-          ],
-          "operation": "web-knip"
-        },
-        {
-          "checkpoint": {},
           "id": "mfk-compare",
           "needs": [
-            "wasm-build"
+            "wasm-build",
+            "web-code-changed"
           ],
-          "operation": "mfk-compare"
+          "operation": "mfk-compare",
+          "ports": {
+            "web-code-changed": true
+          }
         },
         {
           "checkpoint": {},
@@ -1408,6 +1449,16 @@
             "lint-yaml"
           ],
           "operation": "semgrep"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-knip",
+          "needs": [
+            "web-eslint",
+            "web-oxlint",
+            "semgrep"
+          ],
+          "operation": "web-knip"
         },
         {
           "checkpoint": {},
@@ -1482,24 +1533,26 @@
         {
           "checkpoint": {},
           "id": "web-vitest-unit",
+          "joinActive": true,
           "needs": [
             "wasm-build",
+            "web-stylelint",
             "web-knip",
             "web-typescript",
-            "web-oxlint-types",
-            "semgrep"
+            "web-oxlint-types"
           ],
           "operation": "web-vitest-unit"
         },
         {
           "checkpoint": {},
           "id": "web-vitest-components",
+          "joinActive": true,
           "needs": [
             "wasm-build",
+            "web-stylelint",
             "web-knip",
             "web-typescript",
-            "web-oxlint-types",
-            "semgrep"
+            "web-oxlint-types"
           ],
           "operation": "web-vitest-components"
         },
@@ -1517,9 +1570,13 @@
           "id": "web-coverage",
           "needs": [
             "web-vitest-unit",
-            "web-vitest-components"
+            "web-vitest-components",
+            "web-code-changed"
           ],
-          "operation": "web-coverage"
+          "operation": "web-coverage",
+          "ports": {
+            "web-code-changed": true
+          }
         },
         {
           "checkpoint": {},
@@ -1721,27 +1778,16 @@
               "ci/**",
               "pyproject.toml",
               "uv.lock",
-              "web/**",
-              "docs/*.md",
-              ".editorconfig",
-              ".gitattributes",
-              "deploy/**",
-              "**/*.sh",
-              "**/*.yml",
-              "**/*.yaml",
-              "**/*.json",
-              "**/*.jsonc",
-              ".yamllint.yaml",
-              ".dockerignore",
-              "tools/**",
-              "performance/**"
+              "web/package.json",
+              "web/package-lock.json",
+              "web/npm-shrinkwrap.json",
+              "web/.npmrc",
+              ".npmrc"
             ]
           },
-          "id": "audit-changed",
-          "joinActive": true,
+          "id": "audit-web-changed",
           "needs": [
-            "build",
-            "lint-actions"
+            "prettier"
           ],
           "type": "decision"
         },
@@ -1749,22 +1795,47 @@
           "checkpoint": {},
           "id": "audit-web",
           "needs": [
-            "audit-changed"
+            "audit-web-changed"
           ],
           "operation": "audit-web",
           "ports": {
-            "audit-changed": true
+            "audit-web-changed": true
           }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".github/**",
+              ".quality-graph/**",
+              "scripts/**",
+              "ci/**",
+              "pyproject.toml",
+              "uv.lock",
+              "tools/frontend-perf/package.json",
+              "tools/frontend-perf/package-lock.json",
+              "tools/frontend-perf/npm-shrinkwrap.json",
+              "tools/frontend-perf/.npmrc",
+              ".npmrc"
+            ]
+          },
+          "id": "audit-perf-changed",
+          "needs": [
+            "prettier"
+          ],
+          "type": "decision"
         },
         {
           "checkpoint": {},
           "id": "audit-perf",
           "needs": [
-            "audit-changed"
+            "audit-perf-changed"
           ],
           "operation": "audit-perf",
           "ports": {
-            "audit-changed": true
+            "audit-perf-changed": true
           }
         }
       ],
@@ -1772,7 +1843,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541",
+  "graphDigest": "1adb908dc48ec7db9b8b146805c2feeaa0142b40278a0762cc866fa08122811d",
   "graphVersion": 0,
   "labels": {
     "enabled": true,

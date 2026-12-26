@@ -83,6 +83,11 @@ def _routing_repository(
         "deploy/Dockerfile.front",
         "web/vite.config.ts",
         "web/README.md",
+        "web/src/theme.css",
+        "web/src/pages/budget.css",
+        "web/package.json",
+        "tools/frontend-perf/package.json",
+        ".npmrc",
     }
     for path in paths:
         fixture = tmp_path / path
@@ -91,9 +96,8 @@ def _routing_repository(
     return paths, git
 
 
-def test_selective_routes_preserve_cross_domain_checks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def selected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., set[str]]:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     nodes = graph["flows"]["review"]["nodes"]
     paths, git = _routing_repository(tmp_path, monkeypatch)
@@ -108,7 +112,7 @@ def test_selective_routes_preserve_cross_domain_checks(
         if node.get("type") == "decision"
     }
 
-    def selected(*changed: str) -> set[str]:
+    def evaluate(*changed: str) -> set[str]:
         assert set(changed) <= paths
         active: set[str] = set()
         for name, node in nodes.items():
@@ -122,6 +126,55 @@ def test_selective_routes_preserve_cross_domain_checks(
                 active.add(name)
         return active.intersection(nodes)
 
+    return evaluate
+
+
+def test_css_reaches_both_test_suites_and_delivery_without_code_gates(
+    selected: Callable[..., set[str]],
+) -> None:
+    expected = {
+        "workflow-graph",
+        "audit-secrets",
+        "prettier",
+        "spell",
+        "web-stylelint",
+        "hardcoded-colors",
+        "rounded-left-accent",
+        "wasm-build",
+        "web-vitest-unit",
+        "web-vitest-components",
+        "test-slow",
+        "build",
+        "bundle-size",
+        "frontend-performance",
+    }
+    for css in ("web/src/theme.css", "web/src/pages/budget.css"):
+        assert selected(css) == expected
+        for other in (
+            "web/src/page.tsx",
+            "server/app/api.py",
+            "web/package.json",
+            "mfk/src/lib.rs",
+            "README.md",
+        ):
+            assert expected | selected(other) <= selected(css, other)
+        assert "web-mutation" not in selected(css, "server/app/api.py")
+        assert "python-pytest-unit" in selected(css, "server/app/api.py")
+        assert {"web-typescript", "web-coverage", "web-mutation"} <= selected(
+            css, "web/src/page.tsx"
+        )
+
+
+def test_npm_audits_follow_their_own_inputs(selected: Callable[..., set[str]]) -> None:
+    audits = {"audit-web", "audit-perf"}
+    assert selected("web/package.json") & audits == {"audit-web"}
+    assert selected("tools/frontend-perf/package.json") & audits == {"audit-perf"}
+    assert audits <= selected(".npmrc")
+
+
+def test_selective_routes_preserve_cross_domain_checks(selected: Callable[..., set[str]]) -> None:
+    graph = yaml.safe_load(Path("qg.yaml").read_text())
+    nodes = graph["flows"]["review"]["nodes"]
     browser = {"test-slow", "frontend-performance"}
     for path in (
         "server/app/api.py",
@@ -193,6 +246,14 @@ def test_review_graph_has_one_entry_and_staged_branches() -> None:
             "web-vitest-components",
             "web-coverage",
             "web-mutation",
+        ),
+        (
+            "prettier",
+            "stylesheet-changed",
+            "web-stylelint",
+            "web-vitest-unit",
+            "test-slow",
+            "build",
         ),
         ("rust-fmt", "rust-clippy", "rust-cargo-test", "mfk-parity"),
         (

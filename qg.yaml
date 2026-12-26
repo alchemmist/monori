@@ -663,6 +663,7 @@ dags:
         suppressions:
             needs:
                 - workflow-graph
+                - prettier
         lint-md:
             needs:
                 - prettier
@@ -750,15 +751,18 @@ dags:
         web-eslint:
             needs:
                 - suppressions
+                - prettier
         web-oxlint:
             needs:
                 - suppressions
+                - prettier
         wasm-build:
             needs:
-                - suppressions
+                - prettier
         web-stylelint:
             needs:
                 - web-oxlint
+                - prettier
         web-htmlhint:
             needs:
                 - web-oxlint
@@ -782,18 +786,20 @@ dags:
             needs:
                 - wasm-build
                 - web-eslint
-        web-knip:
-            needs:
-                - web-eslint
-                - web-oxlint
         mfk-compare:
             needs:
                 - wasm-build
+                - prettier
         semgrep:
             needs:
                 - python-ruff
                 - web-eslint
                 - lint-yaml
+        web-knip:
+            needs:
+                - web-eslint
+                - web-oxlint
+                - semgrep
         time-bombs:
             needs:
                 - python-mypy
@@ -827,17 +833,17 @@ dags:
         web-vitest-unit:
             needs:
                 - wasm-build
+                - web-stylelint
                 - web-knip
                 - web-typescript
                 - web-oxlint-types
-                - semgrep
         web-vitest-components:
             needs:
                 - wasm-build
+                - web-stylelint
                 - web-knip
                 - web-typescript
                 - web-oxlint-types
-                - semgrep
         python-coverage:
             needs:
                 - python-pytest-unit
@@ -846,6 +852,7 @@ dags:
             needs:
                 - web-vitest-unit
                 - web-vitest-components
+                - prettier
         python-mutation:
             needs:
                 - python-coverage
@@ -880,12 +887,10 @@ dags:
                 - test-slow
         audit-web:
             needs:
-                - build
-                - lint-actions
+                - prettier
         audit-perf:
             needs:
-                - build
-                - lint-actions
+                - prettier
         coverage-full:
             needs:
                 - python-pytest-unit
@@ -953,9 +958,61 @@ flows:
                         - Cargo.*
                         - server/**
                         - common/**
+                        - .npmrc
             prettier:
                 needs:
                     - format-changed.true
+            web-code-changed:
+                type: decision
+                needs:
+                    - prettier
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - web/*
+                        - web/e2e/**
+                        - web/public/**
+                        - web/prototypes/**
+                        - web/src/**/*.ts
+                        - web/src/**/*.tsx
+                        - web/src/**/*.js
+                        - web/src/**/*.jsx
+                        - web/src/**/*.mts
+                        - web/src/**/*.cts
+                        - web/src/**/*.mjs
+                        - web/src/**/*.cjs
+                        - web/src/**/*.json
+                        - web/src/**/*.svg
+                        - web/src/**/*.png
+                        - web/src/**/*.woff2
+                        - docs/*.md
+                        - .editorconfig
+                        - .gitattributes
+                        - mfk/**
+                        - kernel/**
+                        - Cargo.*
+            stylesheet-changed:
+                type: decision
+                needs:
+                    - prettier
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - web/src/**/*.css
             source-changed:
                 type: decision
                 needs:
@@ -978,11 +1035,11 @@ flows:
                         - kernel/**
                         - Cargo.*
                         - "**/*.py"
-                        - web/**
-                        - docs/*.md
             suppressions:
                 needs:
                     - source-changed.true
+                    - web-code-changed.true
+                join: active
             sql-changed:
                 type: decision
                 needs:
@@ -1069,7 +1126,6 @@ flows:
                         - "**/*.mts"
                         - "**/*.cts"
                         - "**/*.html"
-                        - "**/*.css"
             ci-changed:
                 type: decision
                 needs:
@@ -1231,42 +1287,24 @@ flows:
                     - lint-sql-postgres
                     - rust-cargo-test
                 join: active
-            frontend-changed:
-                type: decision
-                needs:
-                    - suppressions
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .github/**
-                        - .quality-graph/**
-                        - scripts/**
-                        - ci/**
-                        - pyproject.toml
-                        - uv.lock
-                        - web/**
-                        - docs/*.md
-                        - .editorconfig
-                        - .gitattributes
             web-eslint:
                 needs:
-                    - frontend-changed.true
-                    - rust-changed.true
-                join: active
+                    - suppressions
+                    - web-code-changed.true
             web-oxlint:
                 needs:
-                    - frontend-changed.true
-                    - rust-changed.true
-                join: active
+                    - suppressions
+                    - web-code-changed.true
             wasm-build:
                 needs:
-                    - frontend-changed.true
-                    - rust-changed.true
+                    - web-code-changed.true
+                    - stylesheet-changed.true
                 join: active
             web-stylelint:
                 needs:
                     - web-oxlint
+                    - stylesheet-changed.true
+                join: active
             web-htmlhint:
                 needs:
                     - web-oxlint
@@ -1290,19 +1328,21 @@ flows:
                 needs:
                     - wasm-build
                     - web-eslint
-            web-knip:
-                needs:
-                    - web-eslint
-                    - web-oxlint
             mfk-compare:
                 needs:
                     - wasm-build
+                    - web-code-changed.true
             semgrep:
                 needs:
                     - python-ruff
                     - web-eslint
                     - lint-yaml
                 join: active
+            web-knip:
+                needs:
+                    - web-eslint
+                    - web-oxlint
+                    - semgrep
             time-bombs:
                 needs:
                     - python-mypy
@@ -1340,17 +1380,19 @@ flows:
             web-vitest-unit:
                 needs:
                     - wasm-build
+                    - web-stylelint
                     - web-knip
                     - web-typescript
                     - web-oxlint-types
-                    - semgrep
+                join: active
             web-vitest-components:
                 needs:
                     - wasm-build
+                    - web-stylelint
                     - web-knip
                     - web-typescript
                     - web-oxlint-types
-                    - semgrep
+                join: active
             python-coverage:
                 needs:
                     - python-pytest-unit
@@ -1359,6 +1401,7 @@ flows:
                 needs:
                     - web-vitest-unit
                     - web-vitest-components
+                    - web-code-changed.true
             python-mutation:
                 needs:
                     - python-coverage
@@ -1471,12 +1514,10 @@ flows:
             frontend-performance:
                 needs:
                     - test-slow
-            audit-changed:
+            audit-web-changed:
                 type: decision
                 needs:
-                    - build
-                    - lint-actions
-                join: active
+                    - prettier
                 condition:
                     changed:
                         - qg.yaml
@@ -1487,26 +1528,36 @@ flows:
                         - ci/**
                         - pyproject.toml
                         - uv.lock
-                        - web/**
-                        - docs/*.md
-                        - .editorconfig
-                        - .gitattributes
-                        - deploy/**
-                        - "**/*.sh"
-                        - "**/*.yml"
-                        - "**/*.yaml"
-                        - "**/*.json"
-                        - "**/*.jsonc"
-                        - .yamllint.yaml
-                        - .dockerignore
-                        - tools/**
-                        - performance/**
+                        - web/package.json
+                        - web/package-lock.json
+                        - web/npm-shrinkwrap.json
+                        - web/.npmrc
+                        - .npmrc
             audit-web:
                 needs:
-                    - audit-changed.true
+                    - audit-web-changed.true
+            audit-perf-changed:
+                type: decision
+                needs:
+                    - prettier
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - tools/frontend-perf/package.json
+                        - tools/frontend-perf/package-lock.json
+                        - tools/frontend-perf/npm-shrinkwrap.json
+                        - tools/frontend-perf/.npmrc
+                        - .npmrc
             audit-perf:
                 needs:
-                    - audit-changed.true
+                    - audit-perf-changed.true
     release:
         trigger:
             push:

@@ -19,17 +19,33 @@ flowchart LR
     static --> unit[pytest unit] & integration[pytest integration]
     unit & integration --> pc[Python coverage] --> pm[Python mutation]
     policy --> rust{Rust?} --> rustfmt[Rustfmt] --> clippy[Clippy] --> cargo[Cargo tests] --> parity[Parity]
-    policy --> web{Web?}
-    rust & web --> lint[ESLint / Oxlint] --> knip[Knip]
-    rust & web --> wasm[WASM] --> types[TypeScript]
-    knip & types --> vu[Vitest unit] & vc[Vitest components]
-    vu & vc --> wc[Web coverage] --> wm[Web mutation]
+    pretty --> web{Web code?} --> policy
+    pretty --> css{Stylesheets?} --> styles[Stylelint]
+    styles --> design[Colors and accents]
+    policy & web --> lint[ESLint / Oxlint] --> knip[Knip]
+    lint --> styles
+    css & web --> wasm[WASM]
+    wasm & lint --> types[TypeScript]
+    styles & wasm & knip & types --> vu[Vitest unit] & vc[Vitest components]
+    web & vu & vc --> wc[Web coverage] --> wm[Web mutation]
     unit & integration & vu & vc --> browser{Browser inputs?}
     browser -->|yes| slow[Playwright] --> perf[Performance]
     slow --> delivery{Web build?} --> build[Build] --> bundle[Bundle size]
     slow --> tests{Test files?} --> flaky[Flaky tests]
     browser -->|no| delivery & tests
 ```
+
+CSS under `web/src/` has its own path through Stylelint and design checks.
+Both Vitest suites read stylesheet files directly (`theme.test.ts`,
+`YearGrid.layout.test.ts`, `truncation.test.tsx`). They rejoin the code path
+using `join: active` and still require the WASM artifact on either route.
+Playwright, performance, the build and bundle checks remain downstream.
+The coverage and mutation gates target TypeScript, not CSS. A mixed diff
+activates each relevant branch; there is no global CSS-only early exit.
+A new file type under `web/src/` must be classified in `web-code-changed`
+or `stylesheet-changed` before workflow validation can pass. Each npm audit
+tracks its own dependency inputs, plus shared configuration. Main still runs
+all checks.
 
 `workflow-graph` is the only entry. Decisions sit at the stage that needs
 them. When the browser decision is false, its bypass still reaches the build
