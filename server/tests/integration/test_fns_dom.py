@@ -95,6 +95,11 @@ def _intercept(monkeypatch: pytest.MonkeyPatch, *, redirect: bool = False) -> li
                             `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40">
                             <text y="25">Fixture ${++version}</text></svg>`);
                         image.replaceWith(next);
+                        if (version === 1) {
+                            const refresh = document.querySelector('button');
+                            refresh.removeAttribute('aria-label');
+                            refresh.className = 'AdvancedCaptcha-ReloadButton';
+                        }
                     }
                     replace();
                     </script>

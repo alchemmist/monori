@@ -49,6 +49,7 @@ _PHONE = 'input[type="tel"]:not([maxlength="1"])'
 _DIGIT = 'input[type="tel"][maxlength="1"]'
 _SUBMIT = 'button[type="submit"]'
 _CAPTCHA = 'iframe[src^="https://captcha-api.yandex.ru/"][title="SmartCaptcha {}"]:visible'
+_CHECKBOX_CLICK = re.compile(r"click:([0-9]{1,5}):([0-9]{1,5})")
 _CAPTCHA_IMAGE = (
     "img:is(.AdvancedCaptcha-Image, .AdvancedCaptcha-ImageWrapper img, "
     '.Captcha-img, [src^="https://ext.captcha.yandex.net/image"]):visible'
@@ -87,7 +88,7 @@ def _require_origin(page: sync_api.Page) -> None:
 
 
 def _click_checkbox(widget: sync_api.Locator, answer: str) -> None:
-    click = re.fullmatch(r"click:([0-9]{1,5}):([0-9]{1,5})", answer)
+    click = _CHECKBOX_CLICK.fullmatch(answer)
     if click:
         x, y = int(click[1]), int(click[2])
         box = widget.bounding_box()
@@ -177,6 +178,8 @@ class FnsConnector(PlaywrightConnector):
                 if not widget.is_visible():
                     continue
                 if puzzle:
+                    if _CHECKBOX_CLICK.fullmatch(answer):
+                        continue
                     _answer_captcha(advanced, answer)
                     if answer == CAPTCHA_REFRESH:
                         previous = image

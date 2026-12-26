@@ -297,11 +297,18 @@ def test_fns_ignores_stale_human_actions_when_captcha_advances(login_page: Magic
         assert first.value.challenge.kind == "captcha_checkbox"
         checkbox.is_visible.return_value = False
         advanced.count.return_value = 1
-        advanced.content_frame.locator.return_value.screenshot.return_value = b"puzzle"
+        control = advanced.content_frame.locator.return_value
+        control.screenshot.return_value = b"puzzle"
+        control.count.return_value = 1
         with pytest.raises(SmsRequiredError) as puzzle:
             connector.resume_sync("click:23:15")
         checkbox.click.assert_not_called()
         assert puzzle.value.challenge.kind == "captcha"
+        with pytest.raises(SmsRequiredError) as repeated:
+            connector.resume_sync("click:23:15")
+        assert repeated.value.challenge == puzzle.value.challenge
+        control.fill.assert_not_called()
+        control.press.assert_not_called()
         submit.is_enabled.return_value = True
         with pytest.raises(SmsRequiredError) as sms:
             connector.resume_sync("__refresh_captcha__")
