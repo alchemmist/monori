@@ -247,3 +247,7 @@ html:has(> body.theme-dark) {
         transition-duration: 0.01ms !important;
     }
 }
+
+.ci-stylelint-probe {
+    invalid-probe-property: block;
+}
