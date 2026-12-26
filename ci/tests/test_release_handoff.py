@@ -27,6 +27,7 @@ def test_main_runs_review_graph_before_building_images() -> None:
         assert jobs[node]["env"]["QG_OPERATION_ID"] == check["env"]["QG_OPERATION_ID"]
         if "BASE" in check["env"]:
             assert "github.event.before" in jobs[node]["env"]["BASE"]
+    assert "wasm-build" in jobs["web-eslint"]["needs"]
     assert set(jobs["build"]["needs"]) == {"wasm-build", "test-slow"}
     assert jobs["frontend-performance"]["needs"] == ["test-slow"]
     assert jobs["flaky-tests"]["needs"] == ["test-slow"]
@@ -138,24 +139,18 @@ def test_socrat_runner_routing() -> None:
     route = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
     guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
     portable = "${{ " + guard + " && " + route + " }}"
-    for key in (
-        "workflow-graph",
-        "lint-docs",
-        "docs-links",
-        "shellcheck",
-        "shfmt",
-        "lint-actions",
-        "lint-docker",
-        "web-typescript",
-        "web-oxlint-types",
-        "build",
-    ):
-        assert push[key]["runs-on"] == portable
-    for job in [*push.values(), *review.values()]:
+    hosted = {
+        "image": "ubuntu-latest",
+        "test-slow": "ubuntu-latest",
+        "frontend-performance": "ubuntu-latest",
+        "visual-regression": "ubuntu-24.04-arm",
+    }
+    assert hosted.keys() <= push.keys()
+    for key, job in push.items():
+        assert job["runs-on"] == hosted.get(key, portable), key
+    for job in review.values():
         if "monori-main" in job["runs-on"]:
             assert job["runs-on"] == portable
-    for key in ("image", "test-slow", "frontend-performance"):
-        assert push[key]["runs-on"] == "ubuntu-latest"
     for job in release.values():
         assert job["runs-on"] == "${{ " + route + " }}"
         assert job["environment"] == "socrat-main"
