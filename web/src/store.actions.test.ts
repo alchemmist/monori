@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "./api.js";
 import { useStore } from "./store.js";
-import { resetStore, seed, setPath, tx } from "./test/render.js";
+import { buildSnapshot, resetStore, seed, setPath, tx } from "./test/render.js";
 
 beforeEach(() => {
     resetStore();
@@ -158,4 +158,31 @@ it("removes only transfers touching the deleted transaction", async () => {
     expect(await useStore.getState().deleteTransaction(1)).toBe(true);
     expect(useStore.getState().snapshot?.transfers.map((t) => t.id)).toEqual(["kept"]);
     expect(await useStore.getState().deleteTransaction(1)).toBe(false);
+});
+
+it("does not restore deleted rows into a logged-out session", async () => {
+    seed({ transactions: [tx(1)] });
+    vi.spyOn(api, "deleteTx").mockRejectedValue(new Error("offline"));
+    const deleting = useStore.getState().deleteTransaction(1);
+    useStore.getState().logout();
+    await expect(deleting).resolves.toBe(false);
+    expect(useStore.getState().snapshot).toBeNull();
+    expect(useStore.getState().toast).toBeNull();
+});
+
+it("does not undo a newer ledger reload when an earlier deletion fails", async () => {
+    seed({ transactions: [tx(1)] });
+    let reject!: (error: Error) => void;
+    vi.spyOn(api, "deleteTx").mockReturnValue(
+        new Promise((_, fail) => {
+            reject = fail;
+        }),
+    );
+    const deleting = useStore.getState().deleteTransaction(1);
+    const fresh = buildSnapshot({ transactions: [tx(2)] });
+    vi.spyOn(api, "snapshot").mockResolvedValue(fresh);
+    expect(await useStore.getState().load()).toBeNull();
+    reject(new Error("offline"));
+    expect(await deleting).toBe(false);
+    expect(useStore.getState().snapshot?.transactions).toEqual(fresh.transactions);
 });

@@ -1529,6 +1529,8 @@ export const useStore = create<StoreState>((set, get) => ({
         const snapshot = requireSnapshot(get().snapshot);
         const gone = snapshot.transactions.find((t) => t.id === txId);
         if (!gone) return false;
+        const epoch = sessionEpoch;
+        const replacement = snapshotReplacementEpoch;
         const hiddenBefore = get().hiddenTx;
         set(removeTransactions(snapshot, hiddenBefore, new Set([txId])));
         if (isDemo()) return true;
@@ -1536,6 +1538,7 @@ export const useStore = create<StoreState>((set, get) => ({
             await api.deleteTx(txId);
             return true;
         } catch (e) {
+            if (epoch !== sessionEpoch || replacement !== snapshotReplacementEpoch) return false;
             set((state) => {
                 const current = requireSnapshot(state.snapshot);
                 const hidden = state.hiddenTx ?? [];
