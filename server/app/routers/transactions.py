@@ -442,6 +442,14 @@ def list_transactions(
     return page
 
 
+def _page_with_currency(query: str) -> str:
+    projection = (
+        "SELECT page.*, a.currency AS account_currency FROM page "
+        "JOIN accounts a ON a.id=page.account_id ORDER BY page.date DESC, page.id DESC"
+    )
+    return f"WITH page AS ({query}) {projection}"
+
+
 def _next_window(
     c: dbmod.DatabaseConnection, user_id: int, limit: int, previous: _Window
 ) -> TransactionListResponse:
@@ -457,7 +465,9 @@ def _next_window(
             "AND account_id IN (SELECT id FROM accounts WHERE user_id=?) "
             "ORDER BY date DESC,id DESC LIMIT ?"
         )
-        rows = c.execute(query, (previous.date, previous.last_id, user_id, limit))
+        rows = c.execute(
+            _page_with_currency(query), (previous.date, previous.last_id, user_id, limit)
+        )
         with load_trace.stage("transactions.hydrate"):
             return TransactionListResponse(
                 total=previous.total, rows=serialize_transactions(c.cursor(), rows)
@@ -510,7 +520,7 @@ def _read_page(
     else:
         query = "SELECT *" + page
     with load_trace.stage("db.transactions.page"):
-        rows = c.execute(query, params)
+        rows = c.execute(_page_with_currency(query), params)
         cursor = c.cursor()
         with load_trace.stage("transactions.hydrate"):
             return TransactionListResponse(total=total, rows=serialize_transactions(cursor, rows))

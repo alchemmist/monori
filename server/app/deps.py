@@ -427,21 +427,27 @@ def serialize_transactions(
     rows: Iterable[DatabaseRow],
 ) -> list[TransactionResponse]:
     """Handle serialize transactions."""
-    transactions = [TransactionRecord.from_row(row) for row in rows]
+    transactions = []
+    account_currencies: dict[int, str] = {}
+    for row in rows:
+        transaction = TransactionRecord.from_row(row)
+        transactions.append(transaction)
+        keys = row.keys()
+        if "account_currency" in keys:
+            account_currencies[transaction.account_id] = row_str(row, "account_currency")
     if not transactions:
         return []
     ids = [transaction.id for transaction in transactions]
-    account_ids = sorted({transaction.account_id for transaction in transactions})
-    account_currencies = {
-        row_int(row, "id"): row_str(row, "currency")
+    account_ids = {transaction.account_id for transaction in transactions}
+    if missing := account_ids - account_currencies.keys():
         for row in cur.execute(
             "SELECT id, currency FROM accounts WHERE id IN (SELECT value FROM json_each(?))",
-            (json.dumps(account_ids),),
-        )
-    }
-    if len(account_currencies) != len(account_ids):
-        message = "transaction account currency is unavailable"
-        raise RuntimeError(message)
+            (json.dumps(sorted(missing)),),
+        ):
+            account_currencies[row_int(row, "id")] = row_str(row, "currency")
+        if len(account_currencies) != len(account_ids):
+            message = "transaction account currency is unavailable"
+            raise RuntimeError(message)
     by_tx: dict[int, list[SplitRecord]] = {}
     refund_of: dict[int, int] = {}
     targets: dict[int, str] = {}
@@ -536,7 +542,7 @@ LIGHT_SNAPSHOT_TX_LIMIT = 500
 TX_COLUMNS = (
     "SELECT t.id, t.date, t.amount, t.description, t.bank_category, t.mcc,"
     " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden,"
-    " t.bank_operation, t.currency, t.card, t.base_amount"
+    " t.bank_operation, t.currency, t.card, t.base_amount, a.currency AS account_currency"
     " FROM transactions t JOIN accounts a ON a.id = t.account_id"
     " WHERE a.user_id=? AND t.hidden = 0"
 )
