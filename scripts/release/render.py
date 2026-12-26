@@ -54,7 +54,38 @@ def bind(source):
             },
         }
     )
-    text = yaml.dump({"qg-admit": job}, Dumper=WorkflowDumper, sort_keys=False, width=110)
+    # No checkout or project code in the job with cancellation permission.
+    # The release handoff requires every job to succeed on admitted runs.
+    outcome = {
+        "name": "Admission: ${{ needs.qg-admit.outputs.reason }}",
+        "needs": ["qg-admit"],
+        "runs-on": "ubuntu-latest",
+        "permissions": {"actions": "write"},
+        "timeout-minutes": 2,
+        "steps": [
+            {
+                "if": "needs.qg-admit.outputs.reason == 'admitted'",
+                "run": 'echo "Candidate admitted; verification is pending." >> "$GITHUB_STEP_SUMMARY"',
+            },
+            {
+                "if": "needs.qg-admit.outputs.reason != 'admitted'",
+                "env": {"GH_TOKEN": "${{ github.token }}"},
+                "run": (
+                    'echo "No candidate. Quality checks did not run." >> "$GITHUB_STEP_SUMMARY"\n'
+                    'gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"\n'
+                    "sleep 60\n"
+                    'echo "::error::Cancellation was not acknowledged; no checks ran."\n'
+                    "exit 1\n"
+                ),
+            },
+        ],
+    }
+    text = yaml.dump(
+        {"qg-admit": job, "qg-admission-result": outcome},
+        Dumper=WorkflowDumper,
+        sort_keys=False,
+        width=110,
+    )
     return (source[:start] + textwrap.indent(text, "  ") + source[end:]).replace(
         "run qg generate.", "run scripts/release/render.py --write."
     )

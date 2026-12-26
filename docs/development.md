@@ -175,6 +175,11 @@ the cases where that wall clock is the problem:
   whose functions hash identically. Use it when files moved and mutmut would otherwise start
   from nothing.
 
+The Python unit job also runs the intercepted Chromium connector tests: they live in
+`server/tests/integration` but do not carry the `integration` marker. To reproduce it,
+run `uv run --locked --group test playwright install chromium` and then
+`MONORI_TEST_CHROMIUM=1 make pytest-unit`.
+
 Pull requests merge coverage from the unit and integration pytest runs and the two
 Vitest runs. The Python and web gates check changed lines independently. The 90%
 frontend floors apply to the merged report, including the engine thresholds.

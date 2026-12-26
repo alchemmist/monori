@@ -11,6 +11,7 @@ from time import monotonic
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from monori.common import JsonObject, JsonValue
 from monori.server.app.connectors.bank_links import operation_ref, tbank_operation_stamp
 from monori.server.app.connectors.base import SyncRow
 from monori.server.app.connectors.diagnostics import log
@@ -35,7 +36,7 @@ _MIN_CONFIRMATIONS = 3
 
 
 def _detail(
-    item: dict[str, object], account: str, stats: Counter[str], alternate: set[str] | None = None
+    item: JsonObject, account: str, stats: Counter[str], alternate: set[str] | None = None
 ) -> SyncRow | None:
     stats["candidates"] += 1
     if str(item.get("account", item.get("accountId", ""))) != account:
@@ -66,7 +67,7 @@ def _detail(
     return row
 
 
-def _posting(item: dict[str, object], money: dict[str, object], ref: str) -> SyncRow | None:
+def _posting(item: JsonObject, money: JsonObject, ref: str) -> SyncRow | None:
     currency = money.get("currency")
     if isinstance(currency, dict):
         currency = currency.get("name")
@@ -93,7 +94,7 @@ def _posting(item: dict[str, object], money: dict[str, object], ref: str) -> Syn
     )
 
 
-def _operations(data: object) -> Iterator[dict[str, object]]:
+def _operations(data: JsonValue) -> Iterator[JsonObject]:
     """Walk batched results and grouped pages without depending on an endpoint name."""
     if isinstance(data, dict):
         if data.get("resultCode", "OK") != "OK":
@@ -144,7 +145,7 @@ _FIELDS = frozenset(
 )
 
 
-def _profile(data: object, stats: Counter[str]) -> None:
+def _profile(data: JsonValue, stats: Counter[str]) -> None:
     """Count only predefined field names, including inside rejected envelopes."""
     if isinstance(data, list):
         if len(data) >= _LARGE_LIST:
@@ -162,7 +163,7 @@ def _profile(data: object, stats: Counter[str]) -> None:
         stats["embedded_identity"] += 1
 
 
-def _bank_json(request: "Request", stats: Counter[str]) -> object:
+def _bank_json(request: "Request", stats: Counter[str]) -> JsonValue:
     if request.resource_type not in ("xhr", "fetch"):
         return None
     url = urlsplit(request.url)
@@ -189,7 +190,7 @@ def _bank_json(request: "Request", stats: Counter[str]) -> object:
         stats["response_limit"] += 1
         return None
     stats["json"] += 1
-    data = json.loads(body, parse_float=str)
+    data: JsonValue = json.loads(body, parse_float=str)
     _profile(data, stats)
     if len(body) > MAX_BATCH_BYTES:
         stats["large_candidates"] += sum(1 for _ in _operations(data))
@@ -198,7 +199,7 @@ def _bank_json(request: "Request", stats: Counter[str]) -> object:
 
 def _merge(
     rows: dict[str, SyncRow | None],
-    data: object,
+    data: JsonValue,
     account: str,
     stats: Counter[str],
     alternate: set[str] | None = None,

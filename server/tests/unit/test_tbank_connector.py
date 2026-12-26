@@ -2044,3 +2044,39 @@ def test_archive_diagnostics_count_format_without_returning_unknown_keys_or_valu
         _profile(data, stats)
         _merge({}, data, "account", stats)
     assert stats == {"field_operationId": 78, "rejected_envelopes": 78}
+
+
+def test_invalid_archive_timestamp_is_not_a_bank_reference() -> None:
+    rows: dict[str, SyncRow | None] = {}
+    stats: Counter[str] = Counter()
+    item: JsonObject = {
+        "account": "fixture",
+        "status": "OK",
+        "operationTime": {"milliseconds": "invalid"},
+        "operationId": "123",
+        "id": "456",
+        "amount": {"currency": "RUB", "value": "2.00"},
+    }
+    alternate: set[str] = set()
+    _merge(rows, [item], "fixture", stats, alternate)
+    assert not rows
+    assert not alternate
+    assert stats["invalid_reference"] == stats["invalid_time"] == 1
+
+
+def test_archive_samples_anonymous_detail_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = FakePage()
+    page.url = "https://www.tbank.ru/mybank/operations/?account=fixture"
+    row = SyncRow("2024-02-29T00:00:00", 500, "Refund", "", "", "", currency="RUB")
+    key = "anonymous:detail:0"
+    stamp = int(datetime(2024, 2, 29, tzinfo=UTC).timestamp() * 1000)
+    ref = f"tbank:detail:99:{stamp}"
+    monkeypatch.setattr(tbank_feed, "_read_view", lambda *_args: {key: row})
+
+    def detail(current: FakePage, selected: str) -> str:
+        assert current is page
+        assert selected == key
+        return ref
+
+    monkeypatch.setattr(tbank_feed, "_detail_ref", detail)
+    assert tbank_feed.sample_detail_refs(page, page.url) == {ref}
