@@ -54,10 +54,15 @@ def take_occurrence(pending: PendingOccurrences, row: ImportRow | SyncRow) -> Da
     """
     Consume at most one outstanding occurrence for a new bank row.
     """
-    if pending:
-        for day in _nearby_days(date.fromisoformat(row.date[:10])):
-            if matches := pending.get((row.amount, day)):
-                return matches.popleft()
+    if not pending:
+        return None
+    try:
+        posted = date.fromisoformat(row.date[:10])
+    except ValueError:
+        return None
+    for day in _nearby_days(posted):
+        if matches := pending.get((row.amount, day)):
+            return matches.popleft()
     return None
 
 

@@ -11,6 +11,7 @@ from monori.server.app.db_records import row_int
 from monori.server.app.domain_types import TransactionSource
 from monori.server.app.importer import tx_hash
 from monori.server.app.ingest import PeriodDelta, commit_rows, period_deltas
+from monori.server.app.recurring_reconciliation import pending_occurrences, take_occurrence
 from monori.server.tests.conftest import Api
 
 pytestmark = pytest.mark.integration
@@ -111,7 +112,7 @@ def test_sync_matches_in_both_orders_and_keeps_bank_details(
         "Merchant",
         "Services",
         "1234",
-        "1234567890123456",
+        "****3456",
         currency="RUB",
         bank_operation="bank:123",
     )
@@ -210,3 +211,39 @@ def test_reconciliation_uses_the_occurrence_before_a_schedule_edit(
     assert payment.source == TransactionSource.IMPORT
     assert payment.category_id == rent
     assert payment.account_id == account
+
+
+def test_invalid_sync_date_does_not_consume_a_reminder(api: Api, client: TestClient) -> None:
+    due = datetime.now(UTC).date()
+    _schedule(api, due, auto=False)
+    client.get("/api/recurring").raise_for_status()
+    with closing(db.connect()) as c:
+        pending = pending_occurrences(c, api.default_account())
+    row = SyncRow("bad", -100_000, "Rent", "", "", "")
+    assert take_occurrence(pending, row) is None
+    row.date = due.isoformat()
+    assert take_occurrence(pending, row) is not None
+    assert take_occurrence(pending, row) is None
+
+
+def test_deleted_payment_can_be_replaced_only_once(api: Api, client: TestClient) -> None:
+    due = datetime.now(UTC).date()
+    account = api.default_account()
+    _schedule(api, due, auto=False)
+    client.get("/api/recurring").raise_for_status()
+    row = {"date": due.isoformat(), "amount": -100_000, "currency": "RUB"}
+    payload = {"accountId": account, "rows": [row]}
+    assert client.post("/api/import/commit", json=payload).json()["inserted"] == 1
+    with closing(db.connect()) as c:
+        c.execute("DELETE FROM transactions WHERE account_id=?", (account,))
+        c.commit()
+        occurrence = c.execute("SELECT transaction_id FROM recurring_occurrences").fetchone()
+        assert occurrence is not None
+        assert occurrence["transaction_id"] is None
+    assert client.post("/api/import/commit", json=payload).json()["inserted"] == 1
+    assert client.post("/api/import/commit", json=payload).json()["skipped"] == 1
+    with closing(db.connect()) as c:
+        linked = c.execute("SELECT transaction_id FROM recurring_occurrences").fetchall()
+        assert [row_int(item, "transaction_id") for item in linked] == [
+            api.snapshot().transactions[0].id
+        ]
