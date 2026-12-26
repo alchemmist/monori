@@ -78,8 +78,20 @@ def test_refund_upgrade(pg_target, pg_source):
                 VALUES ('legacy',1,5,6,2,'2026-01-03');
             """)
             db.execute((migrations / "0046_uncategorized_transfers.sql").read_text())
+        rates_sql = (migrations / "0047_exchange_rates.sql").read_text()
+        if version == "0046":
+            for marker in (None, "0045"):
+                with pytest.raises(psycopg.errors.RaiseException, match="requires revision 0046"), db.transaction():
+                    db.execute("DELETE FROM alembic_version")
+                    if marker:
+                        db.execute("INSERT INTO alembic_version VALUES (%s)", (marker,))
+                    db.execute(rates_sql)
+                assert db.execute("SELECT to_regclass('public.exchange_rates')").fetchone() == (None,)
         if version < "0047":
-            db.execute((migrations / "0047_exchange_rates.sql").read_text())
+            db.execute(rates_sql)
+        if version == "0047":
+            with pytest.raises(psycopg.errors.RaiseException, match="requires revision 0046"), db.transaction():
+                db.execute(rates_sql)
         if version < "0046":
             assert db.execute(
                 "SELECT t.category_id,x.out_category_id FROM transactions t"
