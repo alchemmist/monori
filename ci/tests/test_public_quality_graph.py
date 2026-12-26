@@ -80,6 +80,8 @@ def _routing_repository(
         "server/tests/unit/test_api.py",
         "web/src/api.test.ts",
         "web/src/components/Panel.test.tsx",
+        "web/e2e/visual/baselines/light/dashboard.png",
+        "web/playwright.visual.config.ts",
         "web/e2e/login.spec.ts",
         "tools/frontend-perf/config.json",
         "deploy/Dockerfile.front",
@@ -168,6 +170,7 @@ def test_css_reaches_both_test_suites_and_delivery_without_code_gates(
         "web-vitest-unit",
         "web-vitest-components",
         "test-slow",
+        "visual-regression",
         "build",
         "bundle-size",
         "frontend-performance",
@@ -199,7 +202,10 @@ def test_npm_audits_follow_their_own_inputs(selected: StringSetFunction) -> None
 def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFunction) -> None:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     nodes = graph["flows"]["review"]["nodes"]
-    browser = {"test-slow", "frontend-performance"}
+    browser = {"test-slow", "frontend-performance", "visual-regression"}
+    assert graph["operations"]["visual-regression"]["policy"]["blocking"] is False
+    for path in ("web/e2e/visual/baselines/light/dashboard.png", "web/playwright.visual.config.ts"):
+        assert "visual-regression" in selected(path)
     for path in (
         "server/app/api.py",
         "web/src/page.tsx",

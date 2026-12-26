@@ -30,6 +30,13 @@
         "jsx": "react-jsx",
         "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom"]
     },
-    "include": ["src/**/*", "e2e/**/*", "vite.config.*", "playwright.config.*", "stryker.conf.*"],
+    "include": [
+        "src/**/*",
+        "e2e/**/*",
+        "vite.config.*",
+        "playwright.config.*",
+        "playwright.visual.config.ts",
+        "stryker.conf.*"
+    ],
     "exclude": ["node_modules", "dist", "coverage", "prototypes", "stryker-setup-*"]
 }
