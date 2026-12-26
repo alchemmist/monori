@@ -34,6 +34,49 @@ if TYPE_CHECKING:
 PYTEST_SOURCE = "def test_value(value: int) -> None:\n    pass\n"
 
 
+class _RecordingRunner:
+    def __init__(self) -> None:
+        self.edges: list[tuple[CollectedTest, int]] = []
+
+    def run(self, test: CollectedTest, attempt: int) -> flaky_tests.AttemptResult:
+        self.edges.append((test, attempt))
+        return flaky_tests.AttemptResult(attempt, AttemptStatus.PASSED, 0.0)
+
+
+def test_repeat_tests_routes_each_stack_to_its_own_runner() -> None:
+    pytest_case = CollectedTest(
+        RunnerStack.PYTEST,
+        Lane.FAST,
+        "server/tests/a.py",
+        3,
+        "first",
+        "first",
+    )
+    vitest_case = CollectedTest(
+        RunnerStack.VITEST,
+        Lane.FAST,
+        "web/src/a.test.ts",
+        7,
+        "second",
+        "second",
+    )
+    pytest_runner = _RecordingRunner()
+    vitest_runner = _RecordingRunner()
+
+    results = flaky_tests.repeat_tests(
+        (pytest_case, vitest_case),
+        {RunnerStack.PYTEST: pytest_runner, RunnerStack.VITEST: vitest_runner},
+    )
+
+    assert [result.test for result in results] == [pytest_case, vitest_case]
+    assert pytest_runner.edges == [
+        (pytest_case, number) for number in range(1, flaky_tests.REPETITIONS + 1)
+    ]
+    assert vitest_runner.edges == [
+        (vitest_case, number) for number in range(1, flaky_tests.REPETITIONS + 1)
+    ]
+
+
 def test_added_lines_ignore_deletion_without_shifting_next_line() -> None:
     patch = (
         "diff --git a/server/tests/test_x.py b/server/tests/test_x.py\n"

@@ -80,7 +80,7 @@ const responseFor = (url: string, method?: string): unknown => {
     if (url.endsWith("/with-legs")) return { deleted: 2 };
     if (url === "/api/transfers" || url === "/api/transfers/link") return { transfer_id: "t" };
     if (url === "/api/import/preview") return { rows: [], errors: [] };
-    if (url === "/api/import/duplicates") return { duplicates: [] };
+    if (url === "/api/import/duplicates") return { duplicates: [], predictions: [] };
     if (url === "/api/import/commit")
         return { inserted: 0, skipped: 0, transfersMerged: 0, transfersSuggested: 0 };
     if (url === "/api/import/workbook/preview")
@@ -1124,6 +1124,19 @@ describe("api", () => {
         expect(JSON.parse(requireString(options.body))).toEqual({ accountId: 7 });
     });
 
+    it("returns the persisted allocation and category when linking and unlinking a refund", async () => {
+        fetch.mockResolvedValueOnce(
+            ok({ ok: true, refundOfId: 9, refundPartId: "book", categoryId: 7 }),
+        );
+        await expect(api.linkRefund(4, 9, "book")).resolves.toMatchObject({
+            refundOfId: 9,
+            refundPartId: "book",
+            categoryId: 7,
+        });
+        fetch.mockResolvedValueOnce(ok({ ok: true, categoryId: null }));
+        await expect(api.unlinkRefund(4)).resolves.toMatchObject({ categoryId: null });
+    });
+
     it.each(ENDPOINTS)(
         "calls %s with the right url, method and body",
         async (_label, call, url, method, body) => {
@@ -1348,6 +1361,37 @@ describe("api", () => {
         const blob = await api.exportXlsx();
         expect(blob).toBeInstanceOf(Blob);
         expect(fetch.mock.calls[5]![0]).toBe("/api/export/xlsx");
+    });
+
+    it("round-trips an import prediction, comment and manual clear", async () => {
+        const row = {
+            date: "2026-03-01",
+            amount: -123,
+            currency: "RUB",
+            description: "Cafe",
+            bank_category: "Dining",
+            mcc: "",
+            card: "*1234",
+            accountId: 1,
+            categoryId: 2,
+            predictedCategoryId: 2,
+            comment: "Breakfast",
+            duplicate: false,
+            hash: "hash",
+        };
+        fetch.mockResolvedValueOnce(ok({ rows: [row], errors: [] }));
+        const preview = await api.importPreview("statement");
+        expect(preview.rows[0]).toMatchObject({
+            bankCategory: "Dining",
+            predictedCategoryId: 2,
+            comment: "Breakfast",
+        });
+        const manual = { ...preview.rows[0]!, categoryId: null, categoryManual: true, comment: "" };
+        await api.importCommit([manual]);
+        expect(JSON.parse(requireString(fetch.mock.calls[1]![1].body))).toEqual({
+            rows: [manual],
+            accountId: null,
+        });
     });
 
     it("routes an import to a chosen account instead of the null default", async () => {

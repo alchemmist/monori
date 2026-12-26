@@ -11,25 +11,64 @@ secondary dependencies. The executable graph is in `qg.yaml`.
 
 ```mermaid
 flowchart LR
-    root[Validate graph] --> fmt{Formatting?} --> pretty[Prettier]
-    pretty --> docs{Docs?} --> md[Markdownlint] --> links[Links]
-    pretty --> infra{CI / infra?} --> config[YAML and shell checks]
-    root --> src{Source?} --> policy[Suppressions]
-    policy --> py{Python?} --> ruff[Ruff] --> static[Bandit / Vulture]
-    static --> unit[pytest unit] & integration[pytest integration]
-    unit & integration --> pc[Python coverage] --> pm[Python mutation]
-    policy --> rust{Rust?} --> rustfmt[Rustfmt] --> clippy[Clippy] --> cargo[Cargo tests] --> parity[Parity]
-    policy --> web{Web?}
-    rust & web --> lint[ESLint / Oxlint] --> knip[Knip]
-    rust & web --> wasm[WASM] --> types[TypeScript]
-    knip & types --> vu[Vitest unit] & vc[Vitest components]
-    vu & vc --> wc[Web coverage] --> wm[Web mutation]
+    root[Validate graph] --> src{Sources?} & fmt{Formatting?} & infra{Infrastructure?}
+    infra --> ci[CI tests] & lint[Shell / Docker / workflows]
+    src --> service{Service?} --> db{Database?}
+    db --> sqlite[SQLite schema] --> diagram[Schema diagram]
+    db --> migrations[Alembic] & pg[PostgreSQL / grants]
+    sqlite --> sql[SQLFluff]
+    pg --> pgsql[SQLFluff PostgreSQL]
+    sqlite & migrations & pg --> pgtest[Postgres finance]
+    src --> python{Python?} --> ruff[Ruff] --> static[Bandit / Vulture]
+    static & sqlite & migrations & service --> suite{Backend suite?}
+    suite --> unit[pytest unit] & integration[pytest integration]
+    unit & integration --> runtime{App / common code?} --> pc[Python coverage] --> pm[Python mutation]
+    src --> native{Native?} --> rust[Rustfmt / Clippy] --> cargo[Cargo tests] --> core{Kernel?}
+    native --> py[Python binding] & wasm[WASM binding] & cli[CLI / scenarios]
+    core & py --> suite
+    core & cli --> replay[Replay]
+    replay & py & wasm --> parity[Cross-runtime parity]
+    fmt --> pretty[Prettier] --> web{Web?}
+    web --> styles[Styles and colors] & code[ESLint / Oxlint / Knip]
+    core & wasm & web --> artifact[WebAssembly]
+    styles & artifact & code --> vitest{Web suite?} --> vu[Vitest unit] & vc[Vitest components]
+    vu & vc --> wr{Web code?} --> wc[Web coverage] --> wm[Web mutation]
     unit & integration & vu & vc --> browser{Browser inputs?}
-    browser -->|yes| slow[Playwright] --> perf[Performance]
+    browser -->|yes| slow[Playwright]
     slow --> delivery{Web build?} --> build[Build] --> bundle[Bundle size]
     slow --> tests{Test files?} --> flaky[Flaky tests]
-    browser -->|no| delivery & tests
+    slow --> perf{Performance inputs?} --> measure[Performance]
+    browser -->|no| delivery & tests & perf
 ```
+
+The arrows show dependencies, not unconditional execution. Each domain has
+its own inputs. Mixed diffs activate the union of the relevant routes.
+
+| Change | Why the route differs |
+| --- | --- |
+| `server/app/`, `common/` | Server tests, PostgreSQL, coverage and mutation, browser stacks. CI also imports `common`. |
+| `server/tests/` | Run both pytest commands: the `integration` marker does not follow directory boundaries. Test-only diffs do not mutate application code. |
+| `server/schema.sql` | SQLite SQLFluff, diagram consistency, migration-chain unit tests, server, PostgreSQL transfer and browser stacks. |
+| `server/migrations/` | Python checks and database consumers; not SQL text lint. |
+| `server/postgres/` including grants | PostgreSQL dialect and disposable PostgreSQL cluster. The browser stack uses SQLite. |
+| `kernel/` and workspace Cargo inputs | Rust checks, CLI replay, Python and WASM consumers, comparison and parity. |
+| `mfk/bindings/` | Check Rust and parity, then the consumers of the changed binding. A Python binding can affect the real browser API without rebuilding the web assets. |
+| `mfk/tests/` | SMT proofs, comparison against the legacy fixture, CLI replay and parity have separate inputs. Cargo tests embed the snapshot fixture. |
+| `web/e2e/`, `tools/frontend-perf/` | Test harness changes do not imply a production code change. The two browser harnesses are independently selectable. |
+| `docs/` | Top-level Markdown is bundled by Vite. `data-model.md` also checks the schema diagram. An ordinary project README is not bundled. |
+| CI and infrastructure | Lint the relevant files and run CI tests for their inputs. Graph definitions, common setup and workspace configuration request every check. |
+
+CSS under `web/src/` has its own path through Stylelint and design checks.
+Both Vitest suites read stylesheet files directly (`theme.test.ts`,
+`YearGrid.layout.test.ts`, `truncation.test.tsx`). The web suite decision joins the active branches
+using `join: active` and still requires the WASM artifact on either route.
+Playwright, performance, the build and bundle checks remain downstream.
+The coverage and mutation gates target TypeScript, not CSS. A mixed diff
+activates each relevant branch; there is no global CSS-only early exit.
+A new file type under `web/src/` must be classified in `web-code-changed`,
+`stylesheet-changed` or `web-assets-changed` before workflow validation can pass. Each npm audit
+tracks its own dependency inputs, plus shared configuration. Main still runs
+all checks.
 
 `workflow-graph` is the only entry. Decisions sit at the stage that needs
 them. When the browser decision is false, its bypass still reaches the build
@@ -37,17 +76,17 @@ and flaky-test decisions. When true, those decisions wait for Playwright.
 For example, a backend test alone can reach flaky discovery without a browser
 run. A failed Playwright run cannot take the bypass.
 
-Quality Graph 0.2.20 routes the pull request through Git pathspec conditions. A check with multiple alternative triggers uses `join: active`.
+Quality Graph 0.2.21 routes the pull request through Git pathspec conditions. A check with multiple alternative triggers uses `join: active`.
 Artifact consumers require every producer to succeed. A change to `Makefile`,
-`qg.yaml`, shared CI scripts or the workspace Python configuration selects the
+`qg.yaml`, shared setup scripts or the workspace Python configuration selects the
 full graph. A README change does not compile Rust. Top-level Markdown files
 under `docs/` do affect the frontend: Vite embeds them via `web/src/content.ts`.
 The workflow validation job rejects tracked files without any matching route.
 
 The `browser-changed` decision covers production and browser harness inputs.
 Backend unit tests and unrelated JSON changes do not start Playwright or the
-performance comparison. Rust changes still trigger both. `test-files-changed`
-selects flaky discovery for pytest, Vitest and Playwright test paths. Shared CI
+performance comparison. Kernel changes still trigger both. `test-files-changed`
+selects flaky discovery for pytest, Vitest and Playwright test paths. Shared setup
 changes still select all checks. Routing tests use Git pathspecs in a temporary
 repository and include mixed changes.
 
@@ -60,10 +99,17 @@ uv run --locked --group quality-graph qg validate
 python3 scripts/check_quality_paths.py
 ```
 
-The `main-checks` DAG runs every review operation on main without PR routing.
-Keep its artifact dependencies aligned with the review nodes. `coverage-full`
-combines the four test artifacts before saving the baseline. Acceptance waits
-for all required checks, then `image` uploads the built images. The separate
+Declare checks and routing once in `dags.quality`. `review` uses `selection: selective`;
+`release` uses `selection: full`. The compiler removes change selectors on main,
+not the checks they guard. For example, the PR can bypass Playwright, but on main
+`build` waits for both Playwright and WebAssembly. Full selection does not rewrite
+commands: comparisons still use the PR base or `github.event.before` on push.
+
+The release-only `coverage-full` waits for both coverage gates and saves the baseline
+from their validated JSON reports. Only the stack-specific jobs merge raw test
+artifacts. `accept` requires the shared blocking checks via `after-required` and
+explicitly needs `coverage-full` because it is a local extension. Visual regression
+is advisory. After acceptance, `image` uploads the built images. The separate
 `github-release.yml` workflow publishes and promotes only after a successful
 main push. Both Quality Graph workflows remain read-only.
 

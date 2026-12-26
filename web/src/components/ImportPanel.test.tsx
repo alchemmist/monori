@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, renderUI, resetStore, screen, seed, waitFor } from "../test/render.jsx";
-import { api } from "../api.js";
+import { act, fireEvent, renderUI, resetStore, screen, seed, waitFor } from "../test/render.jsx";
+import { api, ApiConflict } from "../api.js";
 import { useStore } from "../store.js";
 import ImportPanel from "./ImportPanel.jsx";
 
@@ -104,6 +104,8 @@ describe("ImportPanel", () => {
         expect(screen.getByText("1 new")).toBeInTheDocument();
         expect(screen.getByText("1 duplicates skipped")).toBeInTheDocument();
         expect(screen.getByText("Coffee")).toBeInTheDocument();
+        expect(screen.getByText("03.07")).toBeInTheDocument();
+        expect(screen.getByText("03.07.2026")).toBeInTheDocument();
 
         const importButton = screen.getByRole("button", { name: "Import 1" });
         expect(importButton).toBeEnabled();
@@ -111,10 +113,166 @@ describe("ImportPanel", () => {
         await waitFor(() =>
             expect(commit).toHaveBeenCalledWith([
                 expect.objectContaining({ description: "Coffee" }),
+                expect.objectContaining({ description: "Old", duplicate: true }),
             ]),
         );
         await waitFor(() => expect(close).toHaveBeenCalled());
     });
+
+    it("preserves numeric zero identifiers in the account and category pickers", async () => {
+        seed({
+            accounts: [{ id: 0, name: "Wallet" }],
+            groups: [{ id: 1, kind: "expense" }],
+            categories: [{ id: 0, groupId: 1, name: "Food" }],
+        });
+        vi.spyOn(api, "importPreview").mockResolvedValue({
+            rows: [
+                {
+                    date: "2026-07-01",
+                    amount: -100,
+                    description: "Cafe",
+                    accountId: 0,
+                    categoryId: 0,
+                },
+            ],
+            errors: [],
+        });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await screen.findByText("Cafe");
+        expect(screen.getByRole("button", { name: "Wallet" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Food" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeEnabled();
+    });
+
+    it("distinguishes credits, duplicates and missing cards in the preview", async () => {
+        const row = { date: "2026-07-03", accountId: 1 };
+        vi.spyOn(api, "importPreview").mockResolvedValue({
+            rows: [
+                { ...row, description: "Credit", amount: 1250, currency: "USD", card: "*1234" },
+                { ...row, description: "Debit", amount: -300, duplicate: true, card: "" },
+                { ...row, description: "Zero", amount: 0 },
+            ],
+            errors: [],
+        });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        const credit = await screen.findByText("12,50 USD");
+        expect(credit).toHaveClass("money_pos");
+        expect(credit.closest("tr")).toHaveStyle({ opacity: "1" });
+        const debit = screen.getByText("-3 ₽");
+        expect(debit).not.toHaveClass("money_pos");
+        expect(debit.closest("tr")).toHaveStyle({ opacity: "0.48" });
+        expect(screen.getByText("0 ₽")).not.toHaveClass("money_pos");
+        expect(screen.getByText("*1234")).toBeInTheDocument();
+        expect(screen.getAllByText("—")).toHaveLength(2);
+        expect(screen.queryByText(/need an account|unparsed lines|checking duplicates/)).toBeNull();
+        expect(screen.queryByText(/Choose an account for every/)).toBeNull();
+    });
+
+    it("offers both active income and expense categories for a zero amount", async () => {
+        seed({
+            accounts: [...accounts, { id: 3, name: "Closed", archived: true }],
+            groups: [
+                { id: 1, kind: "income" },
+                { id: 2, kind: "expense" },
+                { id: 3, kind: "goal" },
+            ],
+            categories: [
+                { id: 1, groupId: 1, name: "Salary" },
+                { id: 2, groupId: 2, name: "Food" },
+                { id: 3, groupId: 3, name: "Trip" },
+                { id: 4, groupId: 2, name: "Retired", archived: true },
+                { id: 5, groupId: 99, name: "Missing group" },
+            ],
+        });
+        vi.spyOn(api, "importPreview").mockResolvedValue({
+            rows: [{ date: "2026-07-01", amount: 0, description: "Adjustment", accountId: 1 }],
+            errors: [],
+        });
+        const { user, container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await screen.findByText("Adjustment");
+        expect(screen.queryByText("Set account for all rows")).toBeNull();
+        await user.click(screen.getByRole("button", { name: "Card" }));
+        expect(await screen.findByRole("option", { name: "Cash" })).toBeVisible();
+        expect(screen.queryByRole("option", { name: "Closed" })).toBeNull();
+        await user.keyboard("{Escape}");
+        await user.click(screen.getByRole("button", { name: "Uncategorized" }));
+        expect(await screen.findByRole("option", { name: "Salary" })).toBeVisible();
+        expect(screen.getByRole("option", { name: "Food" })).toBeVisible();
+        expect(screen.queryByRole("option", { name: /Trip|Retired|Missing group/ })).toBeNull();
+    });
+
+    it.each(["success", "error"])(
+        "ignores a late duplicate check %s after replacing the CSV",
+        async (result) => {
+            const row = { date: "2026-07-01", amount: -300, accountId: 1 };
+            vi.spyOn(api, "importPreview")
+                .mockResolvedValueOnce({ rows: [{ ...row, description: "First" }], errors: [] })
+                .mockResolvedValueOnce({ rows: [{ ...row, description: "Second" }], errors: [] });
+            let resolve!: (value: Awaited<ReturnType<typeof api.importDuplicates>>) => void;
+            let reject!: (error: Error) => void;
+            vi.spyOn(api, "importDuplicates").mockReturnValue(
+                new Promise((ok, fail) => {
+                    resolve = ok;
+                    reject = fail;
+                }),
+            );
+            const notify = vi.spyOn(useStore.getState(), "notify");
+            const { container, user } = renderUI(<ImportPanel onClose={vi.fn()} />);
+            upload(container, csv("first.csv"));
+            await user.click(await screen.findByRole("button", { name: "Card" }));
+            await user.click(await screen.findByRole("option", { name: "Cash" }));
+            expect(screen.getByText("Refreshing preview")).toBeInTheDocument();
+            expect(screen.getByRole("button", { name: "Import 1" })).toBeDisabled();
+            upload(container, csv("second.csv"));
+            await screen.findByText("Second");
+            expect(screen.queryByText("Refreshing preview")).toBeNull();
+            await act(async () => {
+                if (result === "success")
+                    resolve({
+                        duplicates: [true],
+                        predictions: [{ categoryId: null, comment: "" }],
+                    });
+                else reject(new Error("stale"));
+            });
+            expect(screen.getByRole("button", { name: "Import 1" })).toBeEnabled();
+            expect(notify).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each(["RUB", "USD"])(
+        "offers bulk assignment only for one statement currency (RUB + %s)",
+        async (currency) => {
+            seed({
+                accounts: [
+                    { ...accounts[0]!, currency: "RUB" },
+                    { ...accounts[1]!, currency: "USD" },
+                ],
+            });
+            const row = { date: "2026-07-01", amount: -100, accountId: null };
+            vi.spyOn(api, "importPreview").mockResolvedValue({
+                rows: [
+                    { ...row, description: "First", currency: "RUB" },
+                    { ...row, description: "Second", currency },
+                ],
+                errors: [],
+            });
+            const { user, container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+            upload(container);
+            await screen.findByText("Second");
+            if (currency === "USD") {
+                expect(
+                    screen.queryByRole("button", { name: "Set account for all rows" }),
+                ).toBeNull();
+                return;
+            }
+            await user.click(screen.getByRole("button", { name: "Set account for all rows" }));
+            expect(await screen.findByRole("option", { name: "Card" })).toBeVisible();
+            expect(screen.queryByRole("option", { name: "Cash" })).toBeNull();
+        },
+    );
 
     it("assigns one account to all rows and checks duplicates in one request", async () => {
         const rows = [
@@ -122,9 +280,13 @@ describe("ImportPanel", () => {
             { date: "2026-07-04", description: "Cafe", amount: -300, accountId: 1, card: "*0012" },
         ];
         vi.spyOn(api, "importPreview").mockResolvedValue({ rows, errors: [] });
-        const dups = vi
-            .spyOn(api, "importDuplicates")
-            .mockResolvedValue({ duplicates: [true, false] });
+        const dups = vi.spyOn(api, "importDuplicates").mockResolvedValue({
+            duplicates: [true, false],
+            predictions: [
+                { categoryId: null, comment: "" },
+                { categoryId: 2, comment: "New prediction" },
+            ],
+        });
         const commit = vi
             .spyOn(useStore.getState(), "commitImport")
             .mockResolvedValue({ inserted: 1 });
@@ -135,7 +297,24 @@ describe("ImportPanel", () => {
         expect(dups).toHaveBeenCalledTimes(1);
         expect(dups).toHaveBeenCalledWith(rows.map((row) => ({ ...row, accountId: 2 })));
         await user.click(await screen.findByRole("button", { name: "Import 1" }));
-        expect(commit).toHaveBeenCalledWith([{ ...rows[1], accountId: 2, duplicate: false }]);
+        expect(commit).toHaveBeenCalledWith([
+            {
+                ...rows[0],
+                accountId: 2,
+                duplicate: true,
+                categoryId: null,
+                predictedCategoryId: null,
+                comment: "",
+            },
+            {
+                ...rows[1],
+                accountId: 2,
+                duplicate: false,
+                categoryId: 2,
+                predictedCategoryId: 2,
+                comment: "New prediction",
+            },
+        ]);
     });
 
     it("blocks import until every row has an account and re-checks duplicates on change", async () => {
@@ -153,7 +332,10 @@ describe("ImportPanel", () => {
             ],
             errors: [],
         });
-        const dups = vi.spyOn(api, "importDuplicates").mockResolvedValue({ duplicates: [false] });
+        const dups = vi.spyOn(api, "importDuplicates").mockResolvedValue({
+            duplicates: [false],
+            predictions: [{ categoryId: 2, comment: "On cash" }],
+        });
         const commit = vi
             .spyOn(useStore.getState(), "commitImport")
             .mockResolvedValue({ inserted: 1 });
@@ -180,8 +362,97 @@ describe("ImportPanel", () => {
 
         const importButton = screen.getByRole("button", { name: "Import 1" });
         await waitFor(() => expect(importButton).toBeEnabled());
+        expect(screen.getByText(/On cash/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Groceries" })).toBeInTheDocument();
         fireEvent.click(importButton);
         await waitFor(() => expect(commit).toHaveBeenCalled());
+    });
+
+    it.each([
+        ["Rent", 3],
+        ["Uncategorized", null],
+    ] as const)(
+        "keeps a manual %s override instead of the new account's prediction",
+        async (choice, categoryId) => {
+            seed({
+                accounts,
+                groups: [
+                    { id: 2, kind: "expense" },
+                    { id: 3, kind: "goal" },
+                ],
+                categories: [
+                    { id: 3, groupId: 2, name: "Rent" },
+                    { id: 4, groupId: 3, name: "Camera" },
+                ],
+            });
+            const row = {
+                date: "2026-07-03",
+                description: "Shop",
+                amount: -500,
+                accountId: 1,
+                categoryId: 4,
+                predictedCategoryId: 4,
+                comment: "Goal comment",
+            };
+            vi.spyOn(api, "importPreview").mockResolvedValue({ rows: [row], errors: [] });
+            vi.spyOn(api, "importDuplicates").mockResolvedValue({
+                duplicates: [false],
+                predictions: [{ categoryId: 4, comment: "Other account" }],
+            });
+            const commit = vi
+                .spyOn(useStore.getState(), "commitImport")
+                .mockResolvedValue({ inserted: 1 });
+            const { container, user } = renderUI(<ImportPanel onClose={vi.fn()} />);
+            upload(container);
+            expect(await screen.findByText(/Goal comment/)).toBeInTheDocument();
+            await user.click(screen.getByRole("button", { name: "Camera" }));
+            expect(await screen.findByRole("option", { name: "Camera" })).toBeInTheDocument();
+            await user.click(screen.getByRole("option", { name: choice }));
+            await user.click(screen.getByRole("button", { name: "Card" }));
+            await user.click(await screen.findByRole("option", { name: "Cash" }));
+            expect(screen.queryByText(/Goal comment|Other account/)).not.toBeInTheDocument();
+            await user.click(screen.getByRole("button", { name: "Import 1" }));
+            expect(commit).toHaveBeenCalledWith([
+                expect.objectContaining({
+                    accountId: 2,
+                    categoryManual: true,
+                    categoryId,
+                    comment: "",
+                }),
+            ]);
+        },
+    );
+
+    it("requires a fresh review after a stale comment conflict", async () => {
+        const row = {
+            date: "2026-07-03",
+            description: "Shop",
+            amount: -500,
+            accountId: 1,
+            categoryId: 2,
+            predictedCategoryId: 2,
+            comment: "Old comment",
+        };
+        vi.spyOn(api, "importPreview").mockResolvedValue({ rows: [row], errors: [] });
+        vi.spyOn(api, "importDuplicates").mockResolvedValue({
+            duplicates: [false],
+            predictions: [{ categoryId: 2, comment: "Changed comment" }],
+        });
+        const commit = vi
+            .spyOn(useStore.getState(), "commitImport")
+            .mockRejectedValueOnce(new ApiConflict("Changed"))
+            .mockResolvedValueOnce({ inserted: 1 });
+        const { container, user } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await user.click(await screen.findByRole("button", { name: "Import 1" }));
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "Refresh preview" }));
+        expect(await screen.findByText(/Changed comment/)).toBeInTheDocument();
+        expect(commit).toHaveBeenCalledTimes(1);
+        await user.click(screen.getByRole("button", { name: "Import 1" }));
+        expect(commit).toHaveBeenLastCalledWith([
+            expect.objectContaining({ comment: "Changed comment" }),
+        ]);
     });
 
     it("lets the user change a row's category", async () => {
@@ -205,7 +476,9 @@ describe("ImportPanel", () => {
 
         const categorySelect = screen.getByRole("button", { name: "Uncategorized" });
         await user.click(categorySelect);
-        await user.click(await screen.findByRole("option", { name: "Groceries" }));
+        const groceries = await screen.findByRole("option", { name: "Groceries" });
+        expect(screen.queryByRole("option", { name: "Salary" })).toBeNull();
+        await user.click(groceries);
         expect(screen.getByRole("button", { name: "Groceries" })).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Groceries" }));
         await user.click(await screen.findByRole("option", { name: "Uncategorized" }));
@@ -277,6 +550,14 @@ describe("ImportPanel", () => {
     });
 
     it.each([
+        ["no merchant", { description: "123" }, { description: "REFUND 456" }, false],
+        ["an exact refund", { amount: -2400 }, {}, true],
+        ["over capacity", { amount: -2399 }, {}, false],
+        ["missing statement currency with matching accounts", {}, { currency: "" }, true],
+        ["zero purchase", { amount: 0 }, {}, false],
+        ["other credit", { amount: 2400 }, {}, false],
+        ["zero statement row", {}, { amount: 0 }, false],
+        ["debit statement row", {}, { amount: -2400 }, false],
         ["same day", {}, {}, true],
         ["earlier refund", {}, { date: "2026-06-30" }, false],
         ["duplicate", {}, { duplicate: true }, false],
@@ -315,7 +596,7 @@ describe("ImportPanel", () => {
         });
         const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
         upload(container);
-        await screen.findByText("Shop refund");
+        await screen.findByText("description" in credit ? credit.description : "Shop refund");
         expect(screen.queryByText(/looks like a refund of/i) !== null).toBe(eligible);
     });
 
@@ -412,12 +693,58 @@ describe("ImportPanel", () => {
                     duplicate: false,
                 },
             ],
-            errors: [{ line: 4, error: "bad date" }],
+            errors: Array.from({ length: 6 }, (_, i) => ({ line: i + 4, error: "bad date" })),
         });
         const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
         upload(container);
-        expect(await screen.findByText("1 unparsed lines")).toBeInTheDocument();
+        expect(await screen.findByText("6 unparsed lines")).toBeInTheDocument();
         expect(screen.getByText("line 4: bad date")).toBeInTheDocument();
+        expect(screen.getByText("line 8: bad date")).toBeInTheDocument();
+        expect(screen.queryByText("line 9: bad date")).toBeNull();
+    });
+
+    it("keeps the previous file name and rows together if replacement fails", async () => {
+        vi.spyOn(api, "importPreview")
+            .mockResolvedValueOnce({
+                rows: [{ date: "2026-07-01", amount: 100, description: "First", accountId: 1 }],
+                errors: [],
+            })
+            .mockRejectedValueOnce(new Error("bad CSV"));
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container, csv("first.csv"));
+        await screen.findByText("First");
+        upload(container, csv("broken.csv"));
+        await waitFor(() =>
+            expect(notify).toHaveBeenCalledWith(
+                expect.objectContaining({ title: "Preview failed" }),
+            ),
+        );
+        expect(screen.getByText("first.csv")).toBeInTheDocument();
+        expect(screen.getByText("First")).toBeInTheDocument();
+    });
+
+    it("ignores a slow preview after a newer CSV has loaded", async () => {
+        let finish!: (value: Awaited<ReturnType<typeof api.importPreview>>) => void;
+        const preview = vi
+            .spyOn(api, "importPreview")
+            .mockReturnValueOnce(
+                new Promise((resolve) => {
+                    finish = resolve;
+                }),
+            )
+            .mockResolvedValueOnce({
+                rows: [{ date: "2026-07-01", amount: 100, description: "Second", accountId: 1 }],
+                errors: [],
+            });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container, csv("first.csv"));
+        await waitFor(() => expect(preview).toHaveBeenCalledOnce());
+        upload(container, csv("second.csv"));
+        await screen.findByText("Second");
+        await act(async () => finish({ rows: [], errors: [] }));
+        expect(screen.getByText("second.csv")).toBeInTheDocument();
+        expect(screen.getByText("Second")).toBeInTheDocument();
     });
 
     it("reports a preview failure with a toast and keeps the empty state", async () => {
@@ -455,6 +782,20 @@ describe("ImportPanel", () => {
         expect(preview).not.toHaveBeenCalled();
     });
 
+    it.each(["USD", ""])("blocks invalid statement currency %s before commit", async (currency) => {
+        seed({ accounts: accounts.map((a) => ({ ...a, currency: "RUB" })) });
+        vi.spyOn(api, "importPreview").mockResolvedValue({
+            rows: [
+                { date: "2026-07-03", description: "Shop", amount: -500, accountId: 1, currency },
+            ],
+            errors: [],
+        });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await screen.findByText("Check missing or mismatched statement currencies");
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeDisabled();
+    });
+
     it("reports a duplicate-check failure with a toast", async () => {
         vi.spyOn(api, "importPreview").mockResolvedValue({
             rows: [
@@ -465,12 +806,17 @@ describe("ImportPanel", () => {
                     amount: -500,
                     accountId: 1,
                     categoryId: null,
-                    duplicate: false,
+                    duplicate: true,
                 },
             ],
             errors: [],
         });
-        vi.spyOn(api, "importDuplicates").mockRejectedValue(new Error("offline"));
+        vi.spyOn(api, "importDuplicates")
+            .mockRejectedValueOnce(new Error("offline"))
+            .mockResolvedValueOnce({
+                duplicates: [false],
+                predictions: [{ categoryId: null, comment: "" }],
+            });
         const notify = vi.spyOn(useStore.getState(), "notify");
         const { container, user } = renderUI(<ImportPanel onClose={vi.fn()} />);
         upload(container);
@@ -479,9 +825,16 @@ describe("ImportPanel", () => {
         await user.click(await screen.findByRole("option", { name: "Cash" }));
         await waitFor(() =>
             expect(notify).toHaveBeenCalledWith(
-                expect.objectContaining({ title: "Could not check duplicates" }),
+                expect.objectContaining({ title: "Could not refresh preview" }),
             ),
         );
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Refresh preview" })).toBeEnabled();
+        expect(screen.queryByText("1 duplicates skipped")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Cash" }));
+        await user.click(await screen.findByRole("option", { name: "Card" }));
+        expect(await screen.findByText("0 duplicates skipped")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeEnabled();
     });
 
     it("reports a commit failure with a toast and stays open", async () => {
@@ -512,6 +865,7 @@ describe("ImportPanel", () => {
             ),
         );
         expect(close).not.toHaveBeenCalled();
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeEnabled();
     });
 
     it("closes without importing when Cancel is clicked", async () => {

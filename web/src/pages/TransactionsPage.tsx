@@ -725,7 +725,8 @@ function TransactionList({ createRule }: TransactionsProps) {
         if (view) return [];
         const merged = mergeTransferRows(
             filtered,
-            sql ? sqlRows : snapshot.transactions,
+            // Never pull an unlinked partner into an exact collection.
+            collection ? filtered : sql ? sqlRows : snapshot.transactions,
             expanded,
             sort,
         );
@@ -748,7 +749,7 @@ function TransactionList({ createRule }: TransactionsProps) {
             );
         }
         return result;
-    }, [filtered, snapshot, expanded, sort, view, sql, sqlRows]);
+    }, [collection, filtered, snapshot, expanded, sort, view, sql, sqlRows]);
 
     // Numeric keys select single rows, including expanded legs. String keys select whole pairs.
     const { selectionKeys, selectionMembers } = useMemo(() => {
@@ -759,14 +760,14 @@ function TransactionList({ createRule }: TransactionsProps) {
                 selectionMembers.set(item.transferId, [item.out.id, item.in.id]);
                 return item.transferId;
             }
-            if (item.kind === "tx" && item.tx.transferId == null) {
+            if (item.kind === "tx" && (item.tx.transferId == null || collection)) {
                 selectionMembers.set(item.tx.id, item.tx.id);
                 return item.tx.id;
             }
             return null;
         });
         return { selectionKeys, selectionMembers };
-    }, [items, view]);
+    }, [items, view, collection]);
     const legParents = useMemo(() => {
         const parents = new Map<number, string>();
         for (const pair of expanded) {
@@ -785,7 +786,7 @@ function TransactionList({ createRule }: TransactionsProps) {
         );
         return visible.size === selection.size ? selection : visible;
     }, [selection, selectionMembers, legParents]);
-    const partialTransfer = [...selected].some(
+    const expandedLegSelected = [...selected].some(
         (id) => typeof id === "number" && legParents.has(id),
     );
     if (selected !== selection) setSelected(selected);
@@ -794,8 +795,13 @@ function TransactionList({ createRule }: TransactionsProps) {
         [selected],
     );
     const bulkSelection = useMemo(
-        () => (selected.size > 32 && !showHidden ? view?.bulk(selected) : undefined),
-        [selected, view, showHidden],
+        // Collections may include standalone transfer legs. Inspect the rows
+        // before offering actions that require complete transfers.
+        () =>
+            selected.size > 32 && !showHidden && !(collection && showTransfers)
+                ? view?.bulk(selected)
+                : undefined,
+        [selected, view, showHidden, collection, showTransfers],
     );
     const nativeSelection = useMemo(
         () => (selected.size && !bulkSelection ? view?.selectedRows(selected) : undefined),
@@ -806,7 +812,9 @@ function TransactionList({ createRule }: TransactionsProps) {
             nativeSelection?.filter((t) => t.transferId == null) ??
             (selected.size
                 ? items.flatMap((item) =>
-                      item.kind === "tx" && selected.has(item.tx.id) ? [item.tx] : [],
+                      item.kind === "tx" && item.tx.transferId == null && selected.has(item.tx.id)
+                          ? [item.tx]
+                          : [],
                   )
                 : []),
         [items, selected, nativeSelection],
@@ -872,7 +880,8 @@ function TransactionList({ createRule }: TransactionsProps) {
         }
     };
     const restore = chosen.length > 0 && chosen.every((t) => t.hidden === true);
-    const mixedVisibility = !restore && chosen.some((t) => t.hidden === true);
+    const hasHidden = chosen.some((t) => t.hidden === true);
+    const mixedVisibility = !restore && hasHidden;
     const changeVisibility = () => {
         if (bulkSelection) {
             void runBulk("hide", bulkSelection.read());
@@ -1037,7 +1046,9 @@ function TransactionList({ createRule }: TransactionsProps) {
         }
         const index = view
             ? selectionKeys.indexOf(txId)
-            : items.findIndex((item) => item.kind === "tx" && item.tx.id === txId);
+            : items.findIndex(
+                  (item) => (item.kind === "tx" || item.kind === "leg") && item.tx.id === txId,
+              );
         const body = bodyRef.current;
         if (index < 0 || !body) {
             notify({ title: "Linked transaction is hidden by the current filters" });
@@ -1095,6 +1106,11 @@ function TransactionList({ createRule }: TransactionsProps) {
         }
         return rows;
     }, [filtered, items, selected, nativeSelection]);
+    const partialTransfer =
+        expandedLegSelected ||
+        (collection &&
+            hasSelection &&
+            summaryRows.some((t) => t.transferId != null && selected.has(t.id)));
     const summaryAmount = useMemo(
         () =>
             bulkSelection?.amount ??
@@ -1132,19 +1148,21 @@ function TransactionList({ createRule }: TransactionsProps) {
             (showHidden && hiddenTx === null)
         )
             return;
-        const id =
-            combined.find((t) => linkedRows.ids.has(t.id))?.id ??
-            (native
-                ? [...linkedRows.ids].find(
-                      (id) => transactionDate(snapshot, String(id)) !== undefined,
-                  )
-                : undefined);
+        const [id] = linkedRows.ids;
         if (id === undefined) return;
+        const row = view ? view.lookup(id) : combined.find((t) => t.id === id);
+        if (!row) return;
+        const transfer = row.transferId;
+        if (transfer != null && !expanded.has(transfer)) {
+            // Wait for the expanded row and its virtual position before jumping.
+            setExpanded((prev) => new Set(prev).add(transfer));
+            return;
+        }
         jumped.current = true;
         setFocusId(id);
         clearFocusLater();
         jumpToLinkedRow(id);
-    }, [linkedRows, txProgress, hiddenTx, showHidden, clearFocusLater, combined, native, snapshot]);
+    }, [linkedRows, txProgress, hiddenTx, showHidden, clearFocusLater, combined, view, expanded]);
 
     useEffect(() => {
         if (jumped.current || !pair || !pairRange || customRange !== undefined) return;
@@ -1482,7 +1500,15 @@ function TransactionList({ createRule }: TransactionsProps) {
                         <Action
                             label="Create rule"
                             icon={SlidersVertical}
-                            onClick={() => createRule(chosen.map((t) => t.id))}
+                            onClick={() => {
+                                if (hasHidden) {
+                                    notify({
+                                        title: "Unhide or deselect hidden transactions before creating a rule",
+                                    });
+                                    return;
+                                }
+                                createRule(chosen.map((t) => t.id));
+                            }}
                         />
                     )}
                 {selected.size === 1 &&
@@ -2015,14 +2041,14 @@ function TransactionList({ createRule }: TransactionsProps) {
                                     disabled={!selectionMembers.size}
                                     checked={
                                         hasSelection &&
-                                        !partialTransfer &&
+                                        !expandedLegSelected &&
                                         selected.size === selectionMembers.size
                                     }
                                     ref={(node) => {
                                         if (node)
                                             node.indeterminate =
                                                 hasSelection &&
-                                                (partialTransfer ||
+                                                (expandedLegSelected ||
                                                     selected.size < selectionMembers.size);
                                     }}
                                     onChange={() =>

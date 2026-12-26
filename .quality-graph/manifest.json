@@ -41,14 +41,6 @@
         },
         {
           "checkpoint": {},
-          "id": "suppressions",
-          "needs": [
-            "workflow-graph"
-          ],
-          "operation": "suppressions"
-        },
-        {
-          "checkpoint": {},
           "id": "lint-md",
           "needs": [
             "prettier"
@@ -57,27 +49,27 @@
         },
         {
           "checkpoint": {},
+          "id": "docs-links",
+          "needs": [
+            "prettier"
+          ],
+          "operation": "docs-links"
+        },
+        {
+          "checkpoint": {},
+          "id": "ci-unit",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "ci-unit"
+        },
+        {
+          "checkpoint": {},
           "id": "lint-yaml",
           "needs": [
-            "prettier"
+            "workflow-graph"
           ],
           "operation": "lint-yaml"
-        },
-        {
-          "checkpoint": {},
-          "id": "shellcheck",
-          "needs": [
-            "prettier"
-          ],
-          "operation": "shellcheck"
-        },
-        {
-          "checkpoint": {},
-          "id": "lint-docker",
-          "needs": [
-            "prettier"
-          ],
-          "operation": "lint-docker"
         },
         {
           "checkpoint": {},
@@ -89,6 +81,14 @@
         },
         {
           "checkpoint": {},
+          "id": "shellcheck",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "shellcheck"
+        },
+        {
+          "checkpoint": {},
           "id": "shfmt",
           "needs": [
             "shellcheck"
@@ -97,66 +97,25 @@
         },
         {
           "checkpoint": {},
-          "id": "ci-unit",
+          "id": "lint-docker",
           "needs": [
-            "prettier"
+            "workflow-graph"
           ],
-          "operation": "ci-unit"
+          "operation": "lint-docker"
         },
         {
           "checkpoint": {},
-          "id": "rust-fmt",
+          "id": "suppressions",
           "needs": [
-            "suppressions"
+            "workflow-graph"
           ],
-          "operation": "rust-fmt"
-        },
-        {
-          "checkpoint": {},
-          "id": "rust-clippy",
-          "needs": [
-            "rust-fmt"
-          ],
-          "operation": "rust-clippy"
-        },
-        {
-          "checkpoint": {},
-          "id": "rust-cargo-test",
-          "needs": [
-            "rust-clippy"
-          ],
-          "operation": "rust-cargo-test"
-        },
-        {
-          "checkpoint": {},
-          "id": "mfk-proofs",
-          "needs": [
-            "rust-clippy"
-          ],
-          "operation": "mfk-proofs"
-        },
-        {
-          "checkpoint": {},
-          "id": "rust-cargo-replay",
-          "needs": [
-            "rust-cargo-test"
-          ],
-          "operation": "rust-cargo-replay"
-        },
-        {
-          "checkpoint": {},
-          "id": "mfk-parity",
-          "needs": [
-            "rust-cargo-replay",
-            "mfk-proofs"
-          ],
-          "operation": "mfk-parity"
+          "operation": "suppressions"
         },
         {
           "checkpoint": {},
           "id": "python-ruff-format",
           "needs": [
-            "suppressions"
+            "workflow-graph"
           ],
           "operation": "python-ruff-format"
         },
@@ -164,7 +123,7 @@
           "checkpoint": {},
           "id": "triple-quotes",
           "needs": [
-            "suppressions"
+            "workflow-graph"
           ],
           "operation": "triple-quotes"
         },
@@ -172,7 +131,7 @@
           "checkpoint": {},
           "id": "object-annotations",
           "needs": [
-            "suppressions"
+            "workflow-graph"
           ],
           "operation": "object-annotations"
         },
@@ -214,34 +173,92 @@
           "checkpoint": {},
           "id": "type-casts",
           "needs": [
-            "suppressions",
+            "workflow-graph",
             "prettier"
           ],
           "operation": "type-casts"
         },
         {
           "checkpoint": {},
-          "id": "python-mypy",
+          "id": "time-bombs",
           "needs": [
-            "object-annotations",
-            "type-casts"
+            "python-ruff",
+            "shellcheck"
           ],
-          "operation": "python-mypy"
+          "operation": "time-bombs"
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-fmt",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "rust-fmt"
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-clippy",
+          "needs": [
+            "rust-fmt"
+          ],
+          "operation": "rust-clippy"
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-cargo-test",
+          "needs": [
+            "rust-clippy"
+          ],
+          "operation": "rust-cargo-test"
+        },
+        {
+          "checkpoint": {},
+          "id": "mfk-proofs",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "mfk-proofs"
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-cargo-replay",
+          "needs": [
+            "rust-cargo-test",
+            "workflow-graph"
+          ],
+          "operation": "rust-cargo-replay"
+        },
+        {
+          "checkpoint": {},
+          "id": "mfk-parity",
+          "needs": [
+            "rust-cargo-replay",
+            "workflow-graph",
+            "prettier"
+          ],
+          "operation": "mfk-parity"
         },
         {
           "checkpoint": {},
           "id": "lint-sql-general",
           "needs": [
-            "python-ruff-format",
             "workflow-graph"
           ],
           "operation": "lint-sql-general"
         },
         {
           "checkpoint": {},
+          "id": "lint-docs",
+          "needs": [
+            "workflow-graph",
+            "lint-md"
+          ],
+          "operation": "lint-docs"
+        },
+        {
+          "checkpoint": {},
           "id": "lint-sql-postgres",
           "needs": [
-            "python-ruff-format",
             "workflow-graph"
           ],
           "operation": "lint-sql-postgres"
@@ -250,73 +267,42 @@
           "checkpoint": {},
           "id": "postgres-finance",
           "needs": [
-            "lint-sql-general",
-            "lint-sql-postgres",
+            "workflow-graph",
             "rust-cargo-test"
           ],
           "operation": "postgres-finance"
         },
         {
           "checkpoint": {},
-          "id": "web-eslint",
+          "id": "python-mypy",
           "needs": [
-            "suppressions"
+            "object-annotations",
+            "workflow-graph",
+            "rust-cargo-test"
           ],
-          "operation": "web-eslint"
+          "operation": "python-mypy"
         },
         {
           "checkpoint": {},
-          "id": "web-oxlint",
+          "id": "audit-deps-py",
           "needs": [
             "suppressions"
           ],
-          "operation": "web-oxlint"
-        },
-        {
-          "checkpoint": {},
-          "id": "wasm-build",
-          "needs": [
-            "suppressions"
-          ],
-          "operation": "wasm-build"
-        },
-        {
-          "checkpoint": {},
-          "id": "web-stylelint",
-          "needs": [
-            "web-oxlint"
-          ],
-          "operation": "web-stylelint"
+          "operation": "audit-deps-py"
         },
         {
           "checkpoint": {},
           "id": "web-htmlhint",
           "needs": [
-            "web-oxlint"
+            "prettier"
           ],
           "operation": "web-htmlhint"
         },
         {
           "checkpoint": {},
-          "id": "rounded-left-accent",
-          "needs": [
-            "web-stylelint"
-          ],
-          "operation": "rounded-left-accent"
-        },
-        {
-          "checkpoint": {},
-          "id": "hardcoded-colors",
-          "needs": [
-            "web-stylelint"
-          ],
-          "operation": "hardcoded-colors"
-        },
-        {
-          "checkpoint": {},
           "id": "shared-select",
           "needs": [
-            "web-htmlhint"
+            "prettier"
           ],
           "operation": "shared-select"
         },
@@ -324,16 +310,78 @@
           "checkpoint": {},
           "id": "shared-calendar",
           "needs": [
-            "web-htmlhint"
+            "prettier"
           ],
           "operation": "shared-calendar"
         },
         {
           "checkpoint": {},
-          "id": "web-typescript",
+          "id": "web-eslint",
+          "needs": [
+            "prettier"
+          ],
+          "operation": "web-eslint"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-oxlint",
+          "needs": [
+            "prettier"
+          ],
+          "operation": "web-oxlint"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-stylelint",
+          "needs": [
+            "prettier"
+          ],
+          "operation": "web-stylelint"
+        },
+        {
+          "checkpoint": {},
+          "id": "rounded-left-accent",
+          "needs": [
+            "web-stylelint",
+            "web-oxlint",
+            "web-htmlhint"
+          ],
+          "operation": "rounded-left-accent"
+        },
+        {
+          "checkpoint": {},
+          "id": "hardcoded-colors",
+          "needs": [
+            "web-stylelint",
+            "web-oxlint",
+            "web-htmlhint"
+          ],
+          "operation": "hardcoded-colors"
+        },
+        {
+          "checkpoint": {},
+          "id": "wasm-build",
+          "needs": [
+            "prettier",
+            "workflow-graph",
+            "rust-cargo-test"
+          ],
+          "operation": "wasm-build"
+        },
+        {
+          "checkpoint": {},
+          "id": "mfk-compare",
           "needs": [
             "wasm-build",
-            "web-eslint"
+            "workflow-graph"
+          ],
+          "operation": "mfk-compare"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-typescript",
+          "needs": [
+            "wasm-build"
           ],
           "operation": "web-typescript"
         },
@@ -341,27 +389,9 @@
           "checkpoint": {},
           "id": "web-oxlint-types",
           "needs": [
-            "wasm-build",
-            "web-eslint"
-          ],
-          "operation": "web-oxlint-types"
-        },
-        {
-          "checkpoint": {},
-          "id": "web-knip",
-          "needs": [
-            "web-eslint",
-            "web-oxlint"
-          ],
-          "operation": "web-knip"
-        },
-        {
-          "checkpoint": {},
-          "id": "mfk-compare",
-          "needs": [
             "wasm-build"
           ],
-          "operation": "mfk-compare"
+          "operation": "web-oxlint-types"
         },
         {
           "checkpoint": {},
@@ -369,47 +399,26 @@
           "needs": [
             "python-ruff",
             "web-eslint",
-            "lint-yaml"
+            "workflow-graph"
           ],
           "operation": "semgrep"
         },
         {
           "checkpoint": {},
-          "id": "time-bombs",
+          "id": "web-knip",
           "needs": [
-            "python-mypy",
-            "web-oxlint-types",
-            "python-bandit",
-            "web-knip"
-          ],
-          "operation": "time-bombs"
-        },
-        {
-          "checkpoint": {},
-          "id": "lint-docs",
-          "needs": [
-            "lint-md",
-            "python-ruff-format"
-          ],
-          "operation": "lint-docs"
-        },
-        {
-          "checkpoint": {},
-          "id": "docs-links",
-          "needs": [
-            "lint-docs",
             "web-eslint",
-            "lint-yaml"
+            "web-oxlint",
+            "semgrep"
           ],
-          "operation": "docs-links"
+          "operation": "web-knip"
         },
         {
           "checkpoint": {},
           "id": "spell",
           "needs": [
-            "lint-docs",
-            "web-stylelint",
-            "prettier"
+            "prettier",
+            "workflow-graph"
           ],
           "operation": "spell"
         },
@@ -417,6 +426,8 @@
           "checkpoint": {},
           "id": "python-pytest-unit",
           "needs": [
+            "workflow-graph",
+            "rust-cargo-test",
             "python-bandit",
             "python-vulture",
             "semgrep"
@@ -427,35 +438,13 @@
           "checkpoint": {},
           "id": "python-pytest-integration",
           "needs": [
+            "workflow-graph",
+            "rust-cargo-test",
             "python-bandit",
             "python-vulture",
             "semgrep"
           ],
           "operation": "python-pytest-integration"
-        },
-        {
-          "checkpoint": {},
-          "id": "web-vitest-unit",
-          "needs": [
-            "wasm-build",
-            "web-knip",
-            "web-typescript",
-            "web-oxlint-types",
-            "semgrep"
-          ],
-          "operation": "web-vitest-unit"
-        },
-        {
-          "checkpoint": {},
-          "id": "web-vitest-components",
-          "needs": [
-            "wasm-build",
-            "web-knip",
-            "web-typescript",
-            "web-oxlint-types",
-            "semgrep"
-          ],
-          "operation": "web-vitest-components"
         },
         {
           "checkpoint": {},
@@ -468,21 +457,44 @@
         },
         {
           "checkpoint": {},
+          "id": "python-mutation",
+          "needs": [
+            "python-coverage"
+          ],
+          "operation": "python-mutation"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-vitest-unit",
+          "needs": [
+            "wasm-build",
+            "web-stylelint",
+            "web-knip",
+            "web-typescript",
+            "web-oxlint-types"
+          ],
+          "operation": "web-vitest-unit"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-vitest-components",
+          "needs": [
+            "wasm-build",
+            "web-stylelint",
+            "web-knip",
+            "web-typescript",
+            "web-oxlint-types"
+          ],
+          "operation": "web-vitest-components"
+        },
+        {
+          "checkpoint": {},
           "id": "web-coverage",
           "needs": [
             "web-vitest-unit",
             "web-vitest-components"
           ],
           "operation": "web-coverage"
-        },
-        {
-          "checkpoint": {},
-          "id": "python-mutation",
-          "needs": [
-            "python-coverage",
-            "python-ruff-format"
-          ],
-          "operation": "python-mutation"
         },
         {
           "checkpoint": {},
@@ -495,12 +507,16 @@
         },
         {
           "checkpoint": {},
-          "id": "audit-deps-py",
+          "id": "visual-regression",
           "needs": [
+            "web-vitest-unit",
+            "web-vitest-components",
             "python-pytest-unit",
-            "python-pytest-integration"
+            "python-pytest-integration",
+            "prettier",
+            "workflow-graph"
           ],
-          "operation": "audit-deps-py"
+          "operation": "visual-regression"
         },
         {
           "checkpoint": {},
@@ -510,17 +526,10 @@
             "web-vitest-components",
             "python-pytest-unit",
             "python-pytest-integration",
-            "lint-docker"
+            "prettier",
+            "workflow-graph"
           ],
           "operation": "test-slow"
-        },
-        {
-          "checkpoint": {},
-          "id": "flaky-tests",
-          "needs": [
-            "test-slow"
-          ],
-          "operation": "flaky-tests"
         },
         {
           "checkpoint": {},
@@ -549,10 +558,17 @@
         },
         {
           "checkpoint": {},
+          "id": "flaky-tests",
+          "needs": [
+            "test-slow"
+          ],
+          "operation": "flaky-tests"
+        },
+        {
+          "checkpoint": {},
           "id": "audit-web",
           "needs": [
-            "build",
-            "lint-actions"
+            "prettier"
           ],
           "operation": "audit-web"
         },
@@ -560,8 +576,7 @@
           "checkpoint": {},
           "id": "audit-perf",
           "needs": [
-            "build",
-            "lint-actions"
+            "prettier"
           ],
           "operation": "audit-perf"
         },
@@ -569,10 +584,8 @@
           "checkpoint": {},
           "id": "coverage-full",
           "needs": [
-            "python-pytest-unit",
-            "python-pytest-integration",
-            "web-vitest-unit",
-            "web-vitest-components"
+            "python-coverage",
+            "web-coverage"
           ],
           "operation": "coverage-full"
         },
@@ -580,23 +593,19 @@
           "checkpoint": {},
           "id": "accept",
           "needs": [
+            "coverage-full",
             "workflow-graph",
             "audit-secrets",
             "prettier",
-            "suppressions",
             "lint-md",
-            "lint-yaml",
-            "shellcheck",
-            "lint-docker",
-            "lint-actions",
-            "shfmt",
+            "docs-links",
             "ci-unit",
-            "rust-fmt",
-            "rust-clippy",
-            "rust-cargo-test",
-            "mfk-proofs",
-            "rust-cargo-replay",
-            "mfk-parity",
+            "lint-yaml",
+            "lint-actions",
+            "shellcheck",
+            "shfmt",
+            "lint-docker",
+            "suppressions",
             "python-ruff-format",
             "triple-quotes",
             "object-annotations",
@@ -605,45 +614,49 @@
             "python-bandit",
             "python-vulture",
             "type-casts",
-            "python-mypy",
+            "time-bombs",
+            "rust-fmt",
+            "rust-clippy",
+            "rust-cargo-test",
+            "mfk-proofs",
+            "rust-cargo-replay",
+            "mfk-parity",
             "lint-sql-general",
+            "lint-docs",
             "lint-sql-postgres",
             "postgres-finance",
-            "web-eslint",
-            "web-oxlint",
-            "wasm-build",
-            "web-stylelint",
+            "python-mypy",
+            "audit-deps-py",
             "web-htmlhint",
-            "rounded-left-accent",
-            "hardcoded-colors",
             "shared-select",
             "shared-calendar",
+            "web-eslint",
+            "web-oxlint",
+            "web-stylelint",
+            "rounded-left-accent",
+            "hardcoded-colors",
+            "wasm-build",
+            "mfk-compare",
             "web-typescript",
             "web-oxlint-types",
-            "web-knip",
-            "mfk-compare",
             "semgrep",
-            "time-bombs",
-            "lint-docs",
-            "docs-links",
+            "web-knip",
             "spell",
             "python-pytest-unit",
             "python-pytest-integration",
+            "python-coverage",
+            "python-mutation",
             "web-vitest-unit",
             "web-vitest-components",
-            "python-coverage",
             "web-coverage",
-            "python-mutation",
             "web-mutation",
-            "audit-deps-py",
             "test-slow",
-            "flaky-tests",
             "build",
             "bundle-size",
             "frontend-performance",
+            "flaky-tests",
             "audit-web",
-            "audit-perf",
-            "coverage-full"
+            "audit-perf"
           ],
           "operation": "release-accept"
         },
@@ -686,49 +699,40 @@
             "changed": [
               "qg.yaml",
               "Makefile",
-              ".github/**",
               ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
+              ".github/workflows/quality-graph*.yml",
               "pyproject.toml",
               "uv.lock",
-              "**/*.md",
-              "docs/**",
-              ".lychee.toml",
-              ".markdownlint*",
-              "web/**",
-              "docs/*.md",
-              ".editorconfig",
-              ".gitattributes",
-              "deploy/**",
-              "**/*.sh",
-              "**/*.yml",
-              "**/*.yaml",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "**/*.cjs",
+              "**/*.css",
+              "**/*.html",
               "**/*.json",
               "**/*.jsonc",
-              ".yamllint.yaml",
-              ".dockerignore",
-              "tools/**",
-              "performance/**",
-              ".prettier*",
-              ".codespellrc",
-              ".git*",
-              ".gitleaks*",
-              ".agents/**",
-              ".claude/**",
+              "**/*.md",
               "**/*.mjs",
-              "**/*.cjs",
               "**/*.ts",
               "**/*.tsx",
               "**/*.mts",
               "**/*.cts",
-              "**/*.html",
-              "**/*.css",
-              "mfk/**",
-              "kernel/**",
-              "Cargo.*",
-              "server/**",
-              "common/**"
+              "**/*.yaml",
+              "**/*.yml",
+              ".prettier*",
+              ".editorconfig",
+              ".markdownlint*",
+              ".lychee.toml",
+              "scripts/install-lychee.sh",
+              "web/**",
+              "docs/**",
+              ".npmrc",
+              "tools/frontend-perf/.npmrc",
+              "ci/lib/npm_audit_gate.py",
+              "scripts/mutation-*.mjs",
+              "scripts/stryker-summary.mjs",
+              "scripts/coverage-tree.*",
+              "scripts/install-wasm-bindgen.sh"
             ]
           },
           "id": "format-changed",
@@ -754,22 +758,34 @@
             "changed": [
               "qg.yaml",
               "Makefile",
-              ".github/**",
               ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
+              ".github/workflows/quality-graph*.yml",
               "pyproject.toml",
               "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
               "server/**",
               "common/**",
-              ".editorconfig",
-              ".gitattributes",
               "mfk/**",
               "kernel/**",
               "Cargo.*",
+              "scripts/**",
+              "ci/**",
+              "tools/**",
+              "performance/**",
               "**/*.py",
-              "web/**",
-              "docs/*.md"
+              "**/*.pyi",
+              "**/*.sh",
+              "**/*.toml",
+              ".sqlfluff*",
+              "**/*.js",
+              "**/*.mjs",
+              "**/*.cjs",
+              "**/*.jsx",
+              "scripts/mutation-*.mjs",
+              "scripts/stryker-summary.mjs",
+              "scripts/coverage-tree.*"
             ]
           },
           "id": "source-changed",
@@ -780,32 +796,40 @@
         },
         {
           "checkpoint": {},
-          "id": "suppressions",
-          "needs": [
-            "source-changed"
-          ],
-          "operation": "suppressions",
-          "ports": {
-            "source-changed": true
-          }
-        },
-        {
-          "checkpoint": {},
           "condition": {
             "changed": [
               "qg.yaml",
               "Makefile",
-              ".github/**",
               ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
+              ".github/workflows/quality-graph*.yml",
               "pyproject.toml",
               "uv.lock",
-              "**/*.sql",
-              ".sqlfluff*"
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              ".github/**",
+              ".agents/**",
+              ".claude/**",
+              ".git*",
+              ".gitleaks*",
+              "**/*.yml",
+              "**/*.yaml",
+              "**/*.sh",
+              "**/*.json",
+              "**/*.toml",
+              "deploy/**",
+              "tools/**",
+              "performance/**",
+              "scripts/**",
+              "ci/**",
+              ".dockerignore",
+              ".yamllint.yaml",
+              ".editorconfig",
+              ".codespellrc",
+              "common/**"
             ]
           },
-          "id": "sql-changed",
+          "id": "infra-changed",
           "needs": [
             "workflow-graph"
           ],
@@ -817,106 +841,111 @@
             "changed": [
               "qg.yaml",
               "Makefile",
-              ".github/**",
               ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
+              ".github/workflows/quality-graph*.yml",
               "pyproject.toml",
               "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "kernel/**",
+              "mfk/**",
+              "Cargo.*",
+              "scripts/install-wasm-bindgen.sh",
+              "scripts/release/package-mfk.sh"
+            ]
+          },
+          "id": "native-changed",
+          "needs": [
+            "source-changed"
+          ],
+          "ports": {
+            "source-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "server/**",
+              "common/**",
+              "scripts/pgtests/**",
+              "scripts/import_postgres_0021.py",
+              "scripts/pg_ledger_receipt.py",
+              ".sqlfluff*",
+              "scripts/mutmut*",
+              "scripts/coverage-tree.*",
+              "scripts/verify_migration.py"
+            ]
+          },
+          "id": "service-changed",
+          "needs": [
+            "source-changed"
+          ],
+          "ports": {
+            "source-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "web/**",
+              "docs/*.md",
+              ".npmrc",
+              "scripts/mutation-*.mjs",
+              "scripts/stryker-summary.mjs",
+              "scripts/coverage-tree.*",
+              "scripts/install-wasm-bindgen.sh"
+            ]
+          },
+          "id": "web-changed",
+          "needs": [
+            "prettier"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
               "**/*.md",
               "docs/**",
               ".lychee.toml",
-              ".markdownlint*"
+              ".markdownlint*",
+              "scripts/install-lychee.sh"
             ]
           },
           "id": "docs-changed",
-          "needs": [
-            "prettier"
-          ],
-          "type": "decision"
-        },
-        {
-          "checkpoint": {},
-          "condition": {
-            "changed": [
-              "qg.yaml",
-              "Makefile",
-              ".github/**",
-              ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
-              "pyproject.toml",
-              "uv.lock",
-              "deploy/**",
-              "**/*.sh",
-              "**/*.yml",
-              "**/*.yaml",
-              "**/*.json",
-              "**/*.jsonc",
-              ".yamllint.yaml",
-              ".dockerignore",
-              "tools/**",
-              "performance/**"
-            ]
-          },
-          "id": "infra-changed",
-          "needs": [
-            "prettier"
-          ],
-          "type": "decision"
-        },
-        {
-          "checkpoint": {},
-          "condition": {
-            "changed": [
-              "qg.yaml",
-              "Makefile",
-              ".github/**",
-              ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
-              "pyproject.toml",
-              "uv.lock",
-              ".prettier*",
-              ".editorconfig",
-              ".codespellrc",
-              ".git*",
-              ".gitleaks*",
-              ".agents/**",
-              ".claude/**",
-              "**/*.mjs",
-              "**/*.cjs",
-              "**/*.ts",
-              "**/*.tsx",
-              "**/*.mts",
-              "**/*.cts",
-              "**/*.html",
-              "**/*.css"
-            ]
-          },
-          "id": "style-changed",
-          "needs": [
-            "prettier"
-          ],
-          "type": "decision"
-        },
-        {
-          "checkpoint": {},
-          "condition": {
-            "changed": [
-              "qg.yaml",
-              "Makefile",
-              ".github/**",
-              ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
-              "pyproject.toml",
-              "uv.lock",
-              ".editorconfig",
-              ".gitattributes"
-            ]
-          },
-          "id": "ci-changed",
           "needs": [
             "prettier"
           ],
@@ -935,52 +964,52 @@
         },
         {
           "checkpoint": {},
-          "id": "lint-yaml",
+          "id": "docs-links",
           "needs": [
-            "infra-changed"
+            "docs-changed"
           ],
-          "operation": "lint-yaml",
+          "operation": "docs-links",
           "ports": {
-            "infra-changed": true
+            "docs-changed": true
           }
         },
         {
           "checkpoint": {},
-          "id": "shellcheck",
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "ci/**",
+              "scripts/release/**",
+              "scripts/coverage-*",
+              "scripts/mutation-*",
+              "scripts/flaky-*",
+              "scripts/gen_schema_diagram.py",
+              "common/**",
+              ".github/workflows/**",
+              "scripts/install-ci-linters.sh",
+              "scripts/install-tools.sh",
+              "scripts/install-lychee.sh",
+              "scripts/mutmut*",
+              "scripts/stryker-summary.mjs",
+              "scripts/pgtests/**"
+            ]
+          },
+          "id": "ci-changed",
           "needs": [
             "infra-changed"
           ],
-          "operation": "shellcheck",
           "ports": {
             "infra-changed": true
-          }
-        },
-        {
-          "checkpoint": {},
-          "id": "lint-docker",
-          "needs": [
-            "infra-changed"
-          ],
-          "operation": "lint-docker",
-          "ports": {
-            "infra-changed": true
-          }
-        },
-        {
-          "checkpoint": {},
-          "id": "lint-actions",
-          "needs": [
-            "lint-yaml"
-          ],
-          "operation": "lint-actions"
-        },
-        {
-          "checkpoint": {},
-          "id": "shfmt",
-          "needs": [
-            "shellcheck"
-          ],
-          "operation": "shfmt"
+          },
+          "type": "decision"
         },
         {
           "checkpoint": {},
@@ -999,74 +1028,38 @@
             "changed": [
               "qg.yaml",
               "Makefile",
-              ".github/**",
               ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
+              ".github/workflows/quality-graph*.yml",
               "pyproject.toml",
               "uv.lock",
-              "mfk/**",
-              "kernel/**",
-              "Cargo.*"
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "**/*.yaml",
+              "**/*.yml",
+              ".yamllint.yaml",
+              "scripts/install-ci-linters.sh"
             ]
           },
-          "id": "rust-changed",
+          "id": "yaml-changed",
           "needs": [
-            "suppressions"
+            "infra-changed"
           ],
+          "ports": {
+            "infra-changed": true
+          },
           "type": "decision"
         },
         {
           "checkpoint": {},
-          "id": "rust-fmt",
+          "id": "lint-yaml",
           "needs": [
-            "rust-changed"
+            "yaml-changed"
           ],
-          "operation": "rust-fmt",
+          "operation": "lint-yaml",
           "ports": {
-            "rust-changed": true
+            "yaml-changed": true
           }
-        },
-        {
-          "checkpoint": {},
-          "id": "rust-clippy",
-          "needs": [
-            "rust-fmt"
-          ],
-          "operation": "rust-clippy"
-        },
-        {
-          "checkpoint": {},
-          "id": "rust-cargo-test",
-          "needs": [
-            "rust-clippy"
-          ],
-          "operation": "rust-cargo-test"
-        },
-        {
-          "checkpoint": {},
-          "id": "mfk-proofs",
-          "needs": [
-            "rust-clippy"
-          ],
-          "operation": "mfk-proofs"
-        },
-        {
-          "checkpoint": {},
-          "id": "rust-cargo-replay",
-          "needs": [
-            "rust-cargo-test"
-          ],
-          "operation": "rust-cargo-replay"
-        },
-        {
-          "checkpoint": {},
-          "id": "mfk-parity",
-          "needs": [
-            "rust-cargo-replay",
-            "mfk-proofs"
-          ],
-          "operation": "mfk-parity"
         },
         {
           "checkpoint": {},
@@ -1074,26 +1067,185 @@
             "changed": [
               "qg.yaml",
               "Makefile",
-              ".github/**",
               ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
+              ".github/workflows/quality-graph*.yml",
               "pyproject.toml",
               "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              ".github/workflows/**",
+              ".github/actionlint.yaml",
+              "scripts/install-ci-linters.sh"
+            ]
+          },
+          "id": "actions-changed",
+          "needs": [
+            "lint-yaml"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-actions",
+          "needs": [
+            "actions-changed"
+          ],
+          "operation": "lint-actions",
+          "ports": {
+            "actions-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "**/*.sh",
+              "scripts/pre-commit",
+              "scripts/install-ci-linters.sh"
+            ]
+          },
+          "id": "shell-changed",
+          "needs": [
+            "infra-changed"
+          ],
+          "ports": {
+            "infra-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "shellcheck",
+          "needs": [
+            "shell-changed"
+          ],
+          "operation": "shellcheck",
+          "ports": {
+            "shell-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "shfmt",
+          "needs": [
+            "shellcheck"
+          ],
+          "operation": "shfmt"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "deploy/Dockerfile.*",
+              "scripts/install-ci-linters.sh"
+            ]
+          },
+          "id": "docker-changed",
+          "needs": [
+            "infra-changed"
+          ],
+          "ports": {
+            "infra-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-docker",
+          "needs": [
+            "docker-changed"
+          ],
+          "operation": "lint-docker",
+          "ports": {
+            "docker-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
               "**/*.py",
-              "server/**",
-              "common/**",
-              ".editorconfig",
-              ".gitattributes",
-              "mfk/**",
-              "kernel/**",
-              "Cargo.*"
+              "**/*.toml",
+              "**/*.json",
+              "**/*.yaml",
+              "**/*.yml"
+            ]
+          },
+          "id": "source-policy-changed",
+          "joinActive": true,
+          "needs": [
+            "source-changed",
+            "infra-changed"
+          ],
+          "ports": {
+            "infra-changed": true,
+            "source-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "suppressions",
+          "needs": [
+            "source-policy-changed"
+          ],
+          "operation": "suppressions",
+          "ports": {
+            "source-policy-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "**/*.py",
+              "**/*.pyi"
             ]
           },
           "id": "python-changed",
           "needs": [
-            "suppressions"
+            "source-changed"
           ],
+          "ports": {
+            "source-changed": true
+          },
           "type": "decision"
         },
         {
@@ -1165,26 +1317,52 @@
         },
         {
           "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "**/*.ts",
+              "**/*.tsx",
+              "**/*.mts",
+              "**/*.cts"
+            ]
+          },
+          "id": "typed-source-changed",
+          "needs": [
+            "prettier"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
           "id": "type-casts",
           "joinActive": true,
           "needs": [
             "python-changed",
-            "style-changed"
+            "typed-source-changed"
           ],
           "operation": "type-casts",
           "ports": {
             "python-changed": true,
-            "style-changed": true
+            "typed-source-changed": true
           }
         },
         {
           "checkpoint": {},
-          "id": "python-mypy",
+          "id": "time-bombs",
+          "joinActive": true,
           "needs": [
-            "object-annotations",
-            "type-casts"
+            "python-ruff",
+            "shellcheck"
           ],
-          "operation": "python-mypy"
+          "operation": "time-bombs"
         },
         {
           "checkpoint": {},
@@ -1192,22 +1370,342 @@
             "changed": [
               "qg.yaml",
               "Makefile",
-              ".github/**",
               ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
+              ".github/workflows/quality-graph*.yml",
               "pyproject.toml",
               "uv.lock",
-              "server/**",
-              "common/**",
-              ".editorconfig",
-              ".gitattributes"
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "kernel/**",
+              "Cargo.*",
+              "mfk/src/**",
+              "mfk/**/*.rs",
+              "mfk/**/Cargo.toml",
+              "mfk/tests/scenarios/snapshots.json"
             ]
           },
-          "id": "backend-changed",
+          "id": "rust-changed",
           "needs": [
-            "python-ruff-format"
+            "native-changed"
           ],
+          "ports": {
+            "native-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-fmt",
+          "needs": [
+            "rust-changed"
+          ],
+          "operation": "rust-fmt",
+          "ports": {
+            "rust-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-clippy",
+          "needs": [
+            "rust-fmt"
+          ],
+          "operation": "rust-clippy"
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-cargo-test",
+          "needs": [
+            "rust-clippy"
+          ],
+          "operation": "rust-cargo-test"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "kernel/**",
+              "Cargo.*",
+              "mfk/src/**"
+            ]
+          },
+          "id": "kernel-changed",
+          "needs": [
+            "rust-cargo-test"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "mfk/tests/laws.smt2"
+            ]
+          },
+          "id": "proofs-changed",
+          "needs": [
+            "native-changed"
+          ],
+          "ports": {
+            "native-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "mfk-proofs",
+          "needs": [
+            "proofs-changed"
+          ],
+          "operation": "mfk-proofs",
+          "ports": {
+            "proofs-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "mfk/cli/**",
+              "mfk/tests/scenarios/refunds.json",
+              "mfk/tests/scenarios/snapshots.json"
+            ]
+          },
+          "id": "cli-replay-changed",
+          "joinActive": true,
+          "needs": [
+            "rust-cargo-test",
+            "native-changed"
+          ],
+          "ports": {
+            "native-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-cargo-replay",
+          "joinActive": true,
+          "needs": [
+            "kernel-changed",
+            "cli-replay-changed"
+          ],
+          "operation": "rust-cargo-replay",
+          "ports": {
+            "cli-replay-changed": true,
+            "kernel-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "mfk/bindings/python/**"
+            ]
+          },
+          "id": "python-binding-changed",
+          "needs": [
+            "native-changed"
+          ],
+          "ports": {
+            "native-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "mfk/bindings/wasm/**",
+              "scripts/install-wasm-bindgen.sh"
+            ]
+          },
+          "id": "wasm-binding-changed",
+          "needs": [
+            "native-changed"
+          ],
+          "ports": {
+            "native-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "mfk/tests/basis.mjs",
+              "mfk/tests/browser.mjs",
+              "mfk/tests/grid.mjs",
+              "mfk/tests/ledger.mjs",
+              "mfk/tests/parity.mjs",
+              "scripts/release/package-mfk.sh",
+              "web/package.json"
+            ]
+          },
+          "id": "parity-changed",
+          "joinActive": true,
+          "needs": [
+            "native-changed",
+            "web-changed"
+          ],
+          "ports": {
+            "native-changed": true,
+            "web-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "mfk-parity",
+          "joinActive": true,
+          "needs": [
+            "rust-cargo-replay",
+            "python-binding-changed",
+            "wasm-binding-changed",
+            "parity-changed"
+          ],
+          "operation": "mfk-parity",
+          "ports": {
+            "parity-changed": true,
+            "python-binding-changed": true,
+            "wasm-binding-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "server/schema.sql",
+              "server/postgres/**",
+              "server/migrations/**",
+              ".sqlfluff*",
+              "scripts/pgtests/**",
+              "scripts/import_postgres_0021.py",
+              "scripts/pg_ledger_receipt.py",
+              "scripts/verify_migration.py"
+            ]
+          },
+          "id": "database-changed",
+          "needs": [
+            "service-changed"
+          ],
+          "ports": {
+            "service-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "server/schema.sql"
+            ]
+          },
+          "id": "sqlite-changed",
+          "needs": [
+            "database-changed"
+          ],
+          "ports": {
+            "database-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              ".sqlfluff*"
+            ]
+          },
+          "id": "sql-config-changed",
+          "needs": [
+            "database-changed"
+          ],
+          "ports": {
+            "database-changed": true
+          },
           "type": "decision"
         },
         {
@@ -1215,39 +1713,14 @@
           "id": "lint-sql-general",
           "joinActive": true,
           "needs": [
-            "backend-changed",
-            "sql-changed"
+            "sqlite-changed",
+            "sql-config-changed"
           ],
           "operation": "lint-sql-general",
           "ports": {
-            "backend-changed": true,
-            "sql-changed": true
+            "sql-config-changed": true,
+            "sqlite-changed": true
           }
-        },
-        {
-          "checkpoint": {},
-          "id": "lint-sql-postgres",
-          "joinActive": true,
-          "needs": [
-            "backend-changed",
-            "sql-changed"
-          ],
-          "operation": "lint-sql-postgres",
-          "ports": {
-            "backend-changed": true,
-            "sql-changed": true
-          }
-        },
-        {
-          "checkpoint": {},
-          "id": "postgres-finance",
-          "joinActive": true,
-          "needs": [
-            "lint-sql-general",
-            "lint-sql-postgres",
-            "rust-cargo-test"
-          ],
-          "operation": "postgres-finance"
         },
         {
           "checkpoint": {},
@@ -1255,19 +1728,255 @@
             "changed": [
               "qg.yaml",
               "Makefile",
-              ".github/**",
               ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
+              ".github/workflows/quality-graph*.yml",
               "pyproject.toml",
               "uv.lock",
-              "web/**",
-              "docs/*.md",
-              ".editorconfig",
-              ".gitattributes"
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "docs/data-model.md",
+              "scripts/gen_schema_diagram.py"
             ]
           },
-          "id": "frontend-changed",
+          "id": "diagram-changed",
+          "joinActive": true,
+          "needs": [
+            "lint-md",
+            "source-changed"
+          ],
+          "ports": {
+            "source-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-docs",
+          "joinActive": true,
+          "needs": [
+            "sqlite-changed",
+            "diagram-changed"
+          ],
+          "operation": "lint-docs",
+          "ports": {
+            "diagram-changed": true,
+            "sqlite-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "server/migrations/**",
+              "scripts/verify_migration.py"
+            ]
+          },
+          "id": "migrations-changed",
+          "needs": [
+            "database-changed"
+          ],
+          "ports": {
+            "database-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "server/postgres/**"
+            ]
+          },
+          "id": "postgres-changed",
+          "needs": [
+            "database-changed"
+          ],
+          "ports": {
+            "database-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-sql-postgres",
+          "joinActive": true,
+          "needs": [
+            "postgres-changed",
+            "sql-config-changed"
+          ],
+          "operation": "lint-sql-postgres",
+          "ports": {
+            "postgres-changed": true,
+            "sql-config-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "server/app/**",
+              "server/__init__.py",
+              "server/py.typed",
+              "server/pyproject.toml",
+              "common/**"
+            ]
+          },
+          "id": "backend-changed",
+          "needs": [
+            "service-changed"
+          ],
+          "ports": {
+            "service-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "server/tests/**",
+              "scripts/mutmut*",
+              "scripts/coverage-tree.*"
+            ]
+          },
+          "id": "server-tests-changed",
+          "needs": [
+            "service-changed"
+          ],
+          "ports": {
+            "service-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "scripts/pgtests/**",
+              "scripts/import_postgres_0021.py",
+              "scripts/pg_ledger_receipt.py",
+              "server/tests/integration/**",
+              "server/tests/conftest.py"
+            ]
+          },
+          "id": "postgres-tests-changed",
+          "joinActive": true,
+          "needs": [
+            "database-changed",
+            "server-tests-changed"
+          ],
+          "ports": {
+            "database-changed": true,
+            "server-tests-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "postgres-finance",
+          "joinActive": true,
+          "needs": [
+            "postgres-changed",
+            "postgres-tests-changed",
+            "sqlite-changed",
+            "migrations-changed",
+            "backend-changed",
+            "kernel-changed",
+            "python-binding-changed"
+          ],
+          "operation": "postgres-finance",
+          "ports": {
+            "backend-changed": true,
+            "kernel-changed": true,
+            "migrations-changed": true,
+            "postgres-changed": true,
+            "postgres-tests-changed": true,
+            "python-binding-changed": true,
+            "sqlite-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "python-mypy",
+          "joinActive": true,
+          "needs": [
+            "object-annotations",
+            "backend-changed",
+            "kernel-changed",
+            "python-binding-changed"
+          ],
+          "operation": "python-mypy",
+          "ports": {
+            "backend-changed": true,
+            "kernel-changed": true,
+            "python-binding-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "common/pyproject.toml",
+              "server/pyproject.toml",
+              "mfk/bindings/python/pyproject.toml"
+            ]
+          },
+          "id": "python-deps-changed",
           "needs": [
             "suppressions"
           ],
@@ -1275,128 +1984,463 @@
         },
         {
           "checkpoint": {},
-          "id": "web-eslint",
+          "id": "audit-deps-py",
+          "needs": [
+            "python-deps-changed"
+          ],
+          "operation": "audit-deps-py",
+          "ports": {
+            "python-deps-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "web/src/**/*.ts",
+              "web/src/**/*.tsx",
+              "web/src/**/*.js",
+              "web/src/**/*.jsx",
+              "web/src/**/*.mts",
+              "web/src/**/*.cts",
+              "web/src/**/*.mjs",
+              "web/src/**/*.cjs",
+              "web/src/**/*.json",
+              "web/package.json",
+              "web/package-lock.json",
+              "web/npm-shrinkwrap.json",
+              "web/.npmrc",
+              ".npmrc",
+              "web/tsconfig*.json",
+              "web/vite.config.*",
+              "web/e2e/**/*.ts",
+              "web/e2e/**/*.tsx",
+              "web/e2e/**/*.js",
+              "web/e2e/**/*.json",
+              "web/*.ts",
+              "web/*.mjs",
+              "web/*.js",
+              "web/.oxlintrc.json",
+              "scripts/mutation-*.mjs",
+              "scripts/stryker-summary.mjs",
+              "scripts/coverage-tree.*"
+            ]
+          },
+          "id": "web-code-changed",
+          "needs": [
+            "web-changed"
+          ],
+          "ports": {
+            "web-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "web/src/**/*.css",
+              "web/.stylelintrc.json",
+              "web/package.json"
+            ]
+          },
+          "id": "stylesheet-changed",
+          "needs": [
+            "web-changed"
+          ],
+          "ports": {
+            "web-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "web/public/**",
+              "web/index.html",
+              "web/src/**/*.svg",
+              "web/src/**/*.png",
+              "web/src/**/*.woff2",
+              "web/.env*",
+              "docs/*.md",
+              "web/.htmlhintrc"
+            ]
+          },
+          "id": "web-assets-changed",
+          "needs": [
+            "web-changed"
+          ],
+          "ports": {
+            "web-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "web/index.html",
+              "web/.htmlhintrc",
+              "web/package.json"
+            ]
+          },
+          "id": "html-changed",
           "joinActive": true,
           "needs": [
-            "frontend-changed",
-            "rust-changed"
+            "web-assets-changed",
+            "web-code-changed"
+          ],
+          "ports": {
+            "web-assets-changed": true,
+            "web-code-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-htmlhint",
+          "needs": [
+            "html-changed"
+          ],
+          "operation": "web-htmlhint",
+          "ports": {
+            "html-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "web/src/**/*.tsx",
+              "web/src/**/*.jsx",
+              "web/package.json"
+            ]
+          },
+          "id": "ui-changed",
+          "needs": [
+            "web-code-changed"
+          ],
+          "ports": {
+            "web-code-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "shared-select",
+          "needs": [
+            "ui-changed"
+          ],
+          "operation": "shared-select",
+          "ports": {
+            "ui-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "shared-calendar",
+          "needs": [
+            "ui-changed"
+          ],
+          "operation": "shared-calendar",
+          "ports": {
+            "ui-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "web-eslint",
+          "needs": [
+            "web-code-changed"
           ],
           "operation": "web-eslint",
           "ports": {
-            "frontend-changed": true,
-            "rust-changed": true
+            "web-code-changed": true
           }
         },
         {
           "checkpoint": {},
           "id": "web-oxlint",
-          "joinActive": true,
           "needs": [
-            "frontend-changed",
-            "rust-changed"
+            "web-code-changed"
           ],
           "operation": "web-oxlint",
           "ports": {
-            "frontend-changed": true,
-            "rust-changed": true
-          }
-        },
-        {
-          "checkpoint": {},
-          "id": "wasm-build",
-          "joinActive": true,
-          "needs": [
-            "frontend-changed",
-            "rust-changed"
-          ],
-          "operation": "wasm-build",
-          "ports": {
-            "frontend-changed": true,
-            "rust-changed": true
+            "web-code-changed": true
           }
         },
         {
           "checkpoint": {},
           "id": "web-stylelint",
           "needs": [
-            "web-oxlint"
+            "stylesheet-changed"
           ],
-          "operation": "web-stylelint"
-        },
-        {
-          "checkpoint": {},
-          "id": "web-htmlhint",
-          "needs": [
-            "web-oxlint"
-          ],
-          "operation": "web-htmlhint"
+          "operation": "web-stylelint",
+          "ports": {
+            "stylesheet-changed": true
+          }
         },
         {
           "checkpoint": {},
           "id": "rounded-left-accent",
+          "joinActive": true,
           "needs": [
-            "web-stylelint"
+            "web-stylelint",
+            "web-oxlint",
+            "web-htmlhint"
           ],
           "operation": "rounded-left-accent"
         },
         {
           "checkpoint": {},
           "id": "hardcoded-colors",
+          "joinActive": true,
           "needs": [
-            "web-stylelint"
+            "web-stylelint",
+            "web-oxlint",
+            "web-htmlhint"
           ],
           "operation": "hardcoded-colors"
         },
         {
           "checkpoint": {},
-          "id": "shared-select",
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "mfk/tests/compare.mjs",
+              "mfk/tests/scenarios/legacy.json",
+              "kernel/**",
+              "Cargo.*",
+              "mfk/src/**",
+              "mfk/bindings/wasm/**",
+              "scripts/install-wasm-bindgen.sh"
+            ]
+          },
+          "id": "comparison-changed",
           "needs": [
-            "web-htmlhint"
+            "native-changed"
           ],
-          "operation": "shared-select"
+          "ports": {
+            "native-changed": true
+          },
+          "type": "decision"
         },
         {
           "checkpoint": {},
-          "id": "shared-calendar",
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "scripts/bundle-size-quality-graph.sh"
+            ]
+          },
+          "id": "bundle-tools-changed",
           "needs": [
-            "web-htmlhint"
+            "infra-changed"
           ],
-          "operation": "shared-calendar"
+          "ports": {
+            "infra-changed": true
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "wasm-build",
+          "joinActive": true,
+          "needs": [
+            "web-code-changed",
+            "stylesheet-changed",
+            "web-assets-changed",
+            "wasm-binding-changed",
+            "kernel-changed",
+            "comparison-changed",
+            "bundle-tools-changed"
+          ],
+          "operation": "wasm-build",
+          "ports": {
+            "bundle-tools-changed": true,
+            "comparison-changed": true,
+            "kernel-changed": true,
+            "stylesheet-changed": true,
+            "wasm-binding-changed": true,
+            "web-assets-changed": true,
+            "web-code-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "mfk-compare",
+          "needs": [
+            "wasm-build",
+            "comparison-changed"
+          ],
+          "operation": "mfk-compare",
+          "ports": {
+            "comparison-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "kernel/**",
+              "Cargo.*",
+              "mfk/src/**",
+              "mfk/bindings/wasm/**",
+              "scripts/install-wasm-bindgen.sh",
+              "web/src/**/*.ts",
+              "web/src/**/*.tsx",
+              "web/src/**/*.js",
+              "web/src/**/*.jsx",
+              "web/src/**/*.mts",
+              "web/src/**/*.cts",
+              "web/src/**/*.mjs",
+              "web/src/**/*.cjs",
+              "web/src/**/*.json",
+              "web/package.json",
+              "web/package-lock.json",
+              "web/npm-shrinkwrap.json",
+              "web/.npmrc",
+              ".npmrc",
+              "web/tsconfig*.json",
+              "web/vite.config.*",
+              "web/e2e/**/*.ts",
+              "web/e2e/**/*.tsx",
+              "web/e2e/**/*.js",
+              "web/e2e/**/*.json",
+              "web/*.ts",
+              "web/*.mjs",
+              "web/*.js",
+              "web/.oxlintrc.json"
+            ]
+          },
+          "id": "kernel-api-changed",
+          "needs": [
+            "wasm-build"
+          ],
+          "type": "decision"
         },
         {
           "checkpoint": {},
           "id": "web-typescript",
           "needs": [
             "wasm-build",
-            "web-eslint"
+            "kernel-api-changed"
           ],
-          "operation": "web-typescript"
+          "operation": "web-typescript",
+          "ports": {
+            "kernel-api-changed": true
+          }
         },
         {
           "checkpoint": {},
           "id": "web-oxlint-types",
           "needs": [
             "wasm-build",
-            "web-eslint"
+            "kernel-api-changed"
           ],
-          "operation": "web-oxlint-types"
+          "operation": "web-oxlint-types",
+          "ports": {
+            "kernel-api-changed": true
+          }
         },
         {
           "checkpoint": {},
-          "id": "web-knip",
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "**/*.js",
+              "**/*.mjs",
+              "**/*.cjs",
+              "**/*.jsx"
+            ]
+          },
+          "id": "javascript-changed",
           "needs": [
-            "web-eslint",
-            "web-oxlint"
+            "source-changed"
           ],
-          "operation": "web-knip"
-        },
-        {
-          "checkpoint": {},
-          "id": "mfk-compare",
-          "needs": [
-            "wasm-build"
-          ],
-          "operation": "mfk-compare"
+          "ports": {
+            "source-changed": true
+          },
+          "type": "decision"
         },
         {
           "checkpoint": {},
@@ -1405,132 +2449,326 @@
           "needs": [
             "python-ruff",
             "web-eslint",
-            "lint-yaml"
+            "javascript-changed"
           ],
-          "operation": "semgrep"
-        },
-        {
-          "checkpoint": {},
-          "id": "time-bombs",
-          "joinActive": true,
-          "needs": [
-            "python-mypy",
-            "web-oxlint-types",
-            "python-bandit",
-            "web-knip"
-          ],
-          "operation": "time-bombs"
-        },
-        {
-          "checkpoint": {},
-          "id": "lint-docs",
-          "joinActive": true,
-          "needs": [
-            "lint-md",
-            "backend-changed"
-          ],
-          "operation": "lint-docs",
+          "operation": "semgrep",
           "ports": {
-            "backend-changed": true
+            "javascript-changed": true
           }
         },
         {
           "checkpoint": {},
-          "id": "docs-links",
+          "id": "web-knip",
+          "needs": [
+            "web-eslint",
+            "web-oxlint",
+            "semgrep"
+          ],
+          "operation": "web-knip"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "server/**",
+              "web/src/**",
+              "common/**",
+              "mfk/bindings/python/**",
+              "ci/**",
+              "docs/**",
+              "README.md",
+              "web/README.md",
+              ".github/**",
+              ".codespellrc",
+              "scripts/pre-commit"
+            ]
+          },
+          "id": "spelling-changed",
           "joinActive": true,
           "needs": [
-            "lint-docs",
-            "web-eslint",
-            "lint-yaml"
+            "prettier",
+            "source-changed",
+            "infra-changed"
           ],
-          "operation": "docs-links"
+          "ports": {
+            "infra-changed": true,
+            "source-changed": true
+          },
+          "type": "decision"
         },
         {
           "checkpoint": {},
           "id": "spell",
-          "joinActive": true,
           "needs": [
-            "lint-docs",
-            "web-stylelint",
-            "style-changed"
+            "spelling-changed"
           ],
           "operation": "spell",
           "ports": {
-            "style-changed": true
+            "spelling-changed": true
           }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "server/app/**",
+              "server/__init__.py",
+              "server/py.typed",
+              "server/pyproject.toml",
+              "common/**",
+              "server/tests/**",
+              "server/schema.sql",
+              "server/migrations/**",
+              "kernel/**",
+              "Cargo.*",
+              "mfk/src/**",
+              "mfk/bindings/python/**",
+              "scripts/mutmut*",
+              "scripts/coverage-tree.*",
+              "scripts/verify_migration.py"
+            ]
+          },
+          "id": "backend-suite-changed",
+          "joinActive": true,
+          "needs": [
+            "backend-changed",
+            "server-tests-changed",
+            "sqlite-changed",
+            "migrations-changed",
+            "kernel-changed",
+            "python-binding-changed",
+            "python-bandit",
+            "python-vulture",
+            "semgrep"
+          ],
+          "ports": {
+            "backend-changed": true,
+            "kernel-changed": true,
+            "migrations-changed": true,
+            "python-binding-changed": true,
+            "server-tests-changed": true,
+            "sqlite-changed": true
+          },
+          "type": "decision"
         },
         {
           "checkpoint": {},
           "id": "python-pytest-unit",
           "needs": [
-            "python-bandit",
-            "python-vulture",
-            "semgrep"
+            "backend-suite-changed"
           ],
-          "operation": "python-pytest-unit"
+          "operation": "python-pytest-unit",
+          "ports": {
+            "backend-suite-changed": true
+          }
         },
         {
           "checkpoint": {},
           "id": "python-pytest-integration",
           "needs": [
-            "python-bandit",
-            "python-vulture",
-            "semgrep"
+            "backend-suite-changed"
           ],
-          "operation": "python-pytest-integration"
+          "operation": "python-pytest-integration",
+          "ports": {
+            "backend-suite-changed": true
+          }
         },
         {
           "checkpoint": {},
-          "id": "web-vitest-unit",
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "server/app/**/*.py",
+              "common/**/*.py",
+              "scripts/mutmut*",
+              "scripts/coverage-tree.*"
+            ]
+          },
+          "id": "python-runtime-changed",
+          "joinActive": true,
           "needs": [
-            "wasm-build",
-            "web-knip",
-            "web-typescript",
-            "web-oxlint-types",
-            "semgrep"
+            "python-pytest-unit",
+            "python-pytest-integration"
           ],
-          "operation": "web-vitest-unit"
-        },
-        {
-          "checkpoint": {},
-          "id": "web-vitest-components",
-          "needs": [
-            "wasm-build",
-            "web-knip",
-            "web-typescript",
-            "web-oxlint-types",
-            "semgrep"
-          ],
-          "operation": "web-vitest-components"
+          "type": "decision"
         },
         {
           "checkpoint": {},
           "id": "python-coverage",
           "needs": [
             "python-pytest-unit",
-            "python-pytest-integration"
+            "python-pytest-integration",
+            "python-runtime-changed"
           ],
-          "operation": "python-coverage"
+          "operation": "python-coverage",
+          "ports": {
+            "python-runtime-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "python-mutation",
+          "needs": [
+            "python-coverage"
+          ],
+          "operation": "python-mutation"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "web/src/**/*.ts",
+              "web/src/**/*.tsx",
+              "web/src/**/*.js",
+              "web/src/**/*.jsx",
+              "web/src/**/*.mts",
+              "web/src/**/*.cts",
+              "web/src/**/*.mjs",
+              "web/src/**/*.cjs",
+              "web/src/**/*.json",
+              "web/package.json",
+              "web/package-lock.json",
+              "web/npm-shrinkwrap.json",
+              "web/.npmrc",
+              ".npmrc",
+              "web/tsconfig*.json",
+              "web/vite.config.*",
+              "web/src/**/*.css",
+              "web/public/**",
+              "web/index.html",
+              "web/src/**/*.svg",
+              "web/src/**/*.png",
+              "web/src/**/*.woff2",
+              "web/.env*",
+              "docs/*.md",
+              "kernel/**",
+              "Cargo.*",
+              "mfk/src/**",
+              "mfk/bindings/wasm/**",
+              "scripts/install-wasm-bindgen.sh",
+              "web/stryker.conf.ts",
+              "scripts/mutation-*.mjs",
+              "scripts/stryker-summary.mjs",
+              "scripts/coverage-tree.*"
+            ]
+          },
+          "id": "web-suite-changed",
+          "joinActive": true,
+          "needs": [
+            "wasm-build",
+            "web-stylelint",
+            "web-knip",
+            "web-typescript",
+            "web-oxlint-types"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-vitest-unit",
+          "needs": [
+            "wasm-build",
+            "web-suite-changed"
+          ],
+          "operation": "web-vitest-unit",
+          "ports": {
+            "web-suite-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "web-vitest-components",
+          "needs": [
+            "wasm-build",
+            "web-suite-changed"
+          ],
+          "operation": "web-vitest-components",
+          "ports": {
+            "web-suite-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "web/src/**/*.ts",
+              "web/src/**/*.tsx",
+              "web/src/**/*.js",
+              "web/src/**/*.jsx",
+              "web/src/**/*.mts",
+              "web/src/**/*.cts",
+              "web/src/**/*.mjs",
+              "web/src/**/*.cjs",
+              "web/src/**/*.json",
+              "scripts/mutation-*.mjs",
+              "scripts/stryker-summary.mjs",
+              "scripts/coverage-tree.*",
+              "web/stryker.conf.ts"
+            ]
+          },
+          "id": "web-runtime-changed",
+          "joinActive": true,
+          "needs": [
+            "web-vitest-unit",
+            "web-vitest-components"
+          ],
+          "type": "decision"
         },
         {
           "checkpoint": {},
           "id": "web-coverage",
           "needs": [
             "web-vitest-unit",
-            "web-vitest-components"
+            "web-vitest-components",
+            "web-runtime-changed"
           ],
-          "operation": "web-coverage"
-        },
-        {
-          "checkpoint": {},
-          "id": "python-mutation",
-          "needs": [
-            "python-coverage",
-            "backend-changed"
-          ],
-          "operation": "python-mutation",
+          "operation": "web-coverage",
           "ports": {
-            "backend-changed": true
+            "web-runtime-changed": true
           }
         },
         {
@@ -1544,12 +2782,49 @@
         },
         {
           "checkpoint": {},
-          "id": "audit-deps-py",
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "web/e2e/**/*.ts",
+              "web/e2e/**/*.tsx",
+              "web/e2e/**/*.js",
+              "web/e2e/**/*.json",
+              "web/playwright.config.*",
+              "web/playwright.visual.config.ts",
+              "web/e2e/visual/**",
+              "scripts/e2e.sh",
+              "scripts/make-e2e-workbook.py",
+              "deploy/Dockerfile.front",
+              "deploy/Dockerfile.back",
+              "deploy/nginx.conf",
+              "deploy/docker-compose.test.yml",
+              ".dockerignore",
+              "tools/frontend-perf/**",
+              "scripts/frontend-perf.sh",
+              "scripts/flaky-quality-graph.sh",
+              "scripts/bundle-size-quality-graph.sh",
+              "web/e2e/fixtures/**"
+            ]
+          },
+          "id": "browser-harness-changed",
+          "joinActive": true,
           "needs": [
-            "python-pytest-unit",
-            "python-pytest-integration"
+            "web-changed",
+            "infra-changed"
           ],
-          "operation": "audit-deps-py"
+          "ports": {
+            "infra-changed": true,
+            "web-changed": true
+          },
+          "type": "decision"
         },
         {
           "checkpoint": {},
@@ -1557,33 +2832,65 @@
             "changed": [
               "qg.yaml",
               "Makefile",
-              ".github/**",
               ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
+              ".github/workflows/quality-graph*.yml",
               "pyproject.toml",
               "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
               "server/app/**",
-              "server/migrations/**",
-              "server/postgres/**",
-              "server/*",
+              "server/__init__.py",
+              "server/py.typed",
+              "server/pyproject.toml",
               "common/**",
-              "web/src/**",
-              "web/public/**",
-              "web/e2e/**",
-              "web/index.html",
+              "server/migrations/**",
+              "server/schema.sql",
+              "kernel/**",
+              "Cargo.*",
+              "mfk/src/**",
+              "mfk/bindings/python/**",
+              "web/src/**/*.ts",
+              "web/src/**/*.tsx",
+              "web/src/**/*.js",
+              "web/src/**/*.jsx",
+              "web/src/**/*.mts",
+              "web/src/**/*.cts",
+              "web/src/**/*.mjs",
+              "web/src/**/*.cjs",
+              "web/src/**/*.json",
               "web/package.json",
+              "web/package-lock.json",
+              "web/npm-shrinkwrap.json",
+              "web/.npmrc",
+              ".npmrc",
               "web/tsconfig*.json",
               "web/vite.config.*",
-              "web/playwright.config.*",
+              "web/src/**/*.css",
+              "web/public/**",
+              "web/index.html",
+              "web/src/**/*.svg",
+              "web/src/**/*.png",
+              "web/src/**/*.woff2",
               "web/.env*",
               "docs/*.md",
-              "deploy/**",
+              "mfk/bindings/wasm/**",
+              "scripts/install-wasm-bindgen.sh",
+              "deploy/Dockerfile.front",
+              "deploy/Dockerfile.back",
+              "deploy/nginx.conf",
+              "deploy/docker-compose.test.yml",
               ".dockerignore",
-              "tools/frontend-perf/**",
-              "mfk/**",
-              "kernel/**",
-              "Cargo.*"
+              "web/e2e/**/*.ts",
+              "web/e2e/**/*.tsx",
+              "web/e2e/**/*.js",
+              "web/e2e/**/*.json",
+              "web/playwright.config.*",
+              "web/playwright.visual.config.ts",
+              "web/e2e/visual/**",
+              "scripts/e2e.sh",
+              "scripts/make-e2e-workbook.py",
+              "web/e2e/fixtures/**"
             ]
           },
           "id": "browser-changed",
@@ -1593,9 +2900,23 @@
             "web-vitest-components",
             "python-pytest-unit",
             "python-pytest-integration",
-            "lint-docker"
+            "browser-harness-changed"
           ],
+          "ports": {
+            "browser-harness-changed": true
+          },
           "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "visual-regression",
+          "needs": [
+            "browser-changed"
+          ],
+          "operation": "visual-regression",
+          "ports": {
+            "browser-changed": true
+          }
         },
         {
           "checkpoint": {},
@@ -1614,19 +2935,43 @@
             "changed": [
               "qg.yaml",
               "Makefile",
-              ".github/**",
               ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
+              ".github/workflows/quality-graph*.yml",
               "pyproject.toml",
               "uv.lock",
-              "web/**",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "web/src/**/*.ts",
+              "web/src/**/*.tsx",
+              "web/src/**/*.js",
+              "web/src/**/*.jsx",
+              "web/src/**/*.mts",
+              "web/src/**/*.cts",
+              "web/src/**/*.mjs",
+              "web/src/**/*.cjs",
+              "web/src/**/*.json",
+              "web/package.json",
+              "web/package-lock.json",
+              "web/npm-shrinkwrap.json",
+              "web/.npmrc",
+              ".npmrc",
+              "web/tsconfig*.json",
+              "web/vite.config.*",
+              "web/src/**/*.css",
+              "web/public/**",
+              "web/index.html",
+              "web/src/**/*.svg",
+              "web/src/**/*.png",
+              "web/src/**/*.woff2",
+              "web/.env*",
               "docs/*.md",
-              ".editorconfig",
-              ".gitattributes",
-              "mfk/**",
               "kernel/**",
-              "Cargo.*"
+              "Cargo.*",
+              "mfk/src/**",
+              "mfk/bindings/wasm/**",
+              "scripts/install-wasm-bindgen.sh",
+              "scripts/bundle-size-quality-graph.sh"
             ]
           },
           "id": "delivery-changed",
@@ -1642,16 +2987,119 @@
         },
         {
           "checkpoint": {},
+          "id": "build",
+          "needs": [
+            "wasm-build",
+            "delivery-changed"
+          ],
+          "operation": "build",
+          "ports": {
+            "delivery-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "bundle-size",
+          "needs": [
+            "build"
+          ],
+          "operation": "bundle-size"
+        },
+        {
+          "checkpoint": {},
           "condition": {
             "changed": [
               "qg.yaml",
               "Makefile",
-              ".github/**",
               ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
+              ".github/workflows/quality-graph*.yml",
               "pyproject.toml",
               "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "server/app/**",
+              "server/__init__.py",
+              "server/py.typed",
+              "server/pyproject.toml",
+              "common/**",
+              "server/migrations/**",
+              "server/schema.sql",
+              "kernel/**",
+              "Cargo.*",
+              "mfk/src/**",
+              "mfk/bindings/python/**",
+              "web/src/**/*.ts",
+              "web/src/**/*.tsx",
+              "web/src/**/*.js",
+              "web/src/**/*.jsx",
+              "web/src/**/*.mts",
+              "web/src/**/*.cts",
+              "web/src/**/*.mjs",
+              "web/src/**/*.cjs",
+              "web/src/**/*.json",
+              "web/package.json",
+              "web/package-lock.json",
+              "web/npm-shrinkwrap.json",
+              "web/.npmrc",
+              ".npmrc",
+              "web/tsconfig*.json",
+              "web/vite.config.*",
+              "web/src/**/*.css",
+              "web/public/**",
+              "web/index.html",
+              "web/src/**/*.svg",
+              "web/src/**/*.png",
+              "web/src/**/*.woff2",
+              "web/.env*",
+              "docs/*.md",
+              "mfk/bindings/wasm/**",
+              "scripts/install-wasm-bindgen.sh",
+              "deploy/Dockerfile.front",
+              "deploy/Dockerfile.back",
+              "deploy/nginx.conf",
+              "deploy/docker-compose.test.yml",
+              ".dockerignore",
+              "tools/frontend-perf/**",
+              "scripts/frontend-perf.sh"
+            ]
+          },
+          "id": "performance-changed",
+          "joinActive": true,
+          "needs": [
+            "test-slow",
+            "browser-changed"
+          ],
+          "ports": {
+            "browser-changed": false
+          },
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "frontend-performance",
+          "needs": [
+            "performance-changed"
+          ],
+          "operation": "frontend-performance",
+          "ports": {
+            "performance-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "scripts/flaky-quality-graph.sh",
               "server/tests/**/*.py",
               "web/src/**/*.test.ts",
               "web/src/**/*.test.tsx",
@@ -1683,65 +3131,28 @@
         },
         {
           "checkpoint": {},
-          "id": "build",
-          "needs": [
-            "wasm-build",
-            "delivery-changed"
-          ],
-          "operation": "build",
-          "ports": {
-            "delivery-changed": true
-          }
-        },
-        {
-          "checkpoint": {},
-          "id": "bundle-size",
-          "needs": [
-            "build"
-          ],
-          "operation": "bundle-size"
-        },
-        {
-          "checkpoint": {},
-          "id": "frontend-performance",
-          "needs": [
-            "test-slow"
-          ],
-          "operation": "frontend-performance"
-        },
-        {
-          "checkpoint": {},
           "condition": {
             "changed": [
               "qg.yaml",
               "Makefile",
-              ".github/**",
               ".quality-graph/**",
-              "scripts/**",
-              "ci/**",
+              ".github/workflows/quality-graph*.yml",
               "pyproject.toml",
               "uv.lock",
-              "web/**",
-              "docs/*.md",
-              ".editorconfig",
-              ".gitattributes",
-              "deploy/**",
-              "**/*.sh",
-              "**/*.yml",
-              "**/*.yaml",
-              "**/*.json",
-              "**/*.jsonc",
-              ".yamllint.yaml",
-              ".dockerignore",
-              "tools/**",
-              "performance/**"
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "web/package.json",
+              "web/package-lock.json",
+              "web/npm-shrinkwrap.json",
+              "web/.npmrc",
+              ".npmrc",
+              "ci/lib/npm_audit_gate.py"
             ]
           },
-          "id": "audit-changed",
-          "joinActive": true,
+          "id": "audit-web-changed",
           "needs": [
-            "build",
-            "lint-actions"
+            "prettier"
           ],
           "type": "decision"
         },
@@ -1749,22 +3160,49 @@
           "checkpoint": {},
           "id": "audit-web",
           "needs": [
-            "audit-changed"
+            "audit-web-changed"
           ],
           "operation": "audit-web",
           "ports": {
-            "audit-changed": true
+            "audit-web-changed": true
           }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/check_quality_paths.py",
+              "ci/quality_graph/**",
+              "tools/frontend-perf/package.json",
+              "tools/frontend-perf/package-lock.json",
+              "tools/frontend-perf/npm-shrinkwrap.json",
+              "tools/frontend-perf/.npmrc",
+              ".npmrc",
+              "ci/lib/npm_audit_gate.py"
+            ]
+          },
+          "id": "audit-perf-changed",
+          "needs": [
+            "prettier"
+          ],
+          "type": "decision"
         },
         {
           "checkpoint": {},
           "id": "audit-perf",
           "needs": [
-            "audit-changed"
+            "audit-perf-changed"
           ],
           "operation": "audit-perf",
           "ports": {
-            "audit-changed": true
+            "audit-perf-changed": true
           }
         }
       ],
@@ -1772,7 +3210,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541",
+  "graphDigest": "6775dee96a27ec6b42852a617c56601618f95f96d7970123d98f70f18f8cb91d",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -1992,7 +3430,7 @@
           "error"
         ]
       },
-      "profile": "default",
+      "profile": "python",
       "result": {
         "adapter": "exit-code"
       },
@@ -2000,33 +3438,16 @@
         {
           "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
           "with": {
-            "name": "python-pytest-unit",
-            "path": "coverage-parts"
+            "name": "python-coverage-summary",
+            "path": "server"
           }
         },
         {
           "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
           "with": {
-            "name": "python-pytest-integration",
-            "path": "coverage-parts"
+            "name": "web-coverage-summary",
+            "path": "web/coverage"
           }
-        },
-        {
-          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-          "with": {
-            "name": "web-vitest-unit",
-            "path": "web/blobs"
-          }
-        },
-        {
-          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-          "with": {
-            "name": "web-vitest-components",
-            "path": "web/blobs"
-          }
-        },
-        {
-          "run": "make coverage-backend-merge coverage-frontend-merge"
         },
         {
           "run": "make coverage-baseline"
@@ -2039,7 +3460,7 @@
           }
         }
       ],
-      "title": "Full coverage"
+      "title": "Save coverage baseline"
     },
     "docs-links": {
       "diffOnly": false,
@@ -2174,12 +3595,12 @@
           "error"
         ]
       },
-      "profile": "shallow",
+      "profile": "portable",
       "result": {
         "adapter": "exit-code"
       },
       "step": {
-        "run": "scripts/install-ci-linters.sh actionlint\nmake lint-actions\n"
+        "run": "scripts/install-ci-linters.sh actionlint\nPATH=\"$RUNNER_TEMP/monori-linters:$PATH\" make lint-actions\n"
       },
       "title": "Actionlint"
     },
@@ -2198,12 +3619,12 @@
           "error"
         ]
       },
-      "profile": "shallow",
+      "profile": "portable",
       "result": {
         "adapter": "exit-code"
       },
       "step": {
-        "run": "scripts/install-ci-linters.sh hadolint\nmake lint-docker\n"
+        "run": "scripts/install-ci-linters.sh hadolint\nPATH=\"$RUNNER_TEMP/monori-linters:$PATH\" make lint-docker\n"
       },
       "title": "Hadolint"
     },
@@ -2222,7 +3643,7 @@
           "error"
         ]
       },
-      "profile": "shallow",
+      "profile": "portable",
       "result": {
         "adapter": "exit-code"
       },
@@ -2526,7 +3947,7 @@
           "error"
         ]
       },
-      "profile": "backend",
+      "profile": "python",
       "result": {
         "adapter": "exit-code"
       },
@@ -2554,6 +3975,16 @@
         },
         {
           "run": "make BASE=\"$BASE\" coverage-backend-diff"
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "python-coverage-summary",
+            "overwrite": "true",
+            "path": "server/coverage.json",
+            "retention-days": "1"
+          }
         }
       ],
       "title": "Python coverage"
@@ -3086,12 +4517,12 @@
           "error"
         ]
       },
-      "profile": "shallow",
+      "profile": "portable",
       "result": {
         "adapter": "exit-code"
       },
       "step": {
-        "run": "scripts/install-ci-linters.sh shellcheck\nmake shellcheck\n"
+        "run": "scripts/install-ci-linters.sh shellcheck\nPATH=\"$RUNNER_TEMP/monori-linters:$PATH\" make shellcheck\n"
       },
       "title": "Shellcheck"
     },
@@ -3110,12 +4541,12 @@
           "error"
         ]
       },
-      "profile": "shallow",
+      "profile": "portable",
       "result": {
         "adapter": "exit-code"
       },
       "step": {
-        "run": "scripts/install-ci-linters.sh shfmt\nmake shfmt\n"
+        "run": "scripts/install-ci-linters.sh shfmt\nPATH=\"$RUNNER_TEMP/monori-linters:$PATH\" make shfmt\n"
       },
       "title": "Shfmt"
     },
@@ -3278,6 +4709,41 @@
       },
       "title": "Unsafe type cast gate"
     },
+    "visual-regression": {
+      "diffOnly": false,
+      "env": {},
+      "id": "visual-regression",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": false,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "visual",
+      "result": {
+        "adapter": "junit",
+        "path": "web/test-results/visual.xml"
+      },
+      "steps": [
+        {
+          "run": "if ! make t-visual; then\n    echo \"::warning::Visual regression suite failed. See the Playwright artifact for details.\"\n    test -s web/test-results/visual.xml\nfi\n"
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "warn",
+            "name": "visual-regression-${{ github.run_attempt }}",
+            "path": "web/playwright-report/\nweb/test-results/\n"
+          }
+        }
+      ],
+      "title": "Visual regression (advisory)"
+    },
     "wasm-build": {
       "diffOnly": false,
       "env": {},
@@ -3358,6 +4824,16 @@
         },
         {
           "run": "make BASE=\"$BASE\" coverage-frontend-diff"
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "web-coverage-summary",
+            "overwrite": "true",
+            "path": "web/coverage/coverage-summary.json",
+            "retention-days": "1"
+          }
         }
       ],
       "title": "Web coverage"
@@ -3451,7 +4927,7 @@
           "error"
         ]
       },
-      "profile": "wasm",
+      "profile": "wasm-heavy",
       "result": {
         "adapter": "exit-code"
       },
@@ -3575,7 +5051,7 @@
           "error"
         ]
       },
-      "profile": "wasm",
+      "profile": "wasm-heavy",
       "result": {
         "adapter": "exit-code"
       },
@@ -3611,7 +5087,7 @@
           "error"
         ]
       },
-      "profile": "wasm",
+      "profile": "wasm-heavy",
       "result": {
         "adapter": "exit-code"
       },
@@ -3682,7 +5158,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -3691,6 +5167,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -3726,6 +5205,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -3790,14 +5272,18 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
           "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
+            "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "name": "Install Lychee",
@@ -3819,6 +5305,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -3862,7 +5351,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -3871,6 +5360,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -3899,6 +5391,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -3930,12 +5425,12 @@
         }
       ]
     },
-    "python": {
+    "portable": {
       "env": {},
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -3944,6 +5439,29 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        }
+      ]
+    },
+    "python": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "services": {},
+      "setup": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": "0",
+            "persist-credentials": "false"
+          }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -3997,7 +5515,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -4006,6 +5524,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -4072,7 +5593,82 @@
         }
       ]
     },
+    "visual": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "ubuntu-24.04-arm",
+      "services": {},
+      "setup": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": "0",
+            "persist-credentials": "false"
+          }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "with": {
+            "cache": "npm",
+            "cache-dependency-path": "web/package.json\ntools/frontend-perf/package.json\n",
+            "node-version": "22"
+          }
+        },
+        {
+          "run": "npm install --global npm@11.6.2"
+        },
+        {
+          "run": "npm install --no-audit --no-fund --prefix web"
+        }
+      ]
+    },
     "wasm": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "services": {},
+      "setup": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": "0",
+            "persist-credentials": "false"
+          }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "with": {
+            "cache": "npm",
+            "cache-dependency-path": "web/package.json\ntools/frontend-perf/package.json\n",
+            "node-version": "22"
+          }
+        },
+        {
+          "run": "npm install --global npm@11.6.2"
+        },
+        {
+          "run": "npm install --no-audit --no-fund --prefix web"
+        },
+        {
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "mfk-wasm",
+            "path": "web/mfk"
+          }
+        }
+      ]
+    },
+    "wasm-heavy": {
       "env": {},
       "permissions": {
         "contents": "read"
@@ -4086,6 +5682,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -4115,7 +5714,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -4124,6 +5723,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -4157,6 +5759,9 @@
           }
         },
         {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
@@ -4187,7 +5792,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -4196,6 +5801,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -4227,6 +5835,6 @@
   "provider": "github",
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@d604116778ac4ba3e5cd54faabc314e56c94c2bc"
+    "action": "alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64"
   }
 }

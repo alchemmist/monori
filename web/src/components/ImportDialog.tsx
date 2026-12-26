@@ -96,9 +96,10 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
         tailOwners.length === 0;
 
     const commit = async () => {
+        if (!preview) return;
         setBusy(true);
         try {
-            const { inserted } = await commitImport(fresh);
+            const { inserted } = await commitImport(preview.rows);
             if (offerRemember && rememberTail) {
                 await patchAccount(+account, {
                     cardTails: [...(selected.cardTails ?? []), detectedTail],
@@ -231,6 +232,11 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
                                                 catName.get(r.categoryId)
                                             ) : (
                                                 <Txt tone="warning">uncategorized</Txt>
+                                            )}
+                                            {(r.comment ?? "") !== "" && r.duplicate !== true && (
+                                                <Txt tone="secondary" caption block>
+                                                    Comment: {r.comment}
+                                                </Txt>
                                             )}
                                         </td>
                                     </tr>
