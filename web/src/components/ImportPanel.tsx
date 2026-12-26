@@ -89,6 +89,8 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         setBusy(true);
         try {
             const p = await api.importPreview(source);
+            duplicateEpoch.current++;
+            setCheckingDuplicates(false);
             setRows(p.rows);
             setErrors(p.errors);
         } catch (e) {
