@@ -1,3 +1,4 @@
+import { NewYear } from "../components/NewYear.jsx";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -18,6 +19,32 @@ describe("SettingsPage", () => {
     afterEach(() => {
         resetStore();
         setPath("/");
+    });
+
+    it("turns off seasonal decorations immediately and remembers the choice", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        try {
+            vi.setSystemTime(new Date(2026, 11, 25));
+            const page = (
+                <>
+                    <NewYear />
+                    <SettingsPage theme="light" onThemeChange={vi.fn()} onMigrate={vi.fn()} />
+                </>
+            );
+            const first = renderSettings(page);
+            expect(first.container.querySelector(".winter-snow")).toBeInTheDocument();
+            fireEvent.click(screen.getByLabelText("New Year decorations"));
+            await waitFor(() => expect(first.container.querySelector(".winter-snow")).toBeNull());
+            first.unmount();
+            const second = renderSettings(page);
+            expect(screen.getByLabelText("New Year decorations")).not.toBeChecked();
+            fireEvent.click(screen.getByLabelText("New Year decorations"));
+            await waitFor(() =>
+                expect(second.container.querySelector(".winter-snow")).toBeInTheDocument(),
+            );
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("shows account, appearance and data controls for a signed-in user", () => {

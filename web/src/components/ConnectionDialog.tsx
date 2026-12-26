@@ -1,7 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Checkbox, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
-import { previewRequest, standard, selectedRange, submission } from "./syncPeriod.js";
+import {
+    previewRequest,
+    standard,
+    selectedRange,
+    submission,
+    tbankCalendar,
+} from "./syncPeriod.js";
 import { RUN_CHANGED, useSyncProgress, type TrackedRun } from "./useSyncProgress.js";
 import { FnsCaptcha, FnsCredentials, FnsSyncResult } from "./FnsSync.jsx";
 import { SyncSchedule } from "./SyncSchedule.jsx";
@@ -206,8 +212,11 @@ export default function ConnectionDialog({
               null)
             : null;
     const source = connection == null ? connector : readyConnector;
-    const calendar = source?.manualPeriods;
     const scoped = account !== null && (connection?.bank ?? source?.bank) === "tbank";
+    const [initialCalendar] = useState(() =>
+        account !== null && connection?.bank === "tbank" ? tbankCalendar() : undefined,
+    );
+    const calendar = source?.manualPeriods ?? initialCalendar;
     const target: [] | [Id] = scoped ? [account.id] : [];
     const archiveSync = source?.archiveSync === true;
     const [draftPeriod, setSelection] = useState<typeof standard>();
@@ -216,7 +225,9 @@ export default function ConnectionDialog({
         (calendar
             ? { choice: "custom" as const, start: calendar.today, end: calendar.today }
             : standard);
-    const range = scoped && !calendar ? null : selectedRange(calendar, selection, archiveSync);
+    // The local calendar enables editing, not permission to start a scoped sync.
+    const range =
+        scoped && !source?.manualPeriods ? null : selectedRange(calendar, selection, archiveSync);
     const [preview, setPreview] = useState<{
         timezone: string;
         rows: Awaited<ReturnType<typeof api.previewSync>>;
@@ -1071,20 +1082,16 @@ export default function ConnectionDialog({
                 )}
                 {scoped && (step === "credentials" || step === "ready") && (
                     <Txt caption>
-                        {calendar
-                            ? `Only ${account.name} will sync.`
-                            : "Waiting for T-Bank period settings. Sync requires a date range."}
+                        {source && !source.manualPeriods
+                            ? "This server does not support account-specific sync."
+                            : `Only ${account.name} will sync.`}
                     </Txt>
                 )}
                 {!active && calendar && (step === "credentials" || step === "ready") && (
                     <SyncPeriodPicker
                         calendar={calendar}
                         selection={selection}
-                        longHistory={
-                            source.bank === "tbank" ||
-                            source.bank === "yandex_pay" ||
-                            source.bank === "split"
-                        }
+                        longHistory={bank === "tbank" || bank === "yandex_pay" || bank === "split"}
                         archiveSync={archiveSync}
                         verifiedRefresh={Boolean(readyConnector?.verifiedRefresh)}
                         onChange={(value) => {

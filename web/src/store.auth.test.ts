@@ -98,8 +98,23 @@ describe("checkAuth", () => {
         expect(localStorage.getItem("monori_token")).toBe("t-1");
     });
 
+    it("keeps the session and tabs through a timeout and retry", async () => {
+        vi.spyOn(api, "authMe")
+            .mockRejectedValueOnce(new DOMException("timeout", "TimeoutError"))
+            .mockResolvedValueOnce({ id: 3, email: "a@b.c" });
+        localStorage.setItem("monori_token", "valid");
+        useStore.setState({ tabs: [tab(1, "a")] });
+        await useStore.getState().checkAuth();
+        expect(useStore.getState().authError).toContain("Cannot verify");
+        expect(localStorage.getItem("monori_token")).toBe("valid");
+        await useStore.getState().checkAuth();
+        expect(useStore.getState().authError).toBeNull();
+        expect(useStore.getState().user?.id).toBe(3);
+        expect(useStore.getState().tabs).toEqual([tab(1, "a")]);
+    });
+
     it("drops the stale token and the tabs when the token no longer resolves", async () => {
-        vi.spyOn(api, "authMe").mockRejectedValue(new Error("401"));
+        vi.spyOn(api, "authMe").mockRejectedValue(new Error("401", { cause: 401 }));
         localStorage.setItem("monori_token", "stale");
         useStore.setState({ user: { id: 3, email: "a@b.c" }, tabs: [tab(1, "a")] });
 
@@ -109,6 +124,35 @@ describe("checkAuth", () => {
         expect(useStore.getState().user).toBeNull();
         expect(useStore.getState().authChecked).toBe(true);
         expect(useStore.getState().tabs).toEqual([]);
+    });
+
+    it("asks for browser storage when reading the token throws", async () => {
+        const getItem = vi.spyOn(window.localStorage, "getItem").mockImplementation(() => {
+            throw new DOMException("blocked", "SecurityError");
+        });
+        try {
+            await useStore.getState().checkAuth();
+        } finally {
+            getItem.mockRestore();
+        }
+        expect(useStore.getState().authError).toBe("Allow browser storage to sign in.");
+        expect(useStore.getState().authChecked).toBe(false);
+    });
+
+    it("asks for browser storage when dropping the stale token throws", async () => {
+        vi.spyOn(api, "authMe").mockRejectedValue(new Error("401", { cause: 401 }));
+        localStorage.setItem("monori_token", "stale");
+        // any throw counts, not only a SecurityError from a blocked cookie store
+        const removeItem = vi.spyOn(window.localStorage, "removeItem").mockImplementation(() => {
+            throw new Error("storage disabled");
+        });
+        try {
+            await useStore.getState().checkAuth();
+        } finally {
+            removeItem.mockRestore();
+        }
+        expect(useStore.getState().authError).toBe("Allow browser storage to sign in.");
+        expect(useStore.getState().authChecked).toBe(false);
     });
 });
 
