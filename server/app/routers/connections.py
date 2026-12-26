@@ -29,6 +29,7 @@ from time import monotonic
 from typing import Annotated, NoReturn
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
@@ -62,7 +63,13 @@ from monori.server.app.db_records import (
 from monori.server.app.db_types import DatabaseRow
 from monori.server.app.deps import conn
 from monori.server.app.domain_types import ConnectionStatus, TransactionSource
-from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED
+from monori.server.app.fns import (
+    FNS_CONFIRMATION_REQUIRED,
+    FNS_PROCESSING_FAILED,
+    FNS_SIGN_IN_EXPIRED,
+    FNS_SYNC_FAILED,
+    FNS_TIMEOUT,
+)
 from monori.server.app.importer import tx_hash
 from monori.server.app.ingest import (
     DeliveryScope,
@@ -357,15 +364,24 @@ def _fail(c: dbmod.DatabaseConnection, row: ConnectionRow, error: Exception) -> 
     Explicitly sanitized errors remain actionable through the API.
     """
     cid = row.id
-    log.warning(
-        "bank connection %s sync failed: %s",
-        cid,
-        error
-        if isinstance(error, PublicConnectorError | SmsRequiredError)
-        else type(error).__name__,
-    )
-    _stage_checkpoint(c, row, error)
     message = str(error) if isinstance(error, PublicConnectorError) else SYNC_FAILED
+    if row.bank == "fns":
+        if not isinstance(error, PublicConnectorError):
+            message = (
+                FNS_TIMEOUT
+                if isinstance(error.__cause__, httpx.TimeoutException)
+                else FNS_SYNC_FAILED
+            )
+        log.warning("bank=fns stage=worker connection=%s error=%s", cid, type(error).__name__)
+    else:
+        log.warning(
+            "bank connection %s sync failed: %s",
+            cid,
+            error
+            if isinstance(error, PublicConnectorError | SmsRequiredError)
+            else type(error).__name__,
+        )
+    _stage_checkpoint(c, row, error)
     _mark_error(c, cid, message)
     raise HTTPException(502, message) from error
 
@@ -1797,8 +1813,8 @@ def _claim_fns(c: dbmod.DatabaseConnection, uid: int, row: ConnectionRow, slot: 
 def _stage_fns_result(context: SyncContext, token: str, result: SyncResult) -> SyncResponse:
     """Keep a rotated session on matching conflicts without committing any receipt changes."""
     if result.rows or result.receipts is None or not result.session:
-        message = "Invalid FNS sync result"
-        raise PublicConnectorError(message)
+        log.warning("bank=fns stage=validate_result error=invalid_result")
+        raise PublicConnectorError(FNS_PROCESSING_FAILED)
     c, cid, uid = context.connection, context.row.id, context.user_id
     encrypted = crypto.encrypt(result.session)
 
@@ -1814,7 +1830,8 @@ def _stage_fns_result(context: SyncContext, token: str, result: SyncResult) -> S
         report = fns_receipts.match_receipts(
             c, uid, result.receipts, auto_link=context.credentials.get("auto_link") == "yes"
         )
-    except HTTPException:
+    except HTTPException as error:
+        log.warning("bank=fns stage=match_receipts status=%s", error.status_code)
         c.rollback()
         save_session()
         c.commit()
@@ -1843,7 +1860,8 @@ def _sync_fns(
     """Fence one account-independent pull. Never hold a database lock during FNS I/O."""
     cid = row.id
     if answer and (answer.challenge_id is not None or row.status != ConnectionStatus.AWAITING_SMS):
-        raise HTTPException(409, "no login awaiting confirmation")
+        log.warning("bank=fns stage=resume error=no_pending_login")
+        raise HTTPException(409, FNS_SIGN_IN_EXPIRED)
     creds = _creds(row)
     session = crypto.decrypt(row.session_encrypted)
     token = _claim_fns(c, uid, row, slot)
@@ -1865,7 +1883,11 @@ def _sync_fns(
             _mark_connected(c, cid)
             return response
     except NoPendingLoginError as error:
-        raise HTTPException(409, "no login awaiting confirmation") from error
+        log.warning("bank=fns stage=resume error=no_pending_login")
+        dbmod.begin_write(c)
+        sync_lease.renew(c, cid, token)
+        _mark_error(c, cid, FNS_SIGN_IN_EXPIRED)
+        raise HTTPException(409, FNS_SIGN_IN_EXPIRED) from error
     except SmsRequiredError as challenge:
         dbmod.begin_write(c)
         sync_lease.renew(c, cid, token)
