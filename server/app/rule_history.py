@@ -43,7 +43,11 @@ SELECT t.id,t.description,t.amount,t.date,t.bank_category,t.mcc,
 
 
 def history_seed(c: DatabaseConnection, uid: int, engine: Engine) -> bytes:
-    """Bind both history workflows to identities and the revision at this point in the run."""
+    """
+    Bind both history workflows to identities, the ledger revision and the rule draft.
+
+    Rule edits do not change the ledger revision, so the draft itself must be included.
+    """
     row = c.execute("SELECT ledger_revision FROM users WHERE id=?", (uid,)).fetchone()
     if row is None:
         raise HTTPException(401, "Session expired")
@@ -55,7 +59,6 @@ def history_seed(c: DatabaseConnection, uid: int, engine: Engine) -> bytes:
             (uid,),
         )
     ]
-    # Rules are not part of ledger_revision. Include the draft itself, not just its base revision.
     state = (
         "history:v1",
         uid,

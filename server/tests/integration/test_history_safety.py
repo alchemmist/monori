@@ -46,6 +46,9 @@ def _apply(client: TestClient, token: str) -> str:
 
 
 def test_keyword_history_requires_opt_in_for_custom_winner(api: Api, client: TestClient) -> None:
+    """
+    Even edits that leave the same winner invalidate the explicit override.
+    """
     group = api.group("Food")
     winner = api.category("Work", group)
     target = api.category("Personal", group, "coffee")
@@ -65,7 +68,6 @@ def test_keyword_history_requires_opt_in_for_custom_winner(api: Api, client: Tes
     assert api.tx_by(work).category_id is None
     assert api.tx_by(home).category_id == target
 
-    # Even edits that leave the same winner invalidate the explicit override.
     stale = client.post(url, json={}).json()["token"]
     saved["rules"][0]["comment"] = "Receipt"
     assert client.put("/api/rules", json=saved).status_code == 200

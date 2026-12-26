@@ -193,7 +193,7 @@ def rule(id_: str, when: Group, *, category: int = 3, enabled: bool = True) -> R
 
 
 def engine(document: Rules, signs: dict, keywords: list) -> Engine:
-    return Engine(document=document, signs=signs, keywords=keywords)
+    return Engine(document=document, signs=signs, keywords=keywords, accounts={7})
 
 
 def coffee_rule(id_: str = "r1", *, enabled: bool = True, category: int = 3) -> Rule:
@@ -204,7 +204,7 @@ def test_engine_returns_enabled_sign_compatible_hits_in_priority_order() -> None
     document = rules(coffee_rule("first", category=3), coffee_rule("second", category=4))
     doc = engine(document, {3: -1, 4: -1}, [])
     assert [r.id for r in doc.hits(facts())] == ["first", "second"]
-    assert doc.category(facts()) == 3
+    assert doc.action(facts()) == (3, "")
     assert engine(document, {3: 1}, []).hits(facts()) == []
     assert engine(rules(coffee_rule("off", enabled=False)), {3: -1}, []).hits(facts()) == []
 
@@ -212,24 +212,21 @@ def test_engine_returns_enabled_sign_compatible_hits_in_priority_order() -> None
 def test_engine_falls_back_to_keywords_only_when_no_custom_rule_hits() -> None:
     document = rules(coffee_rule("strict", category=3))
     doc = engine(document, {3: -1, 5: -1, 9: -1}, [(5, ["market"]), (9, ["shop"])])
-    assert doc.category(facts(description="Coffee Shop")) == 3
-    assert doc.category(facts(description="Farmers Market")) == 5
-    assert doc.category(facts(description="Farmers Market", amount=1500)) is None
+    assert doc.action(facts(description="Coffee Shop")) == (3, "")
+    assert doc.action(facts(description="Farmers Market")) == (5, "")
+    assert doc.action(facts(description="Farmers Market", amount=1500)) == (None, "")
 
 
 def test_engine_keeps_keyword_priority_and_ignores_rows_without_any_word() -> None:
     doc = engine(
         Rules(version=1, revision=0, rules=[]), {2: -1, 1: -1}, [(2, ["coffee"]), (1, ["shop"])]
     )
-    assert doc.category(facts()) == 2
-    assert doc.category(facts(description="No Match At All")) is None
-    assert doc.category(facts(amount=1500)) is None
-    assert (
-        engine(
-            Rules(version=1, revision=0, rules=[]), {2: 1}, [(2, ["coffee"]), (1, ["shop"])]
-        ).category(facts())
-        is None
-    )
+    assert doc.action(facts()) == (2, "")
+    assert doc.action(facts(description="No Match At All")) == (None, "")
+    assert doc.action(facts(amount=1500)) == (None, "")
+    assert engine(
+        Rules(version=1, revision=0, rules=[]), {2: 1}, [(2, ["coffee"]), (1, ["shop"])]
+    ).action(facts()) == (None, "")
 
 
 def deep(depth: int) -> Group:

@@ -566,7 +566,11 @@ def commit_rows(
     source: TransactionSource,
     batch_id: int | None = None,
 ) -> tuple[int, int]:
-    """Apply one multiplicity discount. The caller owns the transaction."""
+    """
+    Apply one multiplicity discount in the caller's transaction.
+
+    Import actions have already been reviewed and checked under the write lock.
+    """
     reconcile = source in (TransactionSource.IMPORT, TransactionSource.SYNC)
     if reconcile:
         begin_write(c)
@@ -600,7 +604,6 @@ def commit_rows(
         if n_batch < existing.get(h, 0):
             skipped += 1
             continue
-        # Import actions have already been reviewed and checked under the write lock.
         comment = r.comment if isinstance(r, ImportRow) else ""
         if rules:
             r.category_id, comment = predict_action(rules, r, account_id, source)
