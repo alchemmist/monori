@@ -14,8 +14,12 @@ ubuntu() {
 }
 case "$1" in
 checks)
-  ubuntu main/m/make-dfsg/make_4.3-4.1build2_amd64.deb 1fe6a815b56c7b6e9ce4086a363f09444bbd0a0d30e230c453d0b78e44b57a99
-  ln -sf /usr/bin/python3 usr/bin/python
+  command -v make >/dev/null
+  {
+    echo "UV_PYTHON=/usr/bin/python3"
+    echo "CARGO_BUILD_JOBS=2"
+    echo "MUTATION_JOBS=2"
+  } >>"$GITHUB_ENV"
   ;;
 publish)
   ubuntu main/g/gpgme1.0/libgpgme11t64_1.18.0-4.1ubuntu4_amd64.deb b3640068e8af3becf16faec886ff139880736ed23a7fc605c1f0cece405a5606
@@ -31,5 +35,5 @@ release)
   ;;
 *) exit 2 ;;
 esac
-rm package
+rm -f package
 echo "$root/usr/bin" >>"$GITHUB_PATH"

@@ -6,7 +6,7 @@ stored baseline, database, or previous workflow artifact.
 
 Each stack gets a new account populated with the deterministic demo ledger through the real API and
 UI. Lighthouse measures Welcome, Login, Budget, Dashboard, Transactions, Accounts, Categories, and
-Settings three times with a simulated desktop profile. A browser scenario also measures the
+Settings three times with Lighthouse’s simulated desktop profile (desktop UA, Dense 4G, 1× CPU). A browser scenario also measures the
 Year-to-Month interaction and navigation from Budget to Transactions and Dashboard. The comparator
 uses the median of each group of three runs. The admin page is excluded because the performance
 account is intentionally a regular user and cannot access admin-only data.
@@ -15,6 +15,11 @@ Thresholds, routes, and scenarios live in `tools/frontend-perf/config.json`. LCP
 CLS, and SPA navigation use percentage tiers with an absolute noise floor. TTFB is deliberately more
 tolerant: it only blocks when it more than doubles with at least 300 ms of growth, or newly enters the
 poor band.
+
+SPA timings start with an interactive Budget page (year grid, Month control and no loading cover),
+not the read-only startup preview. Cold navigation is measured by Lighthouse. Recollect both sides
+when comparing with samples from before this readiness change. The timed interval includes the click,
+target visibility and two animation frames. No destination is hovered before timing.
 
 The workflow summary always contains the complete comparison. Regressions also create one sticky PR
 comment, which is updated after every push and removed after all regressions are fixed. Raw Lighthouse
@@ -106,3 +111,6 @@ for reload and worker requests. This does not show a second full transfer or
 prove compiled module reuse. These small samples do not justify a delivery or
 scheduling change. Generation replacement, late replies and retry are covered
 separately by `web/src/engine/reportWorker.test.ts`.
+
+Do not combine shadow calibration records from before the desktop preset fix with new samples.
+The old desktop viewport still used Lighthouse’s default Android user agent and Slow 4G model.

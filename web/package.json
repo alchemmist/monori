@@ -57,6 +57,7 @@
         "markdownlint-cli2": "^0.24.0",
         "oxlint": "^1.80.0",
         "oxlint-tsgolint": "^7.0.2001",
+        "playwright-core": "1.66.0",
         "postcss": "^8.5.35",
         "prettier": "^3.9.5",
         "stylelint": "^18.1.0",

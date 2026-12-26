@@ -14,15 +14,15 @@ mkdir -p reports
 [[ ! -e reports/frontend-samples.json && ! -e reports/frontend-shadow.json ]]
 npm install --no-audit --no-fund --ignore-scripts --prefix tools/frontend-perf
 (
-    cd tools/frontend-perf
-    node --test absolute.test.mjs
-    ./node_modules/.bin/playwright install --with-deps chromium
+  cd tools/frontend-perf
+  node --test absolute.test.mjs desktop.test.mjs
+  ./node_modules/.bin/playwright install --with-deps chromium
 )
 trap '"${compose[@]}" down --volumes --timeout 5' EXIT
 "${compose[@]}" up --build --wait --wait-timeout 180
 curl --fail --silent --show-error --noproxy '*' --max-time 3 --retry 60 --retry-delay 1 \
-    --retry-connrefused --retry-max-time 180 "$PERF_BASE_URL/openapi.json" >/dev/null
+  --retry-connrefused --retry-max-time 180 "$PERF_BASE_URL/openapi.json" >/dev/null
 (
-    cd tools/frontend-perf
-    node socrat.mjs hosted.json ../../reports/frontend-samples.json ../../reports/frontend-shadow.json
+  cd tools/frontend-perf
+  node socrat.mjs hosted.json ../../reports/frontend-samples.json ../../reports/frontend-shadow.json
 )
