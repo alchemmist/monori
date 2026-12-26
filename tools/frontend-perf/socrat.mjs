@@ -10,7 +10,7 @@ import lighthouse from "lighthouse";
 import puppeteer from "puppeteer-core";
 import config from "./config.json" with { type: "json" };
 import auth from "./lhci-auth.cjs";
-import { evaluate, measureRoute, validateProfile, outcome } from "./absolute.mjs";
+import { evaluate, measureRoute, validateProfile, outcome, nativeReport } from "./absolute.mjs";
 
 const base = new URL(process.env.PERF_BASE_URL ?? "http://127.0.0.1:8000");
 if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || base.username || base.password)
@@ -111,4 +111,11 @@ if (process.argv[3])
         JSON.stringify({ id: randomUUID(), environment, rows }) + "\n",
         { flag: "wx", mode: 0o600 },
     );
-console.log("SOCRAT_RESULT " + JSON.stringify(outcome(budgets.profile, rows)));
+const result = outcome(budgets.profile, rows);
+if (process.argv[4]) {
+    await writeFile(process.argv[4], JSON.stringify(nativeReport(result)) + "\n", {
+        flag: "wx",
+        mode: 0o600,
+    });
+}
+console.log("SOCRAT_RESULT " + JSON.stringify(result));
