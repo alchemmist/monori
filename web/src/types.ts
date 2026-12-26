@@ -296,7 +296,6 @@ export type CategoryCreate = Pick<Category, "name" | "groupId"> &
 export type CategoryPatch = Partial<Omit<Category, "id" | "sort">>;
 
 export interface TransferCreate {
-    categoryId?: Id;
     fromAccountId: Id;
     toAccountId: Id;
     amount: number;
@@ -305,7 +304,6 @@ export interface TransferCreate {
 }
 
 export interface TransferReview {
-    categoryId?: Id;
     originalAccounts: [Id, Id];
     accountNames: [string, string];
     fromAccountId?: Id;

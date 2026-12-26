@@ -412,6 +412,65 @@ describe("patchCategory", () => {
     });
 });
 
+describe("categories saved on demo transfers", () => {
+    it("keeps both directions restorable through category and group edits", async () => {
+        const store = useStore.getState();
+        const transfer = await store.linkTransfer(7, 2);
+        const before = snap();
+        await expect(store.patchCategory(4, { groupId: 999 })).rejects.toThrow("direction");
+        await expect(store.moveCategory(4, 999, [4])).rejects.toThrow("direction");
+        await expect(store.patchCategory(4, { groupId: 1 })).rejects.toThrow("direction");
+        await expect(store.moveCategory(1, 2, [4, 1])).rejects.toThrow("direction");
+        await expect(store.patchGroup(2, { kind: "income" })).rejects.toThrow("direction");
+        await expect(store.patchGroup(1, { kind: "expense" })).rejects.toThrow("direction");
+        await expect(store.mergeCategory(4, 1)).rejects.toThrow("direction");
+        await expect(store.mergeCategory(1, 4)).rejects.toThrow("direction");
+        expect(snap()).toBe(before);
+
+        await store.patchGroup(2, { kind: "goal" });
+        const groupId = await store.createGroup({ name: "Living", kind: "expense" });
+        await store.moveCategory(4, groupId, [4, 1]);
+        expect(snap().categories.find((c) => c.id === 4)?.groupId).toBe(groupId);
+        await store.splitTransfer(transfer);
+        expect(snap().transactions.map((t) => t.categoryId)).toEqual([1, 4]);
+    });
+
+    it("allows renaming saved income and changing the direction of unrelated categories", async () => {
+        const store = useStore.getState();
+        const transfer = await store.linkTransfer(7, 2);
+        const other = await store.createCategory({ name: "Other", groupId: 2 });
+        await store.patchGroup(1, { name: "Earnings" });
+        expect(snap().groups.find((group) => group.id === 1)?.name).toBe("Earnings");
+        await store.patchCategory(1, { name: "Wages" });
+        await store.patchCategory(other, { groupId: 1 });
+        expect(snap().categories.find((c) => c.id === 1)).toMatchObject({
+            name: "Wages",
+            groupId: 1,
+        });
+        expect(snap().categories.find((c) => c.id === other)?.groupId).toBe(1);
+        await store.splitTransfer(transfer);
+        expect(snap().transactions.map((t) => t.categoryId)).toEqual([1, 4]);
+    });
+
+    it("ignores a merge if the destination category lost its group", async () => {
+        const store = useStore.getState();
+        await store.linkTransfer(7, 2);
+        const before = { ...snap(), groups: snap().groups.filter((g) => g.id !== 1) };
+        useStore.setState({ snapshot: before });
+        await store.mergeCategory(4, 1);
+        expect(snap()).toBe(before);
+    });
+
+    it("ignores a merge if either category disappeared before confirmation", async () => {
+        const store = useStore.getState();
+        await store.linkTransfer(7, 2);
+        const before = snap();
+        await store.mergeCategory(1, 404);
+        await store.mergeCategory(404, 1);
+        expect(snap()).toBe(before);
+    });
+});
+
 describe("deleteCategory in the demo", () => {
     it("removes the category, its budgets and unfiles only its transactions", async () => {
         await useStore.getState().deleteCategory(4);
@@ -431,6 +490,14 @@ describe("deleteCategory in the demo", () => {
 });
 
 describe("moveCategory in the demo", () => {
+    it("still reorders the remaining cards after the dragged card and group disappear", async () => {
+        await useStore.getState().moveCategory(404, 405, [4, 1]);
+        expect(snap().categories).toEqual([
+            { ...base().categories[0], sort: 2 },
+            { ...base().categories[1], sort: 1 },
+        ]);
+    });
+
     it("regroups the dropped card and renumbers sort by the given order", async () => {
         await useStore.getState().moveCategory(4, 1, [4, 1]);
         expect(snap().categories).toEqual([

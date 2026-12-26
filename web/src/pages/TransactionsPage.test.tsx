@@ -1283,82 +1283,45 @@ describe("TransactionsPage", () => {
         });
     });
 
-    it("shows and reassigns only the budget leg without a clear option", async () => {
-        seed({
-            accounts: [accounts[0]!, { ...accounts[1]!, offBudget: true }],
-            groups: [...groups, { id: 3, name: "Goals", kind: "goal", sort: 2 }],
-            categories: [
-                ...categories,
-                { id: 5, groupId: 3, name: "Reserve", archived: false, sort: 1 },
-            ],
-            transactions: [
-                tx(1, {
-                    description: "To vault",
-                    amount: -1000,
-                    transferId: "11",
-                    accountId: 1,
-                    categoryId: 2,
-                }),
-                tx(2, {
-                    description: "Vault credit",
-                    amount: 1000,
-                    transferId: "11",
-                    accountId: 2,
-                    categoryId: null,
-                }),
-            ],
-        });
-        const change = vi.spyOn(useStore.getState(), "setTxCategory").mockImplementation(() => {});
-        const { user } = renderUI(<TransactionsPage />);
-        await user.click(screen.getByRole("button", { name: "Hide" }));
-        await user.click(screen.getByRole("checkbox", { name: "Transfers (1)" }));
-        await user.click(screen.getByRole("button", { name: "Show both transactions" }));
-        const outgoing = screen.getByText("To vault").closest<HTMLElement>("tr")!;
-        await user.click(within(outgoing).getByText("Food"));
-        const goal = await screen.findByRole("option", { name: "Reserve", hidden: true });
-        expect(screen.queryByText("Leave uncategorized")).not.toBeInTheDocument();
-        await user.click(goal);
-        expect(change).toHaveBeenCalledWith(1, 5);
-        expect(
-            within(screen.getByText("Vault credit").closest<HTMLElement>("tr")!).getByText("—"),
-        ).toBeInTheDocument();
-    });
+    it.each([false, true])(
+        "shows neutral transfer legs even with legacy categories (cross-budget: %s)",
+        async (offBudget) => {
+            seed({
+                accounts: [accounts[0]!, { ...accounts[1]!, offBudget }],
+                groups,
+                categories,
+                transactions: [
+                    tx(1, {
+                        description: "Transfer out",
+                        amount: -1000,
+                        categoryId: offBudget ? 2 : null,
+                        transferId: "11",
+                        accountId: 1,
+                    }),
+                    tx(2, {
+                        description: "Transfer in",
+                        amount: 1000,
+                        categoryId: null,
+                        transferId: "11",
+                        accountId: 2,
+                    }),
+                ],
+            });
+            const { user } = renderUI(<TransactionsPage />);
+            await user.click(screen.getByRole("button", { name: "Hide" }));
+            await user.click(screen.getByRole("checkbox", { name: "Transfers (1)" }));
+            await user.click(screen.getByRole("button", { name: "Show both transactions" }));
 
-    it("shows a neutral category for expanded transfer legs", async () => {
-        seed({
-            accounts,
-            groups,
-            categories,
-            transactions: [
-                tx(1, {
-                    description: "Transfer out",
-                    amount: -1000,
-                    categoryId: null,
-                    transferId: "11",
-                    accountId: 1,
-                }),
-                tx(2, {
-                    description: "Transfer in",
-                    amount: 1000,
-                    categoryId: null,
-                    transferId: "11",
-                    accountId: 2,
-                }),
-            ],
-        });
-        const { user } = renderUI(<TransactionsPage />);
-        await user.click(screen.getByRole("button", { name: "Hide" }));
-        await user.click(screen.getByRole("checkbox", { name: "Transfers (1)" }));
-        await user.click(screen.getByRole("button", { name: "Show both transactions" }));
-
-        for (const description of ["Transfer out", "Transfer in"]) {
-            const row = screen.getByText(description).closest<HTMLElement>("tr")!;
-            expect(within(row).getByText("—")).toBeInTheDocument();
-            expect(within(row).queryByText("Split")).not.toBeInTheDocument();
-            expect(within(row).queryByText("transfer")).toBeNull();
-            expect(within(row).queryByRole("button", { name: "Hide transaction" })).toBeNull();
-        }
-    });
+            for (const description of ["Transfer out", "Transfer in"]) {
+                const row = screen.getByText(description).closest<HTMLElement>("tr")!;
+                expect(within(row).getByText("—")).toBeInTheDocument();
+                expect(within(row).queryByText("Food")).not.toBeInTheDocument();
+                expect(within(row).queryByText("Split")).not.toBeInTheDocument();
+                expect(within(row).queryByText("transfer")).toBeNull();
+                expect(within(row).queryByRole("button", { name: "Hide transaction" })).toBeNull();
+            }
+        },
+    );
 
     it("marks a linked refund only on the parent, not the split details", async () => {
         seed({
@@ -1581,11 +1544,30 @@ describe("TransactionsPage", () => {
             categories,
             transactions: [tx(1, { accountId: 3, categoryId: 3 })],
         });
-        renderUI(<TransactionsPage />);
+        const { user } = renderUI(<TransactionsPage />);
         const row = screen.getByText("tx 1").closest<HTMLElement>("tr")!;
         expect(row).toHaveTextContent("Old card");
-        expect(row).toHaveTextContent("Archived");
         expect(row.querySelectorAll<HTMLElement>("button.gsel")).toHaveLength(2);
+        await user.click(within(row).getByRole("button", { name: "Archived" }));
+        expect(
+            screen.getByRole("option", { name: "Archived", selected: true, hidden: true }),
+        ).toBeInTheDocument();
+    });
+
+    it.each([
+        { groupId: 4, group: "an income group" },
+        { groupId: 5, group: "a missing group" },
+    ])("omits archived categories from $group in the expense picker", async ({ groupId }) => {
+        seed({
+            accounts,
+            groups: [...groups, { id: 4, name: "Income", kind: "income" }],
+            categories: [...categories, { id: 4, groupId, name: "Old salary", archived: true }],
+            transactions: [tx(1, { amount: -1000, categoryId: 4 })],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Old salary" }));
+        expect(screen.getByRole("option", { name: "Food", hidden: true })).toBeInTheDocument();
+        expect(screen.queryByRole("option", { name: "Old salary", hidden: true })).toBeNull();
     });
 
     it("changes an ordinary row's account and category", async () => {
@@ -2014,13 +1996,14 @@ describe("TransactionsPage", () => {
                     description: "Hidden tx",
                     bankCategory: "",
                     mcc: "",
-                    categoryId: 2,
+                    categoryId: null,
                     accountId: 1,
                     transferId: null,
                     comment: "",
                     source: "manual",
                     hidden: true,
                 },
+                tx(3, { hidden: true, categoryId: 2 }),
             ],
         });
         useStore.setState({ hiddenTx: [] });
@@ -2033,8 +2016,12 @@ describe("TransactionsPage", () => {
         await user.click(screen.getByRole("checkbox", { name: /^Hidden/ }));
 
         expect(screen.getByText("Visible")).toBeInTheDocument();
-        expect(screen.getByText("Hidden tx")).toBeInTheDocument();
-        expect(screen.getByRole("checkbox", { name: "Hidden (1)" })).not.toBeChecked();
+        const row = screen.getByText("Hidden tx").closest("tr")!;
+        expect(within(row).getByText("—")).toBeVisible();
+        const categorized = screen.getByText("tx 3").closest("tr")!;
+        const category = within(categorized).getByRole("cell", { name: "Food" });
+        expect(within(category).queryByRole("button")).toBeNull();
+        expect(screen.getByRole("checkbox", { name: "Hidden (2)" })).not.toBeChecked();
     });
 
     it("expands a split transaction and shows its parts", async () => {
@@ -2116,6 +2103,7 @@ describe("TransactionsPage", () => {
         });
         renderUI(<TransactionsPage />);
         expect(screen.getByRole("button", { name: /split · 1/i })).toBeInTheDocument();
+        expect(screen.getByRole("cell", { name: "Split" })).toBeVisible();
     });
 
     it("renders transactions with correct date formatting", () => {

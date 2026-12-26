@@ -10,6 +10,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonValue
 from monori.server.app.auth import AuthenticatedUser, current_user
+from monori.server.app.db import begin_write
 from monori.server.app.db_records import GroupRecord, row_int
 from monori.server.app.deps import GroupResponse, IdResponse, conn, serialize_group
 from monori.server.app.domain_types import CategoryGroupKind
@@ -135,10 +136,13 @@ def patch_group(
     uid = user.id
     c = conn()
     try:
-        if not c.execute(
-            "SELECT id FROM category_groups WHERE id=? AND user_id=?",
+        begin_write(c)
+        group = c.execute(
+            "SELECT t.transaction_sign FROM category_groups g"
+            " JOIN category_group_types t ON t.id=g.type_id WHERE g.id=? AND g.user_id=?",
             (group_id, uid),
-        ).fetchone():
+        ).fetchone()
+        if not group:
             raise HTTPException(404, "group not found")
         patch_name = patch.name
         if patch_name is not None:
@@ -152,11 +156,21 @@ def patch_group(
         patch_kind = patch.kind
         if patch_kind is not None:
             group_type = c.execute(
-                "SELECT id FROM category_group_types WHERE type=?",
+                "SELECT id, transaction_sign FROM category_group_types WHERE type=?",
                 (patch_kind,),
             ).fetchone()
             if not group_type:
                 raise HTTPException(400, "kind must be 'income', 'expense', or 'goal'")
+            if (
+                row_int(group, "transaction_sign") != row_int(group_type, "transaction_sign")
+                and c.execute(
+                    "SELECT 1 FROM transfers t JOIN categories c"
+                    " ON c.id IN (t.out_category_id, t.in_category_id)"
+                    " WHERE t.user_id=? AND c.group_id=? LIMIT 1",
+                    (uid, group_id),
+                ).fetchone()
+            ):
+                raise HTTPException(409, "cannot change the direction of a used group")
             try:
                 c.execute(
                     "UPDATE category_groups SET type_id=? WHERE id=?",
