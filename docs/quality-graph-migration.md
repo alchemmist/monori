@@ -101,7 +101,7 @@ repository and include mixed changes.
 Regenerate from the repository root:
 
 ```sh
-uv lock
+uv lock --check
 uv run --locked --group quality-graph python scripts/release/render.py --write
 uv run --locked --group quality-graph python scripts/release/render.py
 python3 scripts/check_quality_paths.py

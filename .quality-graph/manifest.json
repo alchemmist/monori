@@ -3150,7 +3150,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "a4e0cd9f6e443da9e2b835613ce5368ee34a2659652bcdbedee78c2d7671e0f8",
+  "graphDigest": "59ed1f31f30ef5c9a53cfac937949a1f9d6244356eee31eddf27764c1e0af966",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -5122,7 +5122,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "run": "uv run --locked --group quality-graph python scripts/release/render.py\npython scripts/check_quality_paths.py\n"
+        "run": "uv lock --check\nuv run --locked --group quality-graph python scripts/release/render.py\npython scripts/check_quality_paths.py\n"
       },
       "title": "Workflow graph validation"
     }
@@ -5158,7 +5158,7 @@
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "**/pyproject.toml",
+            "cache-dependency-glob": "uv.lock",
             "enable-cache": "true",
             "version": "0.13.13"
           }
@@ -5200,7 +5200,7 @@
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "**/pyproject.toml",
+            "cache-dependency-glob": "uv.lock",
             "enable-cache": "true",
             "version": "0.13.13"
           }
@@ -5228,13 +5228,10 @@
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "**/pyproject.toml",
+            "cache-dependency-glob": "uv.lock",
             "enable-cache": "true",
             "version": "0.13.13"
           }
-        },
-        {
-          "run": "uv lock"
         },
         {
           "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
@@ -5277,7 +5274,7 @@
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "**/pyproject.toml",
+            "cache-dependency-glob": "uv.lock",
             "enable-cache": "true",
             "version": "0.13.13"
           }
@@ -5475,7 +5472,7 @@
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "**/pyproject.toml",
+            "cache-dependency-glob": "uv.lock",
             "enable-cache": "true",
             "version": "0.13.13"
           }
@@ -5533,13 +5530,10 @@
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "**/pyproject.toml",
+            "cache-dependency-glob": "uv.lock",
             "enable-cache": "true",
             "version": "0.13.13"
           }
-        },
-        {
-          "run": "uv lock"
         }
       ]
     },
@@ -5603,7 +5597,7 @@
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "**/pyproject.toml",
+            "cache-dependency-glob": "uv.lock",
             "enable-cache": "true",
             "version": "0.13.13"
           }
@@ -5639,7 +5633,7 @@
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "**/pyproject.toml",
+            "cache-dependency-glob": "uv.lock",
             "enable-cache": "true",
             "version": "0.13.13"
           }
@@ -5795,13 +5789,10 @@
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "**/pyproject.toml",
+            "cache-dependency-glob": "uv.lock",
             "enable-cache": "true",
             "version": "0.13.13"
           }
-        },
-        {
-          "run": "uv lock"
         },
         {
           "run": "for attempt in 1 2 3; do\n    rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break\n    if [ \"$attempt\" = 3 ]; then exit 1; fi\n    sleep 5\ndone\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
@@ -5843,13 +5834,10 @@
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "**/pyproject.toml",
+            "cache-dependency-glob": "uv.lock",
             "enable-cache": "true",
             "version": "0.13.13"
           }
-        },
-        {
-          "run": "uv lock"
         }
       ]
     }
