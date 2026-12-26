@@ -148,15 +148,16 @@ def test_insert_or_ignore_becomes_insert_on_conflict_do_nothing(
     assert params == ("card",)
 
 
+@pytest.mark.parametrize("returned_id", [41, 907])
 def test_identity_table_insert_appends_returning_id_and_sets_lastrowid(
-    conn: pg_runtime.Connection,
+    conn: pg_runtime.Connection, returned_id: int
 ) -> None:
     inner = conn.raw.cursor.return_value
-    inner.fetchone = Mock(return_value=(42,))
+    inner.fetchone = Mock(return_value=(returned_id,))
     cur = conn.execute("insert into users (email) values (?)", ("a@b",))
     statement, _ = executed(conn)
     assert statement == "insert into users (email) values (%s) RETURNING id"
-    assert cur.lastrowid == 42
+    assert cur.lastrowid == returned_id
 
 
 def test_insert_into_unknown_table_skips_returning_and_lastrowid(
