@@ -284,14 +284,12 @@ class Engine:
         """Collect competing hits only when needed for diagnostics."""
         return list(self.matching(row))
 
-    def category(self, row: Facts) -> int | None:
-        """
-        Prefer custom rules over existing category keywords.
-        """
-        winner = next(self.matching(row), None)
-        if winner:
-            return winner.category
-        return self.fallback(row)
+    def action(self, row: Facts, hits: list[Rule] | None = None) -> tuple[int | None, str]:
+        """Use one winning action, reusing diagnostics if the caller already needs all hits."""
+        winner = next(self.matching(row) if hits is None else iter(hits), None)
+        if winner is None:
+            return self.fallback(row), ""
+        return winner.category, "" if row.comment else winner.comment
 
     def fallback(self, row: Facts) -> int | None:
         """

@@ -4,11 +4,9 @@ monori exposes a full REST API under `/api`. The web app is just one client of
 it — everything the UI does, and more (manual transaction editing, bulk
 operations), is available over HTTP.
 
-All money is **integer kopecks** in both directions. All request and response
-bodies are JSON. Field names are `camelCase` — with one deliberate exception: the
-import endpoints (`/api/import/preview` and `/api/import/commit`) use snake_case
-`bank_category` in their row objects, matching the parsed statement shape. This
-is called out again in the [Import](#import) section.
+All money is in integer minor units of the account currency. All request and response
+bodies are JSON. Fields normally use `camelCase`; import rows use `bank_category`
+and Rules preview transactions use `account_id` and `category_id`.
 
 ## Authentication
 
@@ -180,6 +178,24 @@ importer.
 | POST | `/api/categories/reorder` | `{ids: [...]}` | Must list every category exactly once. |
 | POST | `/api/categories/{id}/merge` | `{into: <id>}` | Moves transactions to the target, unions keywords, sums budgets month by month, deletes the source. `400` when the two sit in groups of a different kind. |
 
+## Transaction rules
+
+All paths below are relative to `/api/rules`. See [Transaction rules](rules.md)
+for tree limits and semantics. Account deletion and category deletion or merge
+return `409` while a rule still references the source, including paused rules.
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET | `/api/rules` (base) | Ordered `{version: 1, revision, rules}` for the signed-in user. |
+| PUT | `/api/rules` (base) | Replace the document at its current revision. Stale revision: `409`; invalid targets or tree: `422`. |
+| GET | `/context` | Accounts, groups and categories for editing. |
+| GET | `/summary` | Coverage, pending rows, match and conflict counts, recurring gaps. |
+| POST | `/convert` | `{revision, entries: [[categoryId, words], ...]}`; stale snapshot: `409`. |
+| POST | `/preview` | Body: rule document. Returns `{token, rows}`; `?pending=true` returns only actionable rows with the same token. `tx` includes exact amount, currency and account. |
+| POST | `/apply` | `{token, ids?}` for saved rules. Omitted IDs select all pending rows; `[]` selects none. Duplicate IDs: `422`. Stale state or unavailable selection: `409`. |
+| GET | `/activity` | Latest 50 rule events, newest first. |
+| POST | `/activity/{id}/undo` | Undo the latest run only if the ledger and rule state still match; otherwise `409`. |
+
 ## Transactions
 
 ### `GET /api/transactions`
@@ -244,17 +260,25 @@ and flags rows already covered by the database as duplicates.
   "rows": [
     { "date": "2026-01-05T12:30:00", "amount": -45000, "description": "COFFEE",
       "bank_category": "Cafes", "mcc": "5814", "hash": "…",
-      "categoryId": 3, "duplicate": false }
+      "accountId": 1, "categoryId": 3, "predictedCategoryId": 3, "comment": "", "duplicate": false }
   ],
   "errors": [{ "line": 7, "error": "unparseable date or amount", "raw": "…" }]
 }
 ```
 
+### `POST /api/import/duplicates`
+
+Send `{rows}` after changing accounts. Both `duplicates` and `predictions`
+(`{categoryId, comment}`) are indexed in input order. Preserve manual choices.
+
 ### `POST /api/import/commit`
 
-Body `{accountId, rows: [...]}` where each row is `{date, amount, description?,
-bank_category?, mcc?, categoryId?}`. `accountId` targets the whole batch — every
-imported row lands on that account. The server recomputes each hash (never
+Send `{rows, accountId?}` with the reviewed preview rows. The optional batch
+account overrides the individual destinations. Keep `predictedCategoryId` and
+`comment` on automatic rows. Set `categoryManual: true` for explicit choices,
+including `categoryId: null`. Direct rows without prediction metadata are manual.
+Stale automatic predictions return `409` before any insert. Invalid destinations
+or currencies return `400`. The server recomputes each hash (never
 trusting the client) and skips only as many occurrences of a hash as the database
 already holds, inserting the rest with `source: "import"`.
 

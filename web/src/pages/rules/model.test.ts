@@ -74,7 +74,7 @@ it("encodes a scalar amount without a stale upper bound and accepts complete nes
     expect(rules.complete({ mode: "all", nodes: [encoded] })).toBe(true);
 });
 it("requires a four digit year", () => {
-    for (const value of ["2", "2026"])
+    for (const value of ["2", "0000", "2026"])
         expect(rules.complete({ mode: "all", nodes: [{ field: "date", op: "year", value }] })).toBe(
             value === "2026",
         );

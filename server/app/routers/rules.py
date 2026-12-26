@@ -305,7 +305,7 @@ def summary(user: User) -> Summary:
         total = covered = pending = conflicts = 0
         for _, _, assigned, facts in eligible_rows(c, user.id):
             hits = engine.hits(facts)
-            category = hits[0].category if hits else engine.fallback(facts)
+            category, _ = engine.action(facts, hits)
             total += 1
             counts.update(hit.id for hit in hits)
             if category is not None:
@@ -347,7 +347,7 @@ def predict(
         if scope == "token" or (scope == "pending" and assigned is not None):
             continue
         hits = engine.hits(facts)
-        category = hits[0].category if hits else engine.fallback(facts)
+        category, comment = engine.action(facts, hits)
         if scope == "pending" and category is None:
             continue
         item = Prediction(
@@ -362,7 +362,7 @@ def predict(
                 account_id=facts.account,
                 category_id=assigned,
             ),
-            comment=hits[0].comment if hits and not facts.comment else "",
+            comment=comment,
             pending=category is not None and assigned is None,
         )
         rows.append(item)

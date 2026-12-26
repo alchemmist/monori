@@ -149,6 +149,7 @@ export const convert = (revision: number, entries: [number, string[]][]) =>
     rulesRequest("/convert", documentSchema, { revision, entries });
 export function issue(n: Condition): string {
     const upper = n.op === "between" ? n.end : undefined;
+    if (n.op === "year" && n.value === "0000") return "Use a year from 0001 to 9999.";
     if (
         n.field === "date" &&
         n.op !== "year" &&

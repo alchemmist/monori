@@ -441,10 +441,7 @@ def predict_action(
     facts = Facts(
         row.description, row.amount, row.date, row.bank_category, row.mcc, account_id, source
     )
-    hits = rules.hits(facts)
-    if hits:
-        return hits[0].category, hits[0].comment
-    return rules.fallback(facts), ""
+    return rules.action(facts)
 
 
 def commit_rows(
