@@ -361,7 +361,7 @@ def test_login_fails_closed_before_submission(login_page: MagicMock, reason: str
         login_page.locator(_PHONE).fill.assert_not_called()
 
 
-@pytest.mark.parametrize("reason", ["missing", "unsupported", "stalled"])
+@pytest.mark.parametrize("reason", ["missing", "unsupported"])
 def test_unsupported_captcha_stops_without_submitting(
     login_page: MagicMock, reason: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -379,6 +379,24 @@ def test_unsupported_captcha_stops_without_submitting(
     monkeypatch.setattr(connector, "ask_sms", Mock(return_value=answer))
     with pytest.raises(PublicConnectorError, match="unsupported"):
         connector.sync()
+    login_page.locator(_SUBMIT).click.assert_not_called()
+
+
+def test_fns_stalled_checkbox_requires_a_new_answer_and_stops_at_the_attempt_limit(
+    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(fns, "monotonic", Mock(side_effect=range(0, 500, 4)))
+    connector = FnsConnector(_CREDENTIALS)
+    ask = Mock(return_value="click:23:15")
+    monkeypatch.setattr(connector, "ask_sms", ask)
+    with pytest.raises(PublicConnectorError, match="unsupported"):
+        connector.sync()
+    checkbox = login_page.locator(_CHECKBOX)
+    assert checkbox.click.call_count == ask.call_count == checkbox.screenshot.call_count == 32
+    assert (
+        caplog.messages.count("fns_captcha stage=challenge phase=initial category=attempt_limit")
+        == 1
+    )
     login_page.locator(_SUBMIT).click.assert_not_called()
 
 
