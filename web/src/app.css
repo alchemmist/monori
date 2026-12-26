@@ -23,15 +23,12 @@ a {
 @media (width > 760px) {
     .layout {
         display: grid;
+        overflow-x: clip;
         grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
     }
 
-    .layout:has(> .sidebar_collapsed) {
+    .layout:has(> .sidebar[data-rail="true"]) {
         grid-template-columns: var(--rail-width) minmax(0, 1fr);
-    }
-
-    .content {
-        transform-origin: right center;
     }
 }
 
