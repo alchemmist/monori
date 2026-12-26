@@ -534,6 +534,22 @@ fn manual_bank_links_keep_the_unexplained_difference_in_clearing() {
 }
 
 #[test]
+fn snapshot_rejects_transfers_missing_either_leg() {
+    let mut input = json!({"floor":"2026-01","snapshot":{"accounts":[{"id":1},{"id":2}],
+        "transactions":[],"transfers":[{"outTxId":1,"inTxId":2}]}});
+    for rows in [
+        json!([]),
+        json!([{"id":1,"accountId":1,"date":"2026-01-02","amount":-100}]),
+        json!([{"id":2,"accountId":2,"date":"2026-01-02","amount":100}]),
+    ] {
+        input["snapshot"]["transactions"] = rows;
+        let error = Session::load(&input.to_string()).err().unwrap();
+        let response: Value = serde_json::from_str(&error).unwrap();
+        assert_eq!(response["error"]["code"], "missing_leg");
+    }
+}
+
+#[test]
 fn snapshot_rejects_two_transfers_sharing_a_credit() {
     let input = json!({"floor":"2026-01","snapshot":{"accounts":[{"id":1},{"id":2}],
         "transactions":[{"id":1,"accountId":1,"date":"2026-01-02","amount":-100},
