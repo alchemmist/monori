@@ -112,6 +112,7 @@ function ThemedSite() {
                     <Route path="/budget" element={app} />
                     <Route path="/dashboard" element={app} />
                     <Route path="/transactions" element={app} />
+                    <Route path="/recurring" element={app} />
                     <Route path="/accounts" element={app} />
                     <Route path="/rules" element={app} />
                     <Route path="/categories" element={app} />

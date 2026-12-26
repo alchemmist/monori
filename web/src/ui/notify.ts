@@ -16,6 +16,14 @@ export function listenToToasts(listener: ToastListener) {
     };
 }
 
+export function showRecurringReminders(count: number) {
+    if (count === 0) return;
+    showToast({
+        title: `${count} recurring transaction${count === 1 ? " is" : "s are"} due`,
+        theme: "info",
+    });
+}
+
 const COLORS = {
     danger: "var(--m-expense)",
     success: "var(--m-income)",

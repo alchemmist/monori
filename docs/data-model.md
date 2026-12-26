@@ -475,7 +475,7 @@ The ledger.
 | `transfer_id` | TEXT | links the two legs of a transfer; `NULL` for normal rows |
 | `comment` | TEXT | default `''` |
 | `hash` | TEXT | `sha1(date \| amount \| description)`, for dedup |
-| `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets`; default `import` |
+| `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets` / `recurring`; default `import` |
 | `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; the batch that inserted the row (paste or sync), nullable |
 
 Indexes: `date`, `hash`, `category_id`, `account_id`.
@@ -484,6 +484,21 @@ A **transfer** between your own accounts is two linked rows sharing a
 `transfer_id`: a negative leg on the source account and a positive leg on the
 destination. Both are uncategorized, so a transfer never counts as income or
 expense in analytics — this is enforced by construction, not by convention.
+
+### `recurring_transactions` and `recurring_occurrences`
+
+A schedule records its original start date and next due date. On session start
+and when opening Recurring, the server processes up to 200 due dates per schedule.
+Monthly and yearly schedules preserve the original day or month-end. Editing a
+schedule changes future payments only; deleting it leaves ledger entries intact.
+
+Each schedule and due date identifies one occurrence. A reminder can have no
+transaction. An automatic payment starts with source `recurring` unless a bank
+payment already satisfies it. Import and sync match the nearest unmatched
+occurrence by account and signed amount within three calendar days, regardless
+of posting time or description. A bank transaction can satisfy only one
+occurrence. This is a heuristic: unrelated payments of the same amount in that
+window may match, so check the posting details when reviewing imports.
 
 ### `budgets`
 

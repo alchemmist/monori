@@ -141,7 +141,8 @@ CREATE TABLE IF NOT EXISTS recurring_occurrences (
   recurring_id INTEGER NOT NULL REFERENCES recurring_transactions (id) ON DELETE CASCADE,
   due_date TEXT NOT NULL,
   transaction_id INTEGER REFERENCES transactions (id) ON DELETE SET NULL,
-  PRIMARY KEY (recurring_id, due_date)
+  PRIMARY KEY (recurring_id, due_date),
+  UNIQUE (transaction_id)
 );
 
 CREATE TABLE IF NOT EXISTS splits (

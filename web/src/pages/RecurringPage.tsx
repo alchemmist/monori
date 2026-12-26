@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Checkbox } from "@mantine/core";
-import { Plus, TrashBin } from "@gravity-ui/icons";
+import { Pencil, Plus, TrashBin } from "@gravity-ui/icons";
 import { api } from "../api.js";
+import { recurringScheduleSchema } from "../apiSchemas.js";
+import type { Id, RecurringBody, RecurringSchedule, Snapshot } from "../types.js";
 import { amountInput, money, parseRub } from "../format.js";
 import { isDemo, useStore } from "../store.js";
 import AppDialog from "../ui/AppDialog.jsx";
 import { FAmountInput, FSelect, FTextInput } from "../ui/fields.jsx";
+import { showRecurringReminders } from "../ui/notify.js";
 import Tag from "../ui/Tag.jsx";
 import "./recurring.css";
 
@@ -14,20 +17,23 @@ const today = () => {
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
     return now.toISOString().slice(0, 10);
 };
-const FREQUENCIES = ["daily", "weekly", "monthly", "yearly"].map((value) => ({
+const frequencySchema = recurringScheduleSchema.shape.frequency;
+const FREQUENCIES = frequencySchema.options.map((value) => ({
     value,
-    label: value[0].toUpperCase() + value.slice(1),
+    label: value.charAt(0).toUpperCase() + value.slice(1),
 }));
 
 export default function RecurringPage() {
-    const { snapshot, load, notify } = useStore();
-    const [rows, setRows] = useState([]);
-    const [loading, setLoading] = useState(!isDemo());
-    const [dialog, setDialog] = useState(false);
+    const snapshot = useStore((s) => s.snapshot);
+    const load = useStore((s) => s.load);
+    const notify = useStore((s) => s.notify);
+    const demo = isDemo();
+    const [rows, setRows] = useState<RecurringSchedule[]>([]);
+    const [loading, setLoading] = useState(!demo);
+    const [dialog, setDialog] = useState<RecurringSchedule | "new" | null>(null);
 
     const refresh = useCallback(async () => {
-        if (isDemo()) return;
-        setLoading(true);
+        if (demo) return;
         try {
             const result = await api.recurring();
             setRows(result.rows);
@@ -38,24 +44,19 @@ export default function RecurringPage() {
                     theme: "success",
                 });
             }
-            if (result.dueReminderIds?.length) {
-                notify({
-                    title: `${result.dueReminderIds.length} recurring transaction${result.dueReminderIds.length === 1 ? " is" : "s are"} due`,
-                    theme: "info",
-                });
-            }
+            showRecurringReminders(result.dueReminderIds.length);
         } catch (error) {
             notify({ title: "Failed to load schedules", content: String(error), theme: "danger" });
         } finally {
             setLoading(false);
         }
-    }, [load, notify]);
+    }, [demo, load, notify]);
 
     useEffect(() => {
-        refresh();
-    }, [refresh]); // materialize due schedules once when the page opens
+        void refresh();
+    }, [refresh]);
 
-    const remove = async (id) => {
+    const remove = async (id: Id) => {
         try {
             await api.deleteRecurring(id);
             setRows((current) => current.filter((row) => row.id !== id));
@@ -64,6 +65,7 @@ export default function RecurringPage() {
         }
     };
 
+    if (!snapshot) return null;
     const accounts = new Map(snapshot.accounts.map((account) => [account.id, account.name]));
     const categories = new Map(snapshot.categories.map((category) => [category.id, category.name]));
 
@@ -78,19 +80,19 @@ export default function RecurringPage() {
                 </div>
                 <Button
                     leftSection={<Plus width={16} height={16} />}
-                    onClick={() => setDialog(true)}
-                    disabled={isDemo()}
+                    onClick={() => setDialog("new")}
+                    disabled={demo}
                 >
                     Add schedule
                 </Button>
             </div>
-            {isDemo() && (
+            {demo && (
                 <div className="card recurring-empty">Schedules are unavailable in demo mode.</div>
             )}
-            {!isDemo() && !loading && rows.length === 0 && (
+            {!demo && !loading && rows.length === 0 && (
                 <div className="card recurring-empty">No recurring transactions yet.</div>
             )}
-            {!isDemo() && rows.length > 0 && (
+            {!demo && rows.length > 0 && (
                 <div className="card recurring-list">
                     {rows.map((row) => (
                         <div className="recurring-row" key={row.id}>
@@ -98,7 +100,9 @@ export default function RecurringPage() {
                                 <strong>{row.payee || "Recurring transaction"}</strong>
                                 <span>
                                     {accounts.get(row.accountId)} ·{" "}
-                                    {categories.get(row.categoryId) ?? "Uncategorized"}
+                                    {row.categoryId == null
+                                        ? "Uncategorized"
+                                        : categories.get(row.categoryId)}
                                 </span>
                             </div>
                             <div className="recurring-row__schedule">
@@ -117,83 +121,103 @@ export default function RecurringPage() {
                             >
                                 {money(row.amount)}
                             </span>
-                            <button
-                                className="recurring-row__delete"
-                                type="button"
-                                aria-label={`Delete ${row.payee || "schedule"}`}
-                                onClick={() => remove(row.id)}
-                            >
-                                <TrashBin width={16} height={16} />
-                            </button>
+                            <div className="recurring-row__actions">
+                                <button
+                                    type="button"
+                                    aria-label={`Edit ${row.payee || "schedule"}`}
+                                    onClick={() => setDialog(row)}
+                                >
+                                    <Pencil width={16} height={16} />
+                                </button>
+                                <button
+                                    type="button"
+                                    aria-label={`Delete ${row.payee || "schedule"}`}
+                                    onClick={() => void remove(row.id)}
+                                >
+                                    <TrashBin width={16} height={16} />
+                                </button>
+                            </div>
                         </div>
                     ))}
                 </div>
             )}
-            {dialog && (
-                <CreateScheduleDialog
+            {dialog != null && (
+                <ScheduleDialog
                     snapshot={snapshot}
-                    onClose={() => setDialog(false)}
-                    onCreated={async () => {
-                        setDialog(false);
-                        await refresh();
+                    schedule={dialog === "new" ? null : dialog}
+                    onClose={() => setDialog(null)}
+                    onSaved={() => {
+                        setDialog(null);
+                        setLoading(true);
+                        void refresh();
                     }}
-                    notify={notify}
                 />
             )}
         </div>
     );
 }
 
-function CreateScheduleDialog({ snapshot, onClose, onCreated, notify }) {
-    const [payee, setPayee] = useState("");
-    const [description, setDescription] = useState("");
-    const [amount, setAmount] = useState(amountInput(-1000));
+function ScheduleDialog({
+    snapshot,
+    schedule,
+    onClose,
+    onSaved,
+}: {
+    snapshot: Snapshot;
+    schedule: RecurringSchedule | null;
+    onClose: () => void;
+    onSaved: () => void;
+}) {
+    const notify = useStore((s) => s.notify);
+    const [payee, setPayee] = useState(schedule?.payee ?? "");
+    const [description, setDescription] = useState(schedule?.description ?? "");
+    const [amount, setAmount] = useState(amountInput(schedule?.amount ?? -1000));
     const [accountId, setAccountId] = useState(
-        String(snapshot.accounts.find((a) => !a.archived)?.id ?? ""),
+        String(schedule?.accountId ?? snapshot.accounts.find((a) => !a.archived)?.id ?? ""),
     );
-    const [categoryId, setCategoryId] = useState("");
-    const [frequency, setFrequency] = useState("monthly");
-    const [interval, setInterval] = useState("1");
-    const [startDate, setStartDate] = useState(today());
-    const [endDate, setEndDate] = useState("");
-    const [autoCreate, setAutoCreate] = useState(true);
+    const [frequency, setFrequency] = useState(schedule?.frequency ?? "monthly");
+    const [interval, setIntervalValue] = useState(String(schedule?.interval ?? 1));
+    const [startDate, setStartDate] = useState(() => schedule?.startDate ?? today());
+    const [endDate, setEndDate] = useState(schedule?.endDate ?? "");
+    const [autoCreate, setAutoCreate] = useState(schedule?.autoCreate ?? true);
     const [busy, setBusy] = useState(false);
     const parsedAmount = parseRub(amount);
     const parsedInterval = Number(interval);
-    const intervalValid =
-        Number.isInteger(parsedInterval) && parsedInterval >= 1 && parsedInterval <= 366;
+    const valid =
+        accountId !== "" &&
+        startDate !== "" &&
+        (!endDate || endDate >= startDate) &&
+        parsedAmount != null &&
+        parsedAmount !== 0 &&
+        Number.isInteger(parsedInterval) &&
+        parsedInterval >= 1 &&
+        parsedInterval <= 366;
     const incomeGroups = useMemo(
         () => new Set(snapshot.groups.filter((g) => g.kind === "income").map((g) => g.id)),
         [snapshot.groups],
     );
-    const categoryOptions = useMemo(
-        () =>
-            snapshot.categories
-                .filter(
-                    (category) =>
-                        !category.archived &&
-                        (parsedAmount >= 0
-                            ? incomeGroups.has(category.groupId)
-                            : !incomeGroups.has(category.groupId)),
-                )
-                .map((category) => ({ value: String(category.id), label: category.name })),
-        [incomeGroups, parsedAmount, snapshot.categories],
+    const income = (parsedAmount ?? 0) > 0;
+    const categoryOptions = snapshot.categories
+        .filter(
+            (category) =>
+                (!category.archived || category.id === schedule?.categoryId) &&
+                incomeGroups.has(category.groupId) === income,
+        )
+        .map((category) => ({ value: String(category.id), label: category.name }));
+    const defaultCategory = categoryOptions[0]?.value ?? "";
+    const [category, setCategory] = useState(
+        schedule ? String(schedule.categoryId ?? "") : defaultCategory,
     );
-
-    useEffect(() => {
-        if (!categoryOptions.some((option) => option.value === categoryId))
-            setCategoryId(categoryOptions[0]?.value ?? "");
-    }, [categoryId, categoryOptions]);
-
-    useEffect(() => {
-        if (endDate && endDate < startDate) setEndDate("");
-    }, [endDate, startDate]);
+    const categoryId =
+        category === "" || categoryOptions.some((option) => option.value === category)
+            ? category
+            : defaultCategory;
 
     const save = async () => {
-        if (parsedAmount == null || parsedAmount === 0 || !intervalValid) return;
+        if (!valid || busy) return;
         setBusy(true);
         try {
-            await api.createRecurring({
+            const body: RecurringBody = {
                 accountId: Number(accountId),
                 categoryId: categoryId ? Number(categoryId) : null,
                 payee: payee.trim(),
@@ -204,10 +228,16 @@ function CreateScheduleDialog({ snapshot, onClose, onCreated, notify }) {
                 startDate,
                 endDate: endDate || null,
                 autoCreate,
-            });
-            await onCreated();
+            };
+            if (schedule) await api.updateRecurring(schedule.id, body);
+            else await api.createRecurring(body);
+            onSaved();
         } catch (error) {
-            notify({ title: "Failed to create schedule", content: String(error), theme: "danger" });
+            notify({
+                title: schedule ? "Failed to update schedule" : "Failed to create schedule",
+                content: String(error),
+                theme: "danger",
+            });
         } finally {
             setBusy(false);
         }
@@ -215,18 +245,12 @@ function CreateScheduleDialog({ snapshot, onClose, onCreated, notify }) {
 
     return (
         <AppDialog
-            title="New recurring transaction"
+            title={schedule ? "Edit recurring transaction" : "New recurring transaction"}
             onClose={onClose}
-            applyText="Create schedule"
-            onApply={save}
+            applyText={schedule ? "Save changes" : "Create schedule"}
+            onApply={() => void save()}
             applyLoading={busy}
-            applyDisabled={
-                !accountId ||
-                !startDate ||
-                parsedAmount == null ||
-                parsedAmount === 0 ||
-                !intervalValid
-            }
+            applyDisabled={!valid}
         >
             <div className="recurring-form">
                 <FTextInput
@@ -246,21 +270,20 @@ function CreateScheduleDialog({ snapshot, onClose, onCreated, notify }) {
                     value={accountId}
                     onChange={setAccountId}
                     data={snapshot.accounts
-                        .filter((a) => !a.archived)
+                        .filter((a) => !a.archived || a.id === schedule?.accountId)
                         .map((a) => ({ value: String(a.id), label: a.name }))}
                 />
                 <FSelect
                     label="Category"
                     value={categoryId}
-                    onChange={setCategoryId}
-                    data={categoryOptions}
-                    clearable
+                    onChange={setCategory}
+                    data={[{ value: "", label: "Uncategorized" }, ...categoryOptions]}
                 />
                 <div className="recurring-form__pair">
                     <FSelect
                         label="Frequency"
                         value={frequency}
-                        onChange={setFrequency}
+                        onChange={(value) => setFrequency(frequencySchema.parse(value))}
                         data={FREQUENCIES}
                     />
                     <FTextInput
@@ -269,7 +292,7 @@ function CreateScheduleDialog({ snapshot, onClose, onCreated, notify }) {
                         min="1"
                         max="366"
                         value={interval}
-                        onChange={(event) => setInterval(event.target.value)}
+                        onChange={(event) => setIntervalValue(event.target.value)}
                     />
                 </div>
                 <div className="recurring-form__pair">

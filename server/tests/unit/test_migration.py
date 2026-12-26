@@ -20,7 +20,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0045"
+HEAD = "0046"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -951,6 +951,56 @@ def test_fns_receipts_block_lossy_downgrade(tmp_path: pathlib.Path) -> None:
         assert _revision(db) == "0043"
         assert "off_budget" in {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
         assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name='fns_receipts'").fetchone()
+
+
+def _seed_recurring_history(path: pathlib.Path) -> None:
+    seed_refund_history(path)
+    command.upgrade(_alembic_config(path), "0046")
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA foreign_keys=ON;
+            INSERT INTO recurring_transactions
+                (id,user_id,account_id,amount,frequency,start_date,next_date,created_at)
+                VALUES (1,1,10,300,'daily','2026-02-01','2026-02-04','2026-02-01');
+            INSERT INTO recurring_occurrences (recurring_id,due_date,transaction_id)
+                VALUES (1,'2026-02-01',4),(1,'2026-02-02',NULL),(1,'2026-02-03',NULL);
+        """)
+
+
+def test_0046_allows_only_one_occurrence_per_payment(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "occurrences.db"
+    _seed_recurring_history(path)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        with pytest.raises(sqlite3.IntegrityError, match=r"recurring_occurrences\.transaction_id"):
+            db.execute(
+                "UPDATE recurring_occurrences SET transaction_id=4 WHERE due_date='2026-02-02'"
+            )
+        db.execute("DELETE FROM transactions WHERE id=4")
+        unlinked = "SELECT COUNT(*) FROM recurring_occurrences WHERE transaction_id IS NULL"
+        assert _int_scalar(db, unlinked) == 3
+
+
+def test_0046_protects_recurring_history_on_downgrade(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "recurring.db"
+    cfg = _alembic_config(path)
+    _seed_recurring_history(path)
+    with pytest.raises(RuntimeError, match="Archive and remove recurring transactions"):
+        command.downgrade(cfg, "0045")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0046"
+        assert _int_scalar(db, "SELECT COUNT(*) FROM recurring_occurrences") == 3
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("DELETE FROM recurring_transactions")
+        assert _int_scalar(db, "SELECT COUNT(*) FROM recurring_occurrences") == 0
+        db.commit()
+    command.downgrade(cfg, "0045")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0045"
+        assert not db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name GLOB 'recurring_*'"
+        ).fetchone()
+        assert _int_scalar(db, "SELECT amount FROM transactions WHERE id=4") == 300
 
 
 def test_ledger_revision_downgrade_removes_only_the_marker(tmp_path: pathlib.Path) -> None:

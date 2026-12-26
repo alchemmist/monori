@@ -105,6 +105,12 @@ describe("API runtime contracts", () => {
         expect(() => snapshotSchema.parse(malformed)).toThrow();
     });
 
+    it("accepts transactions created by recurring schedules", () => {
+        const ledger = structuredClone(snapshot);
+        ledger.transactions[0]!.source = "recurring";
+        expect(snapshotSchema.parse(ledger).transactions[0]?.source).toBe("recurring");
+    });
+
     it("rejects misspelled domain values", () => {
         const malformed = structuredClone(snapshot);
         malformed.transactions[0]!.source = "unknown_source";

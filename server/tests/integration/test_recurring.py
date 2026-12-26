@@ -1,67 +1,55 @@
-from datetime import date, timedelta
+# Copyright (c) 2026
+from datetime import UTC, date, datetime, timedelta
 
-from app.routers import recurring
+import pytest
+from fastapi.testclient import TestClient
+
+from monori.server.app.routers import recurring
+from monori.server.tests.conftest import Api
 
 
-def test_recurring_template_materializes_due_transaction_once(api, client):
-    expenses = api.group("Expenses")
-    rent = api.category("Rent", expenses)
-    account = api.default_account()
-    today = date.today().isoformat()
+def today() -> date:
+    return datetime.now(UTC).date()
 
-    response = client.post(
-        "/api/recurring",
-        json={
-            "accountId": account,
-            "categoryId": rent,
-            "payee": "Landlord",
-            "description": "Apartment rent",
-            "amount": -100_000,
-            "frequency": "monthly",
-            "startDate": today,
-            "autoCreate": True,
-        },
-    )
-    assert response.status_code == 200
 
+def rent_schedule(api: Api) -> dict[str, str | int | bool]:
+    return {
+        "accountId": api.default_account(),
+        "categoryId": api.category("Rent", api.group("Expenses")),
+        "amount": -100_000,
+        "payee": "Landlord",
+        "description": "Apartment rent",
+        "startDate": today().isoformat(),
+        "frequency": "monthly",
+        "autoCreate": True,
+    }
+
+
+def test_materialize_once(api: Api, client: TestClient) -> None:
+    body = rent_schedule(api)
+    assert client.post("/api/recurring", json=body).status_code == 200
     first = client.get("/api/recurring").json()
-    second = client.get("/api/recurring").json()
-    assert len(first["createdTransactionIds"]) == 1
-    assert second["createdTransactionIds"] == []
-    transaction = api.tx_by(first["createdTransactionIds"][0])
-    assert transaction["amount"] == -100_000
-    assert transaction["categoryId"] == rent
-    assert transaction["description"] == "Landlord"
-    assert transaction["comment"] == "Apartment rent"
-    assert transaction["source"] == "recurring"
+    assert client.get("/api/recurring").json()["createdTransactionIds"] == []
+    (tx_id,) = first["createdTransactionIds"]
+    tx = api.tx_by(tx_id)
+    assert tx.amount == -100_000
+    assert tx.category_id == body["categoryId"]
+    assert tx.description == "Landlord"
+    assert tx.comment == "Apartment rent"
+    assert tx.source == "recurring"
 
 
-def test_bank_import_reconciles_materialized_occurrence(api, client):
-    expenses = api.group("Expenses")
-    rent = api.category("Rent", expenses)
-    account = api.default_account()
-    today = date.today().isoformat()
-    client.post(
-        "/api/recurring",
-        json={
-            "accountId": account,
-            "categoryId": rent,
-            "payee": "Landlord",
-            "amount": -100_000,
-            "frequency": "monthly",
-            "startDate": today,
-            "autoCreate": True,
-        },
-    )
+def test_bank_import_reconciles_materialized_occurrence(api: Api, client: TestClient) -> None:
+    body = rent_schedule(api)
+    client.post("/api/recurring", json=body)
     synthetic_id = client.get("/api/recurring").json()["createdTransactionIds"][0]
-
     imported = client.post(
         "/api/import/commit",
         json={
-            "accountId": account,
+            "accountId": body["accountId"],
             "rows": [
                 {
-                    "date": f"{today}T09:34:12",
+                    "date": f"{today()}T09:34:12",
                     "amount": -100_000,
                     "description": "ARENDA KVARTIRY / SBP",
                     "bank_category": "Housing",
@@ -70,86 +58,80 @@ def test_bank_import_reconciles_materialized_occurrence(api, client):
             ],
         },
     )
-
     assert imported.status_code == 200
     assert imported.json()["inserted"] == 1
-    transaction = api.tx_by(synthetic_id)
-    assert transaction["description"] == "ARENDA KVARTIRY / SBP"
-    assert transaction["source"] == "import"
-    assert transaction["categoryId"] == rent
+    tx = api.tx_by(synthetic_id)
+    assert tx.description == "ARENDA KVARTIRY / SBP"
+    assert tx.source == "import"
+    assert tx.category_id == body["categoryId"]
     assert client.get("/api/transactions").json()["total"] == 1
 
 
-def test_recurring_template_validates_ownership_and_can_be_deleted(api, client):
-    income = api.group("Income", "income")
-    salary = api.category("Salary", income)
-    body = {
-        "accountId": api.default_account(),
-        "categoryId": salary,
-        "description": "Invalid rent",
-        "amount": -1_000,
-        "frequency": "weekly",
-        "startDate": date.today().isoformat(),
-    }
-    assert client.post("/api/recurring", json=body).status_code == 400
-
-    body.update({"amount": 1_000, "description": "Salary"})
+def test_validate_and_delete(api: Api, client: TestClient) -> None:
+    body = rent_schedule(api)
+    for invalid in (
+        {"amount": 100},
+        {"accountId": 99999},
+        {"categoryId": 99999},
+        {"endDate": "2000-01-01"},
+    ):
+        assert client.post("/api/recurring", json={**body, **invalid}).status_code == 400
     created = client.post("/api/recurring", json=body)
-    assert created.status_code == 200
-    recurring_id = created.json()["id"]
-    assert client.delete(f"/api/recurring/{recurring_id}").status_code == 200
-    assert client.delete(f"/api/recurring/{recurring_id}").status_code == 404
+    url = f"/api/recurring/{created.json()['id']}"
+    assert client.delete(url).status_code == 200
+    assert client.delete(url).status_code == 404
+    assert client.put(url, json=body).status_code == 404
 
 
-def test_manual_schedule_returns_a_due_reminder_without_creating_transaction(api, client):
-    response = client.post(
-        "/api/recurring",
-        json={
-            "accountId": api.default_account(),
-            "description": "Review subscription",
-            "amount": -1_000,
-            "frequency": "monthly",
-            "startDate": date.today().isoformat(),
-            "autoCreate": False,
-        },
-    )
-    recurring_id = response.json()["id"]
+def test_edit_preserves_history_and_reschedules_payments(api: Api, client: TestClient) -> None:
+    body = rent_schedule(api)
+    url = f"/api/recurring/{client.post('/api/recurring', json=body).json()['id']}"
+    original = client.get("/api/recurring").json()
+    changed = {**body, "amount": -700}
+    assert client.put(url, json=changed).status_code == 200
+    result = client.get("/api/recurring").json()
+    assert result["createdTransactionIds"] == []
+    assert result["rows"][0]["amount"] == -700
+    assert result["rows"][0]["nextDate"] == original["rows"][0]["nextDate"]
+    assert api.tx_by(original["createdTransactionIds"][0]).amount == -100_000
+    yesterday = (today() - timedelta(days=1)).isoformat()
+    assert client.put(url, json={**changed, "startDate": yesterday}).status_code == 400
+    next_date = (today() + timedelta(days=2)).isoformat()
+    assert client.put(url, json={**changed, "startDate": next_date}).status_code == 200
+    assert client.get("/api/recurring").json()["rows"][0]["nextDate"] == next_date
 
+
+def test_manual_schedule_reminds_once(api: Api, client: TestClient) -> None:
+    body = {**rent_schedule(api), "autoCreate": False, "endDate": today().isoformat()}
+    created = client.post("/api/recurring", json=body)
     first = client.get("/api/recurring").json()
-    second = client.get("/api/recurring").json()
-
     assert first["createdTransactionIds"] == []
-    assert first["dueReminderIds"] == [recurring_id]
-    assert second["dueReminderIds"] == []
+    assert first["dueReminderIds"] == [created.json()["id"]]
+    assert not first["rows"][0]["active"]
+    assert client.get("/api/recurring").json()["dueReminderIds"] == []
 
 
-def test_monthly_schedule_keeps_original_month_end_anchor():
-    due = date(2025, 1, 31)
-    due = recurring._advance(due, "monthly", 1, anchor_day=31, anchor_is_month_end=True)
+def test_month_end_anchor() -> None:
+    anchor = date(2025, 1, 31)
+    due = recurring.advance(anchor, "monthly", 1, anchor=anchor)
     assert due == date(2025, 2, 28)
-    assert recurring._advance(due, "monthly", 1, anchor_day=31, anchor_is_month_end=True) == date(
-        2025, 3, 31
-    )
+    assert recurring.advance(due, "monthly", 1, anchor=anchor) == date(2025, 3, 31)
+    assert recurring.advance(due, "weekly", 2, anchor=anchor) == date(2025, 3, 14)
+    assert recurring.advance(due, "yearly", 3, anchor=anchor) == date(2028, 2, 29)
 
 
-def test_materialization_caps_backlog_per_request(api, client, monkeypatch):
+def test_materialization_caps_backlog_per_request(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(recurring, "MAX_MATERIALIZED_OCCURRENCES", 2)
-    response = client.post(
-        "/api/recurring",
-        json={
-            "accountId": api.default_account(),
-            "description": "Daily expense",
-            "amount": -100,
-            "frequency": "daily",
-            "startDate": (date.today() - timedelta(days=3)).isoformat(),
-            "autoCreate": True,
-        },
-    )
-    assert response.status_code == 200
-
+    body = {
+        **rent_schedule(api),
+        "frequency": "daily",
+        "startDate": (today() - timedelta(days=3)).isoformat(),
+    }
+    assert client.post("/api/recurring", json=body).status_code == 200
     first = client.get("/api/recurring").json()
     second = client.get("/api/recurring").json()
-
     assert len(first["createdTransactionIds"]) == 2
     assert first["materializationTruncated"] is True
     assert len(second["createdTransactionIds"]) == 2

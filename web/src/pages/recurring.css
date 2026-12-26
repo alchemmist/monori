@@ -26,7 +26,7 @@
 
 .recurring-row {
     display: grid;
-    grid-template-columns: minmax(180px, 1fr) minmax(130px, 0.65fr) auto 110px 32px;
+    grid-template-columns: minmax(180px, 1fr) minmax(130px, 0.65fr) auto 110px auto;
     align-items: center;
     gap: 16px;
     padding: 13px 16px;
@@ -65,7 +65,11 @@
     color: var(--m-income);
 }
 
-.recurring-row__delete {
+.recurring-row__actions {
+    display: flex;
+}
+
+.recurring-row__actions button {
     display: grid;
     place-items: center;
     border: 0;
@@ -75,7 +79,11 @@
     padding: 6px;
 }
 
-.recurring-row__delete:hover {
+.recurring-row__actions button:hover {
+    color: var(--m-text);
+}
+
+.recurring-row__actions button:last-child:hover {
     color: var(--m-expense);
 }
 
