@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { waitForNavigationTarget } from "./navigation-ready.mjs";
 import { chromium } from "@playwright/test";
 import config from "./config.json" with { type: "json" };
 
@@ -41,7 +42,7 @@ try {
             } else {
                 await page.locator(".sidebar__item", { hasText: scenario.action }).first().click();
             }
-            await page.locator(scenario.readySelector).waitFor({ timeout: 90000 });
+            await waitForNavigationTarget(page, scenario.readySelector);
             await page.evaluate(
                 () =>
                     new Promise((resolve) => {
