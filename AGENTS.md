@@ -17,6 +17,18 @@ Use the [ready-to-merge skill](.agents/skills/ready-to-merge/SKILL.md) when open
 a PR, preparing it for review or addressing review feedback. Follow its draft,
 CI and review-thread gates before marking ready or requesting reviewers.
 
+**Keep every PR under 1,000 changed lines.** Count additions plus deletions
+against the PR's actual base branch, including tests, docs and generated files.
+Check `git diff --shortstat <base>...HEAD` before opening a PR and before each
+push. At 1,000 lines or more, split the work into smaller, independently
+reviewable changes. Keep each change safe to merge with its tests and docs.
+
+For multi-PR features, we recommend posting an implementation plan as a comment
+on the tracking issue before coding. List the PRs in order, what each delivers
+and any dependencies. Update the comment with PR links as you go. In each PR
+description, link to the plan if available, identify the step (e.g. 2 of 5)
+and explain what this PR covers and what remains for later PRs.
+
 ## 1. Think Before Coding
 
 **Don't assume. Don't hide confusion. Surface tradeoffs.**

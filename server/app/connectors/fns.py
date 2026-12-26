@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import re
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -31,11 +32,19 @@ from monori.server.app.connectors.playwright import (
     PlaywrightTimeoutError,
     load_sync_playwright,
 )
-from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED, Receipt, receipt_from_fiscal
+from monori.server.app.fns import (
+    FNS_CONFIRMATION_REQUIRED,
+    FNS_PROCESSING_FAILED,
+    FNS_SYNC_FAILED,
+    FNS_TIMEOUT,
+    Receipt,
+    receipt_from_fiscal,
+)
 
 if TYPE_CHECKING:
     from playwright import sync_api
 
+    from monori.server.app.connectors.diagnostics import Stage
     from monori.server.app.connectors.periods import PullPlan
 
 _ORIGIN = "https://lkdr.nalog.ru"
@@ -43,7 +52,8 @@ _LOGIN = _ORIGIN + "/login"
 _API = _ORIGIN + "/api/v1/"
 _UNAUTHORIZED = {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}
 _REJECTED = _UNAUTHORIZED | {HTTPStatus.BAD_REQUEST}
-_FAILED = "FNS receipt sync failed. Please try again later."
+_UNAVAILABLE = "FNS is unavailable. Try syncing again later."
+_RENEW_FAILED = "FNS returned an invalid session response. Try syncing again later."
 _LOGIN_FAILED = "FNS sign-in failed. Please check the phone number and try again."
 _UNSUPPORTED = "This FNS CAPTCHA is unavailable or unsupported. Please retry sign-in."
 _PHONE = 'input[type="tel"]:not([maxlength="1"])'
@@ -106,7 +116,7 @@ def _fail_captcha(stage: str, category: str, *, refresh: bool = False) -> Never:
         "refresh" if refresh else "initial",
         category,
     )
-    raise PublicConnectorError(_UNSUPPORTED) from None
+    raise PublicConnectorError(FNS_TIMEOUT if category == "timeout" else _UNSUPPORTED) from None
 
 
 def _browser_failure(error: Exception) -> str:
@@ -191,6 +201,18 @@ def _answer_captcha(widget: sync_api.Locator, answer: str) -> None:
     field.press("Enter")
 
 
+def _service_error(status: int | None) -> str:
+    if status in {HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.GATEWAY_TIMEOUT}:
+        return FNS_TIMEOUT
+    return _UNAVAILABLE
+
+
+class _FnsResponseError(PublicConnectorError):
+    def __init__(self, status: int, message: str | None = None) -> None:
+        super().__init__(message or _service_error(status))
+        self.status = status
+
+
 def _json(response: httpx.Response) -> JsonObject:
     response.raise_for_status()
     return object_value(decode_json(response.content), "FNS response")
@@ -210,6 +232,7 @@ class FnsConnector(PlaywrightConnector):
     ]
 
     def _captcha(self, page: sync_api.Page) -> None:
+        self.journey.mark("fns_captcha")
         checkbox = page.locator("#captcha-container " + _CAPTCHA.format("checkbox"))
         advanced = page.locator(_CAPTCHA.format("advanced"))
         submit = page.locator(_SUBMIT)
@@ -237,6 +260,7 @@ class FnsConnector(PlaywrightConnector):
                         image_url="data:image/png;base64," + base64.b64encode(image).decode(),
                     )
                 )
+                self.journey.mark("fns_captcha")
                 _require_origin(page)
                 refresh = puzzle and answer == CAPTCHA_REFRESH
                 stage = "submit"
@@ -262,8 +286,10 @@ class FnsConnector(PlaywrightConnector):
         _fail_captcha("challenge", "attempt_limit", refresh=previous is not None)
 
     def _sign_in(self, page: sync_api.Page, phone: str) -> JsonObject:
-        page.goto(_LOGIN, wait_until="domcontentloaded")
+        response = page.goto(_LOGIN, wait_until="domcontentloaded")
         _require_origin(page)
+        if response and not response.ok:
+            raise _FnsResponseError(response.status)
         field = page.locator(_PHONE)
         field.fill(phone)
         if re.sub(r"\D", "", field.input_value()) != "7" + phone:
@@ -274,6 +300,7 @@ class FnsConnector(PlaywrightConnector):
         if not checkbox.is_checked():
             raise PublicConnectorError(_LOGIN_FAILED)
         self._captcha(page)
+        self.journey.mark("fns_sms")
         page.locator(_SUBMIT).click()
         digits = page.locator(_DIGIT)
         digits.nth(_SMS_LENGTH - 1).wait_for(state="visible")
@@ -284,6 +311,7 @@ class FnsConnector(PlaywrightConnector):
                     kind="code", prompt="Enter the SMS code from FNS.", code_length=_SMS_LENGTH
                 )
             )
+            self.journey.mark("fns_sms")
             _require_origin(page)
             if not re.fullmatch(r"[0-9]{6}", code):
                 continue
@@ -294,7 +322,7 @@ class FnsConnector(PlaywrightConnector):
             if verified.value.status in _REJECTED:
                 continue
             if not verified.value.ok:
-                break
+                raise _FnsResponseError(verified.value.status)
             page.wait_for_function("() => (" + _STORAGE + ")().token")
             _require_origin(page)
             return object_value(page.evaluate(_STORAGE), "FNS session")
@@ -305,18 +333,15 @@ class FnsConnector(PlaywrightConnector):
             raise PublicConnectorError(FNS_CONFIRMATION_REQUIRED)
         phone = _phone(self.credentials)
         self.journey.mark("login")
-        try:
-            with (
-                load_sync_playwright()() as runtime,
-                cast("sync_api.Playwright", runtime).chromium.launch(
-                    headless=self.headless()
-                ) as browser,
-            ):
-                page = browser.new_page(user_agent=USER_AGENT)
-                page.set_default_timeout(self.LOGIN_TIMEOUT_MS)
-                return self._sign_in(page, phone)
-        except PlaywrightError:
-            raise PublicConnectorError(_LOGIN_FAILED) from None
+        with (
+            load_sync_playwright()() as runtime,
+            cast("sync_api.Playwright", runtime).chromium.launch(
+                headless=self.headless()
+            ) as browser,
+        ):
+            page = browser.new_page(user_agent=USER_AGENT)
+            page.set_default_timeout(self.LOGIN_TIMEOUT_MS)
+            return self._sign_in(page, phone)
 
     def _renew(self, client: httpx.Client) -> JsonObject:
         saved = self.session or {}
@@ -337,30 +362,42 @@ class FnsConnector(PlaywrightConnector):
             },
         )
         if response.status_code in _REJECTED:
+            if not self.credentials:
+                raise _FnsResponseError(response.status_code, FNS_CONFIRMATION_REQUIRED)
             return self._login()
-        data = _json(response)
+        try:
+            data = _json(response)
+        except (TypeError, ValueError):
+            raise _FnsResponseError(response.status_code, _RENEW_FAILED) from None
+        token = data.get("token")
+        if not isinstance(token, str) or not token.strip():
+            raise _FnsResponseError(response.status_code, _RENEW_FAILED)
         return {
-            "token": data["token"],
+            "token": token,
             "refreshToken": data.get("refreshToken") or refresh,
             "sourceDeviceId": device,
         }
 
     def _post(self, client: httpx.Client, path: str, payload: JsonObject) -> JsonObject:
         if self.cancelled.is_set():
-            raise ConnectorError(_FAILED)
+            raise ConnectorError(FNS_SYNC_FAILED)
+        stage: Stage = "fns_receipts" if path == "receipt" else "fns_fiscal_data"
+        self.journey.mark(stage)
         token = (self.session or {}).get("token")
         if isinstance(token, str) and token:
             response = client.post(path, json=payload, headers={"Authorization": "Bearer " + token})
             if response.status_code not in _UNAUTHORIZED:
                 return _json(response)
+        self.journey.mark("fns_renew")
         self.session = self._renew(client)
         token = string_value(self.session["token"], "FNS token")
         if not token:
             raise PublicConnectorError(FNS_CONFIRMATION_REQUIRED)
         self._checkpoint = self.session
+        self.journey.mark(stage)
         response = client.post(path, json=payload, headers={"Authorization": "Bearer " + token})
         if response.status_code in _UNAUTHORIZED:
-            raise PublicConnectorError(FNS_CONFIRMATION_REQUIRED)
+            raise _FnsResponseError(response.status_code, FNS_CONFIRMATION_REQUIRED)
         return _json(response)
 
     def _receipts(self, client: httpx.Client, since: str | None) -> list[Receipt]:
@@ -390,7 +427,7 @@ class FnsConnector(PlaywrightConnector):
                 row = object_value(entry, "FNS receipt")
                 key = string_value(row["key"], "FNS receipt key")
                 if not key:
-                    raise ConnectorError(_FAILED)
+                    raise PublicConnectorError(FNS_PROCESSING_FAILED)
                 if key in seen:
                     continue
                 seen.add(key)
@@ -398,19 +435,19 @@ class FnsConnector(PlaywrightConnector):
                 receipt = receipt_from_fiscal(data)
                 for name in ("fiscalDriveNumber", "fiscalDocumentNumber"):
                     if name in row and str(row[name]) != str(data[name]):
-                        raise ConnectorError(_FAILED)
+                        raise PublicConnectorError(FNS_PROCESSING_FAILED)
                 if receipts.setdefault(receipt.key, receipt) != receipt:
-                    raise ConnectorError(_FAILED)
+                    raise PublicConnectorError(FNS_PROCESSING_FAILED)
             if page["hasMore"] is False:
                 return list(receipts.values())
             if page["hasMore"] is not True or len(seen) == previous:
-                raise ConnectorError(_FAILED)
+                raise PublicConnectorError(FNS_PROCESSING_FAILED)
             offset += len(entries)
 
     @override
     def _browse(self, request: str | PullPlan | None) -> None:
         if request is not None and not isinstance(request, str):
-            self.from_worker.put(("error", _FAILED))
+            self.from_worker.put(("public_error", FNS_SYNC_FAILED))
             return
         try:
             if self.credentials:
@@ -424,7 +461,39 @@ class FnsConnector(PlaywrightConnector):
             result = SyncResult(rows=[], session=self.session, receipts=receipts)
             self.journey.mark("finished")
             self.from_worker.put(("result", result))
-        except PublicConnectorError as error:
-            self.from_worker.put(("public_error", str(error)))
-        except (ConnectorError, httpx.HTTPError, KeyError, TypeError, ValueError, OSError):
-            self.from_worker.put(("error", _FAILED))
+        except (
+            ConnectorError,
+            PlaywrightError,
+            httpx.HTTPError,
+            KeyError,
+            TypeError,
+            ValueError,
+            OSError,
+        ) as error:
+            status = None
+            if isinstance(error, httpx.HTTPStatusError):
+                status = error.response.status_code
+            elif isinstance(error, _FnsResponseError):
+                status = error.status
+            logging.getLogger(__name__).warning(
+                "bank_sync trace_id=%s bank=fns stage=%s error=%s status=%s",
+                self.journey.identity,
+                self.journey.last,
+                type(error).__name__,
+                status,
+            )
+            self.from_worker.put(("public_error", self._failure_message(error, status)))
+
+    def _failure_message(self, error: Exception, status: int | None) -> str:
+        if isinstance(error, PublicConnectorError):
+            return str(error)
+        if isinstance(error, (httpx.TimeoutException, PlaywrightTimeoutError, TimeoutError)):
+            return FNS_TIMEOUT
+        if isinstance(error, httpx.HTTPError):
+            return _service_error(status)
+        if isinstance(error, PlaywrightError):
+            return _LOGIN_FAILED
+        if isinstance(error, (KeyError, TypeError, ValueError)):
+            signing_in = self.journey.last in {"login", "fns_sms"}
+            return FNS_CONFIRMATION_REQUIRED if signing_in else FNS_PROCESSING_FAILED
+        return FNS_SYNC_FAILED

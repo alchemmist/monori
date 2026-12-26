@@ -34,6 +34,8 @@ a {
 
 .sidebar {
     width: var(--sidebar-width);
+    font-size: 13px;
+    line-height: 18px;
     flex-shrink: 0;
     padding: 20px 12px 0;
     border-right: 1px solid var(--m-sidebar-edge);
@@ -136,19 +138,19 @@ a {
     flex-shrink: 0;
 }
 
-.sidebar__item:not(.sidebar__item_active):hover {
+.sidebar__item:hover {
     background: var(--m-surface-hover);
     color: var(--m-text);
 }
 
 .sidebar__item_active {
-    background: var(--m-accent-soft);
-    color: var(--m-accent);
+    background: var(--m-surface-raised);
+    color: var(--m-text);
     font-weight: 600;
 }
 
-.sidebar__item_active .sidebar__label {
-    color: color-mix(in srgb, var(--m-accent) 70%, var(--m-text));
+.sidebar__item_active > svg {
+    color: var(--m-accent);
 }
 
 .sidebar__label {
