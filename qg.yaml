@@ -4,8 +4,8 @@ provider:
     configuration:
         default-branch: main
         runtime:
-            action: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
-            publisher-action: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
+            action: alchemmist/quality-graph@6ba37792700751a3184421a6e6bdc1986fd18a21
+            publisher-action: alchemmist/quality-graph@6ba37792700751a3184421a6e6bdc1986fd18a21
 administration:
     roles: [admin, maintain]
 labels:
@@ -91,12 +91,12 @@ operations:
         title: Triple-quoted string style
         run: uv run --locked --group quality-graph qg-python-triple-quotes --base "$BASE"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     suppressions:
         title: Lint suppression gate
         run: uv run --locked --group quality-graph qg-python-suppressions --base "$BASE"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         policy:
             approvals:
                 files: true
@@ -107,7 +107,7 @@ operations:
             node --test ci/tests/rounded-left-accent.test.mjs
             node ci/quality_graph/checks/rounded-left-accent.mjs "$BASE"
         env:
-            BASE: ${{ github.event.pull_request.base.sha }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     shared-select:
         title: Shared select gate
         run: |
@@ -122,7 +122,7 @@ operations:
         title: Hardcoded color gate
         run: uv run --locked --group quality-graph python -m monori.ci.quality_graph.checks.hardcoded_colors --base "$BASE"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
             QG_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
             QG_PULL_REQUEST: ${{ github.event.pull_request.number || '0' }}
         results:
@@ -144,7 +144,7 @@ operations:
         title: Python object annotation gate
         run: uv run --locked --group quality-graph qg-python-object-annotations --base "$BASE"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         policy:
             approvals:
                 files: true
@@ -167,7 +167,7 @@ operations:
         title: Time bomb guardrail
         run: uv run --locked --group quality-graph qg-python-time-bombs --base "$BASE"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     test-fast:
         title: Fast tests
         run: make t-fast
@@ -182,7 +182,7 @@ operations:
         title: Flaky test detection
         run: scripts/flaky-quality-graph.sh
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         timeout-minutes: 180
     build:
         title: Build frontend
@@ -191,12 +191,12 @@ operations:
         title: Coverage
         run: make BASE="$BASE" coverage-diff
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     mutation:
         title: Mutation testing
         run: make BASE="$BASE" mutation-diff
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         timeout-minutes: 360
         policy:
             approvals:
@@ -205,7 +205,7 @@ operations:
         title: Frontend bundle size
         run: scripts/bundle-size-quality-graph.sh
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
             PR_NUMBER: ${{ github.event.pull_request.number || '0' }}
             HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         policy:
@@ -216,7 +216,7 @@ operations:
         profile: performance
         run: make BASE="$BASE" perf-front-diff
         env:
-            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         timeout-minutes: 90
         policy:
             approvals:
@@ -268,189 +268,104 @@ operations:
                   path: ${{ runner.temp }}/images
                   if-no-files-found: error
                   overwrite: "true"
-    release-publish:
-        profile: release
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-              with:
-                  persist-credentials: "false"
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-              with:
-                  name: images-${{ github.sha }}
-                  path: ${{ runner.temp }}/images
-            - run: sudo apt-get update -qq && sudo apt-get install -y skopeo
-            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
-              with:
-                  registry: ghcr.io
-                  username: ${{ github.actor }}
-                  password: ${{ secrets.GITHUB_TOKEN }}
-            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
-              with:
-                  registry: harbor.socrat.alchemmist.xyz
-                  username: ${{ secrets.HARBOR_USERNAME }}
-                  password: ${{ secrets.HARBOR_PASSWORD }}
-            - run: scripts/release/publish-images.sh "$RUNNER_TEMP/images"
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-              with:
-                  name: release-manifest-${{ github.sha }}
-                  path: ${{ runner.temp }}/images/images.json
-                  if-no-files-found: error
-                  overwrite: "true"
-        permissions:
-            contents: read
-            packages: write
-    release-promote:
-        profile: release
-        steps:
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-              with:
-                  name: release-manifest-${{ github.sha }}
-                  path: ${{ runner.temp }}/release-manifest
-            - run: |
-                  images=$(jq -ce 'select(keys == ["back","front","sync"])' "$RUNNER_TEMP/release-manifest/images.json")
-                  echo "RELEASE_IMAGES=$images" >> "$GITHUB_ENV"
-            - uses: alchemmist/deploy-to-socrat@881b4d9513ed3cd140926201118770c29ed68597
-              with:
-                  images: ${{ env.RELEASE_IMAGES }}
-                  token: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+dags:
+    quality:
+        workflow-graph: {}
+        finance-kernel:
+            needs:
+                - workflow-graph
+        fmt-check:
+            needs:
+                - workflow-graph
+        triple-quotes:
+            needs:
+                - workflow-graph
+        suppressions:
+            needs:
+                - workflow-graph
+        rounded-left-accent:
+            needs:
+                - workflow-graph
+        shared-select:
+            needs:
+                - workflow-graph
+        shared-calendar:
+            needs:
+                - workflow-graph
+        hardcoded-colors:
+            needs:
+                - workflow-graph
+        docs-links:
+            needs:
+                - workflow-graph
+        lint:
+            needs:
+                - suppressions
+        object-annotations:
+            needs:
+                - workflow-graph
+        type-casts:
+            needs:
+                - workflow-graph
+        type:
+            needs:
+                - object-annotations
+                - type-casts
+        analyze:
+            needs:
+                - lint
+        time-bombs:
+            needs:
+                - analyze
+                - type
+        test-fast:
+            needs:
+                - analyze
+        test-medium:
+            needs:
+                - analyze
+        test-slow:
+            needs:
+                - test-fast
+                - test-medium
+        flaky-tests:
+            needs:
+                - test-slow
+        build:
+            needs:
+                - test-slow
+        coverage:
+            needs:
+                - test-slow
+        mutation:
+            needs:
+                - coverage
+        bundle-size:
+            needs:
+                - build
+        frontend-performance:
+            needs:
+                - build
+        audit:
+            needs:
+                - build
 flows:
     review:
         trigger: pull-request
         presentation: github-pr
-        nodes:
-            workflow-graph: {}
-            finance-kernel:
-                needs:
-                    - workflow-graph
-            fmt-check:
-                needs:
-                    - workflow-graph
-            triple-quotes:
-                needs:
-                    - workflow-graph
-            suppressions:
-                needs:
-                    - workflow-graph
-            rounded-left-accent:
-                needs:
-                    - workflow-graph
-            shared-select:
-                needs:
-                    - workflow-graph
-            shared-calendar:
-                needs:
-                    - workflow-graph
-            hardcoded-colors:
-                needs:
-                    - workflow-graph
-            docs-links:
-                needs:
-                    - workflow-graph
-            lint:
-                needs:
-                    - suppressions
-            object-annotations:
-                needs:
-                    - workflow-graph
-            type-casts:
-                needs:
-                    - workflow-graph
-            type:
-                needs:
-                    - object-annotations
-                    - type-casts
-            analyze:
-                needs:
-                    - lint
-            time-bombs:
-                needs:
-                    - analyze
-                    - type
-            test-fast:
-                needs:
-                    - analyze
-            test-medium:
-                needs:
-                    - analyze
-            test-slow:
-                needs:
-                    - test-fast
-                    - test-medium
-            flaky-tests:
-                needs:
-                    - test-slow
-            build:
-                needs:
-                    - test-slow
-            coverage:
-                needs:
-                    - test-slow
-            mutation:
-                needs:
-                    - coverage
-            bundle-size:
-                needs:
-                    - build
-            frontend-performance:
-                needs:
-                    - build
-            audit:
-                needs:
-                    - build
+        dag: quality
     release:
         trigger:
             push:
-                branches:
-                    - main
-        execution: github-actions
-        presentation: release
+                branches: [main]
         concurrency: monori-production
+        dag: quality
+        overrides:
+            coverage: coverage-full
         nodes:
-            workflow-graph: {}
-            finance-kernel: {}
-            fmt-check: {}
-            shared-select: {}
-            shared-calendar: {}
-            docs-links: {}
-            lint: {}
-            type-casts: {}
-            type: {}
-            analyze: {}
-            test-fast: {}
-            test-medium: {}
-            test-slow: {}
-            frontend-build:
-                operation: build
-            coverage-full: {}
-            audit: {}
             accept:
                 operation: release-accept
-                needs:
-                    - workflow-graph
-                    - finance-kernel
-                    - fmt-check
-                    - shared-select
-                    - shared-calendar
-                    - docs-links
-                    - lint
-                    - type-casts
-                    - type
-                    - analyze
-                    - test-fast
-                    - test-medium
-                    - test-slow
-                    - frontend-build
-                    - coverage-full
-                    - audit
-            build:
+                after-required: true
+            image:
                 operation: release-build
-                needs:
-                    - accept
-            publish:
-                operation: release-publish
-                needs:
-                    - build
-            promote:
-                operation: release-promote
-                needs:
-                    - publish
+                needs: [accept]

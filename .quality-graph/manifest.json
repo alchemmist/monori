@@ -26,91 +26,204 @@
         {
           "checkpoint": {},
           "id": "finance-kernel",
-          "needs": [],
+          "needs": [
+            "workflow-graph"
+          ],
           "operation": "finance-kernel"
         },
         {
           "checkpoint": {},
           "id": "fmt-check",
-          "needs": [],
+          "needs": [
+            "workflow-graph"
+          ],
           "operation": "fmt-check"
         },
         {
           "checkpoint": {},
+          "id": "triple-quotes",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "triple-quotes"
+        },
+        {
+          "checkpoint": {},
+          "id": "suppressions",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "suppressions"
+        },
+        {
+          "checkpoint": {},
+          "id": "rounded-left-accent",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "rounded-left-accent"
+        },
+        {
+          "checkpoint": {},
           "id": "shared-select",
-          "needs": [],
+          "needs": [
+            "workflow-graph"
+          ],
           "operation": "shared-select"
         },
         {
           "checkpoint": {},
           "id": "shared-calendar",
-          "needs": [],
+          "needs": [
+            "workflow-graph"
+          ],
           "operation": "shared-calendar"
         },
         {
           "checkpoint": {},
+          "id": "hardcoded-colors",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "hardcoded-colors"
+        },
+        {
+          "checkpoint": {},
           "id": "docs-links",
-          "needs": [],
+          "needs": [
+            "workflow-graph"
+          ],
           "operation": "docs-links"
         },
         {
           "checkpoint": {},
           "id": "lint",
-          "needs": [],
+          "needs": [
+            "suppressions"
+          ],
           "operation": "lint"
         },
         {
           "checkpoint": {},
+          "id": "object-annotations",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "object-annotations"
+        },
+        {
+          "checkpoint": {},
           "id": "type-casts",
-          "needs": [],
+          "needs": [
+            "workflow-graph"
+          ],
           "operation": "type-casts"
         },
         {
           "checkpoint": {},
           "id": "type",
-          "needs": [],
+          "needs": [
+            "object-annotations",
+            "type-casts"
+          ],
           "operation": "type"
         },
         {
           "checkpoint": {},
           "id": "analyze",
-          "needs": [],
+          "needs": [
+            "lint"
+          ],
           "operation": "analyze"
         },
         {
           "checkpoint": {},
+          "id": "time-bombs",
+          "needs": [
+            "analyze",
+            "type"
+          ],
+          "operation": "time-bombs"
+        },
+        {
+          "checkpoint": {},
           "id": "test-fast",
-          "needs": [],
+          "needs": [
+            "analyze"
+          ],
           "operation": "test-fast"
         },
         {
           "checkpoint": {},
           "id": "test-medium",
-          "needs": [],
+          "needs": [
+            "analyze"
+          ],
           "operation": "test-medium"
         },
         {
           "checkpoint": {},
           "id": "test-slow",
-          "needs": [],
+          "needs": [
+            "test-fast",
+            "test-medium"
+          ],
           "operation": "test-slow"
         },
         {
           "checkpoint": {},
-          "id": "frontend-build",
-          "needs": [],
+          "id": "flaky-tests",
+          "needs": [
+            "test-slow"
+          ],
+          "operation": "flaky-tests"
+        },
+        {
+          "checkpoint": {},
+          "id": "build",
+          "needs": [
+            "test-slow"
+          ],
           "operation": "build"
         },
         {
           "checkpoint": {},
-          "id": "coverage-full",
-          "needs": [],
+          "id": "coverage",
+          "needs": [
+            "test-slow"
+          ],
           "operation": "coverage-full"
         },
         {
           "checkpoint": {},
+          "id": "mutation",
+          "needs": [
+            "coverage"
+          ],
+          "operation": "mutation"
+        },
+        {
+          "checkpoint": {},
+          "id": "bundle-size",
+          "needs": [
+            "build"
+          ],
+          "operation": "bundle-size"
+        },
+        {
+          "checkpoint": {},
+          "id": "frontend-performance",
+          "needs": [
+            "build"
+          ],
+          "operation": "frontend-performance"
+        },
+        {
+          "checkpoint": {},
           "id": "audit",
-          "needs": [],
+          "needs": [
+            "build"
+          ],
           "operation": "audit"
         },
         {
@@ -120,48 +233,42 @@
             "workflow-graph",
             "finance-kernel",
             "fmt-check",
+            "triple-quotes",
+            "suppressions",
+            "rounded-left-accent",
             "shared-select",
             "shared-calendar",
+            "hardcoded-colors",
             "docs-links",
             "lint",
+            "object-annotations",
             "type-casts",
             "type",
             "analyze",
+            "time-bombs",
             "test-fast",
             "test-medium",
             "test-slow",
-            "frontend-build",
-            "coverage-full",
+            "flaky-tests",
+            "build",
+            "coverage",
+            "mutation",
+            "bundle-size",
+            "frontend-performance",
             "audit"
           ],
           "operation": "release-accept"
         },
         {
           "checkpoint": {},
-          "id": "build",
+          "id": "image",
           "needs": [
             "accept"
           ],
           "operation": "release-build"
-        },
-        {
-          "checkpoint": {},
-          "id": "publish",
-          "needs": [
-            "build"
-          ],
-          "operation": "release-publish"
-        },
-        {
-          "checkpoint": {},
-          "id": "promote",
-          "needs": [
-            "publish"
-          ],
-          "operation": "release-promote"
         }
       ],
-      "presentation": "release",
+      "presentation": "none",
       "trigger": "push"
     },
     "review": {
@@ -385,7 +492,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55",
+  "graphDigest": "c17ab111fd8a436eb6a49d83d58334fe4c9533b8541c615fcd08372b9fb3f421",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -473,7 +580,7 @@
     "bundle-size": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}",
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
         "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
         "PR_NUMBER": "${{ github.event.pull_request.number || '0' }}"
       },
@@ -495,7 +602,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}",
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
           "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
           "PR_NUMBER": "${{ github.event.pull_request.number || '0' }}"
         },
@@ -506,7 +613,7 @@
     "coverage": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "coverage",
       "policy": {
@@ -526,7 +633,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "make BASE=\"$BASE\" coverage-diff"
       },
@@ -619,7 +726,7 @@
     "flaky-tests": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "flaky-tests",
       "policy": {
@@ -639,7 +746,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "scripts/flaky-quality-graph.sh"
       },
@@ -673,7 +780,7 @@
     "frontend-performance": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "frontend-performance",
       "policy": {
@@ -693,7 +800,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "make BASE=\"$BASE\" perf-front-diff"
       },
@@ -703,7 +810,7 @@
     "hardcoded-colors": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}",
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
         "QG_HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
         "QG_PULL_REQUEST": "${{ github.event.pull_request.number || '0' }}"
       },
@@ -726,7 +833,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}",
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
           "QG_HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
           "QG_PULL_REQUEST": "${{ github.event.pull_request.number || '0' }}"
         },
@@ -761,7 +868,7 @@
     "mutation": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "mutation",
       "policy": {
@@ -781,7 +888,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "make BASE=\"$BASE\" mutation-diff"
       },
@@ -791,7 +898,7 @@
     "object-annotations": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "object-annotations",
       "policy": {
@@ -811,7 +918,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "uv run --locked --group quality-graph qg-python-object-annotations --base \"$BASE\""
       },
@@ -911,121 +1018,10 @@
       ],
       "title": "Release Build"
     },
-    "release-promote": {
-      "diffOnly": false,
-      "env": {},
-      "id": "release-promote",
-      "policy": {
-        "approvals": {
-          "files": false,
-          "findings": true,
-          "node": false
-        },
-        "blocking": true,
-        "blockingSeverities": [
-          "error"
-        ]
-      },
-      "profile": "release",
-      "result": {
-        "adapter": "exit-code"
-      },
-      "steps": [
-        {
-          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-          "with": {
-            "name": "release-manifest-${{ github.sha }}",
-            "path": "${{ runner.temp }}/release-manifest"
-          }
-        },
-        {
-          "run": "images=$(jq -ce 'select(keys == [\"back\",\"front\",\"sync\"])' \"$RUNNER_TEMP/release-manifest/images.json\")\necho \"RELEASE_IMAGES=$images\" >> \"$GITHUB_ENV\"\n"
-        },
-        {
-          "uses": "alchemmist/deploy-to-socrat@881b4d9513ed3cd140926201118770c29ed68597",
-          "with": {
-            "images": "${{ env.RELEASE_IMAGES }}",
-            "token": "${{ secrets.HOMELAB_DEPLOY_KEY }}"
-          }
-        }
-      ],
-      "title": "Release Promote"
-    },
-    "release-publish": {
-      "diffOnly": false,
-      "env": {},
-      "id": "release-publish",
-      "permissions": {
-        "contents": "read",
-        "packages": "write"
-      },
-      "policy": {
-        "approvals": {
-          "files": false,
-          "findings": true,
-          "node": false
-        },
-        "blocking": true,
-        "blockingSeverities": [
-          "error"
-        ]
-      },
-      "profile": "release",
-      "result": {
-        "adapter": "exit-code"
-      },
-      "steps": [
-        {
-          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-          "with": {
-            "persist-credentials": "false"
-          }
-        },
-        {
-          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-          "with": {
-            "name": "images-${{ github.sha }}",
-            "path": "${{ runner.temp }}/images"
-          }
-        },
-        {
-          "run": "sudo apt-get update -qq && sudo apt-get install -y skopeo"
-        },
-        {
-          "uses": "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550",
-          "with": {
-            "password": "${{ secrets.GITHUB_TOKEN }}",
-            "registry": "ghcr.io",
-            "username": "${{ github.actor }}"
-          }
-        },
-        {
-          "uses": "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550",
-          "with": {
-            "password": "${{ secrets.HARBOR_PASSWORD }}",
-            "registry": "harbor.socrat.alchemmist.xyz",
-            "username": "${{ secrets.HARBOR_USERNAME }}"
-          }
-        },
-        {
-          "run": "scripts/release/publish-images.sh \"$RUNNER_TEMP/images\""
-        },
-        {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
-          "with": {
-            "if-no-files-found": "error",
-            "name": "release-manifest-${{ github.sha }}",
-            "overwrite": "true",
-            "path": "${{ runner.temp }}/images/images.json"
-          }
-        }
-      ],
-      "title": "Release Publish"
-    },
     "rounded-left-accent": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "rounded-left-accent",
       "policy": {
@@ -1045,7 +1041,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "node --test ci/tests/rounded-left-accent.test.mjs\nnode ci/quality_graph/checks/rounded-left-accent.mjs \"$BASE\"\n"
       },
@@ -1102,7 +1098,7 @@
     "suppressions": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "suppressions",
       "policy": {
@@ -1122,7 +1118,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "uv run --locked --group quality-graph qg-python-suppressions --base \"$BASE\""
       },
@@ -1203,7 +1199,7 @@
     "time-bombs": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "time-bombs",
       "policy": {
@@ -1223,7 +1219,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "uv run --locked --group quality-graph qg-python-time-bombs --base \"$BASE\""
       },
@@ -1232,7 +1228,7 @@
     "triple-quotes": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
       },
       "id": "triple-quotes",
       "policy": {
@@ -1252,7 +1248,7 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
         },
         "run": "uv run --locked --group quality-graph qg-python-triple-quotes --base \"$BASE\""
       },
@@ -1580,6 +1576,6 @@
   "provider": "github",
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39"
+    "action": "alchemmist/quality-graph@6ba37792700751a3184421a6e6bdc1986fd18a21"
   }
 }
