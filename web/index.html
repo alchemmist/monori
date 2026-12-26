@@ -102,6 +102,7 @@
                     // #root stays empty — anything that mounted owns its own errors
                     const startupCrashed =
                         event instanceof ErrorEvent &&
+                        event.filename === entry?.src &&
                         !document.querySelector("#root > *") &&
                         !document.querySelector(".page-loader");
                     if (bundleFailed || startupCrashed) notice.removeAttribute("hidden");

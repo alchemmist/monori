@@ -18,6 +18,10 @@ test("the cover paints before JS, survives dashboard staging and blocks clicks",
     await expect(cover.locator(".mint__coin i")).toHaveCount(3);
     await expect(cover.locator(".mint__star")).toHaveCount(3);
     await expect(page.locator("#root")).toBeEmpty();
+    await page.evaluate(() => {
+        window.dispatchEvent(new ErrorEvent("error", { filename: location.origin + "/other.js" }));
+    });
+    await expect(cover.locator(".loader-overlay__error")).toHaveAttribute("hidden", "");
     const client = await page.context().newCDPSession(page);
     await client.send("Performance.enable");
     const layouts = async () =>
@@ -113,4 +117,23 @@ test("a transient session failure permits retry and reduced motion stays static"
     await retry.click();
     await expect(page).toHaveURL(/\/login$/);
     expect(await page.evaluate(() => localStorage.getItem("monori_token"))).toBeNull();
+});
+
+test("welcome shows one inline coin while Shell loads", async ({ page }) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const shell = /\/Shell(?:-.*\.js|\.[jt]sx)$/;
+    await page.route(shell, async (route) => {
+        await gate;
+        await route.continue();
+    });
+    const requested = page.waitForRequest(shell);
+    await page.goto("/welcome", { waitUntil: "commit" });
+    await requested;
+    await expect(page.locator("#root > .page-loader .mint")).toBeVisible();
+    await expect(page.locator(".mint:visible")).toHaveCount(1);
+    release();
+    await expect(page.locator(".page-loader")).toHaveCount(0);
 });
