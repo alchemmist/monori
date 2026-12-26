@@ -18,12 +18,11 @@ from monori.server.app.db_records import (
     CategoryOwnershipRecord,
     GoalGroupRecord,
     row_int,
-    row_optional_int,
     row_str,
 )
 from monori.server.app.deps import IdResponse, begin_ledger_read, conn
 from monori.server.app.domain_types import GoalStatus
-from monori.server.app.routers.rules import history_seed
+from monori.server.app.rule_history import eligible_rows, history_seed
 from monori.server.app.rules import Facts, load_engine
 from monori.server.app.value_types import MAX_MONEY
 
@@ -528,42 +527,23 @@ def _history_matches(
         names[cid] = row_str(row, "name")
         if keys := _keywords(row_str(row, "keywords")):
             rules[cid] = keys
-    for row in c.execute(
-        "SELECT t.id, CAST(t.uid AS TEXT) AS uid, t.description, t.category_id, t.amount,"
-        " t.date, t.bank_category, t.mcc, t.account_id, t.source, t.comment FROM transactions t"
-        " JOIN accounts a ON a.id=t.account_id WHERE a.user_id=? AND t.hidden=0"
-        " AND t.transfer_id IS NULL AND t.amount * ? > 0"
-        " AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id)"
-        " AND NOT EXISTS (SELECT 1 FROM refund_links r"
-        " WHERE r.original_tx_id=t.id OR r.refund_tx_id=t.id)"
-        " ORDER BY t.id",
-        (uid, sign),
-    ):
-        description = row_str(row, "description")
+    for key, tx, assigned, facts in eligible_rows(c, uid):
+        if facts.amount * sign <= 0:
+            continue
+        description = facts.description
         normalized = description.lower()
         if not any(word in normalized for word in words):
             continue
-        tx = row_int(row, "id")
-        matches[tx] = row_optional_int(row, "category_id")
-        facts = Facts(
-            description,
-            row_int(row, "amount"),
-            row_str(row, "date"),
-            row_str(row, "bank_category"),
-            row_str(row, "mcc"),
-            row_int(row, "account_id"),
-            row_str(row, "source"),
-            row_str(row, "comment"),
-        )
-        hits = engine.hits(facts)
+        matches[tx] = assigned
+        winner = next(engine.matching(facts), None)
         others = [cid for cid, keys in rules.items() if any(key in normalized for key in keys)]
-        if hits and hits[0].category != category.id and hits[0].category not in others:
-            others.insert(0, hits[0].category)
+        if winner and winner.category != category.id and winner.category not in others:
+            others.insert(0, winner.category)
         if others:
             conflicts[tx] = HistoryConflict(
                 tx, description, [names[k] for k in others], matches[tx]
             )
-        digest.update(_KEYWORD_ROW.dump_json((row_str(row, "uid"), tx, matches[tx], facts, others)))
+        digest.update(_KEYWORD_ROW.dump_json((key, tx, assigned, facts, others)))
     return matches, conflicts, digest.hexdigest()
 
 
