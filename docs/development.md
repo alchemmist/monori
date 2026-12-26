@@ -153,6 +153,7 @@ dependencies (a real temp SQLite database, the real FastAPI app), not mocks.
 | `make t-front` | Local frontend slice via Vitest. |
 | `make t-back` | Local backend slice with unit and integration tests. |
 | `make t-e2e` | Local end-to-end slice against the real backend and production frontend stack. |
+| `make t-visual` | [Visual regression](../web/e2e/README.md#visual-regression) on the production stack (advisory). |
 | `make docs-links` | Check repository Markdown links, including local anchors, with Lychee. Localhost URLs are the only allowlisted targets because the documented services are intentionally offline during this check. |
 | `make coverage` | Coverage as a tree (root → back/front → module → file), via `scripts/coverage-tree.sh`. Fails below **90% statements and lines** in `web/src`. |
 | `make coverage-diff BASE=origin/main` | Runs coverage plus a 100% changed-line gate for backend and frontend, comparing total coverage with `coverage-baseline/baseline.json` when available. |

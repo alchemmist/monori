@@ -11,4 +11,6 @@ curl --connect-timeout 10 --max-time 120 --retry 3 --retry-max-time 120 -sSfL \
 echo "${LYCHEE_SHA256}  $RUNNER_TEMP/lychee.tgz" | sha256sum -c -
 tar -xzf "$RUNNER_TEMP/lychee.tgz" -C "$RUNNER_TEMP" --strip-components=1 \
   "lychee-x86_64-unknown-linux-gnu/lychee"
-sudo install -m 0755 "$RUNNER_TEMP/lychee" /usr/local/bin/lychee
+mkdir -p "$RUNNER_TEMP/monori-linters"
+install -m 0755 "$RUNNER_TEMP/lychee" "$RUNNER_TEMP/monori-linters/lychee"
+echo "$RUNNER_TEMP/monori-linters" >>"$GITHUB_PATH"

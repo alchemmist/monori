@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { amounts, number, utility } from "./kernel.js";
-import type { Transaction } from "../types.js";
+import type { Id, Transaction } from "../types.js";
 
 export function refundMerchantKeys(descriptions: string[]) {
     return utility(z.array(z.string()).length(descriptions.length), { refund_keys: descriptions });
@@ -27,4 +27,14 @@ export function reserveRefunds(transactions: Transaction[], requests: [number, n
         targets: plan.targets,
         totals: Object.fromEntries(Object.entries(plan.totals).map(([key, v]) => [key, number(v)])),
     };
+}
+
+/** Only the tail owns cleanup: another edit may already be queued for this credit. */
+export function enqueueRefund(pending: Map<Id, Promise<void>>, id: Id, edit: () => Promise<void>) {
+    const previous = pending.get(id) ?? Promise.resolve();
+    const next = previous.then(edit, edit).finally(() => {
+        if (pending.get(id) === next) pending.delete(id);
+    });
+    pending.set(id, next);
+    return next;
 }
