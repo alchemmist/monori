@@ -1,8 +1,9 @@
 import { Button, Stack } from "@mantine/core";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { FSelect } from "../ui/fields.jsx";
 import AppDialog from "../ui/AppDialog.jsx";
 import Txt from "../ui/Txt.jsx";
+import { ApiConflict } from "../api.js";
 import { useStore } from "../store.js";
 import { fmtDate, money } from "../format.js";
 import type { Id, Transaction } from "../types.js";
@@ -14,7 +15,7 @@ export default function RefundDialog({
     transaction: Transaction;
     onClose: () => void;
 }) {
-    const { refundSuggestions, linkRefund, notify } = useStore();
+    const { refundSuggestions, linkRefund, notify, load } = useStore();
     const categories = useStore((state) => state.snapshot?.categories);
     const [sourceUid, setSourceUid] = useState(transaction.splits?.[0]?.uid ?? "");
     const source = transaction.splits?.find((p) => p.uid === sourceUid);
@@ -25,6 +26,17 @@ export default function RefundDialog({
     const [includeAll, setIncludeAll] = useState(false);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
+
+    const recoverConflict = async () => {
+        onClose();
+        const error = await load({ preserveView: true });
+        notify({
+            title: "Split changed. Select the refund part again.",
+            theme: "danger",
+            content: error ?? "Transactions refreshed.",
+        });
+    };
+    const recoverSuggestionConflict = useEffectEvent(recoverConflict);
 
     useEffect(() => {
         let active = true;
@@ -38,6 +50,10 @@ export default function RefundDialog({
             })
             .catch((error: unknown) => {
                 if (!active) return;
+                if (sourceUid && error instanceof ApiConflict) {
+                    void recoverSuggestionConflict();
+                    return;
+                }
                 notify({
                     title: includeAll
                         ? "Failed to load eligible purchases"
@@ -66,6 +82,10 @@ export default function RefundDialog({
             notify({ title: "Refund linked", theme: "success" });
             onClose();
         } catch (error) {
+            if (source && error instanceof ApiConflict) {
+                await recoverConflict();
+                return;
+            }
             notify({ title: "Failed to link refund", theme: "danger", content: String(error) });
         } finally {
             setBusy(false);

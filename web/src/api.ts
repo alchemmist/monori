@@ -111,6 +111,8 @@ const apiFetch = (url: string, opts: RequestInit = {}, session = readToken()) =>
     return fetch(url, { ...opts, headers });
 };
 
+export class ApiConflict extends Error {}
+
 const json =
     <Schema extends z.ZodType>(schema: Schema, session = readToken()) =>
     async (response: Response): Promise<z.output<Schema>> => {
@@ -150,6 +152,7 @@ const json =
             } catch {
                 detail = `${response.status} ${response.statusText}`;
             }
+            if (response.status === 409) throw new ApiConflict(detail);
             throw new Error(detail);
         }
         return schema.parse(await response.json());

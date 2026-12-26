@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import RefundDialog from "./RefundDialog.jsx";
 import { renderUI, resetStore, screen, seed, tx, waitFor } from "../test/render.jsx";
-import { api } from "../api.js";
+import { api, ApiConflict } from "../api.js";
 import { useStore } from "../store.js";
 
 const refund = tx(2, { amount: 2400, description: "Shop refund", refundOfId: null });
@@ -49,6 +49,29 @@ describe("RefundDialog", () => {
         await user.click(await screen.findByRole("option", { name: /Shop/ }));
         await user.click(screen.getByRole("button", { name: "Link refund" }));
         expect(link).toHaveBeenCalledWith(2, 1, undefined, splits[1]);
+    });
+
+    it.each(["suggestions", "link"])("refreshes a stale split on %s conflict", async (step) => {
+        const splits = [
+            { id: 8, uid: "salary", categoryId: 4, amount: 2000, comment: "Salary" },
+            { id: 9, uid: "return", categoryId: 4, amount: 400, comment: "Return" },
+        ];
+        const store = useStore.getState();
+        const load = vi.spyOn(store, "load").mockResolvedValue(null);
+        const suggestions = vi.spyOn(store, "refundSuggestions").mockResolvedValue([purchase]);
+        if (step === "suggestions") suggestions.mockRejectedValue(new ApiConflict());
+        else vi.spyOn(store, "linkRefund").mockRejectedValue(new ApiConflict());
+        const close = vi.fn();
+        const { user } = renderUI(
+            <RefundDialog transaction={{ ...refund, splits }} onClose={close} />,
+        );
+        if (step === "link") {
+            await user.click(screen.getByRole("button", { name: /original purchase/i }));
+            await user.click(await screen.findByRole("option", { name: /Shop/ }));
+            await user.click(screen.getByRole("button", { name: "Link refund" }));
+        }
+        await waitFor(() => expect(load).toHaveBeenCalledWith({ preserveView: true }));
+        expect(close).toHaveBeenCalledOnce();
     });
 
     it("loads a suggestion, links it and closes", async () => {
