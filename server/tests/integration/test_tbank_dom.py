@@ -717,7 +717,7 @@ def test_large_bank_response_requires_route_confirmation_for_alternate_id(
 ) -> None:
     monkeypatch.setattr(tbank_archive, "_IDLE_POLLS", 1)
     url = "https://www.tbank.ru/mybank/operations/?account=fixture"
-    stamp = 1709240399000
+    stamp = int(datetime(2024, 2, 29, 20, 59, 59, tzinfo=UTC).timestamp() * 1000)
     items = [
         {
             "operationId": "opaque",

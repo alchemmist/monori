@@ -38,7 +38,7 @@ profiles:
               with:
                   version: "0.13.13"
                   enable-cache: "true"
-                  cache-dependency-glob: "**/pyproject.toml"
+                  cache-dependency-glob: "uv.lock"
             - name: Install project dependencies
               run: scripts/setup-quality-graph.sh
     docs:
@@ -90,8 +90,7 @@ profiles:
               with:
                   version: "0.13.13"
                   enable-cache: "true"
-                  cache-dependency-glob: "**/pyproject.toml"
-            - run: uv lock
+                  cache-dependency-glob: "uv.lock"
     node:
         extends: portable
         setup:
@@ -162,7 +161,7 @@ profiles:
               with:
                   version: "0.13.13"
                   enable-cache: "true"
-                  cache-dependency-glob: "**/pyproject.toml"
+                  cache-dependency-glob: "uv.lock"
     audit-node:
         extends: node
         setup:
@@ -170,7 +169,7 @@ profiles:
               with:
                   version: "0.13.13"
                   enable-cache: "true"
-                  cache-dependency-glob: "**/pyproject.toml"
+                  cache-dependency-glob: "uv.lock"
     web-bundle:
         extends: node
         setup:
@@ -178,8 +177,7 @@ profiles:
               with:
                   version: "0.13.13"
                   enable-cache: "true"
-                  cache-dependency-glob: "**/pyproject.toml"
-            - run: uv lock
+                  cache-dependency-glob: "uv.lock"
             - run: |
                   for attempt in 1 2 3; do
                       rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break
@@ -194,8 +192,7 @@ profiles:
               with:
                   version: "0.13.13"
                   enable-cache: "true"
-                  cache-dependency-glob: "**/pyproject.toml"
-            - run: uv lock
+                  cache-dependency-glob: "uv.lock"
     visual:
         extends: web
         runner: ubuntu-24.04-arm
@@ -213,6 +210,7 @@ operations:
     workflow-graph:
         title: Workflow graph validation
         run: |
+            uv lock --check
             uv run --locked --group quality-graph python scripts/release/render.py
             python scripts/check_quality_paths.py
         profile: python
@@ -469,9 +467,16 @@ operations:
         title: Python pytest unit
         profile: backend
         steps:
+            - name: Install Chromium for connector DOM tests
+              run: |
+                  if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+                      uv run --locked --group test playwright install chromium
+                  else
+                      uv run --locked --group test playwright install --with-deps chromium
+                  fi
             - run: |
                   mkdir -p coverage-parts
-                  COVERAGE_FILE=coverage-parts/unit.cov PYTEST_ADDOPTS="--cov=server/app --cov=common --cov-report= --cov-fail-under=0" make pytest-unit
+                  MONORI_TEST_CHROMIUM=1 COVERAGE_FILE=coverage-parts/unit.cov PYTEST_ADDOPTS="--cov=server/app --cov=common --cov-report= --cov-fail-under=0" make pytest-unit
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
               with:
                   name: python-pytest-unit
