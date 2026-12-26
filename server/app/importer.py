@@ -362,7 +362,7 @@ def parse_statement(
             rec = {field: parts[index] for field, index in header_map.items() if index < len(parts)}
             rec = {column: rec.get(column, "") for column in COLUMNS}
         date = parse_date(rec["op_date"])
-        settlement = bool(rec["amount"])
+        settlement = header_map is None or "amount" in header_map
         amount = parse_amount_kop(rec["amount"] if settlement else rec["op_amount"])
         if date is None or amount is None:
             errors.append(ParseError(ln, "unparseable date or amount", line[:200]))
@@ -370,8 +370,10 @@ def parse_statement(
         if rec["status"] and rec["status"].upper() == "FAILED":
             continue
         currency = rec["currency"] if settlement else rec["op_currency"] or rec["currency"]
-        if settlement and not currency and rec["op_currency"]:
-            errors.append(ParseError(ln, "missing payment currency", line[:200]))
+        if (settlement and not currency and rec["op_currency"]) or (
+            currency and not re.fullmatch("[A-Za-z]{3}", currency)
+        ):
+            errors.append(ParseError(ln, "invalid or missing statement currency", line[:200]))
             continue
         date_iso = date.strftime("%Y-%m-%dT%H:%M:%S")
         rows.append(
@@ -382,7 +384,7 @@ def parse_statement(
                 bank_category=rec["bank_category"],
                 mcc=rec["mcc"],
                 card=rec["card"],
-                currency=currency.upper() if re.fullmatch("[A-Za-z]{3}", currency) else "",
+                currency=currency.upper(),
             ),
         )
     return rows, errors

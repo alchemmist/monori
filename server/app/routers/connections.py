@@ -61,13 +61,14 @@ from monori.server.app.db_types import DatabaseRow
 from monori.server.app.deps import conn
 from monori.server.app.domain_types import ConnectionStatus, TransactionSource
 from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED
+from monori.server.app.importer import tx_hash
 from monori.server.app.ingest import (
     PeriodDelta,
     commit_rows,
     drop_already_present,
     fill_missing_details,
-    historical_day_counts,
     period_deltas,
+    reserve_exact_rows,
 )
 from monori.server.app.routers import fns_receipts, manual_sync, sync_progress
 from monori.server.app.sync_protocol import (
@@ -438,19 +439,27 @@ def _finish_account(
         raise HTTPException(502, "Unexpected receipt data for a bank account")
     rows, redelivered = result.rows, 0
     manual = isinstance(result, PeriodResult)
-    if not manual:
-        if any(item.bank_operation for item in rows):
-            original = {account_id: rows} if scoped else _route_rows(c, uid, account_id, rows)[0]
-            pending = [(target, item) for target, items in original.items() for item in items]
-            fill_missing_details(c, pending, set(), source=(uid, row.id, account_id))
-        other_product = {"split": "yandex_pay", "yandex_pay": "split"}.get(row.bank)
-        counts = historical_day_counts(c, uid, exclude_bank=other_product)
-        rows, redelivered = drop_already_present(rows, counts)
     unmapped: dict[str, int]
     if scoped:
         routed, unmapped = {account_id: rows}, {}
     else:
         routed, unmapped = _route_rows(c, uid, account_id, rows)
+    if not manual:
+        pending = [(target, item) for target, items in routed.items() for item in items]
+        if any(item.bank_operation for item in rows):
+            fill_missing_details(c, pending, set(), source=(uid, row.id, account_id))
+        other_product = {"split": "yandex_pay", "yandex_pay": "split"}.get(row.bank)
+        hashes = [
+            tx_hash(target, item.date, item.amount, item.description) for target, item in pending
+        ]
+        matched, counts = reserve_exact_rows(c, uid, hashes, exclude_bank=other_product)
+        remaining = [item for i, (_, item) in enumerate(pending) if i not in matched]
+        rows, redelivered = drop_already_present(remaining, counts)
+        redelivered += len(matched)
+        if scoped:
+            routed = {account_id: rows}
+        else:
+            routed, unmapped = _route_rows(c, uid, account_id, rows)
     routed.setdefault(account_id, [])
     deltas = period_deltas(c, routed, uid=uid, cid=row.id, source_id=account_id) if manual else {}
     summaries: list[AccountSyncSummary] = []

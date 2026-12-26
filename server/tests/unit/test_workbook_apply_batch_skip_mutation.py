@@ -126,6 +126,7 @@ def test_second_copy_on_each_account_accumulates_skips(tmp_path: pathlib.Path) -
     result = apply_workbook(c, uid, parsed, {"RUB:": card, "RUB:9999": other})
     c.commit()
 
-    assert result.inserted == 0
-    assert result.skipped == 4
+    assert result.inserted == 2
+    assert result.skipped == 2
+    assert [batch.inserted for batch in result.batches] == [1, 1]
     assert len(result.batches) == 2

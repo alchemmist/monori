@@ -485,6 +485,7 @@ describe("ImportPanel", () => {
                 expect.objectContaining({ title: "Could not check duplicates" }),
             ),
         );
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeDisabled();
     });
 
     it("reports a commit failure with a toast and stays open", async () => {

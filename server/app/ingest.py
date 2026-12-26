@@ -102,6 +102,39 @@ def dedup_text(description: str) -> str:
     return " ".join(kept.split())
 
 
+def reserve_exact_rows(
+    c: DatabaseConnection, uid: int, hashes: list[str], *, exclude_bank: str | None = None
+) -> tuple[set[int], dict[tuple[str, int, str], int]]:
+    """Reserve stored identities before using the remaining ledger for fuzzy matches."""
+    positions: dict[str, list[int]] = {}
+    for index in reversed(range(len(hashes))):
+        positions.setdefault(hashes[index], []).append(index)
+    if not positions:
+        return set(), {}
+    keys = json.dumps(list(positions))
+    matched: set[int] = set()
+    reserved: list[str] = []
+    for row in c.execute(
+        "SELECT t.id,t.hash,t.import_hash FROM transactions t"
+        " JOIN accounts a ON a.id=t.account_id WHERE a.user_id=?"
+        " AND (t.hash IN (SELECT value FROM json_each(?))"
+        " OR t.import_hash IN (SELECT value FROM json_each(?)))"
+        " AND NOT EXISTS (SELECT 1 FROM import_batches b"
+        " JOIN bank_connections bc ON bc.id=b.connection_id"
+        " WHERE b.id=t.batch_id AND bc.bank=?) ORDER BY t.id",
+        (uid, keys, keys, exclude_bank),
+    ):
+        for column in ("hash", "import_hash"):
+            candidates = positions.get(db_optional_str(row[column], column) or "")
+            if candidates:
+                matched.add(candidates.pop())
+                reserved.append(str(db_int(row["id"], "id")))
+                break
+    if len(matched) == len(hashes):
+        return matched, {}
+    return matched, historical_day_counts(c, uid, exclude_bank=exclude_bank, reserved=reserved)
+
+
 def historical_day_counts(
     c: DatabaseConnection,
     uid: int,
@@ -113,6 +146,7 @@ def historical_day_counts(
     ),
     *,
     exclude_bank: str | None = None,
+    reserved: list[str] | None = None,
 ) -> dict[tuple[str, int, str], int]:
     """
     ``(day, amount, normalized description) -> count`` over every transaction.
@@ -136,8 +170,9 @@ def historical_day_counts(
         " AND NOT EXISTS (SELECT 1 FROM import_batches b"
         " JOIN bank_connections bc ON bc.id=b.connection_id"
         " WHERE b.id=t.batch_id AND bc.bank=?)"
+        " AND CAST(t.id AS TEXT) NOT IN (SELECT value FROM json_each(?))"
         " GROUP BY day, t.bank_operation, t.amount, t.description",
-        (uid, json.dumps(sources), exclude_bank),
+        (uid, json.dumps(sources), exclude_bank, json.dumps(reserved or [])),
     ):
         key = (
             tbank_operation_stamp(db_str(r["day"], "day"), db_optional_str(r["bank_operation"]))[

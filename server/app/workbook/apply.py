@@ -11,8 +11,8 @@ from collections.abc import Iterable, Mapping
 from monori.server.app.db_records import db_int, db_str
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.domain_types import TransactionSource
-from monori.server.app.importer import ImportRow
-from monori.server.app.ingest import PeriodDelta, commit_rows, dedup_text, historical_day_counts
+from monori.server.app.importer import ImportRow, tx_hash
+from monori.server.app.ingest import PeriodDelta, commit_rows, dedup_text, reserve_exact_rows
 from monori.server.app.workbook.models import (
     ParsedWorkbook,
     WorkbookApplyResult,
@@ -155,7 +155,15 @@ def _import_transactions(
     """
     index, signs = _category_index(c, uid)
 
-    transactions, already = _drop_already_present(transactions, historical_day_counts(c, uid))
+    delivery = list(transactions)
+    hashes = [
+        tx_hash(mapping[account_slot(tx)], tx.date, tx.amount, tx.description) for tx in delivery
+    ]
+    matched, counts = reserve_exact_rows(c, uid, hashes)
+    transactions, already = _drop_already_present(
+        (tx for i, tx in enumerate(delivery) if i not in matched), counts
+    )
+    already += len(matched)
     by_account: dict[int, list[ImportRow]] = {}
     unmatched: set[str] = set()
     blank = 0
