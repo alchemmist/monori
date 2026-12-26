@@ -31,6 +31,11 @@ Stage = Literal[
     "tls_version",
     "tls_certificate",
     "entry_retry",
+    "fns_captcha",
+    "fns_sms",
+    "fns_renew",
+    "fns_receipts",
+    "fns_fiscal_data",
     "operations_open",
     "operations_read",
     "operations_export",
@@ -145,7 +150,7 @@ class Journey:
 
     def start(self, bank: str) -> None:
         """Trace only known adapters and never record exception messages or stacks."""
-        self.bank = bank if bank in {"yandex_pay", "split", "tbank"} else "unknown"
+        self.bank = bank if bank in {"yandex_pay", "split", "tbank", "fns"} else "unknown"
         if os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"):
             try:
                 self.span = worker_tracer().start_span("bank.sync", attributes={"bank": self.bank})
