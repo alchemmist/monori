@@ -64,7 +64,9 @@ jobs:
     publish:
         needs: candidate
         if: needs.candidate.outputs.ready == 'true'
-        environment: { name: socrat-main, deployment: false }
+        environment:
+            name: socrat-main
+            deployment: false
         runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
         permissions:
             actions: read
@@ -116,7 +118,9 @@ jobs:
                   overwrite: "true"
     promote:
         needs: [candidate, publish]
-        environment: { name: production-auto, deployment: false }
+        environment:
+            name: production-auto
+            deployment: false
         runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
         permissions:
             deployments: write
@@ -158,7 +162,9 @@ jobs:
         if: >-
             !cancelled() && (needs.promote.result == 'success' ||
             (github.event_name == 'workflow_dispatch' && inputs.operation == 'notes' && github.ref == 'refs/heads/main'))
-        environment: { name: socrat-main, deployment: false }
+        environment:
+            name: socrat-main
+            deployment: false
         runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
         timeout-minutes: 90
         permissions:
@@ -205,7 +211,9 @@ jobs:
             github.event_name == 'workflow_dispatch' && github.repository == 'alchemmist/monori' &&
             github.ref == 'refs/heads/main' && github.ref_protected && inputs.expected_sha != '' &&
             (inputs.operation == 'reconcile' || (inputs.operation == 'rollback' && inputs.migration_reviewed && inputs.deployment_id != ''))
-        environment: { name: production, deployment: false }
+        environment:
+            name: production
+            deployment: false
         runs-on: ubuntu-latest
         permissions:
             deployments: write

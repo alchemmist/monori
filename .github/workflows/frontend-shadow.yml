@@ -6,7 +6,9 @@ permissions:
 jobs:
     frontend-compute:
         if: github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_FRONTEND_SHA == github.sha
-        environment: { name: socrat-frontend, deployment: false }
+        environment:
+            name: socrat-frontend
+            deployment: false
         runs-on: ubuntu-24.04
         timeout-minutes: 35
         steps:
