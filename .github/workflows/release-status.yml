@@ -62,6 +62,10 @@ jobs:
                           if run['event'] not in ('schedule', 'workflow_dispatch') or run['run_attempt'] != 1:
                               raise SystemExit(0)
                           sha = run['head_sha']
+                          if any(f'Admission: {reason}' in results() for reason in (
+                              'busy', 'unchanged', 'quality-failed', 'retry-exhausted'
+                          )):
+                              raise SystemExit(0)  # No lease: preserve the last real verification status.
                           if run['conclusion'] != 'success':
                               state, message = 'failure', 'Release verification: ' + run['conclusion']
                           elif results()['qg-verified'] == 'success':

@@ -3150,7 +3150,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "59ed1f31f30ef5c9a53cfac937949a1f9d6244356eee31eddf27764c1e0af966",
+  "graphDigest": "67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -4106,7 +4106,11 @@
       },
       "steps": [
         {
-          "run": "mkdir -p coverage-parts\nCOVERAGE_FILE=coverage-parts/unit.cov PYTEST_ADDOPTS=\"--cov=server/app --cov=common --cov-report= --cov-fail-under=0\" make pytest-unit\n"
+          "name": "Install Chromium for connector DOM tests",
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then\n    uv run --locked --group test playwright install chromium\nelse\n    uv run --locked --group test playwright install --with-deps chromium\nfi\n"
+        },
+        {
+          "run": "mkdir -p coverage-parts\nMONORI_TEST_CHROMIUM=1 COVERAGE_FILE=coverage-parts/unit.cov PYTEST_ADDOPTS=\"--cov=server/app --cov=common --cov-report= --cov-fail-under=0\" make pytest-unit\n"
         },
         {
           "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",

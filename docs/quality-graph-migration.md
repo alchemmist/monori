@@ -131,6 +131,12 @@ A push no longer starts production verification. Every hour at :07, :22, :37 and
 protected main and pins the event SHA. GitHub may delay ticks. New pushes do not cancel
 admitted checks. Restrict the `qg-admission` environment to the `main` branch only.
 
+`Admission: admitted` means checks can start, not that they passed. Only `qg-verified`
+confirms the candidate. A non-admitted tick (`busy`, `unchanged`, `quality-failed`
+or `retry-exhausted`) cancels its own run and leaves the existing commit status alone.
+The cancellation job cannot check out code and targets only its own run ID. If the
+request fails, the tick fails closed rather than reporting verification success.
+
 The repository renderer runs upstream QG generation and validation in isolation, then
 binds the external resolver call to `scripts/release/train.py` in the protected admission
 job. Use the wrapper above, not bare `qg generate`. Admission uses a GitHub job concurrency
