@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="ru">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>monori — новогоднее оформление: прототипы</title>
+        <style>
+            :root {
+                --accent: #ff7a3c;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+            }
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                margin: 0;
+                background: #111110;
+                color: #fafafa;
+                -webkit-font-smoothing: antialiased;
+                padding: 32px 28px 80px;
+            }
+            h1 {
+                font-size: 22px;
+                font-weight: 800;
+                letter-spacing: -0.3px;
+                margin: 0 0 6px;
+            }
+            .sub {
+                color: #a3a29d;
+                font-size: 13.5px;
+                margin: 0 0 24px;
+                max-width: 90ch;
+                line-height: 1.6;
+            }
+            .sub b {
+                color: #fafafa;
+            }
+            code {
+                font-family: ui-monospace, "SF Mono", monospace;
+                font-size: 12px;
+                color: #e8c468;
+            }
+
+            /* ---------- live preview ---------- */
+            .live {
+                border: 1px solid #2a2a28;
+                border-radius: 12px;
+                overflow: hidden;
+                margin-bottom: 36px;
+                background: #0c0c0c;
+            }
+            .live__bar {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                flex-wrap: wrap;
+                padding: 12px 16px;
+                border-bottom: 1px solid #2a2a28;
+            }
+            .live__title {
+                font-size: 14px;
+                font-weight: 700;
+                margin-right: 8px;
+            }
+            .live__hint {
+                margin-left: auto;
+                font-size: 12px;
+                color: #8a897f;
+            }
+            .btn {
+                font: inherit;
+                font-size: 13px;
+                font-weight: 600;
+                padding: 7px 13px;
+                border-radius: 8px;
+                border: 1px solid #33332f;
+                background: #1a1a18;
+                color: #d6d5cf;
+                cursor: pointer;
+            }
+            .btn:hover {
+                border-color: var(--accent);
+            }
+            .btn[aria-pressed="true"] {
+                background: var(--accent);
+                border-color: var(--accent);
+                color: #fff;
+            }
+            .btn_ghost {
+                margin-left: 8px;
+            }
+            iframe {
+                display: block;
+                width: 100%;
+                height: 760px;
+                border: 0;
+                background: #fff;
+            }
+
+            /* ---------- variant cards ---------- */
+            .grid {
+                display: grid;
+                gap: 22px;
+            }
+            .v {
+                border: 1px solid #2a2a28;
+                border-radius: 12px;
+                overflow: hidden;
+                background: #171716;
+            }
+            .v__head {
+                display: flex;
+                align-items: baseline;
+                gap: 12px;
+                flex-wrap: wrap;
+                padding: 12px 16px;
+                border-bottom: 1px solid #2a2a28;
+            }
+            .v__name {
+                font-size: 14px;
+                font-weight: 700;
+            }
+            .v__badge {
+                font-size: 10px;
+                font-weight: 700;
+                text-transform: uppercase;
+                letter-spacing: 0.5px;
+                color: var(--accent);
+                border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+                border-radius: 4px;
+                padding: 1px 6px;
+            }
+            .v__desc {
+                margin: 0;
+                padding: 12px 16px 4px;
+                font-size: 13px;
+                line-height: 1.6;
+                color: #c9c8c2;
+            }
+            .v__desc b {
+                color: #fafafa;
+            }
+            .v__shots {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 1px;
+                background: #2a2a28;
+            }
+            @media (max-width: 900px) {
+                .v__shots {
+                    grid-template-columns: 1fr;
+                }
+            }
+            .v__shot img {
+                display: block;
+                width: 100%;
+                height: auto;
+            }
+            .v__shot figcaption {
+                font-family: ui-monospace, "SF Mono", monospace;
+                font-size: 11px;
+                color: #8a897f;
+                padding: 6px 12px;
+                background: #171716;
+            }
+            .v__note {
+                margin: 0;
+                padding: 12px 16px 16px;
+                font-size: 12.5px;
+                line-height: 1.6;
+                color: #8a897f;
+            }
+            .v__note b {
+                color: #c9c8c2;
+            }
+            .foot {
+                margin-top: 28px;
+                font-size: 13px;
+                line-height: 1.7;
+                color: #a3a29d;
+                max-width: 90ch;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>Новогоднее оформление — прототипы</h1>
+        <p class="sub">
+            Все варианты — <b>оверлей поверх настоящего /demo</b> (реальные цвета, шрифты,
+            данные и график), а не макеты: тот же <code>new-year/decoration.js</code> инжектится
+            в живой демо, ничего в продакшн-коде не менялось. Сверху — <b>живое превью</b>:
+            переключай варианты и светлую/тёмную тему, демо можно кликать. Ниже — скриншоты
+            каждого варианта в обеих темах (сняты <code>new-year/gen.mjs</code>).
+            Все слои <code>pointer-events: none</code> и уважают <code>prefers-reduced-motion</code>.
+            Вариант <b>F</b> — комбинация снега и инея, но иней только по краям и заметно легче,
+            чем в C. Вариант <b>G</b> — в стиле первой буквы логотипа «も»: красно-белые полоски на самой букве. Выбери букву — сделаю серьёзную реализацию выбранного.
+        </p>
+
+        <section class="live">
+            <div class="live__bar">
+                <span class="live__title">Живое превью · /demo</span>
+                <button class="btn" data-variant="" aria-pressed="false">Без оформления</button>
+                <button class="btn" data-variant="a" aria-pressed="false">A · Снег</button>
+                <button class="btn" data-variant="b" aria-pressed="false">B · Гирлянда</button>
+                <button class="btn" data-variant="c" aria-pressed="false">C · Мороз</button>
+                <button class="btn" data-variant="d" aria-pressed="false">D · Ёлка</button>
+                <button class="btn" data-variant="e" aria-pressed="false">E · Золото</button>
+                <button class="btn" data-variant="f" aria-pressed="false">F · Снег + иней</button>
+                <button class="btn" data-variant="g" aria-pressed="true">G · Леденец</button>
+                <button class="btn btn_ghost" id="theme-toggle">Тёмная тема</button>
+                <span class="live__hint">демо грузится несколько секунд (kernel) — подожди баннер Demo</span>
+            </div>
+            <iframe id="live" src="/demo" title="monori demo with New Year decoration"></iframe>
+        </section>
+
+        <div class="grid">
+            <article class="v">
+                <div class="v__head">
+                    <span class="v__name">G · Леденец</span>
+                    <span class="v__badge">рекоменд.</span>
+                </div>
+                <p class="v__desc">
+                    На буквах лежат снежные шапки, а «も» окрашена в красно-белую полоску. Ажурные снежинки медленно вращаются среди мелких хлопьев. Иней — как в F.
+                </p>
+                <div class="v__shots">
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/g-light.png" alt="G light" />
+                        <figcaption>светлая тема</figcaption>
+                    </figure>
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/g-dark.png" alt="G dark" />
+                        <figcaption>тёмная тема</figcaption>
+                    </figure>
+                </div>
+            </article>
+
+            <article class="v">
+                <div class="v__head">
+                    <span class="v__name">F · Снег + иней по краям</span>
+                </div>
+                <p class="v__desc">
+                    Снег (55 хлопьев) + <b>иней только по краям экрана</b>: мягкое холодное свечение
+                    в углах и тонкая кромка сверху/снизу. Центр полностью чистый — в отличие от C,
+                    холст не тонируется и ничего не перекрывается.
+                </p>
+                <div class="v__shots">
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/f-light.png" alt="F light" />
+                        <figcaption>светлая тема</figcaption>
+                    </figure>
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/f-dark.png" alt="F dark" />
+                        <figcaption>тёмная тема</figcaption>
+                    </figure>
+                </div>
+                <p class="v__note">
+                    <b>Прод:</b> canvas-снег + один CSS-слой с radial-градиентами по углам и inset-тенью.
+                    Никаких изменений токенов. Иней намеренно едва заметный: только кромка по краям,
+                    центр чистый.
+                </p>
+            </article>
+
+            <article class="v">
+                <div class="v__head">
+                    <span class="v__name">A · Снег</span>
+                </div>
+                <p class="v__desc">
+                    Только падающий снег, ~45 хлопьев, медленно. <b>Ничего не перекрывает</b>,
+                    цвета и токены не трогает — в светлой теме хлопья слегка синие, чтобы читаться на белом.
+                </p>
+                <div class="v__shots">
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/a-light.png" alt="A light" />
+                        <figcaption>светлая тема</figcaption>
+                    </figure>
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/a-dark.png" alt="A dark" />
+                        <figcaption>тёмная тема</figcaption>
+                    </figure>
+                </div>
+                <p class="v__note">
+                    <b>Прод:</b> один canvas-компонент + CSS, авто-окно дат, выключение в настройках.
+                    Риск минимальный, эффект узнаваем, но сдержанный.
+                </p>
+            </article>
+
+            <article class="v">
+                <div class="v__head"><span class="v__name">B · Гирлянда</span></div>
+                <p class="v__desc">
+                    Снег + гирлянда лампочек (оранжевый/зелёный/красный/золотой) по верхнему краю,
+                    лёгкое покачивание. <b>Самый «новогодний»</b> вариант, но занимает верхние ~90&nbsp;px
+                    и пересекается с баннером демо.
+                </p>
+                <div class="v__shots">
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/b-light.png" alt="B light" />
+                        <figcaption>светлая тема</figcaption>
+                    </figure>
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/b-dark.png" alt="B dark" />
+                        <figcaption>тёмная тема</figcaption>
+                    </figure>
+                </div>
+                <p class="v__note">
+                    <b>Прод:</b> то же, что A, плюс SVG-генерация гирлянды по ширине окна.
+                    Стоит решить, вешать ли её только на дашборд или на все страницы.
+                </p>
+            </article>
+
+            <article class="v">
+                <div class="v__head"><span class="v__name">C · Мороз</span></div>
+                <p class="v__desc">
+                    Снег (гуще) + холодный зимний wash поверх холста и иней по углам.
+                    <b>В светлой теме эффект едва заметен</b> (см. скриншот) — сильнее всего в тёмной.
+                </p>
+                <div class="v__shots">
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/c-light.png" alt="C light" />
+                        <figcaption>светлая тема</figcaption>
+                    </figure>
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/c-dark.png" alt="C dark" />
+                        <figcaption>тёмная тема</figcaption>
+                    </figure>
+                </div>
+                <p class="v__note">
+                    <b>Прод:</b> wash поверх фона, токены не переопределяются. Если выбрать — усилить
+                    светлую тему, иначе вариант работает наполовину.
+                </p>
+            </article>
+
+            <article class="v">
+                <div class="v__head"><span class="v__name">D · Ёлка</span></div>
+                <p class="v__desc">
+                    Снег + ёлка с игрушками, гирляндой и подарками в правом нижнем углу.
+                    <b>Самая праздничная</b>, но перекрывает угол контента (на скриншоте — график).
+                </p>
+                <div class="v__shots">
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/d-light.png" alt="D light" />
+                        <figcaption>светлая тема</figcaption>
+                    </figure>
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/d-dark.png" alt="D dark" />
+                        <figcaption>тёмная тема</figcaption>
+                    </figure>
+                </div>
+                <p class="v__note">
+                    <b>Прод:</b> ёлку сделать меньше, полупрозрачной и только на дашборде;
+                    на узких экранах — скрывать. Иначе будет мешать таблицам бюджета.
+                </p>
+            </article>
+
+            <article class="v">
+                <div class="v__head"><span class="v__name">E · Золото</span></div>
+                <p class="v__desc">
+                    Без снега: тонкая золотая двойная рамка по вьюпорту и мерцающие звёздочки.
+                    <b>Самый сдержанный и «фирменный»</b> — ближе всего к монохромному характеру Monori;
+                    лучше всего в тёмной теме.
+                </p>
+                <div class="v__shots">
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/e-light.png" alt="E light" />
+                        <figcaption>светлая тема</figcaption>
+                    </figure>
+                    <figure class="v__shot" style="margin: 0">
+                        <img src="new-year/e-dark.png" alt="E dark" />
+                        <figcaption>тёмная тема</figcaption>
+                    </figure>
+                </div>
+                <p class="v__note">
+                    <b>Прод:</b> рамка + sparkles, анимации только мерцание. Меньше всего кода
+                    и внимания, но и «новогодности» в чистом виде — тоже меньше.
+                </p>
+            </article>
+        </div>
+
+        <p class="foot">
+            Продакшн-код не тронут: прототип — только файлы в
+            <code>web/prototypes/new-year*</code>. После выбора буквы реализация: сезонный оверлей
+            в приложении (авто-окно, например 20&nbsp;декабря — 10&nbsp;января), настройка
+            включения/выключения, <code>prefers-reduced-motion</code>, тесты и проверка
+            светлой/тёмной темы.
+        </p>
+
+        <script>
+            const frame = document.getElementById("live");
+            const themeBtn = document.getElementById("theme-toggle");
+            let current = "g";
+            let darkTheme = false;
+
+            function inject() {
+                const w = frame.contentWindow;
+                const d = frame.contentDocument;
+                if (!w || !d || !d.head) return;
+                if (w.__nyInjected) {
+                    w.__nySet(current);
+                    return;
+                }
+                const link = d.createElement("link");
+                link.rel = "stylesheet";
+                link.href = "/prototypes/new-year/decoration.css";
+                d.head.appendChild(link);
+                const s = d.createElement("script");
+                s.src = "/prototypes/new-year/decoration.js";
+                s.onload = () => {
+                    w.__nyInjected = true;
+                    w.__nySet(current);
+                };
+                d.head.appendChild(s);
+            }
+
+            frame.addEventListener("load", inject);
+
+            document.querySelectorAll("[data-variant]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    current = btn.dataset.variant;
+                    document.querySelectorAll("[data-variant]").forEach((b) =>
+                        b.setAttribute("aria-pressed", String(b === btn)),
+                    );
+                    inject();
+                });
+            });
+
+            themeBtn.addEventListener("click", () => {
+                darkTheme = !darkTheme;
+                themeBtn.textContent = darkTheme ? "Светлая тема" : "Тёмная тема";
+                try {
+                    frame.contentWindow.sessionStorage.setItem(
+                        "demo-theme",
+                        darkTheme ? "dark" : "light",
+                    );
+                } catch {
+                    /* storage unavailable — iframe keeps its theme */
+                }
+                frame.contentWindow.location.reload();
+            });
+        </script>
+    </body>
+</html>

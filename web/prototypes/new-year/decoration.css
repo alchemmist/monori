@@ -1,0 +1,230 @@
+/*
+ * New Year decoration overlay — prototype only.
+ * Layered on top of the real app (injected into /demo by gen.mjs / the
+ * gallery iframe). Purely decorative: every layer is pointer-events:none
+ * and aria-hidden, so the UI underneath stays fully usable.
+ *
+ * Variants (body class, set by decoration.js):
+ *   ny-a  Snow only
+ *   ny-b  Snow + garland of bulbs across the top edge
+ *   ny-c  Snow + cold winter wash + frost in the corners
+ *   ny-d  Snow + decorated pine tree, bottom-right
+ *   ny-e  No snow: gold double frame + twinkling stars
+ *   ny-f  Snow + edge-only frost (barely-there)
+ *   ny-g  F with a peppermint logo initial
+ */
+
+#ny-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+#ny-snow {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* ---- C: cold wash + frost corners ---- */
+.ny-wash {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(420px 300px at 0% 0%, rgb(255 255 255 / 22%), transparent 70%),
+        radial-gradient(420px 300px at 100% 0%, rgb(255 255 255 / 18%), transparent 70%),
+        radial-gradient(520px 360px at 50% 100%, rgb(210 230 245 / 14%), transparent 70%),
+        linear-gradient(180deg, rgb(178 214 238 / 26%), transparent 42%);
+}
+
+body.theme-dark .ny-wash {
+    background:
+        radial-gradient(420px 300px at 0% 0%, rgb(150 200 255 / 14%), transparent 70%),
+        radial-gradient(420px 300px at 100% 0%, rgb(150 200 255 / 11%), transparent 70%),
+        radial-gradient(520px 360px at 50% 100%, rgb(90 160 220 / 10%), transparent 70%),
+        linear-gradient(180deg, rgb(38 86 140 / 30%), transparent 46%);
+}
+
+/* ---- F: edge-only frost (snow + frost, kept away from the centre) ---- */
+.ny-frost {
+    position: absolute;
+    inset: 0;
+    /* barely-there edge hint only: faint inset glow, corners fade fast,
+       the centre stays completely clean */
+    box-shadow: inset 0 0 80px rgb(185 212 230 / 14%);
+    background:
+        radial-gradient(280px 190px at 0% 0%, rgb(200 222 238 / 18%), transparent 70%),
+        radial-gradient(280px 190px at 100% 0%, rgb(200 222 238 / 15%), transparent 70%),
+        radial-gradient(300px 210px at 0% 100%, rgb(200 222 238 / 14%), transparent 70%),
+        radial-gradient(300px 210px at 100% 100%, rgb(200 222 238 / 14%), transparent 70%),
+        linear-gradient(180deg, rgb(205 226 240 / 7%), transparent 48px),
+        linear-gradient(0deg, rgb(205 226 240 / 5%), transparent 44px);
+}
+
+body.theme-dark .ny-frost {
+    box-shadow: inset 0 0 90px rgb(140 190 235 / 7%);
+    background:
+        radial-gradient(280px 190px at 0% 0%, rgb(150 195 235 / 7%), transparent 70%),
+        radial-gradient(280px 190px at 100% 0%, rgb(150 195 235 / 6%), transparent 70%),
+        radial-gradient(300px 210px at 0% 100%, rgb(150 195 235 / 5%), transparent 70%),
+        radial-gradient(300px 210px at 100% 100%, rgb(150 195 235 / 5%), transparent 70%),
+        linear-gradient(180deg, rgb(150 195 235 / 4%), transparent 48px),
+        linear-gradient(0deg, rgb(150 195 235 / 3%), transparent 44px);
+}
+
+/* ---- B: garland ---- */
+.ny-garland {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 92px;
+    animation: ny-sway 6s ease-in-out infinite alternate;
+    transform-origin: 50% 0;
+}
+
+@keyframes ny-sway {
+    from {
+        transform: rotate(-0.5deg);
+    }
+    to {
+        transform: rotate(0.5deg);
+    }
+}
+
+.ny-garland svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    filter: drop-shadow(0 2px 5px rgb(0 0 0 / 12%));
+}
+
+/* Keep the original glyph and its metrics. */
+.ny-g .sidebar__logo-mark {
+    background: repeating-linear-gradient(135deg, #ed203b 0 3px, #bd1028 3px 4px, #fff 4px 7px);
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    -webkit-text-stroke: 0.55px #b2122b;
+}
+.theme-dark.ny-g .sidebar__logo-mark {
+    -webkit-text-stroke-color: #ffabb4;
+}
+
+/* ---- D: tree ---- */
+.ny-tree {
+    position: absolute;
+    right: 18px;
+    bottom: 0;
+    width: clamp(120px, 15vw, 210px);
+    filter: drop-shadow(0 6px 18px rgb(0 0 0 / 18%));
+}
+
+.ny-tree svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.ny-star {
+    transform-origin: center;
+    transform-box: fill-box;
+    animation: ny-twinkle 2.6s ease-in-out infinite;
+}
+
+@media (max-width: 720px) {
+    .ny-tree {
+        right: 8px;
+        width: 96px;
+        opacity: 0.9;
+    }
+}
+
+/* ---- E: gold frame + stars ---- */
+.ny-frame {
+    position: absolute;
+    inset: 10px;
+    border: 1px solid rgb(201 162 39 / 75%);
+    border-radius: 4px;
+}
+
+.ny-frame::after {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border: 1px solid rgb(201 162 39 / 30%);
+    border-radius: 2px;
+}
+
+body.theme-dark .ny-frame {
+    border-color: rgb(212 175 55 / 55%);
+}
+
+.ny-sparkle {
+    position: absolute;
+    color: #c9a227;
+    animation: ny-twinkle 3.2s ease-in-out infinite;
+}
+
+body.theme-dark .ny-sparkle {
+    color: #d4af37;
+}
+
+.ny-sparkle svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+@keyframes ny-twinkle {
+    0%,
+    100% {
+        opacity: 0.35;
+        transform: scale(0.82) rotate(0deg);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.12) rotate(12deg);
+    }
+}
+
+/* ---- reduced motion: freeze everything, keep the static look ---- */
+@media (prefers-reduced-motion: reduce) {
+    .ny-garland,
+    .ny-sparkle,
+    .ny-star {
+        animation: none !important;
+    }
+}
+
+/* Snow rests on the strokes, with separate caps for the collapsible tail. */
+.ny-g .sidebar__logo {
+    position: relative;
+}
+.ny-g .sidebar__logo::before,
+.ny-g .sidebar__logo::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    top: -0.17em;
+    height: 0.48em;
+    background: center / contain no-repeat;
+    filter: drop-shadow(0 0.5px 0.6px #51779780);
+}
+.ny-g .sidebar__logo::before {
+    left: 0;
+    width: 1.04em;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 11'%3E%3Cpath fill='%23fff' stroke='%23c1d9e9' stroke-width='.55' d='M1.5 8Q1 5 5 5Q6 1 10 2Q13 1 15 4Q21 3 19 8Q18 9 16 7Q12 6 10 7Q8 10 7 7Q4 7 3 8Z'/%3E%3C/svg%3E");
+}
+.ny-g .sidebar__logo::after {
+    top: -0.12em;
+    left: 1.04em;
+    width: 2.09em;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 11'%3E%3Cpath fill='%23fff' stroke='%23c1d9e9' stroke-width='.55' d='M3 9Q4 5 7 5Q9 1 13 3Q18 2 20 7Q20 9 17 8Q15 6 13 7Q12 10 10 7Q7 7 5 9Q3 10 3 9ZM26 6Q26 2 30 3Q32 3 32 6Q31 7 29 6Q26 8 26 6ZM33 6Q33 3 36 3Q38 0 41 3Q45 3 44 8Q43 10 41 7Q39 5 36 6Q34 8 33 6Z'/%3E%3C/svg%3E");
+}
+.ny-g .sidebar_collapsed .sidebar__logo::after {
+    display: none;
+}
