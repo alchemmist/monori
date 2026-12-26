@@ -9,9 +9,15 @@ from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
+from pydantic import TypeAdapter
 
 from monori.server.app import transfer_service as service
-from monori.server.app.routers.transactions import _validate_links
+from monori.server.app.routers.categories import CategoryPatch, _move_category, _owned_category
+from monori.server.app.routers.transactions import (
+    TxPatch,
+    _validate_links,
+    _validate_transfer_patch,
+)
 from monori.server.app.transfer_match import TransferCandidate
 
 
@@ -141,6 +147,42 @@ def test_refund_validation_rejects_either_direction_across_budget(
     _validate_links(ledger, 101)
 
 
+@pytest.mark.parametrize(
+    ("patch", "detail"),
+    [
+        (TxPatch(amount=-5001), "split the transfer before changing its amount"),
+        (TxPatch(accountId=12), "split the transfer before changing its account"),
+        (TxPatch(hidden=True), "split the transfer before changing its visibility"),
+        (TxPatch(categoryId=31), "transfers must stay uncategorized"),
+    ],
+)
+def test_transfer_patch_protects_linked_legs_only(
+    ledger: sqlite3.Connection, patch: TxPatch, detail: str
+) -> None:
+    pair = add_pair(ledger)
+    ordinary = service.owned_tx(ledger, 1, pair.out_tx_id)
+    assert ordinary is not None
+    _validate_transfer_patch(ordinary, patch)
+
+    service.link(ledger, 1, pair)
+    linked = service.owned_tx(ledger, 1, pair.out_tx_id)
+    assert linked is not None
+    with pytest.raises(HTTPException) as error:
+        _validate_transfer_patch(linked, patch)
+    assert error.value.status_code == 400
+    assert error.value.detail == detail
+
+
+def test_transfer_patch_allows_metadata_and_unchanged_values(ledger: sqlite3.Connection) -> None:
+    service.link(ledger, 1, add_pair(ledger))
+    linked = service.owned_tx(ledger, 1, 101)
+    assert linked is not None
+    _validate_transfer_patch(linked, TxPatch(comment="Savings"))
+    _validate_transfer_patch(
+        linked, TxPatch(amount=-5000, accountId=11, hidden=False, categoryId=0)
+    )
+
+
 def test_stale_split_cannot_clear_a_replacement_transfer(ledger: sqlite3.Connection) -> None:
     ledger.execute("UPDATE accounts SET off_budget=1 WHERE id=12")
     request = add_pair(ledger)
@@ -151,6 +193,37 @@ def test_stale_split_cannot_clear_a_replacement_transfer(ledger: sqlite3.Connect
     assert not service.split(ledger, 1, first)
     assert ledger.in_transaction
     assert tx_state(ledger) == [(101, -5000, None, replacement), (102, 5000, None, replacement)]
+
+
+@pytest.mark.parametrize(("category_id", "opposite_group", "type_id"), [(31, 40, 2), (32, 30, 1)])
+def test_saved_transfer_category_can_move_only_within_its_direction(
+    ledger: sqlite3.Connection, category_id: int, opposite_group: int, type_id: int
+) -> None:
+    pair = add_pair(ledger)
+    ledger.execute("UPDATE transactions SET category_id=31 WHERE id=101")
+    ledger.execute("UPDATE transactions SET category_id=32 WHERE id=102")
+    original = tx_state(ledger)
+    transfer = service.link(ledger, 1, pair)
+    category = _owned_category(ledger, category_id, 1)
+    assert category is not None
+
+    patch = TypeAdapter(CategoryPatch)
+    conflict = patch.validate_python({"groupId": opposite_group})
+    with pytest.raises(HTTPException) as error:
+        _move_category(ledger, category_id, 1, category, conflict)
+    assert error.value.status_code == 409
+    assert error.value.detail == "cannot change the direction of a used category"
+
+    ledger.execute(
+        "INSERT INTO category_groups (id, user_id, name, sort, type_id)"
+        " VALUES (50, 1, 'New', 2, ?)",
+        (type_id,),
+    )
+    _move_category(ledger, category_id, 1, category, patch.validate_python({"groupId": 50}))
+    row = ledger.execute("SELECT group_id FROM categories WHERE id=?", (category_id,)).fetchone()
+    assert row["group_id"] == 50
+    assert service.split(ledger, 1, transfer)
+    assert tx_state(ledger) == original
 
 
 def test_split_does_not_restore_category_moved_to_income(ledger: sqlite3.Connection) -> None:
