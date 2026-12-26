@@ -3,21 +3,24 @@ from pathlib import Path
 
 import yaml
 
+ROOT = Path(".github/workflows")
 
-def test_generated_release_ends_with_one_gitops_commit() -> None:
-    root = Path(".github/workflows")
-    release = yaml.safe_load((root / "release.yml").read_text())
-    assert release["on"] == {"push": {"branches": ["main"]}}
-    jobs = release["jobs"]
-    graph = yaml.safe_load(Path("qg.yaml").read_text())
-    review = graph["flows"]["review"]["nodes"]
-    checks = {node for node in review if "BASE" not in graph["operations"][node].get("env", {})}
-    checks.remove("build")
-    checks.update({"frontend-build", "coverage-full"})
-    assert set(jobs) == checks | {"accept", "build", "publish", "promote"}
-    assert set(jobs["accept"]["needs"]) == checks
-    assert jobs["frontend-build"]["env"]["QG_OPERATION_ID"] == "build"
-    coverage = jobs["coverage-full"]["steps"]
+
+def test_main_runs_review_graph_before_building_images() -> None:
+    review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
+    main = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())
+    assert main["on"] == {"push": {"branches": ["main"]}}
+    jobs = main["jobs"]
+    assert set(jobs) == set(review) | {"accept", "image"}
+    for node, check in review.items():
+        assert jobs[node].get("needs") == check.get("needs")
+        operation = "coverage-full" if node == "coverage" else check["env"]["QG_OPERATION_ID"]
+        assert jobs[node]["env"]["QG_OPERATION_ID"] == operation
+        if "BASE" in check["env"] and node != "coverage":
+            assert "github.event.before" in jobs[node]["env"]["BASE"]
+    assert set(jobs["accept"]["needs"]) == set(review)
+    assert jobs["image"]["needs"] == ["accept"]
+    coverage = jobs["coverage"]["steps"]
     assert {"run": "make coverage"} in coverage
     assert {"run": "make coverage-baseline"} in coverage
     assert any(
@@ -25,13 +28,30 @@ def test_generated_release_ends_with_one_gitops_commit() -> None:
         and step["with"]["key"] == "coverage-baseline-v1-${{ github.sha }}"
         for step in coverage
     )
-    assert not (root / "quality-graph-push.yml").exists()
-    assert not (root / "main-checks.yaml").exists()
-    for job, previous in (("build", "accept"), ("publish", "build"), ("promote", "publish")):
-        assert jobs[job]["needs"] == [previous]
+
+
+def test_release_consumes_images_from_successful_main_run() -> None:
+    main = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())
+    release = yaml.safe_load((ROOT / "github-release.yml").read_text())
+    assert release["on"]["workflow_run"] == {
+        "workflows": [main["name"]],
+        "branches": ["main"],
+        "types": ["completed"],
+    }
+    jobs = release["jobs"]
+    publish = jobs["publish"]
+    assert "workflow_run.conclusion == 'success'" in publish["if"]
+    assert "workflow_run.event == 'push'" in publish["if"]
+    assert "workflow_run.head_repository.full_name == github.repository" in publish["if"]
+    checkout, download = publish["steps"][:2]
+    sha = "${{ github.event.workflow_run.head_sha }}"
+    assert checkout["with"]["ref"] == sha
+    assert download["with"]["run-id"] == "${{ github.event.workflow_run.id }}"
+    assert download["with"]["name"] == f"images-{sha}"
+    assert jobs["promote"]["needs"] == "publish"
+    assert jobs["github-release"]["needs"] == "promote"
     actions = [
         step for step in jobs["promote"]["steps"] if "deploy-to-socrat@" in step.get("uses", "")
     ]
     assert len(actions) == 1
     assert set(actions[0]["with"]) == {"images", "token"}
-    assert not (root / "publish-image.yml").exists()
