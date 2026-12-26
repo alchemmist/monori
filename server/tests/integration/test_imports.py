@@ -283,3 +283,29 @@ def test_csv_metadata_survives_browser_commit(api: Api, client: TestClient) -> N
     saved = client.get("/api/transactions").json()["rows"][0]
     assert saved["bankCategory"] == "Transport"
     assert (saved["amount"], saved["currency"], saved["card"]) == (-1000, "USD", "*0021")
+
+
+@pytest.mark.parametrize("link", [False, True])
+def test_reimport_after_account_correction(api: Api, client: TestClient, *, link: bool) -> None:
+    destination = api.account("Destination")
+    text = api.statement.replace("-200,00", "100,00" if link else "150,00")
+    assert commit(client, api, api.preview(text)) == {"inserted": 2, "skipped": 0}
+    outgoing, incoming = sorted(api.snapshot().transactions, key=lambda tx: tx.amount)
+    client.patch(
+        f"/api/transactions/{incoming.id}", json={"accountId": destination}
+    ).raise_for_status()
+    if link:
+        client.post(
+            "/api/transfers/link", json={"outTxId": outgoing.id, "inTxId": incoming.id}
+        ).raise_for_status()
+    before = api.snapshot().transactions
+    assert any(tx.id == incoming.id and tx.account_id == destination for tx in before)
+    assert all(bool(tx.transfer_id) == link for tx in before)
+    rows = api.preview(text)
+    assert all(row.duplicate for row in rows)
+    assert commit(client, api, rows) == {"inserted": 0, "skipped": 2}
+    assert api.snapshot().transactions == before
+    assert not any(row.duplicate for row in api.preview(text, api.account("Independent")))
+    repeated = api.preview(text + text.splitlines()[1])
+    assert [row.duplicate for row in repeated] == [True, True, False]
+    assert commit(client, api, repeated) == {"inserted": 1, "skipped": 2}
