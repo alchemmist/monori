@@ -173,9 +173,13 @@ impl Snapshot {
     pub fn book(self, floor: Period) -> Result<Book> {
         self.require_complete()?;
         let mut pairs = Map::new();
+        let mut linked = BTreeSet::new();
         for pair in &self.transfers {
             if pairs.insert(pair.out_tx_id, pair.in_tx_id).is_some() {
                 return Err(err("duplicate_transfer", &pair.out_tx_id.to_string()));
+            }
+            if !linked.insert(pair.in_tx_id) {
+                return Err(err("duplicate_transfer", &pair.in_tx_id.to_string()));
             }
         }
         let currency = self
@@ -250,7 +254,6 @@ impl Snapshot {
             .collect();
         let mut isolated = BTreeSet::new();
         let mut legacy = BTreeSet::new();
-        let linked: BTreeSet<_> = pairs.values().copied().collect();
         let accepted: BTreeSet<_> = self
             .transactions
             .iter()
