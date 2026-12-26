@@ -108,3 +108,22 @@ test("calibration uses one independent first sample and rejects mixed datasets",
     runs[1].environment = { ...environment, machine: "other" };
     assert.throws(() => calibration(config, budgets, runs));
 });
+
+test("hosted reports match native quality semantics and cover the entire inventory", async () => {
+    const { nativeReport } = await import("./absolute.mjs");
+    const { default: hosted } = await import("./hosted.json", { with: { type: "json" } });
+    validateProfile(config, hosted, "hosted-shadow");
+    assert.deepEqual(nativeReport({ summary: "clean", findings: [] }), {
+        reportVersion: 0,
+        status: "passed",
+        summary: "clean",
+        findings: [],
+    });
+    const failure = nativeReport(
+        outcome(hosted.profile, [summarize("login", { lcp: 100 }, [{ lcp: 101 }])]),
+    );
+    assert.equal(failure.status, "failed");
+    assert.equal(failure.failureKind, "quality");
+    assert.equal(failure.findings[0].id, "perf.login");
+    assert.equal(failure.findings[0].severity, "error");
+});

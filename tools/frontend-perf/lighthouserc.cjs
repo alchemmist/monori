@@ -1,4 +1,5 @@
 const config = require("./config.json");
+const { settings: desktop } = require("lighthouse/core/config/desktop-config.js").default;
 
 const baseUrl = process.env.PERF_BASE_URL;
 const chromePath = process.env.PERF_CHROME_PATH;
@@ -21,7 +22,7 @@ module.exports = {
             },
             settings: {
                 onlyCategories: ["performance"],
-                formFactor: "desktop",
+                ...desktop,
                 throttlingMethod: "simulate",
                 disableStorageReset: true,
                 maxWaitForLoad: 90000,

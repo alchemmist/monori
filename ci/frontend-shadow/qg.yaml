@@ -1,0 +1,53 @@
+version: 0
+provider:
+    name: github
+    configuration:
+        default-branch: main
+        runtime:
+            action: alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64
+            publisher-action: alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64
+profiles:
+    default:
+        runner: ubuntu-24.04
+        permissions:
+            contents: read
+operations:
+    frontend-hosted:
+        title: Candidate frontend budgets (hosted shadow)
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: "false"
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+              with:
+                  node-version: "26.13.1"
+            - run: bash scripts/frontend-shadow.sh
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: frontend-samples-${{ github.run_attempt }}
+                  path: reports/frontend-samples.json
+                  if-no-files-found: error
+                  retention-days: "30"
+        results:
+            native: reports/frontend-shadow.json
+    frontend-compute:
+        title: Candidate frontend budgets (Socrat)
+        timeout-minutes: 35
+        uses: alchemmist/socrat-compute@184dd290ec48dc020a51ab2b7a10a5e5e01e5310
+        with:
+            token: ${{ secrets.SOCRAT_COMPUTE_TOKEN }}
+            template: frontend-shadow
+            revision: ${{ github.sha }}
+            timeout: "1800"
+        results:
+            native: reports/compute.json
+flows:
+    main:
+        trigger:
+            push:
+                branches:
+                    - main
+        nodes:
+            frontend-hosted: {}
+            frontend-compute: {}
