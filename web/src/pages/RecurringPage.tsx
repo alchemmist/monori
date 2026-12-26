@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, Checkbox } from "@mantine/core";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { Button, Checkbox, Text } from "@mantine/core";
 import { Pencil, Plus, TrashBin } from "@gravity-ui/icons";
 import { api } from "../api.js";
 import { recurringScheduleSchema } from "../apiSchemas.js";
-import type { Id, RecurringBody, RecurringSchedule, Snapshot } from "../types.js";
+import { DateField } from "../components/TransactionDateFilter.jsx";
+import { useDateField } from "../components/useDateField.js";
+import type { RecurringBody, RecurringSchedule, Snapshot } from "../types.js";
 import { amountInput, money, parseRub } from "../format.js";
 import { isDemo, useStore } from "../store.js";
 import AppDialog from "../ui/AppDialog.jsx";
@@ -56,7 +58,9 @@ export default function RecurringPage() {
         void refresh();
     }, [refresh]);
 
-    const remove = async (id: Id) => {
+    const remove = async ({ id, payee }: RecurringSchedule) => {
+        if (!window.confirm(`Delete ${payee || "this schedule"}? Existing transactions will stay.`))
+            return;
         try {
             await api.deleteRecurring(id);
             setRows((current) => current.filter((row) => row.id !== id));
@@ -132,7 +136,7 @@ export default function RecurringPage() {
                                 <button
                                     type="button"
                                     aria-label={`Delete ${row.payee || "schedule"}`}
-                                    onClick={() => void remove(row.id)}
+                                    onClick={() => void remove(row)}
                                 >
                                     <TrashBin width={16} height={16} />
                                 </button>
@@ -177,21 +181,23 @@ function ScheduleDialog({
     );
     const [frequency, setFrequency] = useState(schedule?.frequency ?? "monthly");
     const [interval, setIntervalValue] = useState(String(schedule?.interval ?? 1));
-    const [startDate, setStartDate] = useState(() => schedule?.startDate ?? today());
-    const [endDate, setEndDate] = useState(schedule?.endDate ?? "");
+    const start = useDateField(schedule?.startDate ?? today());
+    const end = useDateField(schedule?.endDate ?? "");
     const [autoCreate, setAutoCreate] = useState(schedule?.autoCreate ?? true);
     const [busy, setBusy] = useState(false);
     const parsedAmount = parseRub(amount);
+    const intervalError = useId();
     const parsedInterval = Number(interval);
+    const validInterval =
+        Number.isInteger(parsedInterval) && parsedInterval >= 1 && parsedInterval <= 366;
     const valid =
         accountId !== "" &&
-        startDate !== "" &&
-        (!endDate || endDate >= startDate) &&
+        start.value !== "" &&
+        !end.invalid &&
+        (!end.value || end.value >= start.value) &&
         parsedAmount != null &&
         parsedAmount !== 0 &&
-        Number.isInteger(parsedInterval) &&
-        parsedInterval >= 1 &&
-        parsedInterval <= 366;
+        validInterval;
     const incomeGroups = useMemo(
         () => new Set(snapshot.groups.filter((g) => g.kind === "income").map((g) => g.id)),
         [snapshot.groups],
@@ -225,8 +231,8 @@ function ScheduleDialog({
                 amount: parsedAmount,
                 frequency,
                 interval: parsedInterval,
-                startDate,
-                endDate: endDate || null,
+                startDate: start.value,
+                endDate: end.value || null,
                 autoCreate,
             };
             if (schedule) await api.updateRecurring(schedule.id, body);
@@ -247,7 +253,7 @@ function ScheduleDialog({
         <AppDialog
             title={schedule ? "Edit recurring transaction" : "New recurring transaction"}
             onClose={onClose}
-            applyText={schedule ? "Save changes" : "Create schedule"}
+            applyText={schedule ? "Save changes" : "Create"}
             onApply={() => void save()}
             applyLoading={busy}
             applyDisabled={!valid}
@@ -291,25 +297,20 @@ function ScheduleDialog({
                         type="number"
                         min="1"
                         max="366"
+                        step="1"
+                        error={!validInterval}
+                        aria-errormessage={validInterval ? undefined : intervalError}
                         value={interval}
                         onChange={(event) => setIntervalValue(event.target.value)}
                     />
                 </div>
-                <div className="recurring-form__pair">
-                    <FTextInput
-                        label="Starts"
-                        type="date"
-                        value={startDate}
-                        onChange={(event) => setStartDate(event.target.value)}
-                    />
-                    <FTextInput
-                        label="Ends (optional)"
-                        type="date"
-                        min={startDate}
-                        value={endDate}
-                        onChange={(event) => setEndDate(event.target.value)}
-                    />
-                </div>
+                {!validInterval && (
+                    <Text id={intervalError} role="alert" c="var(--m-expense)" size="sm">
+                        Enter a whole number from 1 to 366.
+                    </Text>
+                )}
+                <DateField label="Starts" field={start} />
+                <DateField label="Ends (optional)" field={end} />
                 <Checkbox
                     checked={autoCreate}
                     onChange={(event) => setAutoCreate(event.currentTarget.checked)}
