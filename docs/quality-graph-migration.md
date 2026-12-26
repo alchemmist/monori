@@ -107,11 +107,13 @@ uv run --locked --group quality-graph python scripts/release/render.py
 python3 scripts/check_quality_paths.py
 ```
 
-Define operations once and include the same checks in both DAGs. `review` uses
+Define shared operations once. `review` uses
 `dags.quality` with selective routing. `release` uses `dags.production` with full
-selection. After graph validation, main checks wait only for artifact producers.
+selection. Python and web mutation checks run on PR diffs, not on the release train.
+`mutation-full.yaml` runs both full suites nightly at 23:00 UTC and on manual dispatch.
+After graph validation, main checks wait only for artifact producers.
 For example, `build` needs WebAssembly but does not wait for Playwright. The
-release handoff tests enforce check parity and these dependencies. Full selection
+release handoff tests enforce this exception and the remaining dependencies. Full selection
 does not rewrite commands: comparisons use the PR base or `QG_BASE_SHA` on the train.
 
 The release-only `coverage-full` waits for both coverage gates and saves the baseline
