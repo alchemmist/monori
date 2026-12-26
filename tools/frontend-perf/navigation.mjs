@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { chromium } from "@playwright/test";
 import config from "./config.json" with { type: "json" };
 
-const [tokenFile, outputFile] = process.argv.slice(2);
+const [tokenFile, outputFile, single] = process.argv.slice(2);
 const baseURL = process.env.PERF_BASE_URL;
 
 if (!tokenFile || !outputFile) {
@@ -18,10 +18,17 @@ const results = [];
 
 try {
     for (const scenario of config.navigationScenarios) {
+        if (single && single !== scenario.id) continue;
         const valuesMs = [];
-        for (let run = 0; run < config.runs; run += 1) {
+        for (let run = 0; run < (single ? 1 : config.runs); run += 1) {
             const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
             const page = await context.newPage();
+            let pageError = false;
+            if (single) {
+                page.on("pageerror", () => {
+                    pageError = true;
+                });
+            }
             await page.addInitScript((accessToken) => {
                 localStorage.setItem("monori_token", accessToken);
             }, token);
@@ -49,6 +56,7 @@ try {
                     "monori-perf-navigation-end",
                 ).duration;
             });
+            if (pageError) throw new Error(`Page error in ${scenario.id}`);
             valuesMs.push(duration);
             await context.close();
         }
