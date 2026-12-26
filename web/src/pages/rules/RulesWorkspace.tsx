@@ -6,7 +6,6 @@ import { Tooltip } from "@mantine/core";
 import { Sparkles, Grip, Plus, Play, Magnifier, TriangleExclamation } from "@gravity-ui/icons";
 import { api } from "../../api.js";
 import { ensureKernelReady } from "../../engine/kernel.js";
-import { money } from "../../format.js";
 import type { RuleContext, RulesProps } from "./RulesPage.jsx";
 import TransactionDateFilter, { type DateRange } from "../../components/TransactionDateFilter.jsx";
 import Tab from "../../ui/Tab.jsx";
@@ -16,6 +15,7 @@ import { FTextInput } from "../../ui/fields.jsx";
 import * as engine from "./model.js";
 import type { Document, Preview, Rule } from "./model.js";
 import Coverage, { percent, Suggestions } from "./Coverage.jsx";
+import Activity from "./Activity.jsx";
 import Tree from "./Tree.jsx";
 import { dragPriority } from "./reorder.js";
 import "./style.css";
@@ -41,7 +41,6 @@ export default function RulesWorkspace({
     const [applied, setApplied] = useState<number>();
     const [converted, setConverted] = useState(false);
     const [preview, setPreview] = useState<Preview>();
-    const [history, setHistory] = useState<Awaited<ReturnType<typeof engine.activity>>>([]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const location = useLocation();
@@ -91,9 +90,15 @@ export default function RulesWorkspace({
     const names = new Map(snapshot.categories.map((c) => [c.id, c.name]));
     const category = (id: number | null) =>
         id === null ? "Uncategorized" : (names.get(id) ?? "Unavailable");
+    const accounts = new Map(snapshot.accounts.map((a) => [a.id, a]));
     const transaction = (row: Preview["rows"][number]) =>
         row.tx
-            ? { ...row.tx, id: row.id, categoryId: row.tx.category_id }
+            ? {
+                  ...row.tx,
+                  id: row.id,
+                  categoryId: row.tx.category_id,
+                  accountId: row.tx.account_id,
+              }
             : snapshot.transactions.find((t) => t.id === row.id);
     const options = snapshot.groups
         .map((g) => ({
@@ -170,21 +175,6 @@ export default function RulesWorkspace({
             clearTimeout(timer);
         };
     }, [doc, draft, waitingForAmounts]);
-    useEffect(() => {
-        if (tab !== "Activity") return;
-        let active = true;
-        void engine
-            .activity()
-            .then((events) => {
-                if (active) setHistory(events);
-            })
-            .catch((e: unknown) => {
-                if (active) setError(message(e));
-            });
-        return () => {
-            active = false;
-        };
-    }, [tab, doc]);
     const rows = (preview?.rows ?? []).flatMap((x) => {
         const tx = transaction(x);
         return tx ? [{ ...x, tx }] : [];
@@ -207,6 +197,11 @@ export default function RulesWorkspace({
         } finally {
             setBusy(false);
         }
+    }
+    function ledgerUpdated(count: number) {
+        setApplied(count);
+        refresh((v) => v + 1);
+        onLedgerChange?.();
     }
     const persist = (next: Document) =>
         void task(async () => {
@@ -262,7 +257,9 @@ export default function RulesWorkspace({
         <>
             {items.map((x) => {
                 const t = transaction(x);
-                return t ? (
+                if (!t) return null;
+                const account = accounts.get(t.accountId);
+                return (
                     <div className="diff" key={x.id}>
                         {selectable && (
                             <input
@@ -280,13 +277,14 @@ export default function RulesWorkspace({
                         )}
                         <b>{t.description || `#${x.id}`}</b>
                         <p>
-                            {t.date.slice(0, 10)} · {money(t.amount)}
+                            {t.date.slice(0, 10)} · {account?.name ?? `Account #${t.accountId}`} ·{" "}
+                            {engine.previewAmount(t.amount, t.currency ?? account?.currency ?? "—")}
                         </p>
                         {category(t.categoryId)} → <strong>{category(x.category)}</strong>
                         {x.comment && x.pending && <p>Comment: {x.comment}</p>}
                         {!x.pending && <small> · Protected</small>}
                     </div>
-                ) : null;
+                );
             })}
         </>
     );
@@ -408,37 +406,16 @@ export default function RulesWorkspace({
                     ))}
                 </div>
                 {tab === "Activity" ? (
-                    <>
-                        {history.map((event, i) => (
-                            <div className="item flex log-entry" key={event.id}>
-                                <b>
-                                    {event.kind === "rules.saved"
-                                        ? `Saved ${event.count} rules`
-                                        : event.kind === "rules.undone"
-                                          ? `Undid ${event.count} changes`
-                                          : `Updated ${event.count} transactions`}
-                                </b>
-                                <i />
-                                <small>{new Date(event.at).toLocaleString()}</small>
-                                {i === 0 && event.kind === "rules.applied" && (
-                                    <button
-                                        disabled={busy}
-                                        onClick={() =>
-                                            void task(async () => {
-                                                await engine.undo(event.id);
-                                                onLedgerChange?.();
-                                                refresh((v) => v + 1);
-                                                setHistory(await engine.activity());
-                                            })
-                                        }
-                                    >
-                                        Undo run
-                                    </button>
-                                )}
-                            </div>
-                        ))}
-                        {!history.length && <p>No rule activity yet.</p>}
-                    </>
+                    <Activity
+                        key={`${doc.revision}:${revision}`}
+                        busy={busy}
+                        onUndo={(id) =>
+                            void task(async () => {
+                                const result = await engine.undo(id);
+                                ledgerUpdated(result.updated);
+                            })
+                        }
+                    />
                 ) : details && !preview ? (
                     error ? null : (
                         <p role="status">Calculating coverage…</p>
@@ -716,18 +693,7 @@ export default function RulesWorkspace({
                                         );
                                         setRun(undefined);
                                         setTest(undefined);
-                                        onLedgerChange?.();
-                                        if (stats && !details) {
-                                            const eligible = run.rows.filter(
-                                                (row) => row.pending,
-                                            ).length;
-                                            setStats({
-                                                ...stats,
-                                                pending: eligible - result.updated,
-                                            });
-                                        } else refresh((v) => v + 1);
-                                        if (tab === "Activity") setHistory(await engine.activity());
-                                        setApplied(result.updated);
+                                        ledgerUpdated(result.updated);
                                     })
                                 }
                             >

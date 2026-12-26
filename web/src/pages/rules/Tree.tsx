@@ -128,11 +128,7 @@ export default function Tree({
                                 onChange={change}
                             />
                         ) : n.field === "amount" ? (
-                            <FAmountInput
-                                placeholder="Amount, ₽"
-                                value={n.value}
-                                onChange={change}
-                            />
+                            <FAmountInput placeholder="Amount" value={n.value} onChange={change} />
                         ) : n.op === "month" ? (
                             <InlineSelect
                                 data={Array.from({ length: 12 }, (_, i) => ({
@@ -157,7 +153,7 @@ export default function Tree({
                         {n.op === "between" &&
                             (n.field === "amount" ? (
                                 <FAmountInput
-                                    placeholder="Upper bound, ₽"
+                                    placeholder="Upper bound"
                                     value={n.end ?? ""}
                                     onChange={(end) => update(i, { ...n, end })}
                                 />
@@ -170,7 +166,8 @@ export default function Tree({
                         {problem !== "" && <small role="alert">{problem}</small>}
                         {n.field === "amount" && (
                             <small>
-                                Use a non-negative amount. Choose Direction for income or expense.
+                                Use a non-negative amount in each account’s currency. No conversion
+                                is applied. Choose Direction for income or expense.
                             </small>
                         )}
                         {remove}

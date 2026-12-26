@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { rulesRequest } from "../../api.js";
-import { parseExactRub } from "../../format.js";
+import { groupAmount, parseExactRub } from "../../format.js";
 const condition = z.object({
     field: z.string(),
     op: z.string(),
@@ -37,7 +37,9 @@ const previewSchema = z.object({
                 .object({
                     description: z.string(),
                     date: z.string(),
-                    amount: z.number(),
+                    amount: z.number().int(),
+                    currency: z.string().min(1),
+                    account_id: z.number().int(),
                     category_id: z.number().nullable(),
                 })
                 .optional(),
@@ -85,6 +87,16 @@ export function replace(doc: Document, draft: Rule): Document {
             : [...doc.rules, draft],
     };
 }
+function decimal(magnitude: string) {
+    return magnitude
+        .padStart(3, "0")
+        .replace(/(\d{2})$/, ".$1")
+        .replace(/^0+(?=\d)/, "");
+}
+export function previewAmount(amount: number, currency: string) {
+    const value = decimal(String(Math.abs(amount))).replace(".", ",");
+    return `${amount < 0 ? "-" : ""}${groupAmount(value)} ${currency}`;
+}
 export function amounts(g: Group, encode: boolean): Group {
     return {
         ...g,
@@ -93,11 +105,7 @@ export function amounts(g: Group, encode: boolean): Group {
             if (n.field !== "amount") return n;
             function convertAmount(value: string) {
                 if (!value.trim()) return "";
-                if (!encode)
-                    return value
-                        .padStart(3, "0")
-                        .replace(/(\d{2})$/, ".$1")
-                        .replace(/^0+(?=\d)/, "");
+                if (!encode) return decimal(value);
                 const v = parseExactRub(value);
                 return v === null || v < 0 ? "" : String(v);
             }
@@ -113,10 +121,10 @@ export function summary(g: Group): string {
     return g.nodes
         .map((n) => {
             if ("nodes" in n) return `(${summary(n)})`;
-            const format = (value: string) =>
-                n.field === "amount" ? `${Number(value) / 100} ₽` : value;
+            const format = (value: string) => (n.field === "amount" ? decimal(value) : value);
             const range = n.op === "between" && n.end != null ? ` – ${format(n.end)}` : "";
-            return `${n.field.replace("_", " ")} ${n.op} ${format(n.value)}${range}`;
+            const unit = n.field === "amount" ? " (account currency)" : "";
+            return `${n.field.replace("_", " ")} ${n.op} ${format(n.value)}${range}${unit}`;
         })
         .join(g.mode === "all" ? " AND " : " OR ");
 }

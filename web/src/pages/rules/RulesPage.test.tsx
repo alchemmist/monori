@@ -1,4 +1,4 @@
-import { fireEvent } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderUI, resetStore, seed, tx, screen, waitFor } from "../../test/render.jsx";
@@ -20,6 +20,15 @@ const result: engine.Preview = {
         hits: id <= 2 ? [rule.id] : [],
     })),
 };
+const summary = {
+    total: 4,
+    covered: 2,
+    pending: 2,
+    conflicts: 0,
+    conflicting: [],
+    counts: { [rule.id]: 2 },
+    suggestions: 1,
+};
 function mount() {
     const snapshot = seed({
         transactions: [
@@ -39,15 +48,7 @@ beforeEach(() => {
     vi.restoreAllMocks();
     resetStore();
     vi.spyOn(engine, "read").mockResolvedValue(document);
-    vi.spyOn(engine, "stats").mockResolvedValue({
-        total: 4,
-        covered: 2,
-        pending: 2,
-        conflicts: 0,
-        conflicting: [],
-        counts: { [rule.id]: 2 },
-        suggestions: 1,
-    });
+    vi.spyOn(engine, "stats").mockResolvedValue(summary);
     vi.spyOn(engine, "preview").mockResolvedValue(result);
     vi.spyOn(engine, "activity").mockResolvedValue([]);
 });
@@ -93,14 +94,14 @@ it("reviews a recurring gap in the builder before saving", async () => {
     await user.click(screen.getAllByRole("button", { name: "Remove condition" })[1]!);
     await waitFor(() => expect(screen.getByText("Save rule")).toBeDisabled());
 });
-it("keeps exact kopecks through nested amounts and rejects incomplete ranges", () => {
+it("keeps exact minor units through nested amounts and rejects incomplete ranges", () => {
     const range: engine.Group = {
         mode: "any",
         nodes: [{ field: "amount", op: "between", value: "0.01", end: "19.99" }],
     };
     const nested: engine.Group = { mode: "all", nodes: [range] };
     const stored = engine.amounts(nested, true);
-    expect(engine.summary(stored)).toContain("0.01 ₽ – 19.99 ₽");
+    expect(engine.summary(stored)).toContain("0.01 – 19.99 (account currency)");
     expect(engine.amounts(stored, false)).toEqual(nested);
     expect(engine.complete({ mode: "all", nodes: [engine.blank()] })).toBe(false);
 });
@@ -193,7 +194,7 @@ it("closes both docked panels and keeps the list mounted after apply", async () 
     expect(await screen.findByText("Updated 2 transactions")).toBeVisible();
     expect(load).not.toHaveBeenCalled();
     expect(screen.getByText("Food")).toBeVisible();
-    expect(engine.stats).toHaveBeenCalledTimes(1);
+    expect(engine.stats).toHaveBeenCalledTimes(2);
 });
 it("opens a multi-row selection across months", async () => {
     const link = vi.spyOn(api, "createTransactionLink").mockResolvedValue({ link: "many" });
@@ -322,7 +323,7 @@ it("switches nested comparisons without leaking the previous upper bound", async
     await choose(0, "any");
     await choose(1, "Amount");
     await choose(2, "between");
-    change("Upper bound, ₽", "125");
+    change("Upper bound", "125");
     expect(screen.getByText(/non-negative amount/)).toBeVisible();
     await choose(1, "Account");
     await choose(1, "Direction");
@@ -337,7 +338,7 @@ it("switches nested comparisons without leaking the previous upper bound", async
     fireEvent.blur(date);
     await choose(1, "Amount");
     await choose(2, "between");
-    expect(screen.getByPlaceholderText("Upper bound, ₽")).toHaveValue("");
+    expect(screen.getByPlaceholderText("Upper bound")).toHaveValue("");
 });
 it("shows protected and conflicting matches, retaining a failed draft and confirmation", async () => {
     const extra = { ...engine.newRule(3, "Other"), enabled: false };
@@ -413,7 +414,7 @@ it("renders missing range endpoints and commits a calendar bound", async () => {
     };
     const set = vi.fn();
     const { user, container } = renderUI(<Tree set={set} group={between.when} accounts={[]} />);
-    expect(screen.getByPlaceholderText("Upper bound, ₽")).toHaveValue("");
+    expect(screen.getByPlaceholderText("Upper bound")).toHaveValue("");
     await user.click(container.querySelectorAll(".tx-date-cell .tx-edit")[1]!);
     const date = screen.getByRole("textbox", { name: "Date" });
     await user.type(date, "12032026{Enter}");
@@ -480,7 +481,7 @@ it("shows range feedback and retains both draft magnitudes", () => {
         />,
     );
     expect(screen.getByRole("alert")).toHaveTextContent("upper bound");
-    expect(screen.getByPlaceholderText("Amount, ₽")).toHaveValue("200");
+    expect(screen.getByPlaceholderText("Amount")).toHaveValue("200");
 });
 
 it("runs from the server preview with no local history and keeps the list mounted", async () => {
@@ -495,6 +496,8 @@ it("runs from the server preview with no local history and keeps the list mounte
                     description: "Server purchase",
                     date: "2026-03-01",
                     amount: -1250,
+                    account_id: 1,
+                    currency: "RUB",
                     category_id: null,
                 },
             },
@@ -510,6 +513,7 @@ it("runs from the server preview with no local history and keeps the list mounte
     expect(engine.preview).not.toHaveBeenCalled();
     click("Run rules");
     expect(await screen.findByText("Server purchase")).toBeVisible();
+    vi.mocked(engine.stats).mockResolvedValue({ ...summary, pending: 0 });
     click("Apply 1 change");
     expect(await screen.findByText("Updated 1 transaction")).toBeVisible();
     expect(screen.getByText("Food")).toBe(list);
@@ -518,4 +522,126 @@ it("runs from the server preview with no local history and keeps the list mounte
     expect(engine.preview).toHaveBeenCalledOnce();
     expect(engine.preview).toHaveBeenCalledWith(document, "pending");
     expect(screen.getByText("Ready to apply").querySelector("strong")).toHaveTextContent("0");
+});
+
+const purchase = {
+    date: "2026-03-01",
+    description: "Coffee",
+    amount: -1201,
+    account_id: 2,
+    currency: "USD",
+    category_id: null,
+};
+
+it("distinguishes accounts, denominations and minor units in the server confirmation", async () => {
+    vi.mocked(engine.preview).mockRestore();
+    const rows = [
+        { ...purchase, account_id: 1, currency: "RUB" },
+        purchase,
+        { ...purchase, amount: -1202 },
+        { ...purchase, amount: -1 },
+    ].map((tx, i) => ({ ...result.rows[0]!, id: i + 1, tx }));
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ token: "fresh", rows }));
+    const snapshot = seed({
+        accounts: [{ name: "Savings" }, { name: "Travel", currency: "USD" }],
+    });
+    renderUI(
+        <MemoryRouter>
+            <RulesPage snapshot={snapshot} />
+        </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText("Run rules"));
+    expect(await screen.findByText("Apply 4 changes")).toBeEnabled();
+    for (const label of [
+        "Savings · -12,01 RUB",
+        "Travel · -12,01 USD",
+        "Travel · -12,02 USD",
+        "Travel · -0,01 USD",
+    ]) {
+        expect(screen.getByText(`2026-03-01 · ${label}`)).toBeVisible();
+    }
+});
+
+it("recomputes coverage and suggestions when new comments stop matching", async () => {
+    const rows = result.rows.slice(0, 2).map((row) => ({
+        ...row,
+        tx: { ...purchase, account_id: 1, currency: "RUB" },
+    }));
+    vi.mocked(engine.preview).mockResolvedValue({ ...result, rows });
+    vi.mocked(engine.stats).mockResolvedValue({ ...summary, total: 2, suggestions: 0 });
+    vi.spyOn(engine, "apply").mockResolvedValue({ updated: 2 });
+    mount();
+    await screen.findByText("2 of 2 transactions");
+    click("Run rules");
+    await screen.findByText("Apply 2 changes");
+    vi.mocked(engine.stats).mockResolvedValue({
+        ...summary,
+        total: 2,
+        covered: 0,
+        pending: 0,
+        counts: {},
+    });
+    vi.mocked(engine.preview).mockResolvedValue({
+        ...result,
+        rows: rows.map((row) => ({
+            ...row,
+            tx: { ...row.tx, category_id: 2 },
+            category: null,
+            pending: false,
+            hits: [],
+        })),
+    });
+    click("Apply 2 changes");
+    expect(await screen.findByText("0 of 2 transactions")).toBeVisible();
+    expect(screen.getByText("Suggestions").querySelector("em")).toHaveTextContent("1");
+    click("Coverage");
+    expect(await screen.findByText("2 uncovered transactions")).toBeVisible();
+    expect(screen.getByText("Review rule")).toBeVisible();
+});
+
+it("refreshes the current Activity tab after a delayed Apply and ignores its earlier request", async () => {
+    let finish!: () => void;
+    vi.spyOn(engine, "apply").mockReturnValue(
+        new Promise((resolve) => {
+            finish = () => resolve({ updated: 2 });
+        }),
+    );
+    let stale!: () => void;
+    vi.mocked(engine.activity)
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                stale = () => resolve([]);
+            }),
+        )
+        .mockResolvedValue([{ id: 5, at: "2026-04-04", kind: "rules.applied", count: 2 }]);
+    mount();
+    fireEvent.click(await screen.findByText("Run rules"));
+    fireEvent.click(await screen.findByText("Apply 2 changes"));
+    click("Activity");
+    expect(engine.activity).toHaveBeenCalledOnce();
+    await act(async () => finish());
+    expect(await screen.findByText("Undo run")).toBeEnabled();
+    await act(async () => stale());
+    expect(screen.getByText("Undo run")).toBeEnabled();
+});
+
+it("keeps Apply success separate from a failed Activity refresh without showing stale history", async () => {
+    vi.spyOn(engine, "apply").mockResolvedValue({ updated: 2 });
+    vi.mocked(engine.activity)
+        .mockResolvedValueOnce([])
+        .mockRejectedValueOnce(new Error("Service unavailable"))
+        .mockResolvedValue([{ id: 5, at: "2026-04-04", kind: "rules.applied", count: 2 }]);
+    mount();
+    fireEvent.click(await screen.findByText("Activity"));
+    await screen.findByText("No rule activity yet.");
+    click("Run rules");
+    fireEvent.click(await screen.findByText("Apply 2 changes"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Could not load activity: Service unavailable",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Updated 2 transactions");
+    expect(screen.queryByText("No rule activity yet.")).toBeNull();
+    click("Retry activity");
+    expect(await screen.findByText("Undo run")).toBeEnabled();
+    expect(engine.apply).toHaveBeenCalledOnce();
 });
