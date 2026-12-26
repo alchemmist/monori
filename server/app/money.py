@@ -17,13 +17,17 @@ from .rates import convert, today_iso
 
 
 def account_currency(c: DatabaseConnection, account_id: int) -> str:
-    """Return the currency in which an account is held."""
+    """
+    Return the currency in which an account is held.
+    """
     row = c.execute("SELECT currency FROM accounts WHERE id=?", (account_id,)).fetchone()
     return normalize(row_str(row, "currency") if row else None)
 
 
 def base_currency(c: DatabaseConnection, user_id: int) -> str:
-    """Return a user's reporting currency."""
+    """
+    Return a user's reporting currency.
+    """
     row = c.execute("SELECT base_currency FROM users WHERE id=?", (user_id,)).fetchone()
     return normalize(row_str(row, "base_currency") if row else None)
 
@@ -75,7 +79,9 @@ def validate_account_valuations(
     c: DatabaseConnection,
     account_ids: Iterable[int],
 ) -> None:
-    """Ensure affected accounts can be valued before their write is committed."""
+    """
+    Ensure affected accounts can be valued before their write is committed.
+    """
     for account_id in set(account_ids):
         account = c.execute(
             "SELECT a.currency, a.opening_balance, a.opening_date, u.base_currency"
@@ -158,7 +164,9 @@ def reprice_plans(
     target_currency: str,
     day: str,
 ) -> int:
-    """Convert budget allocations and savings targets when reporting currency changes."""
+    """
+    Convert budget allocations and savings targets when reporting currency changes.
+    """
     changed = 0
     budgets = c.execute(
         "SELECT b.category_id, b.year, b.month, b.amount AS value FROM budgets b"

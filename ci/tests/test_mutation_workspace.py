@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""A warm mutation cache must never shadow the current checkout."""
+"""
+A warm mutation cache must never shadow the current checkout.
+"""
 
 import shutil
 from pathlib import Path

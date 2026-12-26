@@ -60,15 +60,21 @@ VALUE_RE = re.compile(r"<Value>\s*([\d]{1,15}[.,][\d]{1,6})\s*</Value>")
 
 
 class RateUnavailableError(Exception):
-    """Raised when no rate is known for a currency on the requested day."""
+    """
+    Raised when no rate is known for a currency on the requested day.
+    """
 
 
 class ConversionRangeError(ValueError):
-    """Raised when a converted amount cannot be represented safely by the client."""
+    """
+    Raised when a converted amount cannot be represented safely by the client.
+    """
 
 
 class RateTableEntry(TypedDict):
-    """Represent one dated exchange-rate response row."""
+    """
+    Represent one dated exchange-rate response row.
+    """
 
     code: str
     rate: float
@@ -78,7 +84,9 @@ class RateTableEntry(TypedDict):
 
 
 def today_iso() -> str:
-    """Return today's UTC calendar date."""
+    """
+    Return today's UTC calendar date.
+    """
     return datetime.now(UTC).date().isoformat()
 
 

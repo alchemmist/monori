@@ -504,7 +504,9 @@ def test_a_reconcile_adjustment_is_posted_in_the_account_currency(
 def test_reconcile_converts_transaction_overrides_to_account_currency(
     admin: TestClient, api: Api
 ) -> None:
-    """A USD row on a GEL account contributes its GEL value, not its raw number."""
+    """
+    A USD row on a GEL account contributes its GEL value, not its raw number.
+    """
     _set_rate(admin, "GEL", 30.0)
     _set_rate(admin, "USD", 90.0)
     lari = api.account("Lari", AccountOptions(currency="GEL"))

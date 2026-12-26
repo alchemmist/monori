@@ -83,7 +83,9 @@ def _backfill(conn: Connection) -> None:
 
 
 def _preflight_foreign_history(conn: Connection) -> None:
-    """Refuse to relabel foreign-currency history as rubles."""
+    """
+    Refuse to relabel foreign-currency history as rubles.
+    """
     count = conn.exec_driver_sql(
         "SELECT COUNT(*) FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id"
         " WHERE UPPER(TRIM(a.currency)) NOT IN ('', 'RUB')"
@@ -100,7 +102,9 @@ def _preflight_foreign_history(conn: Connection) -> None:
 
 
 def upgrade() -> None:
-    """Add dated transaction currencies and reporting amounts."""
+    """
+    Add dated transaction currencies and reporting amounts.
+    """
     conn = op.get_bind()
     _preflight_foreign_history(conn)
     op.execute("UPDATE accounts SET currency = COALESCE(NULLIF(UPPER(TRIM(currency)), ''), 'RUB')")
@@ -114,6 +118,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> NoReturn:
-    """Reject downgrade because application migrations are forward-only."""
+    """
+    Reject downgrade because application migrations are forward-only.
+    """
     msg = "forward-only migrations"
     raise NotImplementedError(msg)

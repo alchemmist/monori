@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Currency valuations retain their units across both database row contracts."""
+"""
+Currency valuations retain their units across both database row contracts.
+"""
 
 import sqlite3
 from dataclasses import asdict

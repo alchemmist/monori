@@ -208,7 +208,9 @@ def test_a_comment_only_edit_skips_the_whole_account_valuation(
     api: Api,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Pricing the guard per distinct day must not tax edits that cannot move it."""
+    """
+    Pricing the guard per distinct day must not tax edits that cannot move it.
+    """
     account_id = api.default_account()
     tx_id = api.tx("2026-07-05T12:00:00", -100, TransactionOptions(comment="was empty"))
     calls: list[list[int]] = []

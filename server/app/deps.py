@@ -333,7 +333,9 @@ def serialize_accounts(
     user_id: int,
     accounts: Iterable[AccountRecord],
 ) -> list[AccountResponse]:
-    """Serialize accounts with one lookup for their earliest transaction dates."""
+    """
+    Serialize accounts with one lookup for their earliest transaction dates.
+    """
     records = list(accounts)
     if not records:
         return []
@@ -361,7 +363,9 @@ def serialize_accounts(
 
 @dataclass
 class RefundDetails:
-    """Linked refund metadata for one transaction."""
+    """
+    Linked refund metadata for one transaction.
+    """
 
     original_id: int | None = None
     amounts: dict[int, int] = field(default_factory=dict)

@@ -9,7 +9,9 @@ from monori.server.app.currencies import CURRENCIES, catalog, is_known, normaliz
 
 
 def _web_currencies() -> pathlib.Path | None:
-    """Locate the frontend registry in the checkout or mutation workspace."""
+    """
+    Locate the frontend registry in the checkout or mutation workspace.
+    """
     for parent in pathlib.Path(__file__).resolve().parents:
         candidate = parent / "web" / "src" / "currencies.ts"
         if candidate.exists():
@@ -66,7 +68,9 @@ def test_catalog_covers_every_currency() -> None:
 
 @pytest.mark.skipif(WEB_CURRENCIES is None, reason="frontend tree is not next to this checkout")
 def test_frontend_registry_lists_the_same_codes() -> None:
-    """Keep the frontend and backend currency catalogs aligned."""
+    """
+    Keep the frontend and backend currency catalogs aligned.
+    """
     assert WEB_CURRENCIES is not None
     source = WEB_CURRENCIES.read_text()
     codes = re.findall(r'code:\s*"([A-Z]{3})"', source)

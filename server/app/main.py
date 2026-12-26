@@ -87,7 +87,9 @@ app = FastAPI(lifespan=lifespan, title="monori", docs_url="/api-docs", redoc_url
 def unavailable_rate(
     _request: Request, error: RateUnavailableError | ConversionRangeError
 ) -> JSONResponse:
-    """Return an actionable client error when dated conversion cannot be performed."""
+    """
+    Return an actionable client error when dated conversion cannot be performed.
+    """
     return JSONResponse(status_code=400, content={"detail": str(error)})
 
 

@@ -713,7 +713,9 @@ def _memory_of_rubles(
     accounts: list[tuple[int, str]],
     transactions: list[tuple[int, int]],
 ) -> None:
-    """Build a 0044 database from (account_id, currency) and (account_id, amount)."""
+    """
+    Build a 0044 database from (account_id, currency) and (account_id, amount).
+    """
     command.upgrade(_alembic_config(db_path), "0044")
     with sqlite3.connect(db_path) as connection:
         connection.execute(
@@ -740,7 +742,9 @@ def _memory_of_rubles(
 def test_mixed_currency_history_stops_with_an_actionable_preflight(
     tmp_path: pathlib.Path, account_currency: str, metadata: str
 ) -> None:
-    """Neither a legacy account label nor 0038 metadata proves denomination."""
+    """
+    Neither a legacy account label nor 0038 metadata proves denomination.
+    """
     db_path = tmp_path / "mixed-upgrade.db"
     _memory_of_rubles(
         db_path,
@@ -770,7 +774,9 @@ def test_mixed_currency_history_stops_with_an_actionable_preflight(
 
 
 def test_a_foreign_label_without_history_migrates(tmp_path: pathlib.Path) -> None:
-    """An empty account is only a label, so it is kept for history to adopt."""
+    """
+    An empty account is only a label, so it is kept for history to adopt.
+    """
     db_path = tmp_path / "label-upgrade.db"
     _memory_of_rubles(db_path, accounts=[(991, "usd"), (992, "RUB")], transactions=[(992, -250)])
     command.upgrade(_alembic_config(db_path), "head")

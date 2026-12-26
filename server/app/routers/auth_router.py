@@ -51,7 +51,9 @@ CREATED_AT_FORMAT = "%Y-%m-%dT%H:%M:%S"
 
 
 class _PreferenceBodyError(ValueError):
-    """Indicate that preference input is not a JSON object."""
+    """
+    Indicate that preference input is not a JSON object.
+    """
 
 
 MIN_LENGTH_DETAIL = "password must be at least {minimum} characters"
@@ -226,7 +228,9 @@ class MePatch:
     @model_validator(mode="before")
     @classmethod
     def record_presence(cls, values: JsonValue | ArgsKwargs) -> JsonValue | ArgsKwargs:
-        """Record whether the caller explicitly supplied the nullable preference."""
+        """
+        Record whether the caller explicitly supplied the nullable preference.
+        """
         positional_default = False
         if isinstance(values, ArgsKwargs):
             data = values.kwargs

@@ -48,7 +48,9 @@ MAX_BACKFILL_DAYS = 90
 
 
 def _finite_input(value: "JsonValue") -> "JsonValue":
-    """Reject nonfinite JSON numbers before validation errors try to encode them."""
+    """
+    Reject nonfinite JSON numbers before validation errors try to encode them.
+    """
     if isinstance(value, float) and not math.isfinite(value):
         raise HTTPException(422, "rubPerUnit must be finite")
     return value
@@ -59,7 +61,9 @@ FiniteRate = Annotated[float, BeforeValidator(_finite_input)]
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
 class RateOverride:
-    """Represent a manually supplied exchange rate."""
+    """
+    Represent a manually supplied exchange rate.
+    """
 
     rub_per_unit: FiniteRate = Field(gt=0, allow_inf_nan=False, alias="rubPerUnit")
     day: str | None = None
@@ -67,7 +71,9 @@ class RateOverride:
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
 class BatchRate:
-    """Represent one quote in an atomic historical-rate repair."""
+    """
+    Represent one quote in an atomic historical-rate repair.
+    """
 
     code: str
     rub_per_unit: FiniteRate = Field(gt=0, allow_inf_nan=False, alias="rubPerUnit")
@@ -76,14 +82,18 @@ class BatchRate:
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid"))
 class RateBatch:
-    """Represent quotes that must be stored and repriced together."""
+    """
+    Represent quotes that must be stored and repriced together.
+    """
 
     rates: list[BatchRate] = Field(min_length=1)
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
 class CurrencyResponse:
-    """Represent one supported currency."""
+    """
+    Represent one supported currency.
+    """
 
     code: str
     name: str
@@ -93,7 +103,9 @@ class CurrencyResponse:
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid"))
 class RateResponse:
-    """Represent one dated exchange rate."""
+    """
+    Represent one dated exchange rate.
+    """
 
     code: str
     rate: float
@@ -104,7 +116,9 @@ class RateResponse:
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
 class RatesResponse:
-    """Represent the currency catalog and rates for a requested day."""
+    """
+    Represent the currency catalog and rates for a requested day.
+    """
 
     day: str
     currencies: list[CurrencyResponse]
@@ -169,7 +183,9 @@ def get_rates(
 
 
 def _reprice_and_validate(c: DatabaseConnection) -> int:
-    """Validate stored totals and derived balances before committing shared rates."""
+    """
+    Validate stored totals and derived balances before committing shared rates.
+    """
     repriced = reprice_all(c)
     validate_account_valuations(
         c, (row_int(row, "id") for row in c.execute("SELECT id FROM accounts"))
@@ -207,7 +223,9 @@ def override_rates(
     body: RateBatch,
     _admin: Annotated[AuthenticatedUser, Depends(admin_user)],
 ) -> dict[str, int]:
-    """Repair several missing quotes atomically before repricing every ledger."""
+    """
+    Repair several missing quotes atomically before repricing every ledger.
+    """
     entries = [
         (validate_currency(rate.code), _iso_day(rate.day), rate.rub_per_unit) for rate in body.rates
     ]

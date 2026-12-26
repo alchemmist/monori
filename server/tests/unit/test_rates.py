@@ -54,7 +54,9 @@ def _db(tmp_path: Path) -> sqlite3.Connection:
 
 
 class _Feed:
-    """Serve a fixed CBR payload and record the requested dates."""
+    """
+    Serve a fixed CBR payload and record the requested dates.
+    """
 
     def __init__(self, payload: str = FEED, *, fail: bool = False) -> None:
         self.payload = payload
@@ -72,7 +74,9 @@ class _Feed:
 
 
 def _unexpected_client(*, timeout: float) -> Never:
-    """Fail when code discards the client supplied by its caller."""
+    """
+    Fail when code discards the client supplied by its caller.
+    """
     message = f"unexpected internal HTTP client (timeout={timeout})"
     raise AssertionError(message)
 
@@ -91,7 +95,9 @@ def test_parse_cbr_ignores_junk() -> None:
 
 
 def test_parse_cbr_needs_all_three_fields() -> None:
-    """Skip incomplete currency blocks without discarding later valid ones."""
+    """
+    Skip incomplete currency blocks without discarding later valid ones.
+    """
     feed = (
         "<ValCurs>"
         "<Valute><CharCode>USD</CharCode><Nominal>1</Nominal></Valute>"
@@ -365,7 +371,9 @@ def test_backfill_stops_at_the_first_network_failure(tmp_path: Path) -> None:
 
 
 def test_fetch_cbr_opens_its_own_client_when_not_given_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Open and close an HTTP client when the caller supplies none."""
+    """
+    Open and close an HTTP client when the caller supplies none.
+    """
     closed = []
     opened = []
 
@@ -398,7 +406,9 @@ def test_fetch_cbr_opens_its_own_client_when_not_given_one(monkeypatch: pytest.M
 def test_rate_table_skips_a_currency_nothing_quotes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Omit unquoted currencies while retaining the remaining table entries."""
+    """
+    Omit unquoted currencies while retaining the remaining table entries.
+    """
     c = _db(tmp_path)
     monkeypatch.delitem(BUNDLED_RATES, "GEL")
     try:
