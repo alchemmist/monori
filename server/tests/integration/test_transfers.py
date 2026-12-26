@@ -95,6 +95,27 @@ def test_transfer_shows_up_as_an_entity_in_the_snapshot(api: Api) -> None:
     assert entity.note == "move"
 
 
+def test_budget_omits_only_fully_hidden_transfers(api: Api, client: TestClient) -> None:
+    a = api.default_account()
+    b = api.account("Vault")
+    visible = api.transfer(a, b, 5000)
+    hidden = api.transfer(a, b, 7000)
+    debit = next(row.id for row in legs(api, hidden) if row.amount < 0)
+    c = connect()
+    try:
+        c.execute("UPDATE transactions SET hidden=1 WHERE transfer_id=?", (hidden,))
+        c.commit()
+        assert [item.id for item in api.snapshot().transfers] == [visible]
+        rows = client.get("/api/transfers").json()["rows"]
+        assert {row["id"] for row in rows} == {visible, hidden}
+        assert client.get("/api/budgets/view?floor=2020").status_code == 200
+        c.execute("UPDATE transactions SET hidden=0 WHERE id=?", (debit,))
+        c.commit()
+        assert {item.id for item in api.snapshot().transfers} == {visible, hidden}
+    finally:
+        c.close()
+
+
 def test_transfer_rejects_same_account(api: Api, client: TestClient) -> None:
     a = api.default_account()
     r = client.post(

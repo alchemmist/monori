@@ -93,14 +93,19 @@ def serialize_transfer(record: TransferRecord) -> TransferResponse:
     )
 
 
-def list_transfers(c: DatabaseConnection, uid: int) -> list[TransferResponse]:
-    """Handle list transfers."""
+def list_transfers(
+    c: DatabaseConnection, uid: int, *, for_snapshot: bool = False
+) -> list[TransferResponse]:
+    """Keep incomplete pairs for validation, but omit fully hidden pairs from snapshots."""
     return [
         serialize_transfer(TransferRecord.from_row(r))
         for r in c.execute(
-            "SELECT id, out_tx_id, in_tx_id, origin, note, created_at FROM transfers"
-            " WHERE user_id=? ORDER BY created_at DESC, id",
-            (uid,),
+            "SELECT id, out_tx_id, in_tx_id, origin, note, created_at FROM transfers tr"
+            " WHERE user_id=? AND (?=0 OR NOT EXISTS ("
+            " SELECT 1 FROM transactions debit JOIN transactions credit ON credit.id=tr.in_tx_id"
+            " WHERE debit.id=tr.out_tx_id AND debit.hidden=1 AND credit.hidden=1))"
+            " ORDER BY created_at DESC, id",
+            (uid, int(for_snapshot)),
         )
     ]
 
