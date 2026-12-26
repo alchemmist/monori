@@ -149,3 +149,14 @@ export function calibration(config, budgets, runs) {
     }
     return { environment: runs[0].environment, runs: runs.length, stats };
 }
+
+export function nativeReport(result) {
+    const failed = result.findings.length > 0;
+    return {
+        reportVersion: 0,
+        status: failed ? "failed" : "passed",
+        ...(failed ? { failureKind: "quality" } : {}),
+        ...result,
+        findings: result.findings.map((item) => ({ ...item, severity: "error" })),
+    };
+}
