@@ -183,6 +183,7 @@ describe("ImportPanel", () => {
                 { id: 2, groupId: 2, name: "Food" },
                 { id: 3, groupId: 3, name: "Trip" },
                 { id: 4, groupId: 2, name: "Retired", archived: true },
+                { id: 5, groupId: 99, name: "Missing group" },
             ],
         });
         vi.spyOn(api, "importPreview").mockResolvedValue({
@@ -200,7 +201,7 @@ describe("ImportPanel", () => {
         await user.click(screen.getByRole("button", { name: "Uncategorized" }));
         expect(await screen.findByRole("option", { name: "Salary" })).toBeVisible();
         expect(screen.getByRole("option", { name: "Food" })).toBeVisible();
-        expect(screen.queryByRole("option", { name: /Trip|Retired/ })).toBeNull();
+        expect(screen.queryByRole("option", { name: /Trip|Retired|Missing group/ })).toBeNull();
     });
 
     it.each(["success", "error"])(
@@ -328,7 +329,9 @@ describe("ImportPanel", () => {
 
         const categorySelect = screen.getByRole("button", { name: "Uncategorized" });
         await user.click(categorySelect);
-        await user.click(await screen.findByRole("option", { name: "Groceries" }));
+        const groceries = await screen.findByRole("option", { name: "Groceries" });
+        expect(screen.queryByRole("option", { name: "Salary" })).toBeNull();
+        await user.click(groceries);
         expect(screen.getByRole("button", { name: "Groceries" })).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Groceries" }));
         await user.click(await screen.findByRole("option", { name: "Uncategorized" }));

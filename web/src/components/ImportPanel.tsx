@@ -77,9 +77,8 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         { value: "", label: "Uncategorized" },
         ...categories
             .filter((c) => {
-                const group = snapshot.groups.find((g) => g.id === c.groupId);
-                if (amount === 0) return group?.kind === "income" || group?.kind === "expense";
-                return group?.kind === (amount > 0 ? "income" : "expense");
+                const kind = snapshot.groups.find((g) => g.id === c.groupId)?.kind;
+                return (amount >= 0 && kind === "income") || (amount <= 0 && kind === "expense");
             })
             .map((c) => ({ value: String(c.id), label: c.name })),
     ];
@@ -371,11 +370,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                                     small
                                                     searchable
                                                     fullWidth
-                                                    value={
-                                                        row.accountId == null
-                                                            ? ""
-                                                            : String(row.accountId)
-                                                    }
+                                                    value={row.accountId?.toString() ?? null}
                                                     onChange={(value) =>
                                                         changeAccount(index, value)
                                                     }

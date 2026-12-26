@@ -96,7 +96,7 @@ it.each(["link", "unlink"])(
     },
 );
 
-it("does not block a new session behind an old refund request for the same id", async () => {
+it.each(["logout", "reset"])("does not block the same refund id after %s", async (action) => {
     let finish!: (value: { categoryId: null }) => void;
     const old = new Promise<{ categoryId: null }>((resolve) => {
         finish = resolve;
@@ -107,7 +107,8 @@ it("does not block a new session behind an old refund request for the same id", 
         .mockResolvedValue({ categoryId: null });
     const first = useStore.getState().unlinkRefund(2);
     await vi.waitFor(() => expect(unlink).toHaveBeenCalledOnce());
-    useStore.getState().logout();
+    if (action === "logout") useStore.getState().logout();
+    else resetStore();
     seed({ transactions: [purchase, credit] });
     const second = useStore.getState().unlinkRefund(2);
     await new Promise((resolve) => setTimeout(resolve, 0));
