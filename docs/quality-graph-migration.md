@@ -101,7 +101,8 @@ python3 scripts/check_quality_paths.py
 
 The `main-checks` DAG runs every review operation on main without PR routing.
 Keep its artifact dependencies aligned with the review nodes. `coverage-full`
-combines the four test artifacts before saving the baseline. Acceptance waits
+waits for both coverage gates and saves the baseline from their validated JSON
+reports. Only the stack-specific jobs merge raw test artifacts. Acceptance waits
 for all required checks, then `image` uploads the built images. The separate
 `github-release.yml` workflow publishes and promotes only after a successful
 main push. Both Quality Graph workflows remain read-only.
