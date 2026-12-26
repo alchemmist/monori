@@ -1,5 +1,6 @@
 # Copyright (c) 2026
 import re
+from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,6 +8,7 @@ from fastapi.testclient import TestClient
 from monori.server.app.db import connect
 from monori.server.app.deps import TransactionResponse
 from monori.server.app.pg_runtime import Connection
+from monori.server.app.transfer_service import LinkError
 from monori.server.tests.conftest import Api, TransactionOptions, login_as
 
 pytestmark = pytest.mark.integration
@@ -53,6 +55,29 @@ def test_transfer_creates_linked_pair(api: Api) -> None:
         transaction.category_id is None and transaction.source == "transfer" for transaction in rows
     )
     assert sum(transaction.amount for transaction in rows) == 0
+
+
+def test_failed_link_rolls_back_both_new_legs(api: Api, client: TestClient) -> None:
+    a = api.default_account()
+    b = api.account("Vault")
+    before = api.snapshot()
+    with mock.patch(
+        "monori.server.app.routers.transfers.link_pair", side_effect=LinkError("rejected")
+    ):
+        response = client.post(
+            "/api/transfers",
+            json={
+                "fromAccountId": a,
+                "toAccountId": b,
+                "amount": 100,
+                "date": "2026-01-01T00:00:00",
+            },
+        )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "rejected"
+    after = api.snapshot()
+    assert after.transactions == before.transactions
+    assert after.transfers == before.transfers
 
 
 def test_transfer_shows_up_as_an_entity_in_the_snapshot(api: Api) -> None:

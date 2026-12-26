@@ -6,6 +6,7 @@ import time
 from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 from uuid import UUID
 
 import pytest
@@ -189,6 +190,21 @@ def test_bootstrap_recovers_after_schema_creation_before_stamp(
         assert _revision(conn) == HEAD
     finally:
         conn.close()
+
+
+def test_explicit_sqlite_upgrade_is_isolated_from_postgres(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "postgresql://localhost/monori"
+    monkeypatch.setenv("MONORI_DATABASE_URL", url)
+    path = tmp_path / "restore.db"
+    _make_old_db(path)
+    with patch.object(dbmod, "Connection") as postgres:
+        with closing(connect(path)) as restored:
+            assert _revision(restored) == HEAD
+        postgres.assert_not_called()
+        assert connect() is postgres.return_value
+        postgres.assert_called_once_with(url)
 
 
 def test_adopting_current_schema_clears_only_live_transfer_categories(
