@@ -33,7 +33,7 @@ export default {
     // hours of wall clock for constants no assertion is meant to pin
     ignoreStatic: process.env["MUTATION_DIFF"] !== "1",
     reporters: ["clear-text", "progress-append-only"],
-    concurrency: 4,
+    concurrency: process.env["RUNNER_ENVIRONMENT"] === "self-hosted" ? 1 : 4,
     // the docs pages glob ../../docs/*.md, which a sandbox copy of web/ alone
     // cannot resolve; mutating in place keeps that path real (stryker restores
     // the originals when the run ends)
