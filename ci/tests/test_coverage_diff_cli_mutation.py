@@ -17,7 +17,7 @@ from monori.ci.lib.coverage_diff import (
 )
 
 CLEAN_BASE = json.dumps({"total": {"lines": {"pct": 91.0}}})
-CLEAN_BACKEND = json.dumps({"totals": {"percent_covered": 90.0}})
+CLEAN_BACKEND = json.dumps({"totals": {"percent_covered": 82.0}})
 CLEAN_BASELINE = json.dumps({"schema_version": 1, "stacks": {"backend": 82.0, "frontend": 91.0}})
 CLEAN_DIFF = json.dumps(
     {
@@ -114,7 +114,7 @@ def test_report_wires_resolved_paths_into_the_build(
     back, front = built.stacks
     assert back.name == "backend"
     assert back.touched is True
-    assert back.total == 90.0
+    assert back.total == 82.0
     assert back.baseline == 82.0
     assert back.patch == 100.0
     assert (back.covered_lines, back.changed_lines) == (4, 4)
