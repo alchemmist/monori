@@ -54,9 +54,7 @@ def test_materialize_once(api: Api, client: TestClient) -> None:
         assert existing_hash_counts(c, tx.account_id) == {}
 
 
-def test_recurring_round_trip_with_postgres_records(
-    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _use_postgres_records(monkeypatch: pytest.MonkeyPatch) -> None:
     """Use PostgreSQL's case-sensitive column names with the offline SQLite ledger."""
     connect = db.connect
 
@@ -72,8 +70,14 @@ def test_recurring_round_trip_with_postgres_records(
         c.row_factory = record
         return c
 
-    body = {**rent_schedule(api), "startDate": "2024-01-30", "endDate": "2024-02-29", "interval": 1}
     monkeypatch.setattr(db, "connect", strict_connection)
+
+
+def test_recurring_round_trip_with_postgres_records(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = {**rent_schedule(api), "startDate": "2024-01-30", "endDate": "2024-02-29", "interval": 1}
+    _use_postgres_records(monkeypatch)
     rows = [
         {"date": day, "amount": body["amount"], "description": day, "currency": "RUB"}
         for day in ("2024-01-27", "2024-01-31", "2024-01-29")
@@ -111,7 +115,7 @@ def test_bank_import_reconciles_materialized_occurrence(api: Api, client: TestCl
             "accountId": body["accountId"],
             "rows": [
                 {
-                    "date": f"{today()}T09:34:12",
+                    "date": f"{today() - timedelta(days=3)}T09:34:12",
                     "amount": -100_000,
                     "description": "ARENDA KVARTIRY / SBP",
                     "bank_category": "Housing",
@@ -126,7 +130,17 @@ def test_bank_import_reconciles_materialized_occurrence(api: Api, client: TestCl
     tx = api.tx_by(synthetic_id)
     assert tx.description == "ARENDA KVARTIRY / SBP"
     assert tx.source == "import"
+    assert tx.comment == "Apartment rent"
     assert tx.category_id == body["categoryId"]
+    with closing(db.connect()) as c:
+        identity = c.execute(
+            "SELECT import_account_id, import_hash FROM transactions WHERE id=?", (synthetic_id,)
+        ).fetchone()
+        assert identity is not None
+        assert tuple(identity) == (
+            tx.account_id,
+            tx_hash(tx.account_id, tx.date, tx.amount, tx.description),
+        )
     assert client.get("/api/transactions").json()["total"] == 1
 
 
@@ -198,7 +212,7 @@ def test_manual_schedule_reminds_once(api: Api, client: TestClient) -> None:
 
 
 def test_period_sync_attaches_only_the_first_in_window_payment_to_a_reminder(
-    api: Api, client: TestClient
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     body = {
         **rent_schedule(api),
@@ -206,6 +220,8 @@ def test_period_sync_attaches_only_the_first_in_window_payment_to_a_reminder(
         "startDate": "2024-01-01",
         "endDate": "2024-01-01",
     }
+    late_category = api.category("Fees", api.group("Bank charges"), "late")
+    _use_postgres_records(monkeypatch)
     reminder = client.post("/api/recurring", json=body).json()["id"]
     assert client.get("/api/recurring").json()["dueReminderIds"] == [reminder]
     account = api.default_account()
@@ -221,6 +237,7 @@ def test_period_sync_attaches_only_the_first_in_window_payment_to_a_reminder(
             bank_operation=description,
         )
         for day, description in (
+            ("2023-12-28", "Early"),
             ("2024-01-05", "Late"),
             ("2024-01-04", "Rent"),
             ("2024-01-04", "Other"),
@@ -228,7 +245,7 @@ def test_period_sync_attaches_only_the_first_in_window_payment_to_a_reminder(
     ]
     with closing(db.connect()) as c:
         delta = PeriodDelta(payments, skipped=2)
-        assert commit_rows(c, account, delta, TransactionSource.SYNC) == (3, 2)
+        assert commit_rows(c, account, delta, TransactionSource.SYNC) == (4, 2)
         linked = c.execute(
             "SELECT t.bank_operation, t.category_id, t.card, t.import_account_id, t.import_hash"
             " FROM transactions t JOIN recurring_occurrences o ON o.transaction_id=t.id"
@@ -236,10 +253,13 @@ def test_period_sync_attaches_only_the_first_in_window_payment_to_a_reminder(
             (reminder,),
         ).fetchall()
         assert [tuple(row) for row in linked] == [("Rent", body["categoryId"], "*1234", None, None)]
-        categorized = c.execute(
-            "SELECT description FROM transactions WHERE category_id IS NOT NULL"
-        )
-        assert [row[0] for row in categorized] == ["Rent"]
+        categorized = c.execute("SELECT description, category_id FROM transactions")
+        assert {row[0]: row[1] for row in categorized} == {
+            "Early": None,
+            "Late": late_category,
+            "Rent": body["categoryId"],
+            "Other": None,
+        }
 
 
 def test_month_end_anchor() -> None:
