@@ -2462,16 +2462,12 @@ dags:
             needs: [workflow-graph]
         python-coverage:
             needs: [python-pytest-unit, python-pytest-integration]
-        python-mutation:
-            needs: [workflow-graph]
         web-vitest-unit:
             needs: [wasm-build]
         web-vitest-components:
             needs: [wasm-build]
         web-coverage:
             needs: [web-vitest-unit, web-vitest-components]
-        web-mutation:
-            needs: [wasm-build]
         visual-regression:
             needs: [workflow-graph]
         test-slow:

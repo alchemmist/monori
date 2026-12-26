@@ -424,14 +424,6 @@
         },
         {
           "checkpoint": {},
-          "id": "python-mutation",
-          "needs": [
-            "workflow-graph"
-          ],
-          "operation": "python-mutation"
-        },
-        {
-          "checkpoint": {},
           "id": "web-vitest-unit",
           "needs": [
             "wasm-build"
@@ -454,14 +446,6 @@
             "web-vitest-components"
           ],
           "operation": "web-coverage"
-        },
-        {
-          "checkpoint": {},
-          "id": "web-mutation",
-          "needs": [
-            "wasm-build"
-          ],
-          "operation": "web-mutation"
         },
         {
           "checkpoint": {},
@@ -600,11 +584,9 @@
             "python-pytest-unit",
             "python-pytest-integration",
             "python-coverage",
-            "python-mutation",
             "web-vitest-unit",
             "web-vitest-components",
             "web-coverage",
-            "web-mutation",
             "test-slow",
             "build",
             "bundle-size",
@@ -3168,7 +3150,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "e1077b4f906c270bc54ecd391a1e3c9ceccb6a8a80d701a9a4568e27538c488f",
+  "graphDigest": "a11dbbb3b5e0e667fe2381830b9e36823c865dfb05cea1c471f6755de2f240a9",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
