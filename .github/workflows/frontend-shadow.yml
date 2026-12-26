@@ -1,0 +1,141 @@
+---
+name: Frontend absolute budgets (shadow)
+'on':
+  push:
+    branches:
+      - main
+    paths:
+      - web/**
+      - server/**
+      - common/**
+      - mfk/**
+      - docs/**
+      - deploy/**
+      - tools/frontend-perf/**
+      - scripts/frontend-shadow.sh
+      - ci/frontend-shadow/**
+      - .github/workflows/frontend-shadow.yml
+      - Makefile
+      - Cargo.*
+      - pyproject.toml
+permissions:
+  contents: read
+concurrency:
+  group: quality-graph-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  frontend-hosted:
+    if: github.ref_protected && vars.SOCRAT_FRONTEND_SHA != github.sha
+    name: Candidate frontend budgets (hosted shadow)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: 'false'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 26.13.1
+      - run: bash scripts/frontend-shadow.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: frontend-samples-${{ github.run_attempt }}
+          path: reports/frontend-samples.json
+          if-no-files-found: error
+          retention-days: '30'
+      - name: Collect Candidate frontend budgets (hosted shadow) result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64
+        with:
+          operation: collect
+          node-id: frontend-hosted
+          title: Candidate frontend budgets (hosted shadow)
+          adapter: native
+          report-path: reports/frontend-shadow.json
+          command-outcome: ${{ job.status }}
+          graph-digest: 37e0e2ce1712713b87ea9c0c78cb5a84153057025e0a4572ab1c3c3f45e0baae
+          approval-findings: 'false'
+          approval-files: 'false'
+          approval-node: 'false'
+          flow-id: main
+          operation-id: frontend-hosted
+          presentation: none
+      - name: Upload Candidate frontend budgets (hosted shadow) result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: quality-result-frontend-hosted-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/frontend-hosted.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Candidate frontend budgets (hosted shadow) result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    env:
+      QG_FLOW_ID: main
+      QG_OPERATION_ID: frontend-hosted
+      QG_NODE_ID: frontend-hosted
+      QG_NODE_TITLE: Candidate frontend budgets (hosted shadow)
+      QG_GRAPH_DIGEST: 37e0e2ce1712713b87ea9c0c78cb5a84153057025e0a4572ab1c3c3f45e0baae
+    timeout-minutes: 45
+  frontend-compute:
+    if: github.ref_protected && vars.SOCRAT_FRONTEND_SHA == github.sha
+    environment: socrat-frontend
+    name: Candidate frontend budgets (Socrat)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: alchemmist/socrat-compute@184dd290ec48dc020a51ab2b7a10a5e5e01e5310
+        with:
+          token: ${{ secrets.SOCRAT_COMPUTE_TOKEN }}
+          template: frontend-shadow
+          revision: ${{ github.sha }}
+          timeout: '1800'
+        name: Run Candidate frontend budgets (Socrat)
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Candidate frontend budgets (Socrat) result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64
+        with:
+          operation: collect
+          node-id: frontend-compute
+          title: Candidate frontend budgets (Socrat)
+          adapter: native
+          report-path: reports/compute.json
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: 37e0e2ce1712713b87ea9c0c78cb5a84153057025e0a4572ab1c3c3f45e0baae
+          approval-findings: 'false'
+          approval-files: 'false'
+          approval-node: 'false'
+          flow-id: main
+          operation-id: frontend-compute
+          presentation: none
+      - name: Upload Candidate frontend budgets (Socrat) result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: quality-result-frontend-compute-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/frontend-compute.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Candidate frontend budgets (Socrat) result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    env:
+      QG_FLOW_ID: main
+      QG_OPERATION_ID: frontend-compute
+      QG_NODE_ID: frontend-compute
+      QG_NODE_TITLE: Candidate frontend budgets (Socrat)
+      QG_GRAPH_DIGEST: 37e0e2ce1712713b87ea9c0c78cb5a84153057025e0a4572ab1c3c3f45e0baae
+    timeout-minutes: 35
