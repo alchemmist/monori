@@ -167,6 +167,40 @@ it("waits a poll window on capacity errors and cancels backoff immediately", asy
     expect(vi.getTimerCount()).toBe(0);
 });
 
+it("doubles a rejected replacement's retry then caps it at thirty seconds", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("monori_token", "session");
+    const poll = vi
+        .fn<typeof fetch>()
+        .mockImplementation(async () => Response.json({ cursor: "b", refresh: true }));
+    vi.stubGlobal("fetch", poll);
+    const refresh = vi.fn().mockResolvedValue(false);
+    const stop = watchChanges("a", refresh);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refresh).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(7999);
+    expect(refresh).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refresh).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(15999);
+    expect(refresh).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refresh).toHaveBeenCalledTimes(6);
+    stop();
+});
+
 it("refreshes only the budget view when another tab edits its ledger", async () => {
     useStore.setState({ snapshot: budgetFixture(), loading: false, txProgress: null });
     const updated = budgetFixture();
@@ -174,4 +208,38 @@ it("refreshes only the budget view when another tab edits its ledger", async () 
     expect(await refreshLive(() => true)).toBe(true);
     expect(read).toHaveBeenCalledWith({ budgetFloor: 2020 });
     expect(useStore.getState().snapshot).toBe(updated);
+});
+
+it("doubles a rejected poll then caps its retry at thirty seconds", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("monori_token", "session");
+    const poll = vi.fn<typeof fetch>().mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", poll);
+    const stop = watchChanges("a", refreshLive);
+    expect(poll).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(poll).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(poll).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(poll).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(poll).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(poll).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(poll).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(7999);
+    expect(poll).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(poll).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(15999);
+    expect(poll).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(poll).toHaveBeenCalledTimes(6);
+    await vi.advanceTimersByTimeAsync(29999);
+    expect(poll).toHaveBeenCalledTimes(6);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(poll).toHaveBeenCalledTimes(7);
+    stop();
 });
