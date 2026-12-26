@@ -98,3 +98,64 @@ it.each(["/demo", "/app"])(
         expect(link).not.toHaveBeenCalled();
     },
 );
+
+it("retains sibling credits when moving a refund between hidden purchases and unlinking it", async () => {
+    seed({ transactions: [tx(3, { amount: 100, refundOfId: 1 })] });
+    useStore.setState({
+        hiddenTx: [
+            tx(1, { hidden: true, refundIds: [3, 4] }),
+            tx(2, { hidden: true, refundIds: [5] }),
+        ],
+    });
+    vi.spyOn(api, "linkRefund").mockResolvedValue({ refundOfId: 2, categoryId: 7 });
+    vi.spyOn(api, "unlinkRefund").mockResolvedValue({ categoryId: null });
+    await useStore.getState().linkRefund(3, 2);
+    expect(useStore.getState().hiddenTx?.map((t) => t.refundIds)).toEqual([[4], [5, 3]]);
+    await useStore.getState().unlinkRefund(3);
+    expect(useStore.getState().hiddenTx?.map((t) => t.refundIds)).toEqual([[4], [5]]);
+});
+
+it.each([true, false])(
+    "restores the hidden refund after failed deletion (reverse link: %s)",
+    async (hasReverseLink) => {
+        const credit = tx(3, {
+            hidden: true,
+            amount: 100,
+            refundOfId: 1,
+            refundPartId: "book",
+            categoryId: 2,
+        });
+        seed({
+            transactions: [
+                tx(1, {
+                    ...(hasReverseLink ? { refundIds: [3] } : {}),
+                    splits: [
+                        { id: 1, uid: "book", categoryId: 2, amount: -400, comment: "Book" },
+                        { id: 2, uid: "food", categoryId: 3, amount: -600, comment: "Food" },
+                    ],
+                }),
+            ],
+        });
+        useStore.setState({ hiddenTx: [credit] });
+        vi.spyOn(api, "deleteTx").mockRejectedValue(new Error("offline"));
+        const deleting = useStore.getState().deleteTransaction(1);
+        expect(useStore.getState().hiddenTx?.[0]?.refundOfId).toBeNull();
+        expect(await deleting).toBe(false);
+        expect(useStore.getState().hiddenTx).toEqual([credit]);
+        expect(useStore.getState().snapshot?.transactions[0]?.refundIds).toEqual([3]);
+    },
+);
+
+it("removes only transfers touching the deleted transaction", async () => {
+    setPath("/demo");
+    seed({
+        transactions: [tx(1), tx(2), tx(3), tx(4)],
+        transfers: [
+            { id: "gone", outTxId: 1, inTxId: 2 },
+            { id: "kept", outTxId: 3, inTxId: 4 },
+        ],
+    });
+    expect(await useStore.getState().deleteTransaction(1)).toBe(true);
+    expect(useStore.getState().snapshot?.transfers.map((t) => t.id)).toEqual(["kept"]);
+    expect(await useStore.getState().deleteTransaction(1)).toBe(false);
+});
