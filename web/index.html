@@ -58,8 +58,8 @@
             }
         </script>
         <template id="startup-cover">
-            <div class="loader-overlay covering" aria-hidden="true">
-                <div class="mint">
+            <div class="loader-overlay covering">
+                <div class="mint" aria-hidden="true">
                     <span class="mint__coin"><i></i><i></i><i></i></span>
                     <span class="mint__star"></span>
                     <span class="mint__star"></span>
@@ -75,7 +75,7 @@
             // fast on their own and must not pay the uncover animation
             try {
                 const publicRoute =
-                    /^\/(?:login|logout|welcome|docs(?:\/|$)|oidc\/callback)\/?$/.test(
+                    /^\/(?:login|logout|welcome|docs(?:\/.*)?|oidc\/callback)\/?$/.test(
                         window.location.pathname,
                     );
                 if (!publicRoute)
@@ -85,20 +85,26 @@
             }
         </script>
         <script>
-            // if the entry bundle itself never arrives (offline, parse error) there
-            // is no React to render a fallback — swap the endless spinner for a note
+            // if the entry bundle itself never arrives (offline, parse or evaluation
+            // error) there is no React to render a fallback — swap the endless
+            // spinner for a readable note
             window.addEventListener(
                 "error",
                 (event) => {
                     const entry = document.querySelector("script[type='module']");
                     const notice = document.querySelector(".loader-overlay__error");
-                    if (
-                        entry &&
-                        notice &&
+                    if (!notice) return;
+                    const bundleFailed =
                         event.target instanceof HTMLScriptElement &&
-                        event.target.src === entry.src
-                    )
-                        notice.removeAttribute("hidden");
+                        entry &&
+                        event.target.src === entry.src;
+                    // an evaluation error inside the module never mounts React, so
+                    // #root stays empty — anything that mounted owns its own errors
+                    const startupCrashed =
+                        event instanceof ErrorEvent &&
+                        !document.querySelector("#root > *") &&
+                        !document.querySelector(".page-loader");
+                    if (bundleFailed || startupCrashed) notice.removeAttribute("hidden");
                 },
                 true,
             );

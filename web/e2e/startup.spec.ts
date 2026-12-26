@@ -83,6 +83,19 @@ test("a bundle that never arrives surfaces a note instead of an endless cover", 
     ).toBeVisible();
 });
 
+test("an entry bundle that crashes while evaluating surfaces the same note", async ({ page }) => {
+    await page.route(/\/assets\/index-.*\.js$|\/src\/main\.[jt]sx$/, (route) =>
+        route.fulfill({
+            contentType: "text/javascript",
+            body: "throw new Error('entry crashed');",
+        }),
+    );
+    await page.goto("/demo/dashboard", { waitUntil: "commit" });
+    await expect(
+        page.getByText("Still loading? Check your connection, then reload the page."),
+    ).toBeVisible();
+});
+
 test("a transient session failure permits retry and reduced motion stays static", async ({
     page,
 }) => {

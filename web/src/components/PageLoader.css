@@ -24,19 +24,27 @@
     color: var(--m-text);
 }
 
+/* inside the layout the cover's mint is the indicator while a cover exists;
+   loaders rendered directly under #root (auth pending, welcome fallbacks) have
+   no cover, so their own mint is the visible indicator */
 .page-loader > .mint {
     display: none;
+}
+
+body:not(:has(.covering)) .layout .page-loader > .mint {
+    display: grid;
+    animation: mint-appear 150ms ease-out both;
+}
+
+body:not(:has(.covering)) #root > .page-loader > .mint {
+    display: grid;
+    animation: mint-appear 150ms ease-out both;
 }
 
 .layout .page-loader {
     display: grid;
     place-items: center;
     min-height: 80dvh;
-}
-
-body:not(:has(.covering)) .layout .page-loader > .mint {
-    display: grid;
-    animation: mint-appear 150ms ease-out both;
 }
 
 @keyframes mint-appear {
