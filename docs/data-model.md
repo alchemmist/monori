@@ -116,6 +116,8 @@ erDiagram
         TEXT currency "required"
         TEXT card "required"
         TEXT bank_operation
+        INTEGER import_account_id FK "-> accounts.id"
+        TEXT import_hash
         TEXT uid "required"
     }
     splits {
@@ -314,6 +316,7 @@ erDiagram
     users |o--o{ bank_connections : "user_id"
     bank_connections |o--o{ import_batches : "connection_id"
     accounts ||--o{ import_batches : "account_id"
+    accounts |o--o{ transactions : "import_account_id"
     import_batches |o--o{ transactions : "batch_id"
     accounts ||--o{ transactions : "account_id"
     categories |o--o{ transactions : "category_id"

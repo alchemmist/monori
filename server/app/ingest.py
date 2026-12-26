@@ -551,7 +551,6 @@ def commit_rows(
         if n_batch < existing.get(h, 0):
             skipped += 1
             continue
-        # Import actions have already been reviewed and checked under the write lock.
         comment = r.comment if isinstance(r, ImportRow) else ""
         if rules:
             r.category_id, comment = predict_action(rules, r, account_id, source)
