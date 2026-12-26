@@ -76,24 +76,24 @@ jobs:
         shell: python3 -I {0}
         env:
           GH_TOKEN: ${{ github.token }}
-          QG_CONDITION: '{"format-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.cjs", "**/*.css", "**/*.html", "**/*.json", "**/*.jsonc", "**/*.md", "**/*.mjs", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts", "**/*.yaml", "**/*.yml", ".prettier*", ".editorconfig", ".markdownlint*", ".lychee.toml", "scripts/install-lychee.sh", "web/**", "docs/**", ".npmrc", "tools/frontend-perf/.npmrc", "ci/lib/npm_audit_gate.py", "scripts/mutation-*.mjs", "scripts/stryker-summary.mjs", "scripts/coverage-tree.*", "scripts/install-wasm-bindgen.sh"]}, "source-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/**", "common/**", "mfk/**", "kernel/**", "Cargo.*", "scripts/**",
-            "ci/**", "tools/**", "performance/**", "**/*.py", "**/*.pyi", "**/*.sh", "**/*.toml", ".sqlfluff*", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "scripts/mutation-*.mjs", "scripts/stryker-summary.mjs", "scripts/coverage-tree.*"]}, "infra-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", ".github/**", ".agents/**", ".claude/**", ".git*", ".gitleaks*", "**/*.yml", "**/*.yaml", "**/*.sh", "**/*.json", "**/*.toml", "deploy/**", "tools/**", "performance/**", "scripts/**", "ci/**", ".dockerignore", ".yamllint.yaml", ".editorconfig", ".codespellrc", "common/**"]}, "native-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "kernel/**", "mfk/**", "Cargo.*", "scripts/install-wasm-bindgen.sh",
-            "scripts/release/package-mfk.sh"]}, "service-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/**", "common/**", "scripts/pgtests/**", "scripts/import_postgres_0021.py", "scripts/pg_ledger_receipt.py", ".sqlfluff*", "scripts/mutmut*", "scripts/coverage-tree.*", "scripts/verify_migration.py"]}, "web-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/**", "docs/*.md", ".npmrc", "scripts/mutation-*.mjs", "scripts/stryker-summary.mjs", "scripts/coverage-tree.*", "scripts/install-wasm-bindgen.sh"]}, "docs-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh",
-            "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.md", "docs/**", ".lychee.toml", ".markdownlint*", "scripts/install-lychee.sh"]}, "ci-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "ci/**", "scripts/release/**", "scripts/coverage-*", "scripts/mutation-*", "scripts/flaky-*", "scripts/gen_schema_diagram.py", "common/**", ".github/workflows/**", "scripts/install-ci-linters.sh", "scripts/install-tools.sh", "scripts/install-lychee.sh", "scripts/mutmut*", "scripts/stryker-summary.mjs", "scripts/pgtests/**"]}, "yaml-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.yaml", "**/*.yml", ".yamllint.yaml", "scripts/install-ci-linters.sh"]},
-            "actions-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", ".github/workflows/**", ".github/actionlint.yaml", "scripts/install-ci-linters.sh"]}, "shell-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.sh", "scripts/pre-commit", "scripts/install-ci-linters.sh"]}, "docker-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "deploy/Dockerfile.*", "scripts/install-ci-linters.sh"]}, "source-policy-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml",
-            "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.py", "**/*.toml", "**/*.json", "**/*.yaml", "**/*.yml"]}, "python-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.py", "**/*.pyi"]}, "typed-source-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]}, "rust-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "kernel/**", "Cargo.*", "mfk/src/**", "mfk/**/*.rs", "mfk/**/Cargo.toml",
-            "mfk/tests/scenarios/snapshots.json"]}, "kernel-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "kernel/**", "Cargo.*", "mfk/src/**"]}, "proofs-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "mfk/tests/laws.smt2"]}, "cli-replay-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "mfk/cli/**", "mfk/tests/scenarios/refunds.json", "mfk/tests/scenarios/snapshots.json"]}, "python-binding-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml",
-            "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "mfk/bindings/python/**"]}, "wasm-binding-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "mfk/bindings/wasm/**", "scripts/install-wasm-bindgen.sh"]}, "parity-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "mfk/tests/basis.mjs", "mfk/tests/browser.mjs", "mfk/tests/grid.mjs", "mfk/tests/ledger.mjs", "mfk/tests/parity.mjs", "scripts/release/package-mfk.sh", "web/package.json"]}, "database-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh",
-            "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/schema.sql", "server/postgres/**", "server/migrations/**", ".sqlfluff*", "scripts/pgtests/**", "scripts/import_postgres_0021.py", "scripts/pg_ledger_receipt.py", "scripts/verify_migration.py"]}, "sqlite-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/schema.sql"]}, "sql-config-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", ".sqlfluff*"]}, "diagram-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "docs/data-model.md",
-            "scripts/gen_schema_diagram.py"]}, "migrations-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/migrations/**", "scripts/verify_migration.py"]}, "postgres-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/postgres/**"]}, "backend-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/app/**", "server/__init__.py", "server/py.typed", "server/pyproject.toml", "common/**"]}, "server-tests-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml",
-            "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/tests/**", "scripts/mutmut*", "scripts/coverage-tree.*"]}, "postgres-tests-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "scripts/pgtests/**", "scripts/import_postgres_0021.py", "scripts/pg_ledger_receipt.py", "server/tests/integration/**", "server/tests/conftest.py"]}, "python-deps-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "common/pyproject.toml", "server/pyproject.toml", "mfk/bindings/python/pyproject.toml"]}, "web-code-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml",
-            "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/src/**/*.ts", "web/src/**/*.tsx", "web/src/**/*.js", "web/src/**/*.jsx", "web/src/**/*.mts", "web/src/**/*.cts", "web/src/**/*.mjs", "web/src/**/*.cjs", "web/src/**/*.json", "web/package.json", "web/package-lock.json", "web/npm-shrinkwrap.json", "web/.npmrc", ".npmrc", "web/tsconfig*.json", "web/vite.config.*", "web/e2e/**/*.ts", "web/e2e/**/*.tsx", "web/e2e/**/*.js", "web/e2e/**/*.json", "web/*.ts", "web/*.mjs", "web/*.js", "web/.oxlintrc.json", "scripts/mutation-*.mjs", "scripts/stryker-summary.mjs", "scripts/coverage-tree.*"]}, "stylesheet-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/src/**/*.css", "web/.stylelintrc.json", "web/package.json"]}, "web-assets-changed": {"changed": ["qg.yaml",
-            "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/public/**", "web/index.html", "web/src/**/*.svg", "web/src/**/*.png", "web/src/**/*.woff2", "web/.env*", "docs/*.md", "web/.htmlhintrc"]}, "html-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/index.html", "web/.htmlhintrc", "web/package.json"]}, "ui-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/src/**/*.tsx", "web/src/**/*.jsx", "web/package.json"]}, "comparison-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml",
-            "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "mfk/tests/compare.mjs", "mfk/tests/scenarios/legacy.json", "kernel/**", "Cargo.*", "mfk/src/**", "mfk/bindings/wasm/**", "scripts/install-wasm-bindgen.sh"]}, "bundle-tools-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "scripts/bundle-size-quality-graph.sh"]}, "kernel-api-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "kernel/**", "Cargo.*", "mfk/src/**", "mfk/bindings/wasm/**", "scripts/install-wasm-bindgen.sh", "web/src/**/*.ts", "web/src/**/*.tsx", "web/src/**/*.js", "web/src/**/*.jsx", "web/src/**/*.mts", "web/src/**/*.cts", "web/src/**/*.mjs",
-            "web/src/**/*.cjs", "web/src/**/*.json", "web/package.json", "web/package-lock.json", "web/npm-shrinkwrap.json", "web/.npmrc", ".npmrc", "web/tsconfig*.json", "web/vite.config.*", "web/e2e/**/*.ts", "web/e2e/**/*.tsx", "web/e2e/**/*.js", "web/e2e/**/*.json", "web/*.ts", "web/*.mjs", "web/*.js", "web/.oxlintrc.json"]}, "javascript-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx"]}, "spelling-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/**", "web/src/**", "common/**", "mfk/bindings/python/**", "ci/**", "docs/**", "README.md", "web/README.md", ".github/**", ".codespellrc", "scripts/pre-commit"]},
-            "backend-suite-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/app/**", "server/__init__.py", "server/py.typed", "server/pyproject.toml", "common/**", "server/tests/**", "server/schema.sql", "server/migrations/**", "kernel/**", "Cargo.*", "mfk/src/**", "mfk/bindings/python/**", "scripts/mutmut*", "scripts/coverage-tree.*", "scripts/verify_migration.py"]}, "python-runtime-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/app/**/*.py", "common/**/*.py", "scripts/mutmut*", "scripts/coverage-tree.*"]}, "web-suite-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock",
-            "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/src/**/*.ts", "web/src/**/*.tsx", "web/src/**/*.js", "web/src/**/*.jsx", "web/src/**/*.mts", "web/src/**/*.cts", "web/src/**/*.mjs", "web/src/**/*.cjs", "web/src/**/*.json", "web/package.json", "web/package-lock.json", "web/npm-shrinkwrap.json", "web/.npmrc", ".npmrc", "web/tsconfig*.json", "web/vite.config.*", "web/src/**/*.css", "web/public/**", "web/index.html", "web/src/**/*.svg", "web/src/**/*.png", "web/src/**/*.woff2", "web/.env*", "docs/*.md", "kernel/**", "Cargo.*", "mfk/src/**", "mfk/bindings/wasm/**", "scripts/install-wasm-bindgen.sh", "web/stryker.conf.ts", "scripts/mutation-*.mjs", "scripts/stryker-summary.mjs", "scripts/coverage-tree.*"]}, "web-runtime-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/src/**/*.ts",
-            "web/src/**/*.tsx", "web/src/**/*.js", "web/src/**/*.jsx", "web/src/**/*.mts", "web/src/**/*.cts", "web/src/**/*.mjs", "web/src/**/*.cjs", "web/src/**/*.json", "scripts/mutation-*.mjs", "scripts/stryker-summary.mjs", "scripts/coverage-tree.*", "web/stryker.conf.ts"]}, "browser-harness-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/e2e/**/*.ts", "web/e2e/**/*.tsx", "web/e2e/**/*.js", "web/e2e/**/*.json", "web/playwright.config.*", "web/playwright.visual.config.ts", "web/e2e/visual/**", "scripts/e2e.sh", "scripts/make-e2e-workbook.py", "deploy/Dockerfile.front", "deploy/Dockerfile.back", "deploy/nginx.conf", "deploy/docker-compose.test.yml", ".dockerignore", "tools/frontend-perf/**", "scripts/frontend-perf.sh", "scripts/flaky-quality-graph.sh", "scripts/bundle-size-quality-graph.sh", "web/e2e/fixtures/**"]},
+          QG_CONDITION: '{"format-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.cjs", "**/*.css", "**/*.html", "**/*.json", "**/*.jsonc", "**/*.md", "**/*.mjs", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts", "**/*.yaml", "**/*.yml", ".prettier*", ".editorconfig", ".markdownlint*", "tools/lint/**", ".lychee.toml", "scripts/install-lychee.sh", "web/**", "docs/**", ".npmrc", "tools/frontend-perf/.npmrc", "ci/lib/npm_audit_gate.py", "scripts/mutation-*.mjs", "scripts/stryker-summary.mjs", "scripts/coverage-tree.*", "scripts/install-wasm-bindgen.sh"]}, "source-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/**", "common/**", "mfk/**", "kernel/**", "Cargo.*",
+            "scripts/**", "ci/**", "tools/**", "performance/**", "**/*.py", "**/*.pyi", "**/*.sh", "**/*.toml", ".sqlfluff*", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "scripts/mutation-*.mjs", "scripts/stryker-summary.mjs", "scripts/coverage-tree.*"]}, "infra-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", ".github/**", ".agents/**", ".claude/**", ".git*", ".gitleaks*", "**/*.yml", "**/*.yaml", "**/*.sh", "**/*.json", "**/*.toml", "deploy/**", "tools/**", "performance/**", "scripts/**", "ci/**", ".dockerignore", ".yamllint.yaml", ".editorconfig", ".codespellrc", "common/**"]}, "native-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "kernel/**", "mfk/**",
+            "Cargo.*", "scripts/install-wasm-bindgen.sh", "scripts/release/package-mfk.sh"]}, "service-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/**", "common/**", "scripts/pgtests/**", "scripts/import_postgres_0021.py", "scripts/pg_ledger_receipt.py", ".sqlfluff*", "scripts/mutmut*", "scripts/coverage-tree.*", "scripts/verify_migration.py"]}, "web-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/**", "docs/*.md", ".npmrc", "scripts/mutation-*.mjs", "scripts/stryker-summary.mjs", "scripts/coverage-tree.*", "scripts/install-wasm-bindgen.sh"]}, "docs-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml",
+            "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.md", "docs/**", ".lychee.toml", ".markdownlint*", "tools/lint/**", "scripts/install-lychee.sh"]}, "ci-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "ci/**", "scripts/release/**", "scripts/coverage-*", "scripts/mutation-*", "scripts/flaky-*", "scripts/gen_schema_diagram.py", "common/**", ".github/workflows/**", "scripts/install-ci-linters.sh", "scripts/install-tools.sh", "scripts/install-lychee.sh", "scripts/mutmut*", "scripts/stryker-summary.mjs", "scripts/pgtests/**"]}, "yaml-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.yaml",
+            "**/*.yml", ".yamllint.yaml", "scripts/install-ci-linters.sh"]}, "actions-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", ".github/workflows/**", ".github/actionlint.yaml", "scripts/install-ci-linters.sh"]}, "shell-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.sh", "scripts/pre-commit", "scripts/install-ci-linters.sh"]}, "docker-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "deploy/Dockerfile.*", "scripts/install-ci-linters.sh"]}, "source-policy-changed": {"changed": ["qg.yaml",
+            "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.py", "**/*.toml", "**/*.json", "**/*.yaml", "**/*.yml"]}, "python-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.py", "**/*.pyi"]}, "typed-source-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]}, "rust-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**",
+            "kernel/**", "Cargo.*", "mfk/src/**", "mfk/**/*.rs", "mfk/**/Cargo.toml", "mfk/tests/scenarios/snapshots.json"]}, "kernel-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "kernel/**", "Cargo.*", "mfk/src/**"]}, "proofs-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "mfk/tests/laws.smt2"]}, "cli-replay-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "mfk/cli/**", "mfk/tests/scenarios/refunds.json", "mfk/tests/scenarios/snapshots.json"]}, "python-binding-changed": {"changed": ["qg.yaml",
+            "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "mfk/bindings/python/**"]}, "wasm-binding-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "mfk/bindings/wasm/**", "scripts/install-wasm-bindgen.sh"]}, "parity-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "mfk/tests/basis.mjs", "mfk/tests/browser.mjs", "mfk/tests/grid.mjs", "mfk/tests/ledger.mjs", "mfk/tests/parity.mjs", "scripts/release/package-mfk.sh", "web/package.json"]}, "database-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml",
+            "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/schema.sql", "server/postgres/**", "server/migrations/**", ".sqlfluff*", "scripts/pgtests/**", "scripts/import_postgres_0021.py", "scripts/pg_ledger_receipt.py", "scripts/verify_migration.py"]}, "sqlite-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/schema.sql"]}, "sql-config-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", ".sqlfluff*"]}, "diagram-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py",
+            "ci/quality_graph/**", "docs/data-model.md", "scripts/gen_schema_diagram.py"]}, "migrations-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/migrations/**", "scripts/verify_migration.py"]}, "postgres-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/postgres/**"]}, "backend-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/app/**", "server/__init__.py", "server/py.typed", "server/pyproject.toml", "common/**"]}, "server-tests-changed": {"changed": ["qg.yaml", "Makefile",
+            ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/tests/**", "scripts/mutmut*", "scripts/coverage-tree.*"]}, "postgres-tests-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "scripts/pgtests/**", "scripts/import_postgres_0021.py", "scripts/pg_ledger_receipt.py", "server/tests/integration/**", "server/tests/conftest.py"]}, "python-deps-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "common/pyproject.toml", "server/pyproject.toml", "mfk/bindings/python/pyproject.toml"]}, "web-code-changed": {"changed": ["qg.yaml", "Makefile",
+            ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/src/**/*.ts", "web/src/**/*.tsx", "web/src/**/*.js", "web/src/**/*.jsx", "web/src/**/*.mts", "web/src/**/*.cts", "web/src/**/*.mjs", "web/src/**/*.cjs", "web/src/**/*.json", "web/package.json", "web/package-lock.json", "web/npm-shrinkwrap.json", "web/.npmrc", ".npmrc", "web/tsconfig*.json", "web/vite.config.*", "web/e2e/**/*.ts", "web/e2e/**/*.tsx", "web/e2e/**/*.js", "web/e2e/**/*.json", "web/*.ts", "web/*.mjs", "web/*.js", "web/.oxlintrc.json", "scripts/mutation-*.mjs", "scripts/stryker-summary.mjs", "scripts/coverage-tree.*"]}, "stylesheet-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/src/**/*.css", "web/.stylelintrc.json", "web/package.json"]},
+            "web-assets-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/public/**", "web/index.html", "web/src/**/*.svg", "web/src/**/*.png", "web/src/**/*.woff2", "web/.env*", "docs/*.md", "web/.htmlhintrc"]}, "html-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/index.html", "web/.htmlhintrc", "web/package.json"]}, "ui-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/src/**/*.tsx", "web/src/**/*.jsx", "web/package.json"]}, "comparison-changed": {"changed": ["qg.yaml", "Makefile",
+            ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "mfk/tests/compare.mjs", "mfk/tests/scenarios/legacy.json", "kernel/**", "Cargo.*", "mfk/src/**", "mfk/bindings/wasm/**", "scripts/install-wasm-bindgen.sh"]}, "bundle-tools-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "scripts/bundle-size-quality-graph.sh"]}, "kernel-api-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "kernel/**", "Cargo.*", "mfk/src/**", "mfk/bindings/wasm/**", "scripts/install-wasm-bindgen.sh", "web/src/**/*.ts", "web/src/**/*.tsx", "web/src/**/*.js", "web/src/**/*.jsx",
+            "web/src/**/*.mts", "web/src/**/*.cts", "web/src/**/*.mjs", "web/src/**/*.cjs", "web/src/**/*.json", "web/package.json", "web/package-lock.json", "web/npm-shrinkwrap.json", "web/.npmrc", ".npmrc", "web/tsconfig*.json", "web/vite.config.*", "web/e2e/**/*.ts", "web/e2e/**/*.tsx", "web/e2e/**/*.js", "web/e2e/**/*.json", "web/*.ts", "web/*.mjs", "web/*.js", "web/.oxlintrc.json"]}, "javascript-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx"]}, "spelling-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/**", "web/src/**", "common/**", "mfk/bindings/python/**", "ci/**", "docs/**", "README.md", "web/README.md",
+            ".github/**", ".codespellrc", "scripts/pre-commit"]}, "backend-suite-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/app/**", "server/__init__.py", "server/py.typed", "server/pyproject.toml", "common/**", "server/tests/**", "server/schema.sql", "server/migrations/**", "kernel/**", "Cargo.*", "mfk/src/**", "mfk/bindings/python/**", "scripts/mutmut*", "scripts/coverage-tree.*", "scripts/verify_migration.py"]}, "python-runtime-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/app/**/*.py", "common/**/*.py", "scripts/mutmut*", "scripts/coverage-tree.*"]}, "web-suite-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml",
+            "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/src/**/*.ts", "web/src/**/*.tsx", "web/src/**/*.js", "web/src/**/*.jsx", "web/src/**/*.mts", "web/src/**/*.cts", "web/src/**/*.mjs", "web/src/**/*.cjs", "web/src/**/*.json", "web/package.json", "web/package-lock.json", "web/npm-shrinkwrap.json", "web/.npmrc", ".npmrc", "web/tsconfig*.json", "web/vite.config.*", "web/src/**/*.css", "web/public/**", "web/index.html", "web/src/**/*.svg", "web/src/**/*.png", "web/src/**/*.woff2", "web/.env*", "docs/*.md", "kernel/**", "Cargo.*", "mfk/src/**", "mfk/bindings/wasm/**", "scripts/install-wasm-bindgen.sh", "web/stryker.conf.ts", "scripts/mutation-*.mjs", "scripts/stryker-summary.mjs", "scripts/coverage-tree.*"]}, "web-runtime-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**",
+            "web/src/**/*.ts", "web/src/**/*.tsx", "web/src/**/*.js", "web/src/**/*.jsx", "web/src/**/*.mts", "web/src/**/*.cts", "web/src/**/*.mjs", "web/src/**/*.cjs", "web/src/**/*.json", "scripts/mutation-*.mjs", "scripts/stryker-summary.mjs", "scripts/coverage-tree.*", "web/stryker.conf.ts"]}, "browser-harness-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/e2e/**/*.ts", "web/e2e/**/*.tsx", "web/e2e/**/*.js", "web/e2e/**/*.json", "web/playwright.config.*", "web/playwright.visual.config.ts", "web/e2e/visual/**", "scripts/e2e.sh", "scripts/make-e2e-workbook.py", "deploy/Dockerfile.front", "deploy/Dockerfile.back", "deploy/nginx.conf", "deploy/docker-compose.test.yml", ".dockerignore", "tools/frontend-perf/**", "scripts/frontend-perf.sh", "scripts/flaky-quality-graph.sh", "scripts/bundle-size-quality-graph.sh", "web/e2e/fixtures/**"]},
             "browser-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/app/**", "server/__init__.py", "server/py.typed", "server/pyproject.toml", "common/**", "server/migrations/**", "server/schema.sql", "kernel/**", "Cargo.*", "mfk/src/**", "mfk/bindings/python/**", "web/src/**/*.ts", "web/src/**/*.tsx", "web/src/**/*.js", "web/src/**/*.jsx", "web/src/**/*.mts", "web/src/**/*.cts", "web/src/**/*.mjs", "web/src/**/*.cjs", "web/src/**/*.json", "web/package.json", "web/package-lock.json", "web/npm-shrinkwrap.json", "web/.npmrc", ".npmrc", "web/tsconfig*.json", "web/vite.config.*", "web/src/**/*.css", "web/public/**", "web/index.html", "web/src/**/*.svg", "web/src/**/*.png", "web/src/**/*.woff2", "web/.env*", "docs/*.md", "mfk/bindings/wasm/**", "scripts/install-wasm-bindgen.sh", "deploy/Dockerfile.front", "deploy/Dockerfile.back",
             "deploy/nginx.conf", "deploy/docker-compose.test.yml", ".dockerignore", "web/e2e/**/*.ts", "web/e2e/**/*.tsx", "web/e2e/**/*.js", "web/e2e/**/*.json", "web/playwright.config.*", "web/playwright.visual.config.ts", "web/e2e/visual/**", "scripts/e2e.sh", "scripts/make-e2e-workbook.py", "web/e2e/fixtures/**"]}, "delivery-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "web/src/**/*.ts", "web/src/**/*.tsx", "web/src/**/*.js", "web/src/**/*.jsx", "web/src/**/*.mts", "web/src/**/*.cts", "web/src/**/*.mjs", "web/src/**/*.cjs", "web/src/**/*.json", "web/package.json", "web/package-lock.json", "web/npm-shrinkwrap.json", "web/.npmrc", ".npmrc", "web/tsconfig*.json", "web/vite.config.*", "web/src/**/*.css", "web/public/**", "web/index.html", "web/src/**/*.svg", "web/src/**/*.png", "web/src/**/*.woff2", "web/.env*", "docs/*.md",
             "kernel/**", "Cargo.*", "mfk/src/**", "mfk/bindings/wasm/**", "scripts/install-wasm-bindgen.sh", "scripts/bundle-size-quality-graph.sh"]}, "performance-changed": {"changed": ["qg.yaml", "Makefile", ".quality-graph/**", ".github/workflows/quality-graph*.yml", "pyproject.toml", "uv.lock", "scripts/setup-*.sh", "scripts/check_quality_paths.py", "ci/quality_graph/**", "server/app/**", "server/__init__.py", "server/py.typed", "server/pyproject.toml", "common/**", "server/migrations/**", "server/schema.sql", "kernel/**", "Cargo.*", "mfk/src/**", "mfk/bindings/python/**", "web/src/**/*.ts", "web/src/**/*.tsx", "web/src/**/*.js", "web/src/**/*.jsx", "web/src/**/*.mts", "web/src/**/*.cts", "web/src/**/*.mjs", "web/src/**/*.cjs", "web/src/**/*.json", "web/package.json", "web/package-lock.json", "web/npm-shrinkwrap.json", "web/.npmrc", ".npmrc", "web/tsconfig*.json", "web/vite.config.*", "web/src/**/*.css", "web/public/**", "web/index.html", "web/src/**/*.svg", "web/src/**/*.png", "web/src/**/*.woff2",
@@ -519,7 +519,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -545,7 +545,7 @@ jobs:
       QG_OPERATION_ID: workflow-graph
       QG_NODE_ID: workflow-graph
       QG_NODE_TITLE: Workflow graph validation
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   audit-secrets:
     name: Gitleaks
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -577,7 +577,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -605,7 +605,7 @@ jobs:
       QG_OPERATION_ID: audit-secrets
       QG_NODE_ID: audit-secrets
       QG_NODE_TITLE: Gitleaks
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -626,14 +626,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: 'web/package.json
-
-            tools/frontend-perf/package.json
-
-            '
-      - run: npm install --global npm@11.6.2
-      - run: npm install --no-audit --no-fund --prefix web
-      - run: make prettier
+          cache-dependency-path: tools/lint/package-lock.json
+      - run: npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
+      - run: make prettier WEBBIN=tools/lint/node_modules/.bin
         name: Run Prettier
         id: quality-command
         continue-on-error: true
@@ -648,7 +643,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -677,7 +672,7 @@ jobs:
       QG_OPERATION_ID: prettier
       QG_NODE_ID: prettier
       QG_NODE_TITLE: Prettier
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -701,14 +696,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: 'web/package.json
-
-            tools/frontend-perf/package.json
-
-            '
-      - run: npm install --global npm@11.6.2
-      - run: npm install --no-audit --no-fund --prefix web
-      - run: make lint-md
+          cache-dependency-path: tools/lint/package-lock.json
+      - run: npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
+      - run: make lint-md WEBBIN=tools/lint/node_modules/.bin
         name: Run Markdownlint
         id: quality-command
         continue-on-error: true
@@ -723,7 +713,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -752,7 +742,7 @@ jobs:
       QG_OPERATION_ID: lint-md
       QG_NODE_ID: lint-md
       QG_NODE_TITLE: Markdownlint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -789,7 +779,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -818,7 +808,7 @@ jobs:
       QG_OPERATION_ID: docs-links
       QG_NODE_ID: docs-links
       QG_NODE_TITLE: Documentation links
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -876,7 +866,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -905,7 +895,7 @@ jobs:
       QG_OPERATION_ID: ci-unit
       QG_NODE_ID: ci-unit
       QG_NODE_TITLE: CI tests and coverage
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -946,7 +936,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -975,7 +965,7 @@ jobs:
       QG_OPERATION_ID: lint-yaml
       QG_NODE_ID: lint-yaml
       QG_NODE_TITLE: Yamllint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1015,7 +1005,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1044,7 +1034,7 @@ jobs:
       QG_OPERATION_ID: lint-actions
       QG_NODE_ID: lint-actions
       QG_NODE_TITLE: Actionlint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1083,7 +1073,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1112,7 +1102,7 @@ jobs:
       QG_OPERATION_ID: shellcheck
       QG_NODE_ID: shellcheck
       QG_NODE_TITLE: Shellcheck
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1152,7 +1142,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1180,7 +1170,7 @@ jobs:
       QG_OPERATION_ID: shfmt
       QG_NODE_ID: shfmt
       QG_NODE_TITLE: Shfmt
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1216,7 +1206,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1245,7 +1235,7 @@ jobs:
       QG_OPERATION_ID: lint-docker
       QG_NODE_ID: lint-docker
       QG_NODE_TITLE: Hadolint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1289,7 +1279,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'true'
           approval-node: 'false'
@@ -1319,7 +1309,7 @@ jobs:
       QG_OPERATION_ID: suppressions
       QG_NODE_ID: suppressions
       QG_NODE_TITLE: Lint suppression gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1362,7 +1352,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1391,7 +1381,7 @@ jobs:
       QG_OPERATION_ID: python-ruff-format
       QG_NODE_ID: python-ruff-format
       QG_NODE_TITLE: Python Ruff format
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1435,7 +1425,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1465,7 +1455,7 @@ jobs:
       QG_OPERATION_ID: triple-quotes
       QG_NODE_ID: triple-quotes
       QG_NODE_TITLE: Triple-quoted string style
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1509,7 +1499,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'true'
           approval-node: 'false'
@@ -1539,7 +1529,7 @@ jobs:
       QG_OPERATION_ID: object-annotations
       QG_NODE_ID: object-annotations
       QG_NODE_TITLE: Python object annotation gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1581,7 +1571,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1609,7 +1599,7 @@ jobs:
       QG_OPERATION_ID: python-ruff
       QG_NODE_ID: python-ruff
       QG_NODE_TITLE: Python Ruff
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1647,7 +1637,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1675,7 +1665,7 @@ jobs:
       QG_OPERATION_ID: python-lint-no-comments
       QG_NODE_ID: python-lint-no-comments
       QG_NODE_TITLE: Python lint no comments
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1713,7 +1703,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1742,7 +1732,7 @@ jobs:
       QG_OPERATION_ID: python-bandit
       QG_NODE_ID: python-bandit
       QG_NODE_TITLE: Python Bandit
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1781,7 +1771,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1810,7 +1800,7 @@ jobs:
       QG_OPERATION_ID: python-vulture
       QG_NODE_ID: python-vulture
       QG_NODE_TITLE: Vulture
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1849,7 +1839,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'true'
           approval-node: 'false'
@@ -1879,7 +1869,7 @@ jobs:
       QG_OPERATION_ID: type-casts
       QG_NODE_ID: type-casts
       QG_NODE_TITLE: Unsafe type cast gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -1925,7 +1915,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1955,7 +1945,7 @@ jobs:
       QG_OPERATION_ID: time-bombs
       QG_NODE_ID: time-bombs
       QG_NODE_TITLE: Time bomb guardrail
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2003,7 +1993,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2032,7 +2022,7 @@ jobs:
       QG_OPERATION_ID: rust-fmt
       QG_NODE_ID: rust-fmt
       QG_NODE_TITLE: Rustfmt
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2082,7 +2072,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2110,7 +2100,7 @@ jobs:
       QG_OPERATION_ID: rust-clippy
       QG_NODE_ID: rust-clippy
       QG_NODE_TITLE: Rust Clippy
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2155,7 +2145,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2183,7 +2173,7 @@ jobs:
       QG_OPERATION_ID: rust-cargo-test
       QG_NODE_ID: rust-cargo-test
       QG_NODE_TITLE: Rust cargo test
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2220,7 +2210,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2249,7 +2239,7 @@ jobs:
       QG_OPERATION_ID: mfk-proofs
       QG_NODE_ID: mfk-proofs
       QG_NODE_TITLE: Mfk proofs
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2299,7 +2289,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2329,7 +2319,7 @@ jobs:
       QG_OPERATION_ID: rust-cargo-replay
       QG_NODE_ID: rust-cargo-replay
       QG_NODE_TITLE: Rust cargo replay
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2396,7 +2386,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2427,7 +2417,7 @@ jobs:
       QG_OPERATION_ID: mfk-parity
       QG_NODE_ID: mfk-parity
       QG_NODE_TITLE: Mfk parity
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2474,7 +2464,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2503,7 +2493,7 @@ jobs:
       QG_OPERATION_ID: lint-sql-general
       QG_NODE_ID: lint-sql-general
       QG_NODE_TITLE: SQLFluff
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2542,7 +2532,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2572,7 +2562,7 @@ jobs:
       QG_OPERATION_ID: lint-docs
       QG_NODE_ID: lint-docs
       QG_NODE_TITLE: Schema diagram
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2617,7 +2607,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2646,7 +2636,7 @@ jobs:
       QG_OPERATION_ID: lint-sql-postgres
       QG_NODE_ID: lint-sql-postgres
       QG_NODE_TITLE: SQLFluff (PostgreSQL)
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2710,7 +2700,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2740,7 +2730,7 @@ jobs:
       QG_OPERATION_ID: postgres-finance
       QG_NODE_ID: postgres-finance
       QG_NODE_TITLE: Postgres finance
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2806,7 +2796,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2837,7 +2827,7 @@ jobs:
       QG_OPERATION_ID: python-mypy
       QG_NODE_ID: python-mypy
       QG_NODE_TITLE: Mypy
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2898,7 +2888,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2927,7 +2917,7 @@ jobs:
       QG_OPERATION_ID: audit-deps-py
       QG_NODE_ID: audit-deps-py
       QG_NODE_TITLE: pip-audit
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -2956,7 +2946,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: make lint-html
         name: Run HTMLHint
@@ -2973,7 +2963,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -3002,7 +2992,7 @@ jobs:
       QG_OPERATION_ID: web-htmlhint
       QG_NODE_ID: web-htmlhint
       QG_NODE_TITLE: HTMLHint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3034,7 +3024,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: 'node --test ci/tests/shared-controls.test.mjs
 
@@ -3055,7 +3045,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -3084,7 +3074,7 @@ jobs:
       QG_OPERATION_ID: shared-select
       QG_NODE_ID: shared-select
       QG_NODE_TITLE: Shared select gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3115,7 +3105,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: 'node --test ci/tests/shared-controls.test.mjs
 
@@ -3136,7 +3126,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -3165,7 +3155,7 @@ jobs:
       QG_OPERATION_ID: shared-calendar
       QG_NODE_ID: shared-calendar
       QG_NODE_TITLE: Shared calendar gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3196,7 +3186,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: make lint-oxlint
         name: Run Oxlint
@@ -3213,7 +3203,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -3242,7 +3232,7 @@ jobs:
       QG_OPERATION_ID: web-oxlint
       QG_NODE_ID: web-oxlint
       QG_NODE_TITLE: Oxlint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3272,7 +3262,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: make lint-css
         name: Run Stylelint
@@ -3289,7 +3279,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -3318,7 +3308,7 @@ jobs:
       QG_OPERATION_ID: web-stylelint
       QG_NODE_ID: web-stylelint
       QG_NODE_TITLE: Stylelint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3348,7 +3338,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: 'node --test ci/tests/rounded-left-accent.test.mjs
 
@@ -3371,7 +3361,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -3402,7 +3392,7 @@ jobs:
       QG_OPERATION_ID: rounded-left-accent
       QG_NODE_ID: rounded-left-accent
       QG_NODE_TITLE: Rounded left accent gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3459,7 +3449,7 @@ jobs:
           adapter: native
           report-path: reports/hardcoded-colors.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'true'
           approval-node: 'true'
@@ -3493,7 +3483,7 @@ jobs:
       QG_OPERATION_ID: hardcoded-colors
       QG_NODE_ID: hardcoded-colors
       QG_NODE_TITLE: Hardcoded color gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3533,7 +3523,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -3564,7 +3554,7 @@ jobs:
       QG_OPERATION_ID: wasm-build
       QG_NODE_ID: wasm-build
       QG_NODE_TITLE: Compile MFK for WebAssembly
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3605,7 +3595,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -3626,7 +3616,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -3656,7 +3646,7 @@ jobs:
       QG_OPERATION_ID: web-eslint
       QG_NODE_ID: web-eslint
       QG_NODE_TITLE: ESLint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3687,7 +3677,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: mfk-wasm
@@ -3704,7 +3694,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -3734,7 +3724,7 @@ jobs:
       QG_OPERATION_ID: mfk-compare
       QG_NODE_ID: mfk-compare
       QG_NODE_TITLE: Mfk compare
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3766,7 +3756,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -3787,7 +3777,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -3816,7 +3806,7 @@ jobs:
       QG_OPERATION_ID: web-typescript
       QG_NODE_ID: web-typescript
       QG_NODE_TITLE: TypeScript
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3845,7 +3835,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -3866,7 +3856,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -3895,7 +3885,7 @@ jobs:
       QG_OPERATION_ID: web-oxlint-types
       QG_NODE_ID: web-oxlint-types
       QG_NODE_TITLE: Oxlint (type-aware)
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3936,7 +3926,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -3967,7 +3957,7 @@ jobs:
       QG_OPERATION_ID: semgrep
       QG_NODE_ID: semgrep
       QG_NODE_TITLE: Semgrep
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -3999,7 +3989,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: make analyze-javascript-dead-code
         name: Run Knip
@@ -4016,7 +4006,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -4046,7 +4036,7 @@ jobs:
       QG_OPERATION_ID: web-knip
       QG_NODE_ID: web-knip
       QG_NODE_TITLE: Knip
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -4085,7 +4075,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -4115,7 +4105,7 @@ jobs:
       QG_OPERATION_ID: spell
       QG_NODE_ID: spell
       QG_NODE_TITLE: Codespell
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -4180,7 +4170,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -4213,7 +4203,7 @@ jobs:
       QG_OPERATION_ID: python-pytest-unit
       QG_NODE_ID: python-pytest-unit
       QG_NODE_TITLE: Python pytest unit
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -4289,7 +4279,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -4322,7 +4312,7 @@ jobs:
       QG_OPERATION_ID: python-pytest-integration
       QG_NODE_ID: python-pytest-integration
       QG_NODE_TITLE: Python pytest integration
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -4393,7 +4383,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -4424,7 +4414,7 @@ jobs:
       QG_OPERATION_ID: python-coverage
       QG_NODE_ID: python-coverage
       QG_NODE_TITLE: Python coverage
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -4491,7 +4481,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'true'
@@ -4521,7 +4511,7 @@ jobs:
       QG_OPERATION_ID: python-mutation
       QG_NODE_ID: python-mutation
       QG_NODE_TITLE: Python mutation
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     timeout-minutes: 360
     if: |-
       ${{
@@ -4548,7 +4538,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -4573,7 +4563,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -4606,7 +4596,7 @@ jobs:
       QG_OPERATION_ID: web-vitest-unit
       QG_NODE_ID: web-vitest-unit
       QG_NODE_TITLE: Web Vitest unit
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -4639,7 +4629,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -4664,7 +4654,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -4697,7 +4687,7 @@ jobs:
       QG_OPERATION_ID: web-vitest-components
       QG_NODE_ID: web-vitest-components
       QG_NODE_TITLE: Web Vitest components
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -4730,7 +4720,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
@@ -4769,7 +4759,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -4800,7 +4790,7 @@ jobs:
       QG_OPERATION_ID: web-coverage
       QG_NODE_ID: web-coverage
       QG_NODE_TITLE: Web coverage
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -4831,7 +4821,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -4863,7 +4853,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'true'
@@ -4894,7 +4884,7 @@ jobs:
       QG_OPERATION_ID: web-mutation
       QG_NODE_ID: web-mutation
       QG_NODE_TITLE: Web mutation
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     timeout-minutes: 360
     if: |-
       ${{
@@ -4922,7 +4912,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: "if ! make t-visual; then\n    echo \"::warning::Visual regression suite failed. See the Playwright artifact for details.\"\n    test -s web/test-results/visual.xml\nfi\n"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -4945,7 +4935,7 @@ jobs:
           adapter: junit
           report-path: web/test-results/visual.xml
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -4979,7 +4969,7 @@ jobs:
       QG_OPERATION_ID: visual-regression
       QG_NODE_ID: visual-regression
       QG_NODE_TITLE: Visual regression (advisory)
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -5016,7 +5006,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: npx playwright install --with-deps chromium
         working-directory: web
@@ -5035,7 +5025,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -5069,7 +5059,7 @@ jobs:
       QG_OPERATION_ID: test-slow
       QG_NODE_ID: test-slow
       QG_NODE_TITLE: Playwright end-to-end tests
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -5106,7 +5096,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -5130,7 +5120,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -5166,7 +5156,7 @@ jobs:
       QG_OPERATION_ID: build
       QG_NODE_ID: build
       QG_NODE_TITLE: Build frontend
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -5207,7 +5197,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           version: 0.13.13
@@ -5251,7 +5241,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'true'
@@ -5283,7 +5273,7 @@ jobs:
       QG_OPERATION_ID: bundle-size
       QG_NODE_ID: bundle-size
       QG_NODE_TITLE: Frontend bundle size
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -5310,7 +5300,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           version: 0.13.13
@@ -5346,7 +5336,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'true'
@@ -5383,7 +5373,7 @@ jobs:
       QG_OPERATION_ID: frontend-performance
       QG_NODE_ID: frontend-performance
       QG_NODE_TITLE: Frontend performance regression
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     timeout-minutes: 90
     if: |-
       ${{
@@ -5447,7 +5437,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -5483,7 +5473,7 @@ jobs:
       QG_OPERATION_ID: flaky-tests
       QG_NODE_ID: flaky-tests
       QG_NODE_TITLE: Flaky test detection
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     timeout-minutes: 180
     if: |-
       ${{
@@ -5523,7 +5513,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           version: 0.13.13
@@ -5544,7 +5534,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -5573,7 +5563,7 @@ jobs:
       QG_OPERATION_ID: audit-web
       QG_NODE_ID: audit-web
       QG_NODE_TITLE: npm audit (web)
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
@@ -5602,7 +5592,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           version: 0.13.13
@@ -5623,7 +5613,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -5652,7 +5642,7 @@ jobs:
       QG_OPERATION_ID: audit-perf
       QG_NODE_ID: audit-perf
       QG_NODE_TITLE: npm audit (perf)
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     if: |-
       ${{
         !cancelled() && !failure() &&
