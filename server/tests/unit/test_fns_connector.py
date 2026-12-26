@@ -481,6 +481,13 @@ def test_fns_recovers_from_a_replaced_image_without_logging_a_failure(
         with pytest.raises(SmsRequiredError) as puzzle:
             connector.sync()
         assert puzzle.value.challenge.image_url == "data:image/png;base64,cHV6emxl"
+        advanced.page.locator.assert_called_with(f"{_PHONE}:visible")
+        image.screenshot.assert_called_with(
+            style=f"{_PHONE} {{ visibility: hidden !important; }}",
+            mask=[advanced.page.locator.return_value],
+            scale="css",
+            timeout=1000,
+        )
         assert "fns_captcha" not in caplog.text
     finally:
         connector.close()

@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from monori.server.app.connectors.base import PublicConnectorError, SmsRequiredError
-from monori.server.app.connectors.fns import FnsConnector
+from monori.server.app.connectors.fns import FnsConnector, _capture_puzzle
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page, Route
@@ -173,6 +173,28 @@ def test_fns_human_click_text_and_sms_retry(monkeypatch: pytest.MonkeyPatch) -> 
         assert result.receipts == []
     finally:
         connector.close()
+
+
+def test_fns_moving_phone_over_the_puzzle_is_not_a_refresh() -> None:
+    with (
+        pytest.importorskip("playwright.sync_api").sync_playwright() as runtime,
+        runtime.chromium.launch() as browser,
+    ):
+        page = browser.new_page()
+        page.set_content(
+            """
+            <iframe srcdoc="<img class='AdvancedCaptcha-Image' width='120' height='40'
+                src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E'>"></iframe>
+            <input type="tel" value="private" style="position:fixed;top:24px;left:480px">
+            """
+        )
+        advanced = page.locator("iframe")
+        original = _capture_puzzle(advanced, None)
+        assert isinstance(original, bytes)
+        phone = page.locator("input")
+        phone.evaluate("el => el.style.left = '24px'")
+        assert _capture_puzzle(advanced, original) == "unchanged"
+        assert phone.is_visible()
 
 
 def test_fns_rejects_foreign_login_origin(monkeypatch: pytest.MonkeyPatch) -> None:

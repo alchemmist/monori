@@ -122,7 +122,12 @@ def _capture_puzzle(
         return "missing" if count == 0 else "multiple"
     if not image.evaluate("img => img.complete && img.naturalWidth > 0", timeout=500):
         return "not_loaded"
-    png = image.screenshot(mask=[advanced.page.locator(_PHONE)], scale="css", timeout=1000)
+    png = image.screenshot(
+        style=f"{_PHONE} {{ visibility: hidden !important; }}",
+        mask=[advanced.page.locator(f"{_PHONE}:visible")],
+        scale="css",
+        timeout=1000,
+    )
     return "unchanged" if png == previous else png
 
 
