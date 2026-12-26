@@ -452,6 +452,7 @@ def test_fns_refresh_does_not_reissue_a_stale_image(
     image = advanced.content_frame.locator.return_value
     image.count.return_value = 1
     image.screenshot.return_value = b"unchanged"
+    login_page.locator(_SUBMIT).is_enabled.side_effect = [False, False, True]
     monkeypatch.setattr(fns, "monotonic", Mock(side_effect=[0, 0, 0, 0, 9]))
     connector = FnsConnector(_CREDENTIALS)
     ask = Mock(return_value="__refresh_captcha__")

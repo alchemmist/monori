@@ -140,7 +140,7 @@ def _wait_for_captcha(
         expired = monotonic() >= deadline
         stage, category = "frame", "missing"
         try:
-            if page.locator(_SUBMIT).is_enabled(timeout=500):
+            if previous is None and page.locator(_SUBMIT).is_enabled(timeout=500):
                 return None
             if advanced.count():
                 stage = "image_capture"
