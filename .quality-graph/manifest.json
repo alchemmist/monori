@@ -316,14 +316,6 @@
         },
         {
           "checkpoint": {},
-          "id": "web-eslint",
-          "needs": [
-            "prettier"
-          ],
-          "operation": "web-eslint"
-        },
-        {
-          "checkpoint": {},
           "id": "web-oxlint",
           "needs": [
             "prettier"
@@ -367,6 +359,15 @@
             "rust-cargo-test"
           ],
           "operation": "wasm-build"
+        },
+        {
+          "checkpoint": {},
+          "id": "web-eslint",
+          "needs": [
+            "wasm-build",
+            "prettier"
+          ],
+          "operation": "web-eslint"
         },
         {
           "checkpoint": {},
@@ -630,12 +631,12 @@
             "web-htmlhint",
             "shared-select",
             "shared-calendar",
-            "web-eslint",
             "web-oxlint",
             "web-stylelint",
             "rounded-left-accent",
             "hardcoded-colors",
             "wasm-build",
+            "web-eslint",
             "mfk-compare",
             "web-typescript",
             "web-oxlint-types",
@@ -2195,17 +2196,6 @@
         },
         {
           "checkpoint": {},
-          "id": "web-eslint",
-          "needs": [
-            "web-code-changed"
-          ],
-          "operation": "web-eslint",
-          "ports": {
-            "web-code-changed": true
-          }
-        },
-        {
-          "checkpoint": {},
           "id": "web-oxlint",
           "needs": [
             "web-code-changed"
@@ -2325,6 +2315,18 @@
             "stylesheet-changed": true,
             "wasm-binding-changed": true,
             "web-assets-changed": true,
+            "web-code-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "web-eslint",
+          "needs": [
+            "wasm-build",
+            "web-code-changed"
+          ],
+          "operation": "web-eslint",
+          "ports": {
             "web-code-changed": true
           }
         },
@@ -3210,7 +3212,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "6775dee96a27ec6b42852a617c56601618f95f96d7970123d98f70f18f8cb91d",
+  "graphDigest": "39e8da1629056a132bb980765de63f7201af4394b13ad87e3e9da2a07360878e",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -4853,7 +4855,7 @@
           "error"
         ]
       },
-      "profile": "web",
+      "profile": "wasm",
       "result": {
         "adapter": "exit-code"
       },
