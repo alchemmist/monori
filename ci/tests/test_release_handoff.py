@@ -35,3 +35,11 @@ def test_generated_release_ends_with_one_gitops_commit() -> None:
     assert len(actions) == 1
     assert set(actions[0]["with"]) == {"images", "token"}
     assert not (root / "publish-image.yml").exists()
+
+
+def test_mutation_sandbox_delivers_quality_graph() -> None:
+    """The release test reads qg.yaml relative to the pytest cwd, which under
+    m-back is the mutmut sandbox root, so the sandbox must copy the file.
+    """
+    script = Path("scripts/mutmut.sh").read_text()
+    assert 'cp qg.yaml "$workspace/qg.yaml"' in script
