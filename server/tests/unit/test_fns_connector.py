@@ -353,3 +353,16 @@ def test_fns_login_service_failure(login_page: MagicMock) -> None:
     with pytest.raises(PublicConnectorError, match="FNS is unavailable"):
         FnsConnector(_CREDENTIALS).sync()
     login_page.locator(_PHONE).fill.assert_not_called()
+
+
+def test_fns_captcha_timeout_after_answer(
+    login_page: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    connector = FnsConnector(_CREDENTIALS)
+    with pytest.raises(SmsRequiredError):
+        connector.sync()
+    login_page.locator(_CHECKBOX).screenshot.side_effect = PlaywrightTimeoutError("private phone")
+    with pytest.raises(PublicConnectorError, match="FNS sync timed out"):
+        connector.resume_sync("__refresh_captcha__")
+    assert "bank=fns stage=fns_captcha error=" in caplog.text
+    assert "private" not in caplog.text

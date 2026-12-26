@@ -148,6 +148,7 @@ class FnsConnector(PlaywrightConnector):
                     image_url="data:image/png;base64," + base64.b64encode(image).decode("ascii"),
                 )
             )
+            self.journey.mark("fns_captcha")
             _require_origin(page)
             if not submit.is_enabled():
                 _answer_captcha(widget, answer)
