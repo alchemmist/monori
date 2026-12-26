@@ -160,7 +160,7 @@ def match_receipts(
             raise HTTPException(
                 409,
                 "An FNS receipt has different metadata. Sync was not saved. "
-                "Check the receipt in FNS and try again.",
+                "Check receipts from this sync period in My Receipts Online and try again.",
             )
     occupied = {e.linked for e in entries.values() if e.linked is not None}
     counts = Counter(

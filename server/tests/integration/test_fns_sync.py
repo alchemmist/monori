@@ -168,6 +168,7 @@ def test_fns_validation_and_conflict(
     conflict = client.post(url + "/sync")
     assert conflict.status_code == 409
     assert "FNS receipt has different metadata" in conflict.json()["detail"]
+    assert "Check receipts from this sync period" in conflict.json()["detail"]
     assert "try again" in conflict.json()["detail"]
     assert "bank=fns stage=match_receipts status=409" in caplog.text
     assert ITEM.key not in conflict.text + caplog.text
