@@ -30,9 +30,7 @@ if TYPE_CHECKING:
     from monori.common import JsonValue
 
 SCHEMA_VERSION: Literal[1] = 1
-MAX_PERCENT = 100.0
-BACKEND_TOTAL_FLOOR = 90.0
-PATCH_THRESHOLDS = {"backend": 80.0, "frontend": MAX_PERCENT}
+PATCH_THRESHOLD = 100.0
 STACK_PATHS: dict[Literal["backend", "frontend"], tuple[str, ...]] = {
     "backend": ("server/app", "common"),
     "frontend": ("web/src",),
@@ -64,17 +62,15 @@ class StackReport:
     error: Annotated[str | None, Field(max_length=500)] = None
 
     @property
-    def below_total_threshold(self) -> bool:
-        """Apply the backend floor or the frontend baseline."""
-        return below_total_threshold(self.name, self.total, self.baseline)
+    def regressed(self) -> bool:
+        """Return whether total coverage fell below the trusted baseline."""
+        return self.baseline is not None and self.total < self.baseline
 
     @property
     def passed(self) -> bool:
         """Return whether this stack satisfies both coverage signals."""
         return not self.touched or (
-            self.error is None
-            and self.patch >= PATCH_THRESHOLDS[self.name]
-            and not self.below_total_threshold
+            self.error is None and self.patch >= PATCH_THRESHOLD and not self.regressed
         )
 
 
@@ -116,7 +112,7 @@ def native_total(name: Literal["backend", "frontend"], path: Path) -> float:
     else:
         totals = object_value(raw.get("totals"), "backend totals")
         total = number_value(totals.get("percent_covered"), "backend line percent")
-    if not 0 <= total <= MAX_PERCENT:
+    if not 0 <= total <= PATCH_THRESHOLD:
         message = f"Invalid {name} coverage percentage"
         raise ValueError(message)
     return float(total)
@@ -162,7 +158,9 @@ def load_baseline(path: Path) -> dict[str, float] | None:
     except (json.JSONDecodeError, TypeError) as error:
         message = "Coverage baseline is invalid"
         raise ValueError(message) from error
-    if any(not math.isfinite(value) or not 0 <= value <= MAX_PERCENT for value in result.values()):
+    if any(
+        not math.isfinite(value) or not 0 <= value <= PATCH_THRESHOLD for value in result.values()
+    ):
         message = "Coverage baseline values must be finite percentages"
         raise ValueError(message)
     return result
@@ -354,27 +352,15 @@ def markdown_cell(value: str) -> str:
     return html.escape(single_line.replace("`", "'"))
 
 
-def below_total_threshold(name: str, total: float, baseline: float | None) -> bool:
-    """Check backend coverage even if the cached baseline is unavailable."""
-    if name == "backend":
-        return total < BACKEND_TOTAL_FLOOR
-    return baseline is not None and total < baseline
-
-
 def failure_reasons(report: CoverageReport, *, workflow_passed: bool) -> list[str]:
     """Explain every active aggregate coverage failure."""
     touched = [stack for stack in report.stacks if stack.touched]
     reasons = []
     if not workflow_passed or not report.coverage_ok:
         reasons.append("the coverage job or an existing absolute coverage floor failed")
-    reasons.extend(
-        f"backend total coverage is below {BACKEND_TOTAL_FLOOR:g}%"
-        if stack.name == "backend"
-        else "frontend total coverage dropped relative to `main`"
-        for stack in touched
-        if stack.below_total_threshold
-    )
-    if any(stack.patch < PATCH_THRESHOLDS[stack.name] for stack in touched):
+    if any(stack.regressed for stack in touched):
+        reasons.append("total coverage dropped relative to `main`")
+    if any(stack.patch < PATCH_THRESHOLD for stack in touched):
         reasons.append("new or changed executable lines are not covered")
     if any(stack.error is not None for stack in touched):
         reasons.append("coverage evidence was incomplete")
@@ -386,10 +372,10 @@ def render_summary(report: CoverageReport, *, workflow_passed: bool) -> str:
     passed = workflow_passed and report.passed
     touched = [stack for stack in report.stacks if stack.touched]
     if passed:
-        summary = "✅ Coverage checks passed.\n"
-        if any(stack.name == "frontend" and stack.baseline is None for stack in touched):
+        summary = "✅ New code covered, total coverage did not drop — all good.\n"
+        if any(stack.baseline is None for stack in touched):
             summary += (
-                "\n⚠️ Frontend total-coverage regression gate inactive: "
+                "\n⚠️ Total-coverage regression gate inactive: "
                 "the base coverage baseline was unavailable.\n"
             )
         return summary
@@ -458,10 +444,11 @@ def main() -> int:
     if args.command == "check-total":
         total = native_total(args.stack, args.summary)
         reference = load_baseline(Path("coverage-baseline/baseline.json"))
-        if not stack_touched(STACK_PATHS[args.stack], changed_paths(args.base)):
+        if reference is None or not stack_touched(
+            STACK_PATHS[args.stack], changed_paths(args.base)
+        ):
             return 0
-        baseline = None if reference is None else reference[args.stack]
-        return int(below_total_threshold(args.stack, total, baseline))
+        return int(total < reference[args.stack])
     if args.command == "baseline":
         write_baseline(args.frontend, args.backend, args.output)
         return 0

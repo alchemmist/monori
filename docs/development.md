@@ -156,7 +156,7 @@ dependencies (a real temp SQLite database, the real FastAPI app), not mocks.
 | `make t-visual` | [Visual regression](../web/e2e/README.md#visual-regression) on the production stack (advisory). |
 | `make docs-links` | Check repository Markdown links, including local anchors, with Lychee. Localhost URLs are the only allowlisted targets because the documented services are intentionally offline during this check. |
 | `make coverage` | Coverage as a tree (root → back/front → module → file), via `scripts/coverage-tree.sh`. Fails below **90% statements and lines** in `web/src`. |
-| `make coverage-diff BASE=origin/main` | Runs coverage plus changed-line gates of 80% for backend and 100% for frontend, a 90% backend total floor and a frontend regression check against the cached baseline when available. |
+| `make coverage-diff BASE=origin/main` | Runs coverage plus a 100% changed-line gate for backend and frontend, comparing total coverage with `coverage-baseline/baseline.json` when available. |
 | `make mutation` | Full local mutation sweep: Stryker on `web/src`, then mutmut on `server/app`. CI runs the two cached halves in parallel nightly at 05:00 Moscow time and on manual dispatch. |
 | `make mutation-diff` | Diff-scoped gate for changed frontend lines and backend functions. Needs full git history. Example: `BASE=origin/main`, threshold 90%. |
 
@@ -174,6 +174,11 @@ the cases where that wall clock is the problem:
   `mutants/` for the current tree from an older sweep's cache, carrying over only the verdicts
   whose functions hash identically. Use it when files moved and mutmut would otherwise start
   from nothing.
+
+The Python unit job also runs the intercepted Chromium connector tests: they live in
+`server/tests/integration` but do not carry the `integration` marker. To reproduce it,
+run `uv run --locked --group test playwright install chromium` and then
+`MONORI_TEST_CHROMIUM=1 make pytest-unit`.
 
 Pull requests merge coverage from the unit and integration pytest runs and the two
 Vitest runs. The Python and web gates check changed lines independently. The 90%
