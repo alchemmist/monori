@@ -16,6 +16,11 @@ CLS, and SPA navigation use percentage tiers with an absolute noise floor. TTFB 
 tolerant: it only blocks when it more than doubles with at least 300 ms of growth, or newly enters the
 poor band.
 
+SPA timings start with an interactive Budget page (year grid, Month control and no loading cover),
+not the read-only startup preview. Cold navigation is measured by Lighthouse. Recollect both sides
+when comparing with samples from before this readiness change. The timed interval includes the click,
+target visibility and two animation frames. No destination is hovered before timing.
+
 The workflow summary always contains the complete comparison. Regressions also create one sticky PR
 comment, which is updated after every push and removed after all regressions are fixed. Raw Lighthouse
 and navigation reports remain attached to the workflow run for seven days.
