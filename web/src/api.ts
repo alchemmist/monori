@@ -11,6 +11,7 @@ import type {
     AccountCreate,
     AccountPatch,
     ReconcileEvent,
+    RecurringBody,
     BudgetCell,
     CategoryCreate,
     CategoryPatch,
@@ -65,6 +66,7 @@ import {
     importPreviewSchema,
     importResultSchema,
     okResponseSchema,
+    recurringResponseSchema,
     refundLinkResponseSchema,
     refundSuggestionsResponseSchema,
     refundUnlinkResponseSchema,
@@ -592,6 +594,21 @@ export const api = {
         }).then(json(z.object({ affected: z.number().int() }))),
     deleteTx: (id: Id): Promise<OkResponse> =>
         apiFetch(`/api/transactions/${id}`, { method: "DELETE" }).then(json(okResponseSchema)),
+    recurring: () => apiFetch("/api/recurring").then(json(recurringResponseSchema)),
+    createRecurring: (body: RecurringBody): Promise<IdResponse> =>
+        apiFetch("/api/recurring", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        }).then(json(entitySchema)),
+    updateRecurring: (id: Id, body: RecurringBody): Promise<OkResponse> =>
+        apiFetch(`/api/recurring/${id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        }).then(json(okResponseSchema)),
+    deleteRecurring: (id: Id): Promise<OkResponse> =>
+        apiFetch(`/api/recurring/${id}`, { method: "DELETE" }).then(json(okResponseSchema)),
     createAccount: (body: AccountCreate): Promise<IdResponse> =>
         apiFetch("/api/accounts", {
             method: "POST",
