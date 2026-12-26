@@ -6,6 +6,7 @@ provider:
         runtime:
             action: alchemmist/quality-graph@d604116778ac4ba3e5cd54faabc314e56c94c2bc
             publisher-action: alchemmist/quality-graph@d604116778ac4ba3e5cd54faabc314e56c94c2bc
+            publication: scheduled
 administration:
     roles:
         - admin
