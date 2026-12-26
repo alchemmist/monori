@@ -172,6 +172,10 @@ export default function App({
     useEffect(() => {
         // Warm route chunks while the ledger loads. React.lazy handles render-time errors.
         if (page === "settings") void Promise.allSettled([loadSettings()]);
+        if (page === "budget" && snapshot && dashboardRoute === null) {
+            // Fetch the next route while the budget paints, without mounting its charts.
+            void loadDashboard().then(setDashboardRoute, () => undefined);
+        }
         if (page === "dashboard" && dashboardRoute === null) {
             void loadDashboard().then(setDashboardRoute, () =>
                 setDashboardRoute({ default: ColdDashboardPage }),
@@ -186,7 +190,7 @@ export default function App({
                 );
             } else void Promise.allSettled([pending]);
         }
-    }, [dashboardRoute, page, transactionsRoute]);
+    }, [dashboardRoute, page, snapshot, transactionsRoute]);
 
     const warmKernel = useEffectEvent(() => {
         if (rulesOnly) return;
