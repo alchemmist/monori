@@ -191,7 +191,7 @@ return `409` while a rule still references the source, including paused rules.
 | GET | `/context` | Accounts, groups and categories for editing. |
 | GET | `/summary` | Coverage, pending rows, match and conflict counts, recurring gaps. |
 | POST | `/convert` | `{revision, entries: [[categoryId, words], ...]}`; stale snapshot: `409`. |
-| POST | `/preview` | Body: rule document. Returns `{token, rows}`; `?pending=true` returns only actionable rows with the same token. `tx` includes exact amount, currency and account. |
+| POST | `/preview` | Body: rule document. Returns `{token, rows}`; `?pending=true` returns only actionable rows with the same token. `tx` includes `amount`, `currency`, `account_id` and `category_id`. |
 | POST | `/apply` | `{token, ids?}` for saved rules. Omitted IDs select all pending rows; `[]` selects none. Duplicate IDs: `422`. Stale state or unavailable selection: `409`. |
 | GET | `/activity` | Latest 50 rule events, newest first. |
 | POST | `/activity/{id}/undo` | Undo the latest run only if the ledger and rule state still match; otherwise `409`. |
@@ -277,7 +277,9 @@ Send `{rows, accountId?}` with the reviewed preview rows. The optional batch
 account overrides the individual destinations. Keep `predictedCategoryId` and
 `comment` on automatic rows. Set `categoryManual: true` for explicit choices,
 including `categoryId: null`. Direct rows without prediction metadata are manual.
-Stale automatic predictions return `409` before any insert. Invalid destinations
+Stale automatic predictions or a preview flag (`duplicate`) without the reviewed
+`comment` return `409` before any insert. Reopen older review sessions from the
+original file, not just the previously unflagged rows. Invalid destinations
 or currencies return `400`. The server recomputes each hash (never
 trusting the client) and skips only as many occurrences of a hash as the database
 already holds, inserting the rest with `source: "import"`.

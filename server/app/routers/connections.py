@@ -392,7 +392,7 @@ def _route_rows(
         tail = digits[-4:]
         owners = routes.owners(digits)
         target = next(iter(owners)) if len(owners) == 1 else default_account_id
-        if not routes.compatible(target, row.currency):
+        if row.currency and not routes.compatible(target, row.currency):
             msg = (
                 "Transaction currency does not match the account. Check account and card bindings."
             )

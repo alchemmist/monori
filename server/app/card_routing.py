@@ -40,10 +40,8 @@ class CardRoutes:
         return owners
 
     def compatible(self, account_id: int, currency: str) -> bool:
-        """Let a missing statement currency inherit the destination denomination."""
-        return account_id in self.currencies and (
-            not currency or currency.upper() == self.currencies[account_id]
-        )
+        """Require a statement to explicitly identify the destination denomination."""
+        return bool(currency) and currency.upper() == self.currencies.get(account_id)
 
 
 def card_routes(c: DatabaseConnection, uid: int) -> CardRoutes:

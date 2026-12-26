@@ -479,3 +479,31 @@ def test_reviewed_occurrences_replay_once(api: Api, client: TestClient) -> None:
         rows = api.preview(line * copies)
         assert commit(client, api, rows) == {"inserted": added, "skipped": copies - added}
     assert len(api.snapshot().transactions) == 2
+
+
+@pytest.mark.parametrize("currency", ["840", "US$", "РУБ"])
+def test_unsupported_statement_currency_cannot_inherit_rubles(
+    api: Api, client: TestClient, currency: str
+) -> None:
+    account = api.default_account()
+    line = f"05.07.2026;;*1;OK;-10;{currency};-10;{currency};;Transport;4111;Metro"
+    preview = client.post("/api/import/preview", json={"accountId": account, "text": line}).json()
+    assert preview["rows"] == []
+    assert preview["errors"][0]["line"] == 1
+    assert "currency" in preview["errors"][0]["error"]
+    raw = {"date": "2026-07-05", "amount": -1000, "currency": currency}
+    response = client.post("/api/import/commit", json={"accountId": account, "rows": [raw]})
+    assert response.status_code == 422
+    assert not api.snapshot().transactions
+
+
+def test_old_filtered_statement_requires_fresh_review(api: Api, client: TestClient) -> None:
+    account = api.default_account()
+    body = {"accountId": account, "text": api.statement}
+    rows = client.post("/api/import/preview", json=body).json()["rows"]
+    for row in rows:
+        row.pop("comment")
+        row.pop("predictedCategoryId")
+    response = client.post("/api/import/commit", json={"rows": rows[1:]})
+    assert response.status_code == 409
+    assert not api.snapshot().transactions
