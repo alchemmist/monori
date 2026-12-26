@@ -534,6 +534,21 @@ fn manual_bank_links_keep_the_unexplained_difference_in_clearing() {
 }
 
 #[test]
+fn snapshot_rejects_two_transfers_sharing_a_credit() {
+    let input = json!({"floor":"2026-01","snapshot":{"accounts":[{"id":1},{"id":2}],
+        "transactions":[{"id":1,"accountId":1,"date":"2026-01-02","amount":-100},
+        {"id":2,"accountId":1,"date":"2026-01-02","amount":-100},
+        {"id":3,"accountId":2,"date":"2026-01-02","amount":100}],
+        "transfers":[{"outTxId":1,"inTxId":3},{"outTxId":2,"inTxId":3}]}});
+    let error = Session::load(&input.to_string()).err().unwrap();
+    let response: Value = serde_json::from_str(&error).unwrap();
+    assert_eq!(
+        response["error"],
+        json!({"code":"duplicate_transfer","fact":"3"})
+    );
+}
+
+#[test]
 fn manual_permission_cannot_leak_to_another_transfer() {
     let mut input = json!({"floor":"2026-01","snapshot":{"accounts":[{"id":1},{"id":2}],
         "transactions":[{"id":3,"accountId":1,"date":"2026-01-02","amount":-100},
