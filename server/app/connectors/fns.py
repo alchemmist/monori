@@ -50,6 +50,7 @@ _API = _ORIGIN + "/api/v1/"
 _UNAUTHORIZED = {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}
 _REJECTED = _UNAUTHORIZED | {HTTPStatus.BAD_REQUEST}
 _UNAVAILABLE = "FNS is unavailable. Try syncing again later."
+_RENEW_FAILED = "FNS returned an invalid session response. Try syncing again later."
 _LOGIN_FAILED = "FNS sign-in failed. Please check the phone number and try again."
 _UNSUPPORTED = "This FNS CAPTCHA is unavailable or unsupported. Please retry sign-in."
 _PHONE = 'input[type="tel"]:not([maxlength="1"])'
@@ -241,9 +242,15 @@ class FnsConnector(PlaywrightConnector):
             if not self.credentials:
                 raise _FnsResponseError(response.status_code, FNS_CONFIRMATION_REQUIRED)
             return self._login()
-        data = _json(response)
+        try:
+            data = _json(response)
+        except (TypeError, ValueError):
+            raise _FnsResponseError(response.status_code, _RENEW_FAILED) from None
+        token = data.get("token")
+        if not isinstance(token, str) or not token.strip():
+            raise _FnsResponseError(response.status_code, _RENEW_FAILED)
         return {
-            "token": data["token"],
+            "token": token,
             "refreshToken": data.get("refreshToken") or refresh,
             "sourceDeviceId": device,
         }
@@ -364,6 +371,6 @@ class FnsConnector(PlaywrightConnector):
         if isinstance(error, PlaywrightError):
             return _LOGIN_FAILED
         if isinstance(error, (KeyError, TypeError, ValueError)):
-            signing_in = self.journey.last in {"fns_renew", "login", "fns_sms"}
+            signing_in = self.journey.last in {"login", "fns_sms"}
             return FNS_CONFIRMATION_REQUIRED if signing_in else FNS_PROCESSING_FAILED
         return FNS_SYNC_FAILED

@@ -230,6 +230,29 @@ def test_scheduled_failure(
     assert client.get(path).json()["outcome"] == outcome
 
 
+def test_malformed_fns_renewal_does_not_request_sign_in(
+    client: TestClient, runner: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = _connect(client) + "/sync"
+    path = url + "/schedule"
+    session = {**SESSION, "token": "private-token", "sourceDeviceId": "private-device"}
+    runner.start.return_value = SyncResult([], session=session, receipts=[])
+    assert client.post(url).is_success
+    assert client.put(path, json={"hours": 6}).is_success
+    with closing(conn()) as db:
+        db.execute("UPDATE sync_schedules SET next_at=1")
+        db.commit()
+    worker = remote_runner()
+    monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    replies = [httpx.Response(401), httpx.Response(200, text="private-invalid-json")]
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", Mock(side_effect=replies))
+    connections.schedule_tick()
+    assert client.get(path).json()["outcome"] == "failed"
+    saved = client.get("/api/snapshot").json()["connections"][0]
+    assert "Try syncing again later" in saved["lastError"]
+    assert "private" not in saved["lastError"]
+
+
 def test_fns_schedule(client: TestClient, runner: Mock) -> None:
     """Only a verified session can be scheduled, and no credentials leave on a tick."""
     url = _connect(client)

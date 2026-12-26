@@ -181,14 +181,25 @@ def test_rotated_token_checkpoint_survives_detail_failure(monkeypatch: pytest.Mo
     assert caught.value.checkpoint == {**_SESSION, "token": "fresh"}
 
 
-@pytest.mark.parametrize("replies", [[401, {"token": ""}], [403, {"token": "bad"}, 401]])
-def test_invalid_refresh_stops_after_one_attempt(
-    replies: list[JsonObject | int], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("reply", [{}, {"token": None}, {"token": ""}, {"token": "  "}])
+def test_invalid_refresh_response_does_not_require_confirmation(
+    reply: JsonObject, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    requests = _responses(monkeypatch, *replies)
+    requests = _responses(monkeypatch, 401, {**reply, "refreshToken": "private-rotated"})
+    with pytest.raises(PublicConnectorError, match="Try syncing again later") as caught:
+        FnsConnector({}, _SESSION).sync()
+    assert caught.value.checkpoint is None
+    assert len(requests) == 2
+    assert "bank=fns stage=fns_renew" in caplog.text
+    assert "status=200" in caplog.text
+    assert "private-rotated" not in caplog.text + str(caught.value)
+
+
+def test_rejected_refresh_stops_after_one_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests = _responses(monkeypatch, 403, {"token": "bad"}, 401)
     with pytest.raises(PublicConnectorError, match="manually"):
         FnsConnector({}, _SESSION).sync()
-    assert len(requests) == len(replies)
+    assert len(requests) == 3
 
 
 def test_cancelled_and_period_sync_do_not_contact_fns(monkeypatch: pytest.MonkeyPatch) -> None:
