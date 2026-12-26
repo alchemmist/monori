@@ -142,11 +142,15 @@ def _wait_for_captcha(
     while True:
         _require_origin(page)
         expired = monotonic() >= deadline
-        stage, category = "frame", "missing"
+        stage, category = "submit", "missing"
         try:
             if previous is None and _submit_enabled(page.locator(_SUBMIT)):
                 return None
-            if advanced.count():
+            stage = "frame"
+            frames = advanced.count()
+            if frames > 1:
+                category = "multiple"
+            elif frames == 1:
                 stage = "image_capture"
                 result = _capture_puzzle(advanced, previous)
                 if isinstance(result, bytes):
@@ -230,8 +234,10 @@ class FnsConnector(PlaywrightConnector):
                 )
                 _require_origin(page)
                 refresh = puzzle and answer == CAPTCHA_REFRESH
+                stage = "submit"
                 if _submit_enabled(submit):
                     return
+                stage = "frame"
                 if not widget.is_visible():
                     continue
                 if puzzle:

@@ -419,7 +419,10 @@ def test_fns_stalled_checkbox_requires_a_new_answer_and_stops_at_the_attempt_lim
 @pytest.mark.parametrize(
     ("failure", "expected"),
     [
+        ("submit", "stage=submit phase=initial category=timeout"),
+        ("submit_refresh", "stage=submit phase=refresh category=browser_error"),
         ("gap", "stage=frame phase=initial category=missing"),
+        ("frames", "stage=frame phase=initial category=multiple"),
         ("zero", "stage=image_capture phase=initial category=missing"),
         ("multiple", "stage=image_capture phase=initial category=multiple"),
         ("loading", "stage=image_capture phase=initial category=not_loaded"),
@@ -441,7 +444,12 @@ def test_fns_captcha_failure_logs_only_safe_terminal_details(
     checkbox.is_visible.return_value = failure != "gap"
     checkbox.click.side_effect = PlaywrightError(private)
     advanced = login_page.locator(_ADVANCED)
-    advanced.count.return_value = int(failure not in {"gap", "click"})
+    advanced.count.return_value = {"gap": 0, "click": 0, "frames": 2}.get(failure, 1)
+    submit = login_page.locator(_SUBMIT)
+    if failure == "submit":
+        submit.is_enabled.side_effect = PlaywrightTimeoutError(private)
+    elif failure == "submit_refresh":
+        submit.is_enabled.side_effect = [False, PlaywrightError(private)]
     image = advanced.content_frame.locator.return_value
     image.count.return_value = {"zero": 0, "multiple": 2}.get(failure, 1)
     image.evaluate.return_value = failure != "loading"
