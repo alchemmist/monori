@@ -1,14 +1,16 @@
 # Copyright (c) 2026
 """Run the live Playwright worker against fully intercepted, synthetic FNS pages."""
 
+import base64
 import os
+import struct
 from typing import TYPE_CHECKING
 
 import httpx
 import pytest
 
 from monori.server.app.connectors.base import PublicConnectorError, SmsRequiredError
-from monori.server.app.connectors.fns import FnsConnector
+from monori.server.app.connectors.fns import FnsConnector, _capture_puzzle
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page, Route
@@ -25,15 +27,23 @@ _LOGIN = """
 <script>
 const form = document.querySelector('form');
 const phone = form.querySelector('input');
+const submit = form.querySelector('button');
 phone.oninput = () => { phone.value = '+7' + phone.value.replace(/[^0-9]/g, '').slice(0, 10); };
 window.onmessage = event => {
     if (event.data === 'clicked') {
-        const advanced = document.createElement('iframe');
-        advanced.title = 'SmartCaptcha advanced';
-        advanced.src = 'https://captcha-api.yandex.ru/advanced.html';
-        document.body.appendChild(advanced);
-    } else if (event.data === 'test-answer' && form.elements[0].value === '+70000000000'
-            && form.elements[1].checked) form.querySelector('button').disabled = false;
+        document.querySelector('#captcha-container iframe').remove();
+        submit.remove();
+        setTimeout(() => {
+            const advanced = document.createElement('iframe');
+            advanced.title = 'SmartCaptcha advanced';
+            advanced.src = 'https://captcha-api.yandex.ru/advanced.html';
+            document.body.appendChild(advanced);
+        }, 1200);
+    } else if (event.data === 'test-answer:2' && form.elements[0].value === '+70000000000'
+            && form.elements[1].checked) {
+        submit.disabled = false;
+        form.appendChild(submit);
+    }
 };
 form.onsubmit = event => {
     event.preventDefault();
@@ -79,9 +89,28 @@ def _intercept(monkeypatch: pytest.MonkeyPatch, *, redirect: bool = False) -> li
             handler.fulfill(
                 content_type="text/html",
                 body="""
-                    <input type="submit" role="checkbox">
+                    <img alt="Logo" width="10" height="10">
+                    <img class="AdvancedCaptcha-Image" width="120" height="40">
+                    <button aria-label="Another code" onclick="setTimeout(replace, 900)">↻</button>
                     <input onkeydown="if (event.key === 'Enter')
-                    parent.postMessage(this.value,'*')">
+                    parent.postMessage(this.value + ':' + version,'*')">
+                    <script>
+                    let version = -1;
+                    function replace() {
+                        const image = document.querySelector('.AdvancedCaptcha-Image');
+                        const next = image.cloneNode();
+                        next.src = 'data:image/svg+xml,' + encodeURIComponent(
+                            `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40">
+                            <text y="25">Fixture ${++version}</text></svg>`);
+                        image.replaceWith(next);
+                        if (version === 1) {
+                            const refresh = document.querySelector('button');
+                            refresh.removeAttribute('aria-label');
+                            refresh.className = 'AdvancedCaptcha-ReloadButton';
+                        }
+                    }
+                    replace();
+                    </script>
                 """,
             )
         elif url.endswith("/verify"):
@@ -110,7 +139,7 @@ def test_fns_human_click_text_and_sms_retry(monkeypatch: pytest.MonkeyPatch) -> 
         with pytest.raises(SmsRequiredError) as first:
             connector.sync()
         challenge = first.value.challenge
-        assert challenge.kind == "captcha"
+        assert challenge.kind == "captcha_checkbox"
         assert (challenge.image_url or "").startswith("data:image/png;base64,")
         with pytest.raises(SmsRequiredError) as retry:
             connector.resume_sync("click:9999:9999")
@@ -118,7 +147,16 @@ def test_fns_human_click_text_and_sms_retry(monkeypatch: pytest.MonkeyPatch) -> 
         with pytest.raises(SmsRequiredError) as puzzle:
             connector.resume_sync("click:20:20")
         assert puzzle.value.challenge.kind == "captcha"
-        assert puzzle.value.challenge.image_url != challenge.image_url
+        images = [puzzle.value.challenge.image_url]
+        for _ in range(2):
+            with pytest.raises(SmsRequiredError) as refreshed:
+                connector.resume_sync("__refresh_captcha__")
+            images.append(refreshed.value.challenge.image_url)
+        assert len(set(images)) == 3
+        for image in images:
+            assert image is not None
+            png = base64.b64decode(image.removeprefix("data:image/png;base64,"))
+            assert struct.unpack(">II", png[16:24]) == (120, 40)
         with pytest.raises(SmsRequiredError) as sms:
             connector.resume_sync("test-answer")
         assert sms.value.challenge.kind == "code"
@@ -135,6 +173,28 @@ def test_fns_human_click_text_and_sms_retry(monkeypatch: pytest.MonkeyPatch) -> 
         assert result.receipts == []
     finally:
         connector.close()
+
+
+def test_fns_moving_phone_over_the_puzzle_is_not_a_refresh() -> None:
+    with (
+        pytest.importorskip("playwright.sync_api").sync_playwright() as runtime,
+        runtime.chromium.launch() as browser,
+    ):
+        page = browser.new_page()
+        page.set_content(
+            """
+            <iframe srcdoc="<img class='AdvancedCaptcha-Image' width='120' height='40'
+                src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E'>"></iframe>
+            <input type="tel" value="private" style="position:fixed;top:24px;left:480px">
+            """
+        )
+        advanced = page.locator("iframe")
+        original = _capture_puzzle(advanced, None)
+        assert isinstance(original, bytes)
+        phone = page.locator("input")
+        phone.evaluate("el => el.style.left = '24px'")
+        assert _capture_puzzle(advanced, original) == "unchanged"
+        assert phone.is_visible()
 
 
 def test_fns_rejects_foreign_login_origin(monkeypatch: pytest.MonkeyPatch) -> None:
