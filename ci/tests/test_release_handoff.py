@@ -20,14 +20,17 @@ def test_main_runs_review_graph_before_building_images() -> None:
     }
     assert set(jobs) == checks | {"coverage-full", "accept", "image"}
     assert {node for node, job in jobs.items() if not job.get("needs")} == {"workflow-graph"}
+    declaration = yaml.safe_load(Path("qg.yaml").read_text())["flows"]["review"]["nodes"]
+    parents: dict[str, set[str]] = {}
+    for key, spec in declaration.items():
+        parents[key] = set()
+        for edge in spec.get("needs", []):
+            parent, _, port = edge.partition(".")
+            if port != "false":
+                parents[key].update({parent} if parent in checks else parents[parent])
     for node in checks:
         check = review[node]
-        expected = {
-            parent
-            for dep in check.get("needs", [])
-            for parent in ([dep] if dep in checks else review[dep]["needs"])
-            if parent in checks
-        }
+        expected = parents[node]
         assert set(jobs[node].get("needs", [])) == expected
         assert jobs[node]["env"]["QG_OPERATION_ID"] == check["env"]["QG_OPERATION_ID"]
         if "BASE" in check["env"]:
