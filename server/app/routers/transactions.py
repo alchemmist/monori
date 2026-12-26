@@ -730,7 +730,7 @@ def _extract_credit(c: dbmod.DatabaseConnection, tx: TransactionRecord, body: Re
             int(tx.hidden),
         ),
     )
-    return cur.lastrowid
+    return db_int(cur.lastrowid, "refund_tx_id")
 
 
 def _suggestion_credit(
