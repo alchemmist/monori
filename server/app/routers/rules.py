@@ -4,6 +4,7 @@ Private rule sets and explicitly confirmed history runs.
 """
 
 import hashlib
+import json
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import field
@@ -18,7 +19,7 @@ from pydantic.dataclasses import dataclass as validated
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
 from monori.server.app.db_records import row_int, row_optional_int, row_str
-from monori.server.app.deps import LedgerCatalog, conn, ledger_catalog
+from monori.server.app.deps import LedgerCatalog, begin_ledger_read, conn, ledger_catalog
 from monori.server.app.rules import (
     CONFIG,
     Condition,
@@ -146,6 +147,7 @@ def read_rules(user: User) -> Rules:
     """
     c = conn()
     try:
+        begin_ledger_read(c, user.id)
         return load_engine(c, user.id).document
     finally:
         c.close()
@@ -257,8 +259,10 @@ def save_rules(body: Rules, user: User) -> Rules:
     c = conn()
     try:
         begin_write(c)
-        check(load_engine(c, user.id), body)
-        store(c, user.id, body)
+        engine = load_engine(c, user.id)
+        check(engine, body)
+        if body != engine.document:
+            store(c, user.id, body)
         c.commit()
         return body
     finally:
@@ -322,6 +326,7 @@ def rules_context(user: User) -> LedgerCatalog:
     """Load only the editor choices on direct entry to Rules."""
     c = conn()
     try:
+        begin_ledger_read(c, user.id)
         return ledger_catalog(c.cursor(), user.id)
     finally:
         c.close()
@@ -333,6 +338,7 @@ def summary(user: User) -> Summary:
     max_name = 100
     c = conn()
     try:
+        begin_ledger_read(c, user.id)
         engine = load_engine(c, user.id)
         counts: Counter[str] = Counter()
         gaps: Counter[str] = Counter()
@@ -364,10 +370,31 @@ def summary(user: User) -> Summary:
         c.close()
 
 
+def history_seed(c: DatabaseConnection, uid: int, engine: Engine) -> bytes:
+    """Bind both history workflows to identities and the revision at this point in the run."""
+    row = c.execute("SELECT ledger_revision FROM users WHERE id=?", (uid,)).fetchone()
+    if row is None:
+        raise HTTPException(401, "Session expired")
+    categories = [
+        (row_int(r, "id"), row_str(r, "uid"))
+        for r in c.execute(
+            "SELECT c.id, CAST(c.uid AS TEXT) AS uid FROM categories c"
+            " JOIN category_groups g ON g.id=c.group_id WHERE g.user_id=? ORDER BY c.id",
+            (uid,),
+        )
+    ]
+    # Rules are not part of ledger_revision. Include the draft itself, not just its base revision.
+    state = ("history:v1", uid, row_int(row, "ledger_revision"), categories)
+    return json.dumps(state).encode() + TypeAdapter(Rules).dump_json(engine.document)
+
+
+_HISTORY_ROW = TypeAdapter(tuple[str, int | None, Facts, Prediction])
+
+
 def predict(c: DatabaseConnection, uid: int, engine: Engine) -> Preview:
     """Bind confirmation to the eligible ledger and the stored rules."""
     rows = []
-    digest = hashlib.sha256(TypeAdapter(Rules).dump_json(engine.document))
+    digest = hashlib.sha256(history_seed(c, uid, engine))
     for key, tid, assigned, facts, hits, category in predictions(c, uid, engine):
         item = Prediction(
             id=tid,
@@ -385,7 +412,7 @@ def predict(c: DatabaseConnection, uid: int, engine: Engine) -> Preview:
             pending=category is not None and assigned is None,
         )
         rows.append(item)
-        digest.update(repr((key, assigned, facts, item)).encode())
+        digest.update(_HISTORY_ROW.dump_json((key, assigned, facts, item)))
     return Preview(rows=rows, token=digest.hexdigest())
 
 
@@ -396,6 +423,7 @@ def preview(body: Rules, user: User, *, pending: bool = False) -> Preview:
     """
     c = conn()
     try:
+        begin_ledger_read(c, user.id)
         engine = load_engine(c, user.id)
         check(engine, body)
         engine.document = body
