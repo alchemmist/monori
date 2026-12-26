@@ -193,6 +193,7 @@ def test_bootstrap_recovers_after_schema_creation_before_stamp(
 
 def test_adopting_current_schema_clears_only_live_transfer_categories(
     tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     path = tmp_path / "unstamped.db"
     raw = sqlite3.connect(path)
@@ -207,6 +208,21 @@ def test_adopting_current_schema_clears_only_live_transfer_categories(
             INSERT INTO transfers (id,user_id,out_tx_id,in_tx_id,out_category_id,created_at)
             VALUES ('legacy',1,1,2,2,'2026-01-03');
         """)
+    finally:
+        raw.close()
+
+    def fail_stamp(_cfg: Config, _revision: str) -> None:
+        message = "injected stamp failure"
+        raise RuntimeError(message)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(command, "stamp", fail_stamp)
+        with pytest.raises(RuntimeError, match="injected stamp failure"):
+            connect(path)
+    raw = sqlite3.connect(path)
+    try:
+        assert raw.execute("SELECT category_id FROM transactions WHERE id=1").fetchone() == (1,)
+        assert raw.execute("SELECT out_category_id FROM transfers").fetchone() == (2,)
     finally:
         raw.close()
     conn = connect(path)

@@ -212,7 +212,14 @@ describe("YearGrid", () => {
     it("does not label an unknown January carry as a transfer", () => {
         const { props, rerender } = renderGrid();
         props.res.available.fill(100_00);
+        props.res.income[0] = 50_00;
+        props.res.budgetedTotal[0] = 20_00;
         rerender(<YearGrid {...props} prevRes={null} />);
+        expect(screen.getByText("Carryover and transfers").previousSibling).toHaveTextContent(
+            /^70$/,
+        );
+        expect(screen.queryByText("Not budgeted in Dec")).not.toBeInTheDocument();
+        expect(screen.queryByText("Overspend in Dec")).not.toBeInTheDocument();
         expect(screen.queryByText("Net transfers in Jan")).not.toBeInTheDocument();
     });
 

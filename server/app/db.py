@@ -100,14 +100,10 @@ def _adopt_unversioned(
         try:
             if _schema_signature(conn, current_tables) != current_schema:
                 raise RuntimeError(INCOMPATIBLE_SCHEMA_MESSAGE)
-            conn.execute(
-                "UPDATE transactions SET category_id=NULL"
-                " WHERE transfer_id IS NOT NULL AND category_id IS NOT NULL"
-            )
-            conn.commit()
         finally:
             conn.close()
-        command.stamp(cfg, "head")
+        command.stamp(cfg, "0045")
+        command.upgrade(cfg, "head")
         return
     if 0 <= user_version < len(LEGACY_REVISIONS):
         command.stamp(cfg, LEGACY_REVISIONS[user_version])
