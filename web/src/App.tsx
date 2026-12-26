@@ -45,6 +45,9 @@ import BudgetBootstrap from "./components/BudgetBootstrap.js";
 
 // the whole d3/charts stack is only used here — keep it out of the entry chunk
 const loadDashboard = () => import("./pages/DashboardLayout.jsx");
+function warmDashboard() {
+    void loadDashboard().catch(() => undefined);
+}
 const ColdDashboardPage = memo(lazy(loadDashboard));
 type DashboardRoute =
     Awaited<ReturnType<typeof loadDashboard>> | { default: typeof ColdDashboardPage } | null;
@@ -172,10 +175,6 @@ export default function App({
     useEffect(() => {
         // Warm route chunks while the ledger loads. React.lazy handles render-time errors.
         if (page === "settings") void Promise.allSettled([loadSettings()]);
-        if (page === "budget" && snapshot && dashboardRoute === null) {
-            // Fetch the next route while the budget paints, without mounting its charts.
-            void loadDashboard().then(setDashboardRoute, () => undefined);
-        }
         if (page === "dashboard" && dashboardRoute === null) {
             void loadDashboard().then(setDashboardRoute, () =>
                 setDashboardRoute({ default: ColdDashboardPage }),
@@ -190,7 +189,7 @@ export default function App({
                 );
             } else void Promise.allSettled([pending]);
         }
-    }, [dashboardRoute, page, snapshot, transactionsRoute]);
+    }, [dashboardRoute, page, transactionsRoute]);
 
     const warmKernel = useEffectEvent(() => {
         if (rulesOnly) return;
@@ -555,6 +554,8 @@ function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
                     <NavLink
                         key={id}
                         to={`${basePath}${PAGE_PATHS[id]}`}
+                        onPointerEnter={id === "dashboard" ? warmDashboard : undefined}
+                        onFocus={id === "dashboard" ? warmDashboard : undefined}
                         className={({ isActive }) =>
                             `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
                         }
