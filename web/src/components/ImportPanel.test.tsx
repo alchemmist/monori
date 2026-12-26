@@ -242,6 +242,38 @@ describe("ImportPanel", () => {
         },
     );
 
+    it.each(["RUB", "USD"])(
+        "offers bulk assignment only for one statement currency (RUB + %s)",
+        async (currency) => {
+            seed({
+                accounts: [
+                    { ...accounts[0]!, currency: "RUB" },
+                    { ...accounts[1]!, currency: "USD" },
+                ],
+            });
+            const row = { date: "2026-07-01", amount: -100, accountId: null };
+            vi.spyOn(api, "importPreview").mockResolvedValue({
+                rows: [
+                    { ...row, description: "First", currency: "RUB" },
+                    { ...row, description: "Second", currency },
+                ],
+                errors: [],
+            });
+            const { user, container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+            upload(container);
+            await screen.findByText("Second");
+            if (currency === "USD") {
+                expect(
+                    screen.queryByRole("button", { name: "Set account for all rows" }),
+                ).toBeNull();
+                return;
+            }
+            await user.click(screen.getByRole("button", { name: "Set account for all rows" }));
+            expect(await screen.findByRole("option", { name: "Card" })).toBeVisible();
+            expect(screen.queryByRole("option", { name: "Cash" })).toBeNull();
+        },
+    );
+
     it("assigns one account to all rows and checks duplicates in one request", async () => {
         const rows = [
             { date: "2026-07-03", description: "Shop", amount: -500, accountId: null },
