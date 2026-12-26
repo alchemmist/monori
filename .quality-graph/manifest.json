@@ -3210,7 +3210,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "627bf9d8cd9736c0093b2cbb17fb5fca0a5af8a0e22e49184ce21104745eb074",
+  "graphDigest": "6775dee96a27ec6b42852a617c56601618f95f96d7970123d98f70f18f8cb91d",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3595,12 +3595,12 @@
           "error"
         ]
       },
-      "profile": "shallow",
+      "profile": "portable",
       "result": {
         "adapter": "exit-code"
       },
       "step": {
-        "run": "scripts/install-ci-linters.sh actionlint\nmake lint-actions\n"
+        "run": "scripts/install-ci-linters.sh actionlint\nPATH=\"$RUNNER_TEMP/monori-linters:$PATH\" make lint-actions\n"
       },
       "title": "Actionlint"
     },
@@ -3619,12 +3619,12 @@
           "error"
         ]
       },
-      "profile": "shallow",
+      "profile": "portable",
       "result": {
         "adapter": "exit-code"
       },
       "step": {
-        "run": "scripts/install-ci-linters.sh hadolint\nmake lint-docker\n"
+        "run": "scripts/install-ci-linters.sh hadolint\nPATH=\"$RUNNER_TEMP/monori-linters:$PATH\" make lint-docker\n"
       },
       "title": "Hadolint"
     },
@@ -3643,7 +3643,7 @@
           "error"
         ]
       },
-      "profile": "shallow",
+      "profile": "portable",
       "result": {
         "adapter": "exit-code"
       },
@@ -4517,12 +4517,12 @@
           "error"
         ]
       },
-      "profile": "shallow",
+      "profile": "portable",
       "result": {
         "adapter": "exit-code"
       },
       "step": {
-        "run": "scripts/install-ci-linters.sh shellcheck\nmake shellcheck\n"
+        "run": "scripts/install-ci-linters.sh shellcheck\nPATH=\"$RUNNER_TEMP/monori-linters:$PATH\" make shellcheck\n"
       },
       "title": "Shellcheck"
     },
@@ -4541,12 +4541,12 @@
           "error"
         ]
       },
-      "profile": "shallow",
+      "profile": "portable",
       "result": {
         "adapter": "exit-code"
       },
       "step": {
-        "run": "scripts/install-ci-linters.sh shfmt\nmake shfmt\n"
+        "run": "scripts/install-ci-linters.sh shfmt\nPATH=\"$RUNNER_TEMP/monori-linters:$PATH\" make shfmt\n"
       },
       "title": "Shfmt"
     },
@@ -4927,7 +4927,7 @@
           "error"
         ]
       },
-      "profile": "wasm",
+      "profile": "wasm-heavy",
       "result": {
         "adapter": "exit-code"
       },
@@ -5051,7 +5051,7 @@
           "error"
         ]
       },
-      "profile": "wasm",
+      "profile": "wasm-heavy",
       "result": {
         "adapter": "exit-code"
       },
@@ -5087,7 +5087,7 @@
           "error"
         ]
       },
-      "profile": "wasm",
+      "profile": "wasm-heavy",
       "result": {
         "adapter": "exit-code"
       },
@@ -5272,14 +5272,18 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
           "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
+            "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "name": "Install Lychee",
@@ -5624,6 +5628,47 @@
       ]
     },
     "wasm": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "services": {},
+      "setup": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": "0",
+            "persist-credentials": "false"
+          }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "with": {
+            "cache": "npm",
+            "cache-dependency-path": "web/package.json\ntools/frontend-perf/package.json\n",
+            "node-version": "22"
+          }
+        },
+        {
+          "run": "npm install --global npm@11.6.2"
+        },
+        {
+          "run": "npm install --no-audit --no-fund --prefix web"
+        },
+        {
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "mfk-wasm",
+            "path": "web/mfk"
+          }
+        }
+      ]
+    },
+    "wasm-heavy": {
       "env": {},
       "permissions": {
         "contents": "read"

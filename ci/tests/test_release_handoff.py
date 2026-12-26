@@ -138,7 +138,19 @@ def test_socrat_runner_routing() -> None:
     route = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
     guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
     portable = "${{ " + guard + " && " + route + " }}"
-    assert push["workflow-graph"]["runs-on"] == portable
+    for key in (
+        "workflow-graph",
+        "lint-docs",
+        "docs-links",
+        "shellcheck",
+        "shfmt",
+        "lint-actions",
+        "lint-docker",
+        "web-typescript",
+        "web-oxlint-types",
+        "build",
+    ):
+        assert push[key]["runs-on"] == portable
     for job in [*push.values(), *review.values()]:
         if "monori-main" in job["runs-on"]:
             assert job["runs-on"] == portable
