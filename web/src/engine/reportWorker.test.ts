@@ -191,3 +191,37 @@ it("evicts old worker results without dropping pending actions", async () => {
     await retry;
     expect(client.execute("0")).toBe("0");
 });
+
+it("retries a new generation after failure without accepting the previous worker's basis", async () => {
+    const replies: ((data: unknown) => void)[] = [];
+    const grids: string[] = [];
+    vi.stubGlobal(
+        "Worker",
+        class {
+            onmessage = vi.fn();
+            terminate = vi.fn();
+            postMessage(request: { grid: string }) {
+                grids.push(request.grid);
+                replies.push((data) => {
+                    this.onmessage(new MessageEvent("message", { data }));
+                });
+            }
+        },
+    );
+    const first = fixture();
+    const grid = (state: typeof first.state) => budgetTable(state, "2026-01", "2026-03");
+    const failed = suspend(() => grid(first.state));
+    replies[0]!(null);
+    await failed;
+    expect(grid(first.state)).toEqual(grid(first.reference));
+    const next = fixture();
+    const pending = suspend(() => grid(next.state));
+    replies[0]!({ basis: new Uint8Array() });
+    expect(suspend(() => grid(next.state))).toBe(pending);
+    expect(reports(first.ledger)).toBeUndefined();
+    const basis = next.ledger.budget_basis(grids[1]!);
+    replies[1]!({ basis, balances: "{}" });
+    await pending;
+    expect(reports(next.ledger)?.read()?.basis).toBe(basis);
+    expect(grid(next.state)).toEqual(grid(next.reference));
+});
