@@ -61,7 +61,8 @@ def validate(code: str | None, fallback: str = DEFAULT_CURRENCY) -> str:
     """
     normalized = normalize(code, fallback)
     if normalized not in CURRENCIES:
-        raise HTTPException(400, f"unknown currency {normalized!r}")
+        known = ", ".join(CURRENCIES)
+        raise HTTPException(400, f"unknown currency {normalized!r}; known currencies: {known}")
     return normalized
 
 

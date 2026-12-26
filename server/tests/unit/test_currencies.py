@@ -50,7 +50,10 @@ def test_unknown_codes_survive_normalization_but_fail_validation() -> None:
     with pytest.raises(HTTPException) as e:
         validate(" xyz ")
     assert e.value.status_code == 400
-    assert e.value.detail == "unknown currency 'XYZ'"
+    assert e.value.detail == (
+        "unknown currency 'XYZ'; known currencies: "
+        "RUB, USD, EUR, GBP, CHF, KZT, BYN, GEL, AMD, TRY, AED, CNY, RSD"
+    )
     with pytest.raises(HTTPException):
         validate(None, "XYZ")
 
