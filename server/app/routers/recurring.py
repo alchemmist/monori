@@ -25,6 +25,7 @@ from monori.server.app.db_records import (
 from monori.server.app.db_types import DatabaseConnection, DatabaseRow
 from monori.server.app.deps import IdResponse, conn
 from monori.server.app.importer import tx_hash
+from monori.server.app.recurring_reconciliation import match_bank_transaction
 from monori.server.app.value_types import Money
 
 router = APIRouter(prefix="/api/recurring", tags=["recurring"])
@@ -134,7 +135,8 @@ class _Batch:
 
 
 def _record(c: DatabaseConnection, row: DatabaseRow, due: date, batch: _Batch) -> None:
-    if row_int(row, "auto_create"):
+    tx_id = match_bank_transaction(c, row, due)
+    if tx_id is None and row_int(row, "auto_create"):
         timestamp = f"{due}T12:00:00"
         account = row_int(row, "account_id")
         amount = row_int(row, "amount")
@@ -159,8 +161,7 @@ def _record(c: DatabaseConnection, row: DatabaseRow, due: date, batch: _Batch) -
         )
         tx_id = db_int(cur.lastrowid)
         batch.created.append(tx_id)
-    else:
-        tx_id = None
+    elif tx_id is None:
         batch.reminders.append(row_int(row, "id"))
     c.execute(
         "INSERT INTO recurring_occurrences (recurring_id, due_date, transaction_id)"

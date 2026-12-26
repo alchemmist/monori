@@ -14,8 +14,9 @@ from datetime import date, timedelta
 
 from monori.server.app.connectors.bank_links import tbank_operation_stamp
 from monori.server.app.connectors.base import SyncRow
-from monori.server.app.db_records import db_int, db_optional_str, db_str
-from monori.server.app.db_types import DatabaseConnection
+from monori.server.app.db import begin_write
+from monori.server.app.db_records import db_int, db_optional_str, db_str, row_optional_int
+from monori.server.app.db_types import DatabaseConnection, DatabaseRow
 from monori.server.app.domain_types import TransactionSource
 from monori.server.app.importer import (
     CategoryDefinition,
@@ -26,6 +27,7 @@ from monori.server.app.importer import (
     masked_card,
     tx_hash,
 )
+from monori.server.app.recurring_reconciliation import pending_occurrences, take_occurrence
 from monori.server.app.rules import Engine, Facts, load_engine
 
 INSERT_SQL = """
@@ -58,9 +60,15 @@ def load_rules(c: DatabaseConnection) -> dict[str, list[CategoryRule]]:
 
 
 def existing_hash_counts(
-    c: DatabaseConnection, account_id: int, candidates: set[str] | None = None
+    c: DatabaseConnection,
+    account_id: int,
+    candidates: set[str] | None = None,
+    *,
+    reconcile: bool = True,
 ) -> dict[str, int]:
-    """Count both current and original keys, once per transaction per key."""
+    """
+    Count current and original keys once each, reserving synthetic rows for reconciliation.
+    """
     if candidates is not None:
         keys = json.dumps(sorted(candidates))
         rows = c.execute(
@@ -68,25 +76,31 @@ def existing_hash_counts(
             SELECT hash, COUNT(*) n FROM (
                 SELECT hash FROM transactions WHERE account_id=?
                 AND hash IN (SELECT value FROM json_each(?))
+                AND NOT (? AND source='recurring' AND id IN
+                    (SELECT transaction_id FROM recurring_occurrences
+                     WHERE transaction_id IS NOT NULL))
                 UNION ALL
                 SELECT import_hash AS hash FROM transactions
                 WHERE import_account_id=? AND import_hash<>hash
                 AND import_hash IN (SELECT value FROM json_each(?))
             ) AS identities GROUP BY hash
             """,
-            (account_id, keys, account_id, keys),
+            (account_id, keys, reconcile, account_id, keys),
         )
     else:
         rows = c.execute(
             """
             SELECT hash, COUNT(*) n FROM (
                 SELECT hash FROM transactions WHERE account_id=?
+                AND NOT (? AND source='recurring' AND id IN
+                    (SELECT transaction_id FROM recurring_occurrences
+                     WHERE transaction_id IS NOT NULL))
                 UNION ALL
                 SELECT import_hash AS hash FROM transactions
                 WHERE import_account_id=? AND import_hash IS NOT NULL AND import_hash<>hash
             ) AS identities GROUP BY hash
             """,
-            (account_id, account_id),
+            (account_id, reconcile, account_id),
         )
     return {db_str(r["hash"], "hash"): db_int(r["n"], "n") for r in rows}
 
@@ -519,6 +533,32 @@ def predict_action(
     return rules.action(facts)
 
 
+def _store_transaction(
+    c: DatabaseConnection, values: tuple[str | int | None, ...], occurrence: DatabaseRow | None
+) -> None:
+    """
+    Retain the synthetic ID or attach a newly inserted payment to a reminder.
+    """
+    if occurrence is not None and occurrence["transaction_id"] is not None:
+        c.execute(
+            """
+            UPDATE transactions SET date=?, amount=?, description=?, bank_category=?, mcc=?,
+                category_id=COALESCE(?, category_id), account_id=?, batch_id=?, hash=?, source=?,
+                bank_operation=?, currency=?, card=?, comment=COALESCE(NULLIF(?, ''), comment),
+                import_account_id=?, import_hash=?
+            WHERE id=?
+            """,
+            (*values, occurrence["transaction_id"]),
+        )
+        return
+    cursor = c.execute(INSERT_SQL, values)
+    if occurrence is not None:
+        c.execute(
+            "UPDATE recurring_occurrences SET transaction_id=? WHERE recurring_id=? AND due_date=?",
+            (cursor.lastrowid, occurrence["recurring_id"], occurrence["due_date"]),
+        )
+
+
 def commit_rows(
     c: DatabaseConnection,
     account_id: int,
@@ -526,7 +566,17 @@ def commit_rows(
     source: TransactionSource,
     batch_id: int | None = None,
 ) -> tuple[int, int]:
-    """Apply one multiplicity discount. The caller owns the transaction."""
+    """
+    Apply one multiplicity discount in the caller's transaction.
+
+    Import actions have already been reviewed and checked under the write lock.
+    """
+    reconcile = source in (TransactionSource.IMPORT, TransactionSource.SYNC)
+    if reconcile:
+        begin_write(c)
+        pending = pending_occurrences(c, account_id)
+    else:
+        pending = {}
     if isinstance(rows, PeriodDelta):
         skipped = rows.skipped
         rows = rows.rows
@@ -535,7 +585,10 @@ def commit_rows(
         skipped = 0
         rows = list(rows)
         existing = existing_hash_counts(
-            c, account_id, {tx_hash(account_id, r.date, r.amount, r.description) for r in rows}
+            c,
+            account_id,
+            {tx_hash(account_id, r.date, r.amount, r.description) for r in rows},
+            reconcile=reconcile,
         )
     seen: dict[str, int] = {}
     inserted = 0
@@ -554,15 +607,19 @@ def commit_rows(
         comment = r.comment if isinstance(r, ImportRow) else ""
         if rules:
             r.category_id, comment = predict_action(rules, r, account_id, source)
-        c.execute(
-            INSERT_SQL,
+        occurrence = take_occurrence(pending, r)
+        category_id = r.category_id
+        if category_id is None and occurrence is not None:
+            category_id = row_optional_int(occurrence, "category_id")
+        _store_transaction(
+            c,
             (
                 r.date,
                 r.amount,
                 r.description,
                 r.bank_category,
                 r.mcc,
-                r.category_id,
+                category_id,
                 account_id,
                 batch_id,
                 h,
@@ -576,6 +633,7 @@ def commit_rows(
                 account_id if source == TransactionSource.IMPORT else None,
                 h if source == TransactionSource.IMPORT else None,
             ),
+            occurrence,
         )
         inserted += 1
     return inserted, skipped

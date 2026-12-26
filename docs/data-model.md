@@ -495,8 +495,15 @@ A schedule records its original start date and next due date.
 Monthly and yearly schedules preserve the original day or month-end. Editing a
 schedule changes future payments only; deleting it leaves ledger entries intact.
 
-Each schedule and due date identifies one occurrence. A reminder has no
-transaction. An automatic payment creates a transaction with source `recurring`.
+Each schedule and due date identifies one occurrence. A reminder can have no
+transaction. An automatic payment starts with source `recurring` unless a bank
+payment already satisfies it. Import and sync match the nearest unmatched
+occurrence by account and signed amount within three calendar days, regardless
+of posting time or description. Equal distances favor the earlier day. For
+same-day ties, the first incoming payment or the lowest unclaimed ledger ID
+wins. A bank transaction can satisfy only one occurrence. This is a heuristic:
+unrelated payments of the same amount in that window may match, so check the
+posting details when reviewing imports.
 
 ### `budgets`
 
