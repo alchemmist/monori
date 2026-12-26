@@ -54,6 +54,23 @@ it("reuses the same report only for the same floor and projection", () => {
     expect(project(ledger, { from: "2026-02" }).budget.months).toHaveProperty("2026-02");
 });
 
+it("reserves an unlinked purchase once its full amount is requested", () => {
+    const { transactions } = buildSnapshot({ transactions: [{ id: 1, amount: -100 }] });
+    expect(
+        reserveRefunds(transactions, [
+            [100, [1]],
+            [1, [1]],
+        ]).targets,
+    ).toEqual([1, null]);
+});
+
+it("does not double-book a purchase with an unknown refund amount", () => {
+    const { transactions } = buildSnapshot({
+        transactions: [{ id: 1, amount: -100, refundIds: [2] }],
+    });
+    expect(reserveRefunds(transactions, [[100, [1]]]).targets).toEqual([null]);
+});
+
 it("reserves hidden credits once and keeps two independent loaded credits", () => {
     const { transactions } = buildSnapshot({
         transactions: [
@@ -266,5 +283,49 @@ it("shares the ledger across report filters but isolates projections and replace
         expect(execute).toHaveBeenCalledTimes(2);
     } finally {
         execute.mockRestore();
+    }
+});
+
+it("bounds parsed reports without changing recomputed financial results", () => {
+    const source = buildSnapshot({
+        transactions: [{ id: 1, date: "2025-01-01", amount: -100, categoryId: 2 }],
+    });
+    const scope = (day: number) =>
+        scopedReport(source, {
+            reportAsOf: new Date(Date.UTC(2025, 0, day)).toISOString().slice(0, 10),
+        });
+    const first = scope(1);
+    const report = economicReport(first);
+    const projection = project(first);
+    for (let i = 2; i <= 64; i++) {
+        economicReport(scope(i));
+        project(scope(i));
+    }
+    expect(economicReport(first)).toBe(report);
+    expect(project(first)).toBe(projection);
+    const newest = scope(65);
+    const recent = economicReport(newest);
+    const latest = project(newest);
+    expect(economicReport(first)).not.toBe(report);
+    expect(economicReport(first)).toEqual(report);
+    expect(project(first)).not.toBe(projection);
+    expect(project(first)).toEqual(projection);
+    expect(economicReport(newest)).toBe(recent);
+    expect(project(newest)).toBe(latest);
+});
+
+it("releases the previous local session only when the floor changes", () => {
+    const source = buildSnapshot();
+    const free = vi.spyOn(Session.prototype, "free");
+    try {
+        const initial = project(source);
+        economicReport(source);
+        expect(free).not.toHaveBeenCalled();
+        project(source, { floor: "2025-01" });
+        expect(free).toHaveBeenCalledOnce();
+        expect(project(source)).toEqual(initial);
+        expect(free).toHaveBeenCalledTimes(2);
+    } finally {
+        free.mockRestore();
     }
 });
