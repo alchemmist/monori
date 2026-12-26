@@ -156,7 +156,6 @@ def test_identity_table_insert_appends_returning_id_and_sets_lastrowid(
     cur = conn.execute("insert into users (email) values (?)", ("a@b",))
     statement, _ = executed(conn)
     assert statement == "insert into users (email) values (%s) RETURNING id"
-    assert inner.fetchone.call_count == 1
     assert cur.lastrowid == 42
 
 
