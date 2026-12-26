@@ -10,7 +10,7 @@ run-name: Release ${{ github.event.workflow_run.head_sha || github.sha }}
                 default: patch
                 required: true
     workflow_run:
-        workflows: ["Quality Graph (push)"]
+        workflows: ["Quality Graph (release train)"]
         types: [completed]
         branches: [main]
 permissions: {}
@@ -18,12 +18,36 @@ concurrency:
     group: monori-release
     queue: max
 jobs:
-    publish:
+    candidate:
         if: >-
-            github.event_name == 'workflow_run' &&
+            github.event_name == 'workflow_run' && github.repository == 'alchemmist/monori' &&
             github.event.workflow_run.conclusion == 'success' &&
-            github.event.workflow_run.event == 'push' &&
+            github.event.workflow_run.path == '.github/workflows/quality-graph-train.yml' &&
+            github.event.workflow_run.run_attempt == 1 &&
+            contains(fromJSON('["schedule","workflow_dispatch"]'), github.event.workflow_run.event) &&
+            github.event.workflow_run.head_branch == 'main' &&
             github.event.workflow_run.head_repository.full_name == github.repository
+        runs-on: ubuntu-latest
+        permissions:
+            actions: read
+            contents: read
+        outputs:
+            ready: ${{ steps.claim.outputs.ready }}
+            artifact: ${{ steps.claim.outputs.artifact }}
+            digest: ${{ steps.claim.outputs.digest }}
+            base: ${{ steps.claim.outputs.base }}
+        steps:
+            - id: claim
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+              run: |
+                  gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$SOURCE_SHA" \
+                    -H 'Accept: application/vnd.github.raw+json' > train.py
+                  python3 -I train.py claim
+    publish:
+        needs: candidate
+        if: needs.candidate.outputs.ready == 'true'
         environment: socrat-main
         runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
         permissions:
@@ -35,12 +59,20 @@ jobs:
               with:
                   ref: ${{ github.event.workflow_run.head_sha }}
                   persist-credentials: "false"
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-              with:
-                  github-token: ${{ github.token }}
-                  run-id: ${{ github.event.workflow_run.id }}
-                  name: images-${{ github.event.workflow_run.head_sha }}
-                  path: ${{ runner.temp }}/images
+            - name: Verify the exact candidate archive before registry login
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ARTIFACT: ${{ needs.candidate.outputs.artifact }}
+                  DIGEST: ${{ needs.candidate.outputs.digest }}
+              run: |
+                  set -euo pipefail
+                  cd "$RUNNER_TEMP"
+                  curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 \
+                    -H "Authorization: Bearer $GH_TOKEN" \
+                    "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" -o images.zip
+                  echo "${DIGEST#sha256:}  images.zip" | sha256sum -c -
+                  python3 -m zipfile -e images.zip images
+                  rm images.zip
             - run: scripts/setup-socrat.sh publish
               if: runner.environment == 'self-hosted'
             - if: runner.environment == 'github-hosted'
@@ -67,23 +99,61 @@ jobs:
                   if-no-files-found: error
                   overwrite: "true"
     promote:
-        needs: publish
+        needs: [candidate, publish]
         environment: socrat-main
         runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
         permissions:
             actions: read
+            contents: read
         steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.event.workflow_run.head_sha }}
+                  persist-credentials: false
+                  path: source
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  repository: alchemmist/deploy-to-socrat
+                  ref: 881b4d9513ed3cd140926201118770c29ed68597
+                  persist-credentials: false
+                  path: deploy
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
               with:
                   name: release-manifest-${{ github.event.workflow_run.head_sha }}
                   path: ${{ runner.temp }}/release-manifest
-            - run: |
-                  images=$(jq -ce 'select(keys == ["back","front","sync"])' "$RUNNER_TEMP/release-manifest/images.json")
-                  echo "RELEASE_IMAGES=$images" >> "$GITHUB_ENV"
-            - uses: alchemmist/deploy-to-socrat@881b4d9513ed3cd140926201118770c29ed68597
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
-                  images: ${{ env.RELEASE_IMAGES }}
-                  token: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+                  repository: alchemmist/homelab
+                  ref: main
+                  ssh-key: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+                  path: homelab
+            - name: Promote the verified SHA only over its admitted GitOps baseline
+              working-directory: homelab
+              env:
+                  BASE_SHA: ${{ needs.candidate.outputs.base }}
+                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+              run: |
+                  set -euo pipefail
+                  IMAGE_SET=$(jq -ce 'select(keys == ["back","front","sync"])' "$RUNNER_TEMP/release-manifest/images.json")
+                  export IMAGE_SET
+                  for attempt in 1 2 3; do
+                    git fetch origin main
+                    git reset --hard FETCH_HEAD
+                    python3 ../source/scripts/release/train.py check-base "$BASE_SHA"
+                    python3 ../deploy/deploy.py . monori '' "$SOURCE_SHA"
+                    python3 ../source/scripts/release/train.py confirm "$SOURCE_SHA"
+                    git add deploy/monori/values.yaml charts/monori/values.yaml
+                    git -c user.name=socrat-releaser -c user.email=41898282+socrat-releaser@users.noreply.github.com \
+                      commit -m "deploy monori $SOURCE_SHA"
+                    if git push origin HEAD:main; then
+                      git fetch origin main
+                      git reset --hard FETCH_HEAD
+                      python3 ../source/scripts/release/train.py confirm "$SOURCE_SHA"
+                      exit 0
+                    fi
+                    sleep "$attempt"
+                  done
+                  exit 1
     github-release:
         needs: promote
         if: >-

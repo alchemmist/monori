@@ -41,7 +41,7 @@ def test_python_gates_run_inside_the_locked_uv_environment() -> None:
 
 
 def test_mfk_parity_installs_its_managed_interpreter_before_building_the_wheel() -> None:
-    for workflow in ("quality-graph", "quality-graph-push"):
+    for workflow in ("quality-graph", "quality-graph-train"):
         jobs = yaml.safe_load(Path(f".github/workflows/{workflow}.yml").read_text())["jobs"]
         steps = jobs["mfk-parity"]["steps"]
         command = next(step["run"] for step in steps if step.get("id") == "quality-command")
@@ -453,7 +453,7 @@ def test_review_graph_has_one_entry_and_staged_branches() -> None:
 
 
 def test_artifact_consumers_wait_for_their_producers() -> None:
-    for workflow in ("quality-graph", "quality-graph-push"):
+    for workflow in ("quality-graph", "quality-graph-train"):
         jobs = yaml.safe_load(Path(f".github/workflows/{workflow}.yml").read_text())["jobs"]
         producers = {
             step["with"]["name"]: name

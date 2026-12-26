@@ -1,0 +1,84 @@
+# Copyright (c) 2026
+import unittest
+from unittest.mock import patch
+
+import train
+
+
+class TrainTest(unittest.TestCase):
+    def setUp(self):
+        self.request = {"head_sha": "a" * 40, "trigger": "schedule"}
+        self.base = "b" * 40
+        self.run = {
+            "path": train.TRAIN,
+            "head_sha": self.request["head_sha"],
+            "head_branch": "main",
+            "head_repository": {"full_name": train.REPO},
+            "event": "schedule",
+            "id": 71,
+            "status": "completed",
+            "conclusion": "success",
+            "run_attempt": 1,
+        }
+
+    def test_continuous_pushes_do_not_displace_candidate(self):
+        self.assertEqual(train.reason(self.request, self.base, []), "admitted")
+        later = {**self.request, "head_sha": "e" * 40}
+        running = {**self.run, "status": "in_progress"}
+        self.assertEqual(train.reason(later, self.base, [running]), "busy")
+        self.assertEqual(train.reason(later, self.base, [self.run]), "busy")
+        self.assertEqual(train.reason(later, self.run["head_sha"], [self.run]), "admitted")
+        self.assertEqual(train.reason(later, later["head_sha"], []), "unchanged")
+
+    def test_quality_hold_manual_retry_and_infrastructure_budget(self):
+        failed = {**self.run, "conclusion": "failure"}
+        self.assertEqual(train.reason(self.request, self.base, [failed]), "quality-failed")
+        manual = {**self.request, "trigger": "workflow_dispatch"}
+        self.assertEqual(train.reason(manual, self.base, [failed]), "admitted")
+        fixed = {**self.request, "head_sha": "f" * 40}
+        self.assertEqual(train.reason(fixed, self.base, [failed]), "admitted")
+        timeout = {**self.run, "conclusion": "timed_out"}
+        for count in (1, 2):
+            self.assertEqual(train.reason(self.request, self.base, [timeout] * count), "admitted")
+        self.assertEqual(train.reason(self.request, self.base, [timeout] * 3), "retry-exhausted")
+
+    def test_green_skip_never_claims_an_artifact(self):
+        evidence = {"total_count": 1, "jobs": [{"name": "qg-verified", "conclusion": "skipped"}]}
+        with (
+            patch.object(train, "api", return_value=evidence),
+            patch.object(train, "leases") as leases,
+        ):
+            train.claim({"workflow_run": self.run})
+            leases.assert_not_called()
+
+    def test_receipt_is_bound_to_attempt_graph_base_and_bundle(self):
+        artifact = {"id": 42, "name": "images-71-1", "digest": "sha256:" + "a" * 64}
+        receipt = {
+            "repository": train.REPO,
+            "flow": "release",
+            "trigger": "schedule",
+            "run_id": "71",
+            "attempt": "1",
+            "head_sha": "a" * 40,
+            "base_sha": self.base,
+            "graph_digest": "graph",
+            "base_ref": "refs/heads/main",
+            "artifact": artifact,
+        }
+        bundle = {**artifact, "expired": False}
+        train.verify(self.run, receipt, "graph", bundle, self.base)
+        for field in receipt:
+            with self.subTest(field=field), self.assertRaises(SystemExit):
+                train.verify(self.run, {**receipt, field: None}, "graph", bundle, self.base)
+        with self.assertRaises(SystemExit):
+            train.verify(self.run, receipt, "graph", {**bundle, "expired": True}, self.base)
+
+    def test_mixed_gitops_revisions_are_rejected(self):
+        text = "images:\n" + "".join(
+            f"  {key}:\n    repository: harbor.socrat.alchemmist.xyz/monori/monori\n"
+            f"    tag: {self.base}\n    digest: sha256:{'a' * 64}\n"
+            for key in ("front", "back", "sync")
+        )
+        self.assertEqual(train.gitops(text)[0], self.base)
+        with self.assertRaises(SystemExit):
+            train.gitops(text.replace(self.base, "c" * 40, 1))
