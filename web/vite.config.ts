@@ -53,11 +53,13 @@ export default defineConfig({
             // the global gate is what stops coverage leaking away between
             // features; the engine keeps its own line so the budgeting math
             // cannot be diluted by cheaply-covered UI
-            thresholds: {
-                lines: 90,
-                statements: 90,
-                "src/engine/**": { lines: 90, statements: 90 },
-            },
+            thresholds: process.argv.includes("--reporter=blob")
+                ? {}
+                : {
+                      lines: 90,
+                      statements: 90,
+                      "src/engine/**": { lines: 90, statements: 90 },
+                  },
         },
     },
 });

@@ -1,4 +1,25 @@
+import dayjs from "dayjs";
 import type { ManualSyncPeriod, PeriodCalendar } from "../types.js";
+
+export function tbankCalendar(now = new Date()): PeriodCalendar {
+    const timezone = "Europe/Moscow";
+    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(now);
+    const day = dayjs(today);
+    const month = day.startOf("month");
+    const iso = "YYYY-MM-DD";
+    return {
+        timezone,
+        today,
+        last_7_days: day.subtract(6, "day").format(iso),
+        last_30_days: day.subtract(29, "day").format(iso),
+        this_month: month.format(iso),
+        last_month: month.subtract(1, "month").format(iso),
+        last_month_end: month.subtract(1, "day").format(iso),
+        last_3_months: month.subtract(2, "month").format(iso),
+        this_year: day.startOf("year").format(iso),
+    };
+}
+
 type Range = Exclude<ManualSyncPeriod, { kind: "preset" }>;
 type Choice = Extract<ManualSyncPeriod, { kind: "preset" }>["value"] | Range["kind"] | "standard";
 export interface Selection {

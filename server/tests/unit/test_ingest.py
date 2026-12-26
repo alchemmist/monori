@@ -436,6 +436,8 @@ def test_commit_rows_dedupes_against_hashes_written_by_other_write_paths(tmp_pat
             "",
             "",
             "",
+            None,
+            None,
         ),
     )
     c.commit()

@@ -1,4 +1,4 @@
-import { Component } from "react";
+import { Component, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 interface BoundaryProps {
@@ -11,7 +11,7 @@ interface BoundaryState {
 }
 
 /** An error boundary so a single bad chart can never take the page down with it. */
-class ChartBoundary extends Component<BoundaryProps, BoundaryState> {
+class ChartErrorBoundary extends Component<BoundaryProps, BoundaryState> {
     override state: BoundaryState = { error: null, prevChildren: undefined };
 
     static getDerivedStateFromError(error: Error): Partial<BoundaryState> {
@@ -46,6 +46,33 @@ class ChartBoundary extends Component<BoundaryProps, BoundaryState> {
         }
         return this.props.children;
     }
+}
+
+// Recharts measures axes synchronously. Spread cold mounts across frames;
+// subsequent filter changes and resizes must not unmount the charts.
+const mounts = new Set<() => void>();
+let frame = 0;
+function mountNext() {
+    const next = mounts.values().next().value;
+    if (!next) return;
+    mounts.delete(next);
+    next();
+    if (mounts.size) frame = requestAnimationFrame(mountNext);
+}
+
+function ChartBoundary({ children }: BoundaryProps) {
+    const [ready, setReady] = useState(() => !document.querySelector(".loader-overlay.covering"));
+    useEffect(() => {
+        if (ready) return;
+        const mount = () => setReady(true);
+        if (!mounts.size) frame = requestAnimationFrame(mountNext);
+        mounts.add(mount);
+        return () => {
+            mounts.delete(mount);
+            if (!mounts.size) cancelAnimationFrame(frame);
+        };
+    }, [ready]);
+    return ready ? <ChartErrorBoundary>{children}</ChartErrorBoundary> : null;
 }
 
 interface ChartCardProps {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChartCard, { ChartBoundary, observeChartWidth } from "./ChartCard.jsx";
 import { renderUI, screen } from "../test/render.jsx";
+import { act } from "react";
 
 beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -196,5 +197,86 @@ describe("ChartBoundary", () => {
 
         expect(screen.getByText("Success")).toBeInTheDocument();
         expect(screen.queryByText("No data for this chart")).not.toBeInTheDocument();
+    });
+});
+
+describe("ChartBoundary cover staging", () => {
+    let cover: HTMLElement;
+
+    beforeEach(() => {
+        cover = document.createElement("div");
+        cover.className = "loader-overlay covering";
+        document.body.append(cover);
+        // the staging queue only ever advances on animation frames
+        vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        cover.remove();
+    });
+
+    /** Run `count` animation frames through the staging queue. */
+    function advanceFrames(count: number) {
+        act(() => {
+            vi.advanceTimersByTime(count * 20);
+        });
+    }
+
+    it("holds charts back while the cover is up and mounts one per frame", async () => {
+        const first = renderUI(
+            <ChartBoundary>
+                <div>First Chart</div>
+            </ChartBoundary>,
+        );
+        const second = renderUI(
+            <ChartBoundary>
+                <div>Second Chart</div>
+            </ChartBoundary>,
+        );
+
+        // the cover is up: nothing mounts yet
+        expect(screen.queryByText("First Chart")).not.toBeInTheDocument();
+        expect(screen.queryByText("Second Chart")).not.toBeInTheDocument();
+
+        advanceFrames(1);
+        expect(screen.getByText("First Chart")).toBeInTheDocument();
+        expect(screen.queryByText("Second Chart")).not.toBeInTheDocument();
+
+        advanceFrames(1);
+        expect(screen.getByText("Second Chart")).toBeInTheDocument();
+        first.unmount();
+        second.unmount();
+    });
+
+    it("mounts immediately when no cover was painted", () => {
+        cover.remove();
+        renderUI(
+            <ChartBoundary>
+                <div>Uncovered Chart</div>
+            </ChartBoundary>,
+        );
+        expect(screen.getByText("Uncovered Chart")).toBeInTheDocument();
+    });
+
+    it("cancels the pending frame when the last staged chart unmounts", async () => {
+        renderUI(
+            <ChartBoundary>
+                <div>Staying Chart</div>
+            </ChartBoundary>,
+        );
+        const leaving = renderUI(
+            <ChartBoundary>
+                <div>Leaving Chart</div>
+            </ChartBoundary>,
+        );
+
+        advanceFrames(1);
+        expect(screen.getByText("Staying Chart")).toBeInTheDocument();
+        leaving.unmount();
+
+        advanceFrames(1);
+        expect(screen.queryByText("Leaving Chart")).not.toBeInTheDocument();
+        expect(screen.getByText("Staying Chart")).toBeInTheDocument();
     });
 });

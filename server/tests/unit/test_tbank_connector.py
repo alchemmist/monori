@@ -42,7 +42,7 @@ from monori.server.app.connectors.base import (
 from monori.server.app.connectors.fake import FIXTURE_ROWS, _rows
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities, SyncPeriod
 from monori.server.app.connectors.playwright import Locator
-from monori.server.app.connectors.tbank_archive import _merge
+from monori.server.app.connectors.tbank_archive import _merge, _profile
 from monori.server.app.connectors.tbank_feed import INITIAL_POLLS, POLL_MS
 from monori.server.app.connectors.tbank_playwright import TBankPlaywrightConnector as TBankConnector
 from monori.server.app.connectors.tbank_playwright import _attach_statement_links
@@ -2035,3 +2035,12 @@ def test_all_time_matches_large_nested_archive_without_reusing_conflicting_links
     assert [row.bank_operation for row in statement[:-1]] == [
         f"tbank:detail:{i}:{1709154000000 + i * 1000}" for i in range(count - 1)
     ]
+
+
+def test_archive_diagnostics_count_format_without_returning_unknown_keys_or_values() -> None:
+    stats: Counter[str] = Counter()
+    for _ in range(78):
+        data = {"resultCode": "ERROR", "private-key": [{"operationId": "private-value"}]}
+        _profile(data, stats)
+        _merge({}, data, "account", stats)
+    assert stats == {"field_operationId": 78, "rejected_envelopes": 78}

@@ -60,7 +60,7 @@ def test_create_user_uses_utc_timestamp(
     assert user.created_at == "2026-01-02T03:04:05"
 
 
-def test_first_user_adopts_unowned_rows_and_later_users_do_not(tmp_path: Path) -> None:
+def test_registration_never_adopts_unowned_rows(tmp_path: Path) -> None:
     connection = connect(tmp_path / "users.db")
     create_user = vars(auth_router)["create_user"]
     try:
@@ -78,21 +78,27 @@ def test_first_user_adopts_unowned_rows_and_later_users_do_not(tmp_path: Path) -
             connection.execute("SELECT user_id FROM accounts WHERE name='Legacy Cash'").fetchone()[
                 0
             ]
-            == first.id
+            is None
         )
         assert (
             connection.execute(
                 "SELECT user_id FROM category_groups WHERE name='Legacy'"
             ).fetchone()[0]
-            == first.id
+            is None
         )
         assert (
             connection.execute("SELECT user_id FROM bank_connections WHERE bank='bank'").fetchone()[
                 0
             ]
-            == first.id
+            is None
         )
 
+        assert [
+            tuple(row)
+            for row in connection.execute(
+                "SELECT name,type,currency FROM accounts WHERE user_id=?", (first.id,)
+            )
+        ] == [("Cash", "cash", "RUB")]
         connection.execute("INSERT INTO accounts (name) VALUES ('Unclaimed')")
         second = create_user(connection, "second@example.com", "12345678")
 

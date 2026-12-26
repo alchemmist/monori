@@ -119,6 +119,7 @@ def test_limits_before_first_query(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_cell_masks_blobs_infinities_and_overlong_text() -> None:
     assert _cell(b"12345") == "[5 bytes]"
     assert _cell(float("inf")) == "inf"
+    assert _cell("a" * 256) == "a" * 256
     long_text = "a" * 300
     truncated = _cell(long_text)
     assert truncated == "a" * 255 + "…"
@@ -156,3 +157,16 @@ def test_worker_protocol_columnar_page_for_queries_without_an_id(
     )
     page = sql_filter_worker.select_transactions("SELECT amount FROM transactions", rows, 10, 1)
     assert page == {"columns": ["amount"], "rows": [[-30]], "truncated": False}
+
+    query = "SELECT amount FROM transactions ORDER BY id"
+    expected_rows = [[value] for value in range(1, 201)]
+    for count, truncated in [(201, False), (202, True)]:
+        transactions: list[list[int | str | None]] = [
+            [i, "2026-03-01", i, "Tea", "Bank", None, "", "", "USD", "", 0, 0, 0]
+            for i in range(count)
+        ]
+        assert sql_filter_worker.select_transactions(query, transactions, 500, 1) == {
+            "columns": ["amount"],
+            "rows": expected_rows,
+            "truncated": truncated,
+        }

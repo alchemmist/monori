@@ -8,7 +8,7 @@ The [test suite](tests/) owns all fixtures, property tests, proofs and cross-run
 
 `GET /api/budgets/basis?floor=2026-01` authenticates the user, reads a consistent snapshot and returns `application/vnd.monori.mfk` with private, no-store caching. The native Python binding receives the internal snapshot as UTF-8 JSON bytes and returns bytes directly. No transaction rows, descriptions, account details or connection credentials cross the wire in this response. The packet still contains sensitive financial data.
 
-MFKB v1 uses the six-byte prefix `MFKB 01 02` (ASCII magic, binary protocol version, snapshot rules generation), then a canonical Postcard payload. Field order, enum variants and their types in `Packet` and nested types are part of the protocol. Change the version for incompatible changes. The payload includes the opening floor, currency, groups, categories, assignments and ordered monthly facts, keeping economic spending and cash outflows separate. The decoder rejects unknown versions, noncanonical data, invalid monetary ranges and packets larger than 16 MiB. This is a checked decode, not a native memory dump or zero-copy archive.
+MFKB v2 uses the six-byte prefix `MFKB 02 03` (ASCII magic, binary protocol version, snapshot rules generation), then a canonical Postcard payload. Field order, enum variants and their types in `Packet` and nested types are part of the protocol. Change the version for incompatible changes. The payload includes the opening floor, currency, groups, categories, assignments and ordered monthly facts, using net spending for both reporting and carry. Deploy native and WASM builds together; earlier packets must be regenerated. The decoder rejects unknown versions, noncanonical data, invalid monetary ranges and packets larger than 16 MiB. This is a checked decode, not a native memory dump or zero-copy archive.
 
 ```ts
 const basis = new BudgetBasis(await api.budgetBasis("2026-01"));
@@ -40,7 +40,7 @@ The browser calls `Session.budget_table` with the same `budget_grid` request. It
 
 - Each category contributes assigned, outflow, balance and spent.
 - Each group contributes assigned, outflow and positive balance.
-- The final six words are inflow, refunds, available, assigned, cash deficit and overspent.
+- The final six words are inflow, reserved refunds (zero), available, assigned, cash deficit and overspent.
 
 This layout requires numeric Monori IDs. The browser checks the version, dimensions and safe integer range before rendering. General-purpose JSON clients keep the existing response, including goal details. An invalid edit returns a diagnostic, never a partial table.
 
@@ -52,7 +52,7 @@ After `make mfk-web`, run `node mfk/tests/grid.mjs` to compare every packed fiel
 
 Version 0.2 implements a standalone snapshot kernel. See the [contract, commands, decisions and invariants](INVARIANTS.md) and [executable snapshot examples](tests/scenarios/snapshots.json). Application migration is in progress: browser projections use WASM, while reconciliation, refund validation and workbook reporting use the native Python binding. No project services or database are needed for the Rust workspace.
 
-The original compatibility input is one categorized purchase and its linked credits. Supply all amounts in minor units as canonical decimal strings. Canonical means the exact `i64` decimal representation: `-5000000` and `100` are valid; `+100`, `0100` and `-0` are not. Purchases must be negative and credits positive. Net expense and remaining refundable amount both equal gross less all linked credits, regardless of posting order. The enclosing purchase identifies the target. Ledger and available entries reference facts by ID; look up the movement date and account on that fact. Envelope outflow is a positive magnitude in the purchase period. Net expense belongs to the economic date. The server also uses this interface to validate the complete persisted set of credits on each refund target.
+The original compatibility input is one categorized purchase and its linked credits. Supply all amounts in minor units as canonical decimal strings. Canonical means the exact `i64` decimal representation: `-5000000` and `100` are valid; `+100`, `0100` and `-0` are not. Purchases must be negative and credits positive. Net expense and remaining refundable amount both equal gross less all linked credits, regardless of posting order. The enclosing purchase identifies the target. Ledger entries reference facts by ID; look up the movement date and account on that fact. Envelope outflow is a positive magnitude in the purchase period. Net expense belongs to the economic date. The server also uses this interface to validate the complete persisted set of credits on each refund target.
 
 Use Rust 1.100.0 with rustfmt and Clippy, Python 3.15, uv and Node 22:
 
@@ -72,7 +72,7 @@ Override `MFK_PYTHON` to select the same interpreter for wheel building and inst
 
 ## Local performance sample
 
-`make mfk-compare` compares the Rust projection with frozen TypeScript results captured at `891e021e` in `tests/scenarios/legacy.json`. The frozen budget reference checks cash outflow, cash balance, cash deficit and availability. Snapshot scenarios check restated consumption separately. Synthetic mixed data includes linked refunds, transfers, income, splits, goals and unclassified evidence. One local macOS arm64 run, Node 24, release WASM, milliseconds. WASM 930,937 bytes; initialization from bytes about 11 ms. Linear memory is the allocated high-water mark including a second full rebuild, not live object size. Results are not a production latency guarantee.
+`make mfk-compare` compares the Rust projection with frozen TypeScript results captured at `891e021e` in `tests/scenarios/legacy.json`. The comparison moves each synthetic refund back one month to its food purchase before checking cash outflow, cash balance, cash deficit and availability. Snapshot scenarios check restated consumption separately. Synthetic mixed data includes linked refunds, transfers, income, splits, goals and unclassified evidence. One local macOS arm64 run, Node 24, release WASM, milliseconds. WASM 930,937 bytes; initialization from bytes about 11 ms. Linear memory is the allocated high-water mark including a second full rebuild, not live object size. Results are not a production latency guarantee.
 
 | Movements | Legacy selected views | Serialize state | WASM session load | First projection | Compact assignment preview | Full JSON rebuild | Linear MiB |
 | --------: | --------------------: | --------------: | ----------------: | ---------------: | -------------------------: | ----------------: | ---------: |

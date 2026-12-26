@@ -121,6 +121,11 @@ def test_named_quoted_single_quote_is_detected() -> None:
     assert _tuples(findings) == [(1, 5, "red", "NAMED")]
 
 
+def test_src_attribute_hash_is_skipped() -> None:
+    findings = scan_file("a.svg", 'src="#fff"; data="#000";', {1})
+    assert _tuples(findings) == [(1, 18, "#000", "HEX")]
+
+
 def test_named_after_semicolon_uses_last_declaration_segment() -> None:
     findings = scan_file("a.css", "a = 0; color: red;", {1})
     assert _tuples(findings) == [(1, 14, "red", "NAMED")]

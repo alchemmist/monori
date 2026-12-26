@@ -1,6 +1,15 @@
+import { useNewYearPreference } from "../useNewYearPreference.js";
 import { useBudgetTotalPosition } from "../useBudgetTotalPosition.js";
 import SsoButton from "../components/SsoButton.jsx";
-import { Button, SegmentedControl, TextInput, Stack, Group, CopyButton } from "@mantine/core";
+import {
+    Switch,
+    Button,
+    SegmentedControl,
+    TextInput,
+    Stack,
+    Group,
+    CopyButton,
+} from "@mantine/core";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ThemePreference } from "../types.js";
@@ -135,6 +144,7 @@ export default function SettingsPage({
     onThemeChange: (value: ThemePreference) => void;
     onMigrate: () => void;
 }) {
+    const [decorations, setDecorations] = useNewYearPreference();
     const [totalPosition, setTotalPosition] = useBudgetTotalPosition();
     const user = useStore((s) => s.user);
     const navigate = useNavigate();
@@ -241,6 +251,16 @@ export default function SettingsPage({
                                 { value: "dark", label: "Dark" },
                                 { value: "system", label: "System" },
                             ]}
+                        />
+                    </Row>
+                    <Row
+                        label="New Year decorations"
+                        hint="December 20 – January 10 on this device"
+                    >
+                        <Switch
+                            aria-label="New Year decorations"
+                            checked={decorations}
+                            onChange={(event) => setDecorations(event.currentTarget.checked)}
                         />
                     </Row>
                     <Row

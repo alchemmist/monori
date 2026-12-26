@@ -1,5 +1,6 @@
-name: Publish GitHub release
-on:
+name: Release
+run-name: Release ${{ github.event.workflow_run.head_sha || github.sha }}
+"on":
     workflow_dispatch:
         inputs:
             bump:
@@ -9,56 +10,120 @@ on:
                 default: patch
                 required: true
     workflow_run:
-        workflows: [Release]
+        workflows: ["Quality Graph (push)"]
         types: [completed]
         branches: [main]
-permissions:
-    actions: read
-    contents: write
-    pull-requests: read
-    issues: read
+permissions: {}
 concurrency:
-    group: github-releases-${{ github.event.workflow_run.head_sha || github.sha }}
-    cancel-in-progress: false
+    group: monori-release
+    queue: max
 jobs:
     publish:
-        concurrency: github-releases
         if: >-
-            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-            (github.event.workflow_run.conclusion == 'success' &&
+            github.event_name == 'workflow_run' &&
+            github.event.workflow_run.conclusion == 'success' &&
             github.event.workflow_run.event == 'push' &&
-            github.event.workflow_run.head_repository.full_name == github.repository)
-        runs-on: ubuntu-latest
-        timeout-minutes: 90
+            github.event.workflow_run.head_repository.full_name == github.repository
+        environment: socrat-main
+        runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+        permissions:
+            actions: read
+            contents: read
+            packages: write
         steps:
-            - name: Wait for Release on the selected main commit
-              if: github.event_name == 'workflow_dispatch'
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.event.workflow_run.head_sha }}
+                  persist-credentials: "false"
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  github-token: ${{ github.token }}
+                  run-id: ${{ github.event.workflow_run.id }}
+                  name: images-${{ github.event.workflow_run.head_sha }}
+                  path: ${{ runner.temp }}/images
+            - run: scripts/setup-socrat.sh publish
+              if: runner.environment == 'self-hosted'
+            - if: runner.environment == 'github-hosted'
+              run: sudo apt-get update -qq && sudo apt-get install -y skopeo
+            - name: Publish verified archives without a Docker daemon
               env:
-                  GH_TOKEN: ${{ github.token }}
+                  GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+                  HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
               run: |
-                  api="repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs"
-                  run_id=$(gh api "$api?branch=main&event=push&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].id // empty')
-                  if [[ -z "$run_id" ]]; then
-                      echo "::error::No Release run found for $GITHUB_SHA"
-                      exit 1
-                  fi
-                  while true; do
-                      result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.conclusion // "pending"')
-                      case "$result" in
-                          success) break ;;
-                          pending) sleep 30 ;;
-                          *) echo "::error::Release $run_id ended with $result"; exit 1 ;;
-                      esac
-                  done
+                  set -euo pipefail
+                  auth_dir=$(mktemp -d)
+                  trap 'rm -rf "$auth_dir"' EXIT
+                  export REGISTRY_AUTH_FILE="$auth_dir/auth.json"
+                  printf '%s' "$GHCR_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+                  printf '%s' "$HARBOR_PASSWORD" | skopeo login --username "$HARBOR_USERNAME" --password-stdin harbor.socrat.alchemmist.xyz
+                  unset GHCR_TOKEN HARBOR_PASSWORD
+                  GITHUB_SHA="$SOURCE_SHA" scripts/release/publish-images.sh "$RUNNER_TEMP/images"
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: release-manifest-${{ github.event.workflow_run.head_sha }}
+                  path: ${{ runner.temp }}/images/images.json
+                  if-no-files-found: error
+                  overwrite: "true"
+    promote:
+        needs: publish
+        environment: socrat-main
+        runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+        permissions:
+            actions: read
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: release-manifest-${{ github.event.workflow_run.head_sha }}
+                  path: ${{ runner.temp }}/release-manifest
+            - run: |
+                  images=$(jq -ce 'select(keys == ["back","front","sync"])' "$RUNNER_TEMP/release-manifest/images.json")
+                  echo "RELEASE_IMAGES=$images" >> "$GITHUB_ENV"
+            - uses: alchemmist/deploy-to-socrat@881b4d9513ed3cd140926201118770c29ed68597
+              with:
+                  images: ${{ env.RELEASE_IMAGES }}
+                  token: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+    github-release:
+        needs: promote
+        if: >-
+            !cancelled() && (needs.promote.result == 'success' ||
+            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+        environment: socrat-main
+        runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+        timeout-minutes: 90
+        permissions:
+            actions: read
+            contents: write
+            pull-requests: read
+            issues: read
+        steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
                   ref: ${{ github.event.workflow_run.head_sha || github.sha }}
                   fetch-depth: 0
                   persist-credentials: false
+            - run: scripts/setup-socrat.sh release
+              if: runner.environment == 'self-hosted'
+            - name: Require a successful deployment of this main commit for manual bumps
+              if: github.event_name == 'workflow_dispatch'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  api="repos/$GITHUB_REPOSITORY/actions/workflows/github-release.yml/runs"
+                  # workflow_run runs on the default branch tip, not necessarily the deployed SHA.
+                  runs=$(gh api "$api?event=workflow_run&per_page=100" --jq ".workflow_runs[] | select(.display_title == \"Release $GITHUB_SHA\") | .id")
+                  for run_id in $runs; do
+                    if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" \
+                      --jq '.jobs[] | select(.name == "promote") | .conclusion' | grep -qx success; then
+                      exit 0
+                    fi
+                  done
+                  echo "No successful promotion found for $GITHUB_SHA" >&2
+                  exit 1
             - run: python3 scripts/release/publish.py
               env:
                   GH_TOKEN: ${{ github.token }}
                   RELEASE_BUMP: ${{ inputs.bump || 'patch' }}
                   LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
                   LITELLM_BASE_URL: ${{ vars.RELEASE_LITELLM_BASE_URL }}
-                  LITELLM_MODEL: ${{ vars.RELEASE_LITELLM_MODEL }}

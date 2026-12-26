@@ -20,35 +20,25 @@ math is identical to the spreadsheet monori grew from.
 
 ## How the math works
 
-The Rust finance kernel calculates two balances for each envelope. The budget
-shows **what you ultimately spent**. Only **cash left at month end** carries
-forward. Both use the same starting funds:
+Every visible linked refund reduces spending on the original purchase or split
+part, regardless of posting month or year. The bank ledger still records the
+credit on its actual posting date. Unlinked payments do not reduce spending.
 
 ```text
-funds          = max(previous cash balance, 0) + assigned
+funds          = max(previous balance, 0) + assigned
 balance        = funds - purchases + all visible linked refunds on those purchases
-cash balance   = funds - purchases + same-month linked refunds on those purchases
+available      = previous available + previous expense deficits + opening balances
+               + income - total assigned
 ```
 
-A linked refund reduces spending on the original category or split part, even
-across years. **Overspent** sums negative expense balances after those refunds.
-The **cash shortfall** sums negative expense cash balances instead. It reduces
-next month's pool once. A later refund enters the pool once, when received:
+Positive balances carry into the same category. Negative expense balances
+reduce the next month's available pool once. A refund can reduce that deficit,
+but it never enters the pool as a separate credit.
 
-```text
-available = previous available + previous cash shortfall + opening balances
-          + income + refunds of earlier purchases - total assigned
-```
-
-For example, assign 3,000 to dining, pay 50,000 on January 31 and link a
-47,000 reimbursement on February 1. January now shows 3,000 spent and zero
-overspending. February's breakdown still shows the January cash shortfall
-of −47,000 and the February credit of +47,000. They cancel. The credit is
-not income and does not also carry forward in the envelope.
-
-If you assigned 60,000 instead, January shows 57,000 left against the plan,
-but only 10,000 carries into February. The other 47,000 becomes available to
-assign when received. No expected or unlinked payment reduces the purchase.
+For example, pay 50,000 on January 31 and link a 47,000 reimbursement on
+February 1. January spending becomes 3,000. With 3,000 assigned, there is no
+shortfall. With 60,000 assigned, 57,000 carries into February in the same
+category. Neither case adds a February credit to Available to Budget.
 
 A positive `available` means you still have money to hand out; a negative one
 means you have assigned more than you have.

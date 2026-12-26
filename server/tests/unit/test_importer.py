@@ -336,3 +336,15 @@ def test_explicit_separator_accepts_blank_lines_before_bom_header() -> None:
     rows, errors = parse_statement("\n\ufeff" + header + "\n" + line, delimiter=";")
     assert not errors
     assert [row.description for row in rows] == ["Cafe"]
+
+
+def test_payment_currency_does_not_depend_on_header() -> None:
+    header = (
+        "Operation date;Payment date;Card number;Status;Operation amount;Transaction currency;"
+        "Payment amount;Payment currency;Cashback;Category;MCC;Description\n"
+    )
+    line = "05.07.2026;;*1;OK;-10;USD;-900;RUB;;Transport;4111;Metro"
+    for source in (line, header + line):
+        rows, errors = parse_statement(source)
+        assert not errors
+        assert [(r.amount, r.currency) for r in rows] == [(-90000, "RUB")]

@@ -277,6 +277,8 @@ const importRowResponseSchema = z
         card: z.string(),
         accountId: nullableId,
         categoryId: nullableId,
+        predictedCategoryId: nullableId,
+        comment: z.string(),
         duplicate: z.boolean(),
         hash: z.string(),
     })
@@ -292,7 +294,10 @@ export const importPreviewSchema = z.strictObject({
     rows: z.array(importRowResponseSchema),
     errors: z.array(importErrorSchema),
 });
-export const duplicatesResponseSchema = z.strictObject({ duplicates: z.array(z.boolean()) });
+export const duplicatesResponseSchema = z.strictObject({
+    duplicates: z.array(z.boolean()),
+    predictions: z.array(z.strictObject({ categoryId: nullableId, comment: z.string() })),
+});
 export const importResultSchema = z.strictObject({
     inserted: z.number().int().nonnegative(),
     skipped: z.number().int().nonnegative(),

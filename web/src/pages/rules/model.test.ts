@@ -26,6 +26,28 @@ it("round trips rule trees, activity and explicit confirmations through the auth
     ]);
     fetch.mockRestore();
 });
+it("restricts the preview to pending rows only when requested", async () => {
+    const doc: rules.Document = { version: 1, revision: 1, rules: [rules.newRule(2, "Tea")] };
+    const preview = { token: "preview", rows: [] };
+    const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => Response.json(preview));
+    try {
+        expect(await rules.preview(doc)).toEqual(preview);
+        expect(await rules.preview(doc, "pending")).toEqual(preview);
+        expect(await rules.preview(doc, "all")).toEqual(preview);
+        expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+            "/api/rules/preview",
+            "/api/rules/preview?pending=true",
+            "/api/rules/preview",
+        ]);
+        for (const [, init] of fetch.mock.calls) {
+            expect(init).toMatchObject({ method: "POST", body: JSON.stringify(doc) });
+        }
+    } finally {
+        fetch.mockRestore();
+    }
+});
 it("rejects negative values and incomplete nested bounds", () => {
     for (const value of ["-2", "", "bad", "2"])
         expect(
@@ -52,7 +74,7 @@ it("encodes a scalar amount without a stale upper bound and accepts complete nes
     expect(rules.complete({ mode: "all", nodes: [encoded] })).toBe(true);
 });
 it("requires a four digit year", () => {
-    for (const value of ["2", "2026"])
+    for (const value of ["2", "0000", "2026"])
         expect(rules.complete({ mode: "all", nodes: [{ field: "date", op: "year", value }] })).toBe(
             value === "2026",
         );
@@ -73,4 +95,26 @@ it("checks numeric magnitudes and calendar bounds before preview", () => {
             nodes: [{ field: "amount", op: "between", value: "99", end: "100" }],
         }),
     ).toBe(true);
+});
+it("keeps legacy blank account currencies visible without inventing a denomination", async () => {
+    const tx = {
+        amount: -105,
+        currency: "",
+        account_id: 1,
+        category_id: null,
+        description: "Tea",
+        date: "2026-01-01",
+    };
+    const row = { id: 1, category: 2, hits: [], pending: true, comment: "", tx };
+    const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(Response.json({ token: "preview", rows: [row] }));
+    try {
+        expect((await rules.preview({ version: 1, revision: 0, rules: [] })).rows[0]?.tx).toEqual(
+            tx,
+        );
+        expect(rules.previewAmount(tx.amount, tx.currency)).toContain("(unknown currency)");
+    } finally {
+        fetch.mockRestore();
+    }
 });
