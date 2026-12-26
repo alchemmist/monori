@@ -520,6 +520,50 @@ describe("ImportPanel", () => {
         expect(screen.queryByText("line 9: bad date")).toBeNull();
     });
 
+    it("keeps the previous file name and rows together if replacement fails", async () => {
+        vi.spyOn(api, "importPreview")
+            .mockResolvedValueOnce({
+                rows: [{ date: "2026-07-01", amount: 100, description: "First", accountId: 1 }],
+                errors: [],
+            })
+            .mockRejectedValueOnce(new Error("bad CSV"));
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container, csv("first.csv"));
+        await screen.findByText("First");
+        upload(container, csv("broken.csv"));
+        await waitFor(() =>
+            expect(notify).toHaveBeenCalledWith(
+                expect.objectContaining({ title: "Preview failed" }),
+            ),
+        );
+        expect(screen.getByText("first.csv")).toBeInTheDocument();
+        expect(screen.getByText("First")).toBeInTheDocument();
+    });
+
+    it("ignores a slow preview after a newer CSV has loaded", async () => {
+        let finish!: (value: Awaited<ReturnType<typeof api.importPreview>>) => void;
+        const preview = vi
+            .spyOn(api, "importPreview")
+            .mockReturnValueOnce(
+                new Promise((resolve) => {
+                    finish = resolve;
+                }),
+            )
+            .mockResolvedValueOnce({
+                rows: [{ date: "2026-07-01", amount: 100, description: "Second", accountId: 1 }],
+                errors: [],
+            });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container, csv("first.csv"));
+        await waitFor(() => expect(preview).toHaveBeenCalledOnce());
+        upload(container, csv("second.csv"));
+        await screen.findByText("Second");
+        await act(async () => finish({ rows: [], errors: [] }));
+        expect(screen.getByText("second.csv")).toBeInTheDocument();
+        expect(screen.getByText("Second")).toBeInTheDocument();
+    });
+
     it("reports a preview failure with a toast and keeps the empty state", async () => {
         vi.spyOn(api, "importPreview").mockRejectedValue(new Error("bad csv"));
         const notify = vi.spyOn(useStore.getState(), "notify");
