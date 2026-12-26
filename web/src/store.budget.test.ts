@@ -542,7 +542,7 @@ describe("copyBudgetYear", () => {
 
     it("clears failed budget state after rejected authentication", async () => {
         vi.spyOn(api, "putBudget").mockRejectedValue(new Error("save failed"));
-        vi.spyOn(api, "authMe").mockRejectedValue(new Error("expired"));
+        vi.spyOn(api, "authMe").mockRejectedValue(new Error("expired", { cause: 401 }));
         const copy = vi.spyOn(api, "copyBudgetYear").mockResolvedValue({ copied: 0, budgets: [] });
         localStorage.setItem("monori_token", "expired");
 

@@ -102,16 +102,27 @@ def load_json(path: Path) -> JsonValue:
     return decode_json(path.read_bytes())
 
 
+def native_total(name: Literal["backend", "frontend"], path: Path) -> float:
+    """Read and validate the line percentage for a single stack."""
+    raw = object_value(load_json(path), f"{name} coverage")
+    if name == "frontend":
+        summary = object_value(raw.get("total"), "frontend total")
+        lines = object_value(summary.get("lines"), "frontend lines")
+        total = number_value(lines.get("pct"), "frontend line percent")
+    else:
+        totals = object_value(raw.get("totals"), "backend totals")
+        total = number_value(totals.get("percent_covered"), "backend line percent")
+    if not 0 <= total <= PATCH_THRESHOLD:
+        message = f"Invalid {name} coverage percentage"
+        raise ValueError(message)
+    return float(total)
+
+
 def coverage_totals(frontend: Path, backend: Path) -> dict[str, float]:
     """Read per-stack line percentages from native coverage summaries."""
-    front = object_value(load_json(frontend), "frontend coverage")
-    front_total = object_value(front.get("total"), "frontend total")
-    front_lines = object_value(front_total.get("lines"), "frontend lines")
-    back = object_value(load_json(backend), "backend coverage")
-    back_totals = object_value(back.get("totals"), "backend totals")
     return {
-        "frontend": float(number_value(front_lines.get("pct"), "frontend line percent")),
-        "backend": float(number_value(back_totals.get("percent_covered"), "backend line percent")),
+        "frontend": native_total("frontend", frontend),
+        "backend": native_total("backend", backend),
     }
 
 
@@ -405,6 +416,11 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
 
+    check_total = commands.add_parser("check-total")
+    check_total.add_argument("stack", choices=tuple(STACK_PATHS))
+    check_total.add_argument("summary", type=Path)
+    check_total.add_argument("--base", required=True)
+
     baseline = commands.add_parser("baseline")
     baseline.add_argument("--frontend", type=Path, required=True)
     baseline.add_argument("--backend", type=Path, required=True)
@@ -425,6 +441,14 @@ def main() -> int:
     report.add_argument("--output", type=Path, required=True)
 
     args = parser.parse_args()
+    if args.command == "check-total":
+        total = native_total(args.stack, args.summary)
+        reference = load_baseline(Path("coverage-baseline/baseline.json"))
+        if reference is None or not stack_touched(
+            STACK_PATHS[args.stack], changed_paths(args.base)
+        ):
+            return 0
+        return int(total < reference[args.stack])
     if args.command == "baseline":
         write_baseline(args.frontend, args.backend, args.output)
         return 0
