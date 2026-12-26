@@ -16,6 +16,14 @@
     transition: none;
 }
 
+.loader-overlay__error {
+    margin: 2rem 0 0;
+    max-width: 24rem;
+    padding: 0 1.5rem;
+    text-align: center;
+    color: var(--m-text);
+}
+
 .page-loader > .mint {
     display: none;
 }

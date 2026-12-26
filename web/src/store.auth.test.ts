@@ -142,8 +142,9 @@ describe("checkAuth", () => {
     it("asks for browser storage when dropping the stale token throws", async () => {
         vi.spyOn(api, "authMe").mockRejectedValue(new Error("401", { cause: 401 }));
         localStorage.setItem("monori_token", "stale");
+        // any throw counts, not only a SecurityError from a blocked cookie store
         const removeItem = vi.spyOn(window.localStorage, "removeItem").mockImplementation(() => {
-            throw new DOMException("blocked", "SecurityError");
+            throw new Error("storage disabled");
         });
         try {
             await useStore.getState().checkAuth();

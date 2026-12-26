@@ -65,6 +65,9 @@
                     <span class="mint__star"></span>
                     <span class="mint__star"></span>
                 </div>
+                <p class="loader-overlay__error" hidden>
+                    Still loading? Check your connection, then reload the page.
+                </p>
             </div>
         </template>
         <script>
@@ -80,6 +83,25 @@
             } catch (e) {
                 /* the app renders its own loading state on mount */
             }
+        </script>
+        <script>
+            // if the entry bundle itself never arrives (offline, parse error) there
+            // is no React to render a fallback — swap the endless spinner for a note
+            window.addEventListener(
+                "error",
+                (event) => {
+                    const entry = document.querySelector("script[type='module']");
+                    const notice = document.querySelector(".loader-overlay__error");
+                    if (
+                        entry &&
+                        notice &&
+                        event.target instanceof HTMLScriptElement &&
+                        event.target.src === entry.src
+                    )
+                        notice.removeAttribute("hidden");
+                },
+                true,
+            );
         </script>
         <script type="module" src="/src/main.jsx"></script>
     </body>

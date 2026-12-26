@@ -12,8 +12,11 @@ test("the cover paints before JS, survives dashboard staging and blocks clicks",
         await route.continue();
     });
     await page.goto("/demo/dashboard", { waitUntil: "commit" });
+    const cover = page.locator(".loader-overlay");
     const coin = page.locator(".loader-overlay .mint__coin");
-    await expect(coin).toBeVisible();
+    // the static cover and the React loader must stay the same markup
+    await expect(cover.locator(".mint__coin i")).toHaveCount(3);
+    await expect(cover.locator(".mint__star")).toHaveCount(3);
     await expect(page.locator("#root")).toBeEmpty();
     const client = await page.context().newCDPSession(page);
     await client.send("Performance.enable");
@@ -68,6 +71,16 @@ test("blocked storage offers recovery instead of an endless cover", async ({ pag
     await page.goto("/budget");
     await expect(page.getByText("Allow browser storage to sign in.")).toBeVisible();
     await expect(page.locator(".loader-overlay")).toBeHidden();
+});
+
+test("a bundle that never arrives surfaces a note instead of an endless cover", async ({
+    page,
+}) => {
+    await page.route(/\/assets\/index-.*\.js$|\/src\/main\.[jt]sx$/, (route) => route.abort());
+    await page.goto("/demo/dashboard", { waitUntil: "commit" });
+    await expect(
+        page.getByText("Still loading? Check your connection, then reload the page."),
+    ).toBeVisible();
 });
 
 test("a transient session failure permits retry and reduced motion stays static", async ({
