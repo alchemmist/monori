@@ -38,6 +38,22 @@ describe("unionKeywords", () => {
 });
 
 describe("mergeCategories", () => {
+    it("redirects only the merged side of each transfer", () => {
+        const source = snap();
+        source.transfers = buildSnapshot({
+            transfers: [
+                { outCategoryId: 2, inCategoryId: 3 },
+                { outCategoryId: null, inCategoryId: 2 },
+            ],
+        }).transfers;
+        const before = structuredClone(source.transfers);
+        expect(mergeCategories(source, 2, 1).transfers).toEqual([
+            { ...before[0], outCategoryId: 1 },
+            { ...before[1], inCategoryId: 1 },
+        ]);
+        expect(source.transfers).toEqual(before);
+    });
+
     it("moves transactions to the target", () => {
         const out = mergeCategories(snap(), 2, 1);
         expect(out.transactions.map((t) => t.categoryId)).toEqual([1, 1, null]);

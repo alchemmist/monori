@@ -32,6 +32,9 @@ jobs:
                       core.setOutput('sha', run.head_sha); core.setOutput('pr', number);
 
     build:
+        concurrency:
+            group: monori-beta-image-${{ needs.source.outputs.pr }}
+            cancel-in-progress: true
         needs: source
         if: needs.source.outputs.sha != ''
         permissions:

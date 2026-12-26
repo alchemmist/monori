@@ -113,6 +113,7 @@ export async function seedDemoData() {
             .map((t) => ({
                 date: `${t.date}T12:00:00`,
                 amount: t.amount,
+                currency: a.currency,
                 description: t.description,
                 bankCategory: t.bankCategory,
                 mcc: t.mcc ?? "",

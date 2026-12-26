@@ -24,7 +24,8 @@ jobs:
             github.event.workflow_run.conclusion == 'success' &&
             github.event.workflow_run.event == 'push' &&
             github.event.workflow_run.head_repository.full_name == github.repository
-        runs-on: ubuntu-latest
+        environment: socrat-main
+        runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
         permissions:
             actions: read
             contents: read
@@ -40,18 +41,25 @@ jobs:
                   run-id: ${{ github.event.workflow_run.id }}
                   name: images-${{ github.event.workflow_run.head_sha }}
                   path: ${{ runner.temp }}/images
-            - run: sudo apt-get update -qq && sudo apt-get install -y skopeo
-            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
-              with:
-                  registry: ghcr.io
-                  username: ${{ github.actor }}
-                  password: ${{ secrets.GITHUB_TOKEN }}
-            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
-              with:
-                  registry: harbor.socrat.alchemmist.xyz
-                  username: ${{ secrets.HARBOR_USERNAME }}
-                  password: ${{ secrets.HARBOR_PASSWORD }}
-            - run: GITHUB_SHA="${{ github.event.workflow_run.head_sha }}" scripts/release/publish-images.sh "$RUNNER_TEMP/images"
+            - run: scripts/setup-socrat.sh publish
+              if: runner.environment == 'self-hosted'
+            - if: runner.environment == 'github-hosted'
+              run: sudo apt-get update -qq && sudo apt-get install -y skopeo
+            - name: Publish verified archives without a Docker daemon
+              env:
+                  GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+                  HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+              run: |
+                  set -euo pipefail
+                  auth_dir=$(mktemp -d)
+                  trap 'rm -rf "$auth_dir"' EXIT
+                  export REGISTRY_AUTH_FILE="$auth_dir/auth.json"
+                  printf '%s' "$GHCR_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+                  printf '%s' "$HARBOR_PASSWORD" | skopeo login --username "$HARBOR_USERNAME" --password-stdin harbor.socrat.alchemmist.xyz
+                  unset GHCR_TOKEN HARBOR_PASSWORD
+                  GITHUB_SHA="$SOURCE_SHA" scripts/release/publish-images.sh "$RUNNER_TEMP/images"
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
               with:
                   name: release-manifest-${{ github.event.workflow_run.head_sha }}
@@ -60,7 +68,8 @@ jobs:
                   overwrite: "true"
     promote:
         needs: publish
-        runs-on: ubuntu-latest
+        environment: socrat-main
+        runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
         permissions:
             actions: read
         steps:
@@ -80,7 +89,8 @@ jobs:
         if: >-
             !cancelled() && (needs.promote.result == 'success' ||
             (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
-        runs-on: ubuntu-latest
+        environment: socrat-main
+        runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
         timeout-minutes: 90
         permissions:
             actions: read
@@ -88,6 +98,13 @@ jobs:
             pull-requests: read
             issues: read
         steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+                  fetch-depth: 0
+                  persist-credentials: false
+            - run: scripts/setup-socrat.sh release
+              if: runner.environment == 'self-hosted'
             - name: Require a successful deployment of this main commit for manual bumps
               if: github.event_name == 'workflow_dispatch'
               env:
@@ -104,11 +121,6 @@ jobs:
                   done
                   echo "No successful promotion found for $GITHUB_SHA" >&2
                   exit 1
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-              with:
-                  ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-                  fetch-depth: 0
-                  persist-credentials: false
             - run: python3 scripts/release/publish.py
               env:
                   GH_TOKEN: ${{ github.token }}
