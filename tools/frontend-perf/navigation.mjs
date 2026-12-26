@@ -24,10 +24,11 @@ try {
             const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
             const page = await context.newPage();
             let pageError = false;
-            if (single)
+            if (single) {
                 page.on("pageerror", () => {
                     pageError = true;
                 });
+            }
             await page.addInitScript((accessToken) => {
                 localStorage.setItem("monori_token", accessToken);
             }, token);
