@@ -300,6 +300,9 @@ textarea.mi-input__field {
 
 /* Surface shared with chart tooltips and .glass in theme.css. */
 .mantine-Tooltip-tooltip {
+    /* Keep Mantine's own scheme rules on the shared surface regardless of CSS order. */
+    --tooltip-bg: var(--glass-fill);
+    --tooltip-color: var(--m-text);
     color: var(--m-text);
     font-size: 12px;
     padding: 5px 8px;
