@@ -28,6 +28,12 @@ const environment = {
     chrome: execFileSync(chrome, ["--version"], { encoding: "utf8" }).trim(),
     lighthouse: createRequire(import.meta.url)("lighthouse/package.json").version,
 };
+if (
+    config.navigationScenarios.some(
+        (scenario) => new URL(scenario.startPath, base).origin !== base.origin,
+    )
+)
+    throw new Error("Unsafe navigation origin");
 if (process.argv[3] && (!environment.machine || !/^[0-9a-f]{40}$/.test(environment.revision)))
     throw new Error("Expected COMPUTE_MACHINE and SOURCE_SHA for recording");
 const dir = await mkdtemp(join(tmpdir(), "monori-perf-"));
@@ -54,6 +60,7 @@ try {
     child("prepare.mjs");
     for (const route of config.lighthouseRoutes) {
         const url = new URL(route.path, base).href;
+        if (new URL(url).origin !== base.origin) throw new Error("Unsafe route origin");
         const limits = budgets.routes[route.id];
         const result = await evaluate(route.id, limits, budgets.margin, async () => {
             const browser = await puppeteer.launch({

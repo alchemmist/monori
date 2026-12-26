@@ -73,6 +73,8 @@ export function validateProfile(config, budgets, profile) {
         )
             throw new Error("Budget coverage mismatch");
     }
+    if (!config.lighthouseRoutes.length || !config.navigationScenarios.length)
+        throw new Error("Empty scenario inventory");
     const metrics = Object.keys(config.metrics).filter((key) => key !== "navigation");
     exactKeys(
         budgets.routes,
