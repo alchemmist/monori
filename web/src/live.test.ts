@@ -183,7 +183,7 @@ async function retryGaps(attempt: () => number) {
         await vi.advanceTimersToNextTimerAsync();
         const seen = attempt();
         while (stamps.length < seen - base) stamps.push(Date.now());
-        const gaps = stamps.slice(1).map((t, i) => t - stamps[i]);
+        const gaps = stamps.slice(1).map((t, i) => t - stamps[i]!);
         if (gaps.at(-1) === cap && gaps.at(-2) === cap) return gaps;
     }
     throw new Error("retry sequence never reached two consecutive caps");
@@ -193,7 +193,7 @@ function expectDoublingBackoff(gaps: number[]) {
     expect(gaps.length).toBeGreaterThan(2);
     expect(gaps[0]).toBeGreaterThan(0);
     for (let i = 1; i < gaps.length; i++) {
-        expect(gaps[i]).toBe(Math.min(gaps[i - 1] * 2, 30000));
+        expect(gaps[i]).toBe(Math.min(gaps[i - 1]! * 2, 30000));
     }
     // The last two retries sit at the cap instead of doubling again.
     expect(gaps.at(-1)).toBe(30000);
