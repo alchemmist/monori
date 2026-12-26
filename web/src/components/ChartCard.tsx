@@ -61,7 +61,8 @@ function mountNext() {
 }
 
 function ChartBoundary({ children }: BoundaryProps) {
-    const [ready, setReady] = useState(() => !document.querySelector(".loader-overlay.covering"));
+    // The persistent cover is hidden on SPA navigation, but the chart stack is still cold.
+    const [ready, setReady] = useState(() => !document.querySelector(".loader-overlay"));
     useEffect(() => {
         if (ready) return;
         const mount = () => setReady(true);
