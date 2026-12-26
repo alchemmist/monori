@@ -8,6 +8,13 @@ from decimal import Decimal
 
 from monori.common import JsonObject, JsonValue
 
+FNS_SYNC_FAILED = "FNS receipt sync failed. Please try again later."
+FNS_TIMEOUT = "FNS sync timed out. Check your connection and try again."
+FNS_PROCESSING_FAILED = (
+    "Monori could not process an FNS receipt. Try syncing again. "
+    "If it fails again, report the issue without sharing receipt details."
+)
+FNS_SIGN_IN_EXPIRED = "FNS sign-in expired. Start sync and sign in again."
 FNS_CONFIRMATION_REQUIRED = "Sign in to FNS manually to confirm this connection."
 
 
