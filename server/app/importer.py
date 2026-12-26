@@ -313,14 +313,15 @@ def tx_hash(
     currency: str = DEFAULT_CURRENCY,
 ) -> str:
     """
-    Dedup key of a transaction. Always scoped to the account: the same.
+    Bind the account-scoped fingerprint to its currency.
 
-    date/amount/description legitimately occurs on two different accounts.
-    (transfer legs, mirrored cards) and must not collide.
+    Revision 0045 retains only the original fingerprint after an imported row
+    is edited. Using it as the first stage lets 0046 migrate that identity too.
     """
-    return hashlib.sha256(
-        f"{account_id}|{date_iso}|{amount_kop}|{normalize(currency)}|{description}".encode(),
+    identity = hashlib.sha256(
+        f"{account_id}|{date_iso}|{amount_kop}|{description}".encode(),
     ).hexdigest()
+    return hashlib.sha256(f"{identity}|{normalize(currency)}".encode()).hexdigest()
 
 
 def masked_card(value: str) -> str:

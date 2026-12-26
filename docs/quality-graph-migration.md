@@ -4,7 +4,77 @@ Issue 424 migrates CI orchestration to `qg.yaml`. The generated
 workflows and `.quality-graph/manifest.json` are committed build artifacts and
 must not be edited by hand.
 
-## Parity map
+## Selective checks (issue 745)
+
+Read the graph from left to right. This sketch groups related tools and omits
+secondary dependencies. The executable graph is in `qg.yaml`.
+
+```mermaid
+flowchart LR
+    root[Validate graph] --> fmt{Formatting?} --> pretty[Prettier]
+    pretty --> docs{Docs?} --> md[Markdownlint] --> links[Links]
+    pretty --> infra{CI / infra?} --> config[YAML and shell checks]
+    root --> src{Source?} --> policy[Suppressions]
+    policy --> py{Python?} --> ruff[Ruff] --> static[Bandit / Vulture]
+    static --> unit[pytest unit] & integration[pytest integration]
+    unit & integration --> pc[Python coverage] --> pm[Python mutation]
+    policy --> rust{Rust?} --> rustfmt[Rustfmt] --> clippy[Clippy] --> cargo[Cargo tests] --> parity[Parity]
+    policy --> web{Web?}
+    rust & web --> lint[ESLint / Oxlint] --> knip[Knip]
+    rust & web --> wasm[WASM] --> types[TypeScript]
+    knip & types --> vu[Vitest unit] & vc[Vitest components]
+    vu & vc --> wc[Web coverage] --> wm[Web mutation]
+    unit & integration & vu & vc --> browser{Browser inputs?}
+    browser -->|yes| slow[Playwright] --> perf[Performance]
+    slow --> delivery{Web build?} --> build[Build] --> bundle[Bundle size]
+    slow --> tests{Test files?} --> flaky[Flaky tests]
+    browser -->|no| delivery & tests
+```
+
+`workflow-graph` is the only entry. Decisions sit at the stage that needs
+them. When the browser decision is false, its bypass still reaches the build
+and flaky-test decisions. When true, those decisions wait for Playwright.
+For example, a backend test alone can reach flaky discovery without a browser
+run. A failed Playwright run cannot take the bypass.
+
+Quality Graph 0.2.20 routes the pull request through Git pathspec conditions. A check with multiple alternative triggers uses `join: active`.
+Artifact consumers require every producer to succeed. A change to `Makefile`,
+`qg.yaml`, shared CI scripts or the workspace Python configuration selects the
+full graph. A README change does not compile Rust. Top-level Markdown files
+under `docs/` do affect the frontend: Vite embeds them via `web/src/content.ts`.
+The workflow validation job rejects tracked files without any matching route.
+
+The `browser-changed` decision covers production and browser harness inputs.
+Backend unit tests and unrelated JSON changes do not start Playwright or the
+performance comparison. Rust changes still trigger both. `test-files-changed`
+selects flaky discovery for pytest, Vitest and Playwright test paths. Shared CI
+changes still select all checks. Routing tests use Git pathspecs in a temporary
+repository and include mixed changes.
+
+Regenerate from the repository root:
+
+```sh
+uv lock
+uv run --locked --group quality-graph qg generate
+uv run --locked --group quality-graph qg validate
+python3 scripts/check_quality_paths.py
+```
+
+The `main-checks` DAG runs every review operation on main without PR routing.
+Keep its artifact dependencies aligned with the review nodes. `coverage-full`
+combines the four test artifacts before saving the baseline. Acceptance waits
+for all required checks, then `image` uploads the built images. The separate
+`github-release.yml` workflow publishes and promotes only after a successful
+main push. Both Quality Graph workflows remain read-only.
+
+The PR builds WebAssembly once for web consumers. The bundle check downloads
+`web-dist` and only rebuilds the base revision. Browser performance still
+builds both production stacks on one runner to avoid cross-host timing bias.
+Tests upload coverage data as part of the same job. Python and web coverage
+merge their own two shards, enforce the thresholds and compare against the
+base SHA cache when available. Run `make coverage-diff` locally for both.
+
+## Historical parity map (issue 424)
 
 | Previous check | Quality Graph node | Implementation |
 | --- | --- | --- |

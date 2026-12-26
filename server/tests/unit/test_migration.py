@@ -1,4 +1,5 @@
 # Copyright (c) 2026
+import hashlib
 import pathlib
 import sqlite3
 import threading
@@ -20,7 +21,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0045"
+HEAD = "0046"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -680,12 +681,22 @@ def test_currency_migration_backfills_history_and_dedup_hash(
     cfg = _alembic_config(db_path)
     _memory_of_rubles(db_path, accounts=[(991, legacy_currency)], transactions=[(991, -250)])
     with closing(sqlite3.connect(db_path)) as db:
-        db.execute("UPDATE transactions SET currency=?, card='*1234'", (metadata,))
+        original = hashlib.sha256(b"991|2026-01-05T12:00:00|-250|Original").hexdigest()
+        db.execute(
+            "UPDATE transactions SET currency=?, card='*1234',"
+            " import_account_id=991, import_hash=?",
+            (metadata, original),
+        )
         db.commit()
     connection = connect(db_path)
     assert isinstance(connection, sqlite3.Connection)
     try:
-        transaction = _row(connection, "SELECT currency, card, base_amount, hash FROM transactions")
+        transaction = _row(
+            connection, "SELECT currency, card, base_amount, hash, import_hash FROM transactions"
+        )
+        assert transaction["import_hash"] == tx_hash(
+            991, "2026-01-05T12:00:00", -250, "Original", "RUB"
+        )
         assert transaction["currency"] == "RUB"
         assert transaction["card"] == "*1234"
         assert _row(connection, "SELECT currency FROM accounts WHERE id=991")["currency"] == "RUB"
@@ -705,7 +716,7 @@ def test_currency_migration_backfills_history_and_dedup_hash(
     finally:
         connection.close()
     with pytest.raises(NotImplementedError, match="forward-only"):
-        command.downgrade(cfg, "0044")
+        command.downgrade(cfg, "0045")
 
 
 def _memory_of_rubles(
@@ -714,9 +725,9 @@ def _memory_of_rubles(
     transactions: list[tuple[int, int]],
 ) -> None:
     """
-    Build a 0044 database from (account_id, currency) and (account_id, amount).
+    Build a 0045 database from (account_id, currency) and (account_id, amount).
     """
-    command.upgrade(_alembic_config(db_path), "0044")
+    command.upgrade(_alembic_config(db_path), "0045")
     with sqlite3.connect(db_path) as connection:
         connection.execute(
             "INSERT INTO users (id, email, email_canonical, password_hash, created_at)"
@@ -757,7 +768,7 @@ def test_mixed_currency_history_stops_with_an_actionable_preflight(
     with pytest.raises(RuntimeError, match=r"non-RUB account or transaction currency.*Verify"):
         command.upgrade(_alembic_config(db_path), "head")
     with closing(sqlite3.connect(db_path)) as db:
-        assert _revision(db) == "0044"
+        assert _revision(db) == "0045"
         assert db.execute("SELECT currency, hash FROM transactions ORDER BY id").fetchall() == [
             ("", "old-hash"),
             (metadata, "old-hash"),
@@ -1080,3 +1091,21 @@ def test_ledger_revision_downgrade_removes_only_the_marker(tmp_path: pathlib.Pat
         assert "ledger_revision" not in {row[1] for row in db.execute("PRAGMA table_info(users)")}
         assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name GLOB 'ledger_*'").fetchall()
     command.upgrade(cfg, "0042")
+
+
+def test_import_identity_backfill(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "imports.db"
+    _make_old_db(path)
+    command.upgrade(_alembic_config(path), "0045")
+    with closing(sqlite3.connect(path)) as db:
+        assert (
+            db.execute(
+                "SELECT COUNT(*) FROM transactions "
+                "WHERE import_account_id=account_id AND import_hash=hash"
+            ).fetchone()[0]
+            == 2
+        )
+        db.execute("UPDATE transactions SET hash='edited' WHERE id=1")
+        db.commit()
+    with pytest.raises(RuntimeError, match="Archive changed CSV identities"):
+        command.downgrade(_alembic_config(path), "0044")

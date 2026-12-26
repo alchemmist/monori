@@ -2,7 +2,7 @@
 """
 Currency as a property of money, not of the app (issue #201).
 
-Before 0045 every amount was reported in rubles. The account currency and
+Before 0046 every amount was reported in rubles. The account currency and
 transaction metadata introduced in 0038 are not proof of denomination, so
 reject ambiguous history before populating reporting amounts or rehashing.
 
@@ -26,8 +26,8 @@ from typing import NoReturn
 from alembic import op
 from sqlalchemy.engine import Connection
 
-revision = "0045"
-down_revision = "0044"
+revision = "0046"
+down_revision = "0045"
 branch_labels = None
 depends_on = None
 
@@ -63,20 +63,28 @@ BATCH = 1000
 
 def _backfill(conn: Connection) -> None:
     rows = conn.exec_driver_sql(
-        "SELECT id, account_id, date, amount, description FROM transactions ORDER BY id LIMIT ?",
+        "SELECT id, account_id, date, amount, description, import_hash FROM transactions"
+        " ORDER BY id LIMIT ?",
         (BATCH,),
     ).fetchall()
     while rows:
-        for tid, account_id, date, amount, description in rows:
-            digest = hashlib.sha256(
-                f"{account_id}|{date}|{amount}|RUB|{description or ''}".encode()
+        for tid, account_id, date, amount, description, original in rows:
+            identity = hashlib.sha256(
+                f"{account_id}|{date}|{amount}|{description or ''}".encode()
             ).hexdigest()
+            digest = hashlib.sha256(f"{identity}|RUB".encode()).hexdigest()
+            import_digest = (
+                hashlib.sha256(f"{original}|RUB".encode()).hexdigest()
+                if original is not None
+                else None
+            )
             conn.exec_driver_sql(
-                "UPDATE transactions SET currency='RUB', base_amount=amount, hash=? WHERE id=?",
-                (digest, tid),
+                "UPDATE transactions SET currency='RUB', base_amount=amount, hash=?,"
+                " import_hash=? WHERE id=?",
+                (digest, import_digest, tid),
             )
         rows = conn.exec_driver_sql(
-            "SELECT id, account_id, date, amount, description FROM transactions"
+            "SELECT id, account_id, date, amount, description, import_hash FROM transactions"
             " WHERE id > ? ORDER BY id LIMIT ?",
             (rows[-1][0], BATCH),
         ).fetchall()
@@ -93,7 +101,7 @@ def _preflight_foreign_history(conn: Connection) -> None:
     ).scalar_one()
     if count:
         msg = (
-            f"migration 0045 found {count} transaction(s) with a non-RUB account or transaction"
+            f"migration 0046 found {count} transaction(s) with a non-RUB account or transaction"
             " currency. Legacy amounts were reported in rubles. Verify statements and correct"
             " mistaken labels or export and reprice foreign history before retrying"
             " (docs/postgres-migration.md)."

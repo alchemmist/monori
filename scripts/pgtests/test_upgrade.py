@@ -1,5 +1,6 @@
 """Run only with the disposable cluster fixture in scripts/pgtests/run.sh."""
 
+import hashlib
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -20,7 +21,7 @@ MIGRATIONS = Path(__file__).resolve().parents[2] / "server/postgres"
 
 
 @pytest.fixture(
-    params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045"]
+    params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046"]
 )
 def pg_source(tmp_path, request):
     path = tmp_path / "history.sqlite"
@@ -36,6 +37,11 @@ def pg_source(tmp_path, request):
     if request.param >= "0039":
         command.upgrade(_alembic_config(path), request.param)
     if request.param == "0045":
+        with closing(sqlite3.connect(path)) as db:
+            original = hashlib.sha256(b"10|2026-01-03|-800|Original").hexdigest()
+            db.execute("UPDATE transactions SET import_hash=? WHERE id=3", (original,))
+            db.commit()
+    if request.param == "0046":
         with closing(sqlite3.connect(path)) as db:
             db.execute(
                 "INSERT INTO exchange_rates(day,code,rub_per_unit) VALUES('2026-01-03','USD',78.125)"
@@ -67,7 +73,9 @@ def test_refund_upgrade(pg_target, pg_source):
         if version < "0044":
             db.execute((MIGRATIONS / "0044_fns_receipts.sql").read_text())
         if version < "0045":
-            db.execute((MIGRATIONS / "0045_transaction_currency.sql").read_text())
+            db.execute((MIGRATIONS / "0045_import_identity.sql").read_text())
+        if version < "0046":
+            db.execute((MIGRATIONS / "0046_transaction_currency.sql").read_text())
         else:
             assert db.execute("SELECT code,rub_per_unit FROM exchange_rates").fetchall() == [
                 ("USD", 78.125)
@@ -76,7 +84,7 @@ def test_refund_upgrade(pg_target, pg_source):
             "INSERT INTO accounts (user_id,name,type,off_budget) VALUES (1,'Vault','savings',1)"
         )
         db.execute((MIGRATIONS / "grants/0044.sql").read_text())
-        db.execute((MIGRATIONS / "grants/0045.sql").read_text())
+        db.execute((MIGRATIONS / "grants/0046.sql").read_text())
         for privilege in ("SELECT", "INSERT", "UPDATE"):
             assert db.execute(
                 "SELECT has_table_privilege('monori_app', 'public.exchange_rates', %s)",
@@ -88,8 +96,12 @@ def test_refund_upgrade(pg_target, pg_source):
         db.commit()
         if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0045",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0046",)
         assert db.execute("SELECT base_currency FROM users WHERE id=1").fetchone() == ("RUB",)
+        if version == "0045":
+            assert db.execute("SELECT import_hash FROM transactions WHERE id=3").fetchone() == (
+                tx_hash(10, "2026-01-03", -800, "Original", "RUB"),
+            )
         assert db.execute(
             "SELECT currency,card,base_amount,hash FROM transactions WHERE id=3"
         ).fetchone() == (
@@ -120,7 +132,7 @@ def test_refund_upgrade(pg_target, pg_source):
     assert activity["Books"] == 1
 
 
-@pytest.mark.parametrize("pg_source", ["0044"], indirect=True)
+@pytest.mark.parametrize("pg_source", ["0045"], indirect=True)
 @pytest.mark.parametrize(
     ("account_currency", "metadata"), [("usd", "RUB"), ("RUB", " eur "), ("USD", "USD")]
 )
@@ -134,9 +146,9 @@ def test_refund_upgrade_rejects_ambiguous_currency_history(pg_target, account_cu
             ) as exc,
             db.transaction(),
         ):
-            db.execute((MIGRATIONS / "0045_transaction_currency.sql").read_text())
+            db.execute((MIGRATIONS / "0046_transaction_currency.sql").read_text())
         assert "Verify statements" in exc.value.diag.message_hint
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0044",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0045",)
         assert db.execute("SELECT currency FROM accounts WHERE id=10").fetchone() == (
             account_currency,
         )

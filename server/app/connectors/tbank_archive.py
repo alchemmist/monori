@@ -94,25 +94,89 @@ def _operations(data: object) -> Iterator[dict[str, object]]:
             yield from _operations(value)
 
 
+_LARGE_LIST = 10
+_FIELDS = frozenset(
+    [
+        "operationTime",
+        "operationId",
+        "operationDate",
+        "date",
+        "time",
+        "timestamp",
+        "milliseconds",
+        "id",
+        "account",
+        "accountId",
+        "amount",
+        "accountAmount",
+        "description",
+        "title",
+        "type",
+        "status",
+        "mcc",
+        "cardNumber",
+        "operations",
+        "items",
+        "payload",
+        "cursor",
+        "nextCursor",
+        "hasNext",
+        "hasMore",
+        "offset",
+        "limit",
+        "total",
+        "totalCount",
+        "nextPageToken",
+    ]
+)
+
+
+def _profile(data: object, stats: Counter[str]) -> None:
+    """Count only predefined field names, including inside rejected envelopes."""
+    if isinstance(data, list):
+        if len(data) >= _LARGE_LIST:
+            stats["large_lists"] += 1
+        for entry in data:
+            _profile(entry, stats)
+    elif isinstance(data, dict):
+        if data.get("resultCode", "OK") != "OK":
+            stats["rejected_envelopes"] += 1
+        for name in _FIELDS.intersection(data):
+            stats["field_" + name] += 1
+        for value in data.values():
+            _profile(value, stats)
+    elif isinstance(data, str) and ("operationTime" in data or "operationId" in data):
+        stats["embedded_identity"] += 1
+
+
 def _bank_json(request: "Request", stats: Counter[str]) -> object:
     if request.resource_type not in ("xhr", "fetch"):
         return None
     url = urlsplit(request.url)
     if url.scheme != "https" or url.hostname not in ("www.tbank.ru", "api.tbank.ru", "tbank.ru"):
+        stats[
+            "other_subdomain" if (url.hostname or "").endswith(".tbank.ru") else "other_origin"
+        ] += 1
         return None
+    if "operat" in url.path.lower():
+        stats["operation_path"] += 1
     stats["requests"] += 1
     response = request.response()
-    if (
-        not response
-        or not response.ok
-        or "json" not in response.headers.get("content-type", "").lower()
-    ):
+    if not response or not response.ok:
+        stats["unsuccessful"] += 1
+        return None
+    mime = response.headers.get("content-type", "").lower()
+    if "json" not in mime:
+        stats["text" if mime.startswith("text/") else "other_mime"] += 1
         return None
     body = response.body()
     if len(body) > MAX_BATCH_BYTES:
+        stats["oversize"] += 1
         return None
     stats["json"] += 1
-    return json.loads(body, parse_float=str)
+    data = json.loads(body, parse_float=str)
+    _profile(data, stats)
+    return data
 
 
 def _merge(
@@ -141,19 +205,33 @@ def archive_links(
     stats: Counter[str] = Counter()
 
     def finished(request: "Request") -> None:
-        if scope_issue(page.url, expected):
+        if issue := scope_issue(page.url, expected):
             stats["out_of_scope"] += 1
+            kind = "api" if request.resource_type in ("xhr", "fetch") else "asset"
+            stats[f"{issue}_{kind}"] += 1
             return
         try:
             data = _bank_json(request, stats)
-            if not scope_issue(page.url, expected):
+            if scope_issue(page.url, expected):
+                stats["scope_changed"] += 1
+            else:
                 _merge(rows, data, account, stats)
         except (PlaywrightError, ValueError, RecursionError):
             stats["unreadable"] += 1
 
     listen("requestfinished", finished)
     try:
-        yield lambda: _collect(page, expected, rows, cancelled)
+
+        def collect() -> tuple[SyncRow, ...]:
+            result = _collect(page, expected, rows, cancelled)
+            log.info(
+                "bank_sync bank=tbank stage=archive_initial unique=%d counts=%s",
+                len(rows),
+                dict(stats),
+            )
+            return result
+
+        yield collect
     finally:
         remove("requestfinished", finished)
         log.info(

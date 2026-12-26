@@ -442,6 +442,8 @@ def test_commit_rows_dedupes_against_hashes_written_by_other_write_paths(tmp_pat
             None,
             "",
             "",
+            None,
+            None,
         ),
     )
     c.commit()
@@ -574,11 +576,14 @@ def test_foreign_ingestion_pairs_units_and_keeps_dedup_currency_specific(tmp_pat
         explicit.currency = " eur "
         assert commit_rows(c, account, [inherited, explicit], TransactionSource.IMPORT) == (2, 0)
         rows = c.execute(
-            "SELECT currency,amount,base_amount,hash FROM transactions ORDER BY id"
+            "SELECT currency,amount,base_amount,hash,import_account_id,import_hash"
+            " FROM transactions ORDER BY id"
         ).fetchall()
+        gel_hash = tx_hash(account, "2026-07-01", 100, "Purchase", "GEL")
+        eur_hash = tx_hash(account, "2026-07-01", 100, "Purchase", "EUR")
         assert [tuple(row) for row in rows] == [
-            ("GEL", 100, 25, tx_hash(account, "2026-07-01", 100, "Purchase", "GEL")),
-            ("EUR", 100, 200, tx_hash(account, "2026-07-01", 100, "Purchase", "EUR")),
+            ("GEL", 100, 25, gel_hash, account, gel_hash),
+            ("EUR", 100, 200, eur_hash, account, eur_hash),
         ]
         assert commit_rows(c, account, [inherited, explicit], TransactionSource.IMPORT) == (0, 2)
     finally:
