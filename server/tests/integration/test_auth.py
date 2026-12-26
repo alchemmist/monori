@@ -98,7 +98,7 @@ def test_same_names_allowed_across_users(anon: TestClient) -> None:
     assert anon.post("/api/accounts", json=body, headers=b).status_code == 409
 
 
-def test_first_user_claims_legacy_data(anon: TestClient) -> None:
+def test_registration_leaves_legacy_data_unowned(anon: TestClient) -> None:
     c = dbmod.connect()
     c.execute(
         "INSERT INTO accounts (user_id, name, type, currency, sort)"
@@ -114,8 +114,8 @@ def test_first_user_claims_legacy_data(anon: TestClient) -> None:
 
     first = login_as(anon, "owner@example.com")
     snap = anon.get("/api/snapshot", headers=first).json()
-    assert [a["name"] for a in snap["accounts"]] == ["T-Bank"]
-    assert [g["name"] for g in snap["groups"]] == ["Legacy"]
+    assert [a["name"] for a in snap["accounts"]] == ["Cash"]
+    assert snap["groups"] == []
 
     second = login_as(anon, "guest@example.com")
     snap2 = anon.get("/api/snapshot", headers=second).json()
