@@ -12,6 +12,7 @@
 /* ---------- LIGHT (default) + theme-independent tokens ---------- */
 :root {
     --m-radius: 6px;
+    --m-ci-probe: 6px;
     --m-radius-sm: 5px;
     --m-accent-contrast: var(--m-text);
     --m-title-weight: 800;
