@@ -295,26 +295,27 @@ def test_fns_advertises_only_foreground_periods(
         available = client.get(URL + "/available").json()
         return next(item for item in available if item["bank"] == "fns")
 
+    monkeypatch.setenv("MONORI_MANUAL_PERIODS", "0")
     assert options()["manualPeriods"]["timezone"] == "Europe/Moscow"
     assert not {"verifiedRefresh", "backgroundSync", "archiveSync"}.intersection(options())
     url = _connect(client) + "/sync"
     period = {"period": {"kind": "preset", "value": "last_month"}}
     assert client.post(url + "?background=true", json=period).status_code == 422
     assert client.post(url, json={**period, "accountId": 1}).status_code == 422
+    assert client.post(url, json={"period": {"kind": "all_available"}}).status_code == 422
     runner.start.assert_not_called()
     assert client.post(url, json=period).is_success
     assert client.get("/api/snapshot").json()["connections"][0]["lastSync"] is None
     assert client.post(url).is_success
     assert runner.start.call_args.args[0].since is None
-    monkeypatch.delenv("MONORI_MANUAL_PERIODS")
-    assert "manualPeriods" not in options()
-    assert client.post(url, json=period).status_code == 409
+    assert runner.start.call_args.args[0].receipt_plan is None
 
 
 @pytest.mark.parametrize("remote", [False, True])
 def test_fns_history_preserves_incremental_cursor_after_login(
     client: TestClient, runner: Mock, monkeypatch: pytest.MonkeyPatch, *, remote: bool
 ) -> None:
+    monkeypatch.delenv("MONORI_MANUAL_PERIODS")
     url = _connect(client)
     runner.start.return_value = SyncResult([], session=SESSION, receipts=[])
     monkeypatch.setattr(connections, "_now", lambda: "2026-03-15T00:00:00")

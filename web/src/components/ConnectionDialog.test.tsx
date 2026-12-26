@@ -1218,7 +1218,7 @@ describe("Manual sync", () => {
         expect(sync).not.toHaveBeenCalled();
     });
     const fns = { ...connector, bank: "fns", kind: "playwright", manualPeriods, accountParams: [] };
-    it("keeps Standard as the FNS default and submits All time without an account", async () => {
+    it.each(["Standard", "All time"])("submits FNS %s without an account", async (choice) => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([fns]);
         vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 8 });
         const sync = vi
@@ -1230,6 +1230,11 @@ describe("Manual sync", () => {
         await user.type(screen.getByLabelText("Phone number"), "+70000000000");
         await user.click(screen.getByRole("checkbox", { name: /I consent/ }));
         const connect = screen.getByRole("button", { name: "Connect & sync" });
+        if (choice === "Standard") {
+            await user.click(connect);
+            expect(sync).toHaveBeenCalledExactlyOnceWith(8);
+            return;
+        }
         await user.type(input, "0101");
         expect(connect).toBeDisabled();
         await user.click(screen.getByRole("button", { name: "All time" }));
