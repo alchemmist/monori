@@ -19,7 +19,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.db import DatabaseConnection
 from monori.server.app.domain_types import ConnectionStatus
-from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED, Receipt
+from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED, FNS_SIGN_IN_EXPIRED, Receipt
 from monori.server.app.routers import fns_receipts, manual_sync
 from monori.server.app.routers.connections import (
     SmsBody,
@@ -184,7 +184,7 @@ def test_rejects_answer_when_no_login_is_awaiting_confirmation(
     with pytest.raises(HTTPException) as caught:
         _sync_fns(c, 1, row, answer=SmsBody(code="1234"))
     assert caught.value.status_code == 409
-    assert caught.value.detail == "no login awaiting confirmation"
+    assert caught.value.detail == FNS_SIGN_IN_EXPIRED
     assert not lease.claimed
     c.close()
 
@@ -240,7 +240,7 @@ def test_resume_of_a_missing_login_conflicts(
     with pytest.raises(HTTPException) as caught:
         _sync_fns(c, 1, row, answer=SmsBody(code="42"))
     assert caught.value.status_code == 409
-    assert caught.value.detail == "no login awaiting confirmation"
+    assert caught.value.detail == FNS_SIGN_IN_EXPIRED
     assert lease.released == ["token-1"]
     c.close()
 
