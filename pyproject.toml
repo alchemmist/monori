@@ -152,6 +152,7 @@ also_copy = [
   "server/tests",
   "ci/compute",
   "ci/tests",
+  "deploy",
   "performance",
   "tools/frontend-perf",
   "monori/server/schema.sql",
