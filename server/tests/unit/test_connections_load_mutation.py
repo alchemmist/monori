@@ -207,11 +207,23 @@ def test_mark_connected_writes_status_timestamps_and_commits(
     assert sql.startswith("UPDATE ")
     assert sql.rstrip().endswith("WHERE id=?")
     assert "SET status='connected'" in sql
-    assert "last_sync=?" in sql
+    assert "last_sync=COALESCE(?, last_sync)" in sql
     assert "last_error=NULL" in sql
     assert "pending_account_id=NULL" in sql
     assert "updated_at=?" in sql
     assert params == ("2026-01-02T03:04:05", "2026-01-02T03:04:05", 5)
+    assert conn.commits == 1
+
+
+def test_mark_connected_preserves_cursor_when_importing_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(connections, "_now", lambda: "2026-01-02T03:04:05")
+    conn = _FakeConnection()
+    _mark_connected(_as_db(conn), 5, advance=False)
+    sql, params = conn.cursor.calls[0]
+    assert "last_sync=COALESCE(?, last_sync)" in sql
+    assert params == (None, "2026-01-02T03:04:05", 5)
     assert conn.commits == 1
 
 

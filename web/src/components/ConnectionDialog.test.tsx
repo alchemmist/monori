@@ -1217,6 +1217,62 @@ describe("Manual sync", () => {
         expect(input).toHaveValue("");
         expect(sync).not.toHaveBeenCalled();
     });
+    const fns = { ...connector, bank: "fns", kind: "playwright", manualPeriods, accountParams: [] };
+    it.each(["Standard", "All time"])("submits FNS %s without an account", async (choice) => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([fns]);
+        vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 8 });
+        const sync = vi
+            .spyOn(useStore.getState(), "syncConnection")
+            .mockResolvedValue({ status: "awaiting_sms" });
+        const { user } = renderUI(<ConnectionDialog account={null} onClose={vi.fn()} />);
+        const input = await screen.findByLabelText("Sync period");
+        expect(input).toHaveValue("");
+        await user.type(screen.getByLabelText("Phone number"), "+70000000000");
+        await user.click(screen.getByRole("checkbox", { name: /I consent/ }));
+        const connect = screen.getByRole("button", { name: "Connect & sync" });
+        if (choice === "Standard") {
+            await user.click(connect);
+            expect(sync).toHaveBeenCalledExactlyOnceWith(8);
+            return;
+        }
+        await user.type(input, "0101");
+        expect(connect).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "All time" }));
+        await user.click(connect);
+        expect(sync).toHaveBeenCalledExactlyOnceWith(
+            8,
+            { kind: "custom", start: "2000-01-01", end: manualPeriods.today },
+            expect.any(String),
+        );
+    });
+    it("sends both custom boundaries when syncing an existing FNS connection", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([fns]);
+        const sync = vi
+            .spyOn(useStore.getState(), "syncConnection")
+            .mockResolvedValue({ status: "awaiting_sms" });
+        const { user } = renderUI(
+            <ConnectionDialog
+                account={null}
+                connection={{
+                    id: 8,
+                    bank: "fns",
+                    kind: "playwright",
+                    status: "connected",
+                    lastSync: null,
+                }}
+                onClose={vi.fn()}
+            />,
+        );
+        const input = await screen.findByLabelText("Sync period");
+        await user.click(input);
+        await user.paste("28.02.2024 — 01.03.2024");
+        await user.click(screen.getByRole("button", { name: "Sync now" }));
+        expect(sync).toHaveBeenCalledExactlyOnceWith(
+            8,
+            { kind: "custom", start: "2024-02-28", end: "2024-03-01" },
+            expect.any(String),
+        );
+    });
     it.each(["tbank", "yandex_pay", "split"])(
         "sets a broad explicit range for %s without claiming coverage",
         async (bank) => {
