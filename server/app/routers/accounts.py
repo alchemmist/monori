@@ -250,16 +250,21 @@ def patch_account(
         begin_write(c)
         _require_account(c, account_id, uid)
         _validate_account_patch(patch)
+        _update_account_fields(c, account_id, uid, patch)
         if (
             patch.off_budget is not None
             and c.execute(
-                "SELECT 1 FROM accounts WHERE id=? AND off_budget != ?"
-                " AND EXISTS (SELECT 1 FROM transactions WHERE account_id=?)",
-                (account_id, int(patch.off_budget), account_id),
+                "SELECT 1 FROM refund_links r"
+                " JOIN transactions p ON p.id=r.original_tx_id"
+                " JOIN transactions t ON t.id=r.refund_tx_id"
+                " JOIN accounts a ON a.id=p.account_id JOIN accounts b ON b.id=t.account_id"
+                " WHERE ? IN (a.id, b.id) AND a.off_budget<>b.off_budget LIMIT 1",
+                (account_id,),
             ).fetchone()
         ):
-            raise HTTPException(400, "budget participation cannot change after transactions exist")
-        _update_account_fields(c, account_id, uid, patch)
+            raise HTTPException(
+                409, "unlink refunds between accounts before changing budget participation"
+            )
         _update_account_connection(c, account_id, uid, patch.connection_id)
         _update_account_tails(c, account_id, patch.card_tails)
         c.commit()

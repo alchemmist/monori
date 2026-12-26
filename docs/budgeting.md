@@ -28,7 +28,7 @@ credit on its actual posting date. Unlinked payments do not reduce spending.
 funds          = max(previous balance, 0) + assigned
 balance        = funds - purchases + all visible linked refunds on those purchases
 available      = previous available + previous expense deficits + opening balances
-               + income - total assigned
+               + income + net transfers across the budget boundary - total assigned
 ```
 
 Positive balances carry into the same category. Negative expense balances
