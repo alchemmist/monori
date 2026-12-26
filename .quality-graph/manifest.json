@@ -9,10 +9,8 @@
   "defaultBranch": "main",
   "flows": {
     "release": {
-      "branches": [
-        "main"
-      ],
-      "concurrency": "monori-production",
+      "branches": [],
+      "concurrency": null,
       "dependencies": "graph",
       "execution": "github-actions",
       "inputs": {},
@@ -43,7 +41,7 @@
           "checkpoint": {},
           "id": "lint-md",
           "needs": [
-            "prettier"
+            "workflow-graph"
           ],
           "operation": "lint-md"
         },
@@ -51,7 +49,7 @@
           "checkpoint": {},
           "id": "docs-links",
           "needs": [
-            "prettier"
+            "workflow-graph"
           ],
           "operation": "docs-links"
         },
@@ -75,7 +73,7 @@
           "checkpoint": {},
           "id": "lint-actions",
           "needs": [
-            "lint-yaml"
+            "workflow-graph"
           ],
           "operation": "lint-actions"
         },
@@ -91,7 +89,7 @@
           "checkpoint": {},
           "id": "shfmt",
           "needs": [
-            "shellcheck"
+            "workflow-graph"
           ],
           "operation": "shfmt"
         },
@@ -139,7 +137,7 @@
           "checkpoint": {},
           "id": "python-ruff",
           "needs": [
-            "python-ruff-format"
+            "workflow-graph"
           ],
           "operation": "python-ruff"
         },
@@ -147,7 +145,7 @@
           "checkpoint": {},
           "id": "python-lint-no-comments",
           "needs": [
-            "python-ruff-format"
+            "workflow-graph"
           ],
           "operation": "python-lint-no-comments"
         },
@@ -155,8 +153,7 @@
           "checkpoint": {},
           "id": "python-bandit",
           "needs": [
-            "python-ruff",
-            "python-lint-no-comments"
+            "workflow-graph"
           ],
           "operation": "python-bandit"
         },
@@ -164,8 +161,7 @@
           "checkpoint": {},
           "id": "python-vulture",
           "needs": [
-            "python-ruff",
-            "python-lint-no-comments"
+            "workflow-graph"
           ],
           "operation": "python-vulture"
         },
@@ -173,8 +169,7 @@
           "checkpoint": {},
           "id": "type-casts",
           "needs": [
-            "workflow-graph",
-            "prettier"
+            "workflow-graph"
           ],
           "operation": "type-casts"
         },
@@ -182,8 +177,7 @@
           "checkpoint": {},
           "id": "time-bombs",
           "needs": [
-            "python-ruff",
-            "shellcheck"
+            "workflow-graph"
           ],
           "operation": "time-bombs"
         },
@@ -199,7 +193,7 @@
           "checkpoint": {},
           "id": "rust-clippy",
           "needs": [
-            "rust-fmt"
+            "workflow-graph"
           ],
           "operation": "rust-clippy"
         },
@@ -207,7 +201,7 @@
           "checkpoint": {},
           "id": "rust-cargo-test",
           "needs": [
-            "rust-clippy"
+            "workflow-graph"
           ],
           "operation": "rust-cargo-test"
         },
@@ -223,7 +217,6 @@
           "checkpoint": {},
           "id": "rust-cargo-replay",
           "needs": [
-            "rust-cargo-test",
             "workflow-graph"
           ],
           "operation": "rust-cargo-replay"
@@ -232,9 +225,7 @@
           "checkpoint": {},
           "id": "mfk-parity",
           "needs": [
-            "rust-cargo-replay",
-            "workflow-graph",
-            "prettier"
+            "workflow-graph"
           ],
           "operation": "mfk-parity"
         },
@@ -250,8 +241,7 @@
           "checkpoint": {},
           "id": "lint-docs",
           "needs": [
-            "workflow-graph",
-            "lint-md"
+            "workflow-graph"
           ],
           "operation": "lint-docs"
         },
@@ -267,8 +257,7 @@
           "checkpoint": {},
           "id": "postgres-finance",
           "needs": [
-            "workflow-graph",
-            "rust-cargo-test"
+            "workflow-graph"
           ],
           "operation": "postgres-finance"
         },
@@ -276,9 +265,7 @@
           "checkpoint": {},
           "id": "python-mypy",
           "needs": [
-            "object-annotations",
-            "workflow-graph",
-            "rust-cargo-test"
+            "workflow-graph"
           ],
           "operation": "python-mypy"
         },
@@ -286,7 +273,7 @@
           "checkpoint": {},
           "id": "audit-deps-py",
           "needs": [
-            "suppressions"
+            "workflow-graph"
           ],
           "operation": "audit-deps-py"
         },
@@ -294,7 +281,7 @@
           "checkpoint": {},
           "id": "web-htmlhint",
           "needs": [
-            "prettier"
+            "workflow-graph"
           ],
           "operation": "web-htmlhint"
         },
@@ -302,7 +289,7 @@
           "checkpoint": {},
           "id": "shared-select",
           "needs": [
-            "prettier"
+            "workflow-graph"
           ],
           "operation": "shared-select"
         },
@@ -310,7 +297,7 @@
           "checkpoint": {},
           "id": "shared-calendar",
           "needs": [
-            "prettier"
+            "workflow-graph"
           ],
           "operation": "shared-calendar"
         },
@@ -318,7 +305,7 @@
           "checkpoint": {},
           "id": "web-oxlint",
           "needs": [
-            "prettier"
+            "workflow-graph"
           ],
           "operation": "web-oxlint"
         },
@@ -326,7 +313,7 @@
           "checkpoint": {},
           "id": "web-stylelint",
           "needs": [
-            "prettier"
+            "workflow-graph"
           ],
           "operation": "web-stylelint"
         },
@@ -334,9 +321,7 @@
           "checkpoint": {},
           "id": "rounded-left-accent",
           "needs": [
-            "web-stylelint",
-            "web-oxlint",
-            "web-htmlhint"
+            "workflow-graph"
           ],
           "operation": "rounded-left-accent"
         },
@@ -344,9 +329,7 @@
           "checkpoint": {},
           "id": "hardcoded-colors",
           "needs": [
-            "web-stylelint",
-            "web-oxlint",
-            "web-htmlhint"
+            "workflow-graph"
           ],
           "operation": "hardcoded-colors"
         },
@@ -354,9 +337,7 @@
           "checkpoint": {},
           "id": "wasm-build",
           "needs": [
-            "prettier",
-            "workflow-graph",
-            "rust-cargo-test"
+            "workflow-graph"
           ],
           "operation": "wasm-build"
         },
@@ -364,7 +345,6 @@
           "checkpoint": {},
           "id": "web-eslint",
           "needs": [
-            "prettier",
             "wasm-build"
           ],
           "operation": "web-eslint"
@@ -373,8 +353,7 @@
           "checkpoint": {},
           "id": "mfk-compare",
           "needs": [
-            "wasm-build",
-            "workflow-graph"
+            "wasm-build"
           ],
           "operation": "mfk-compare"
         },
@@ -398,8 +377,6 @@
           "checkpoint": {},
           "id": "semgrep",
           "needs": [
-            "python-ruff",
-            "web-eslint",
             "workflow-graph"
           ],
           "operation": "semgrep"
@@ -408,9 +385,7 @@
           "checkpoint": {},
           "id": "web-knip",
           "needs": [
-            "web-eslint",
-            "web-oxlint",
-            "semgrep"
+            "workflow-graph"
           ],
           "operation": "web-knip"
         },
@@ -418,7 +393,6 @@
           "checkpoint": {},
           "id": "spell",
           "needs": [
-            "prettier",
             "workflow-graph"
           ],
           "operation": "spell"
@@ -427,11 +401,7 @@
           "checkpoint": {},
           "id": "python-pytest-unit",
           "needs": [
-            "workflow-graph",
-            "rust-cargo-test",
-            "python-bandit",
-            "python-vulture",
-            "semgrep"
+            "workflow-graph"
           ],
           "operation": "python-pytest-unit"
         },
@@ -439,11 +409,7 @@
           "checkpoint": {},
           "id": "python-pytest-integration",
           "needs": [
-            "workflow-graph",
-            "rust-cargo-test",
-            "python-bandit",
-            "python-vulture",
-            "semgrep"
+            "workflow-graph"
           ],
           "operation": "python-pytest-integration"
         },
@@ -460,7 +426,7 @@
           "checkpoint": {},
           "id": "python-mutation",
           "needs": [
-            "python-coverage"
+            "workflow-graph"
           ],
           "operation": "python-mutation"
         },
@@ -468,11 +434,7 @@
           "checkpoint": {},
           "id": "web-vitest-unit",
           "needs": [
-            "wasm-build",
-            "web-stylelint",
-            "web-knip",
-            "web-typescript",
-            "web-oxlint-types"
+            "wasm-build"
           ],
           "operation": "web-vitest-unit"
         },
@@ -480,11 +442,7 @@
           "checkpoint": {},
           "id": "web-vitest-components",
           "needs": [
-            "wasm-build",
-            "web-stylelint",
-            "web-knip",
-            "web-typescript",
-            "web-oxlint-types"
+            "wasm-build"
           ],
           "operation": "web-vitest-components"
         },
@@ -501,8 +459,7 @@
           "checkpoint": {},
           "id": "web-mutation",
           "needs": [
-            "wasm-build",
-            "web-coverage"
+            "wasm-build"
           ],
           "operation": "web-mutation"
         },
@@ -510,11 +467,6 @@
           "checkpoint": {},
           "id": "visual-regression",
           "needs": [
-            "web-vitest-unit",
-            "web-vitest-components",
-            "python-pytest-unit",
-            "python-pytest-integration",
-            "prettier",
             "workflow-graph"
           ],
           "operation": "visual-regression"
@@ -523,11 +475,6 @@
           "checkpoint": {},
           "id": "test-slow",
           "needs": [
-            "web-vitest-unit",
-            "web-vitest-components",
-            "python-pytest-unit",
-            "python-pytest-integration",
-            "prettier",
             "workflow-graph"
           ],
           "operation": "test-slow"
@@ -536,8 +483,7 @@
           "checkpoint": {},
           "id": "build",
           "needs": [
-            "wasm-build",
-            "test-slow"
+            "wasm-build"
           ],
           "operation": "build"
         },
@@ -553,7 +499,7 @@
           "checkpoint": {},
           "id": "frontend-performance",
           "needs": [
-            "test-slow"
+            "workflow-graph"
           ],
           "operation": "frontend-performance"
         },
@@ -561,7 +507,7 @@
           "checkpoint": {},
           "id": "flaky-tests",
           "needs": [
-            "test-slow"
+            "workflow-graph"
           ],
           "operation": "flaky-tests"
         },
@@ -569,7 +515,7 @@
           "checkpoint": {},
           "id": "audit-web",
           "needs": [
-            "prettier"
+            "workflow-graph"
           ],
           "operation": "audit-web"
         },
@@ -577,9 +523,17 @@
           "checkpoint": {},
           "id": "audit-perf",
           "needs": [
-            "prettier"
+            "workflow-graph"
           ],
           "operation": "audit-perf"
+        },
+        {
+          "checkpoint": {},
+          "id": "frontend-budgets",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "frontend-budgets"
         },
         {
           "checkpoint": {},
@@ -671,7 +625,7 @@
         }
       ],
       "presentation": "none",
-      "trigger": "push"
+      "trigger": "release-train"
     },
     "review": {
       "branches": [],
@@ -723,6 +677,7 @@
               ".prettier*",
               ".editorconfig",
               ".markdownlint*",
+              "tools/lint/**",
               ".lychee.toml",
               "scripts/install-lychee.sh",
               "web/**",
@@ -943,6 +898,7 @@
               "docs/**",
               ".lychee.toml",
               ".markdownlint*",
+              "tools/lint/**",
               "scripts/install-lychee.sh"
             ]
           },
@@ -3212,7 +3168,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "78b9956ed6c764c94043c78a748f8e2be8505594f483301533c3892d155b8a01",
+  "graphDigest": "e1077b4f906c270bc54ecd391a1e3c9ceccb6a8a80d701a9a4568e27538c488f",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3359,7 +3315,7 @@
     "bundle-size": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
+        "BASE": "${{ github.event.pull_request.base.sha }}",
         "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
         "PR_NUMBER": "${{ github.event.pull_request.number || '0' }}"
       },
@@ -3388,7 +3344,7 @@
           }
         },
         {
-          "run": "rustup target add wasm32-unknown-unknown\nscripts/install-wasm-bindgen.sh\nscripts/bundle-size-quality-graph.sh\n"
+          "run": "rustup target add wasm32-unknown-unknown\nscripts/install-wasm-bindgen.sh\nBASE=\"${QG_BASE_SHA:-$BASE}\" scripts/bundle-size-quality-graph.sh\n"
         }
       ],
       "title": "Frontend bundle size"
@@ -3491,7 +3447,7 @@
     "flaky-tests": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "flaky-tests",
       "policy": {
@@ -3511,17 +3467,59 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "scripts/flaky-quality-graph.sh"
+        "run": "BASE=\"${QG_BASE_SHA:-$BASE}\" scripts/flaky-quality-graph.sh"
       },
       "timeoutMinutes": 180,
       "title": "Flaky test detection"
     },
+    "frontend-budgets": {
+      "diffOnly": false,
+      "env": {},
+      "id": "frontend-budgets",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": false,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "frontend-budgets",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "steps": [
+        {
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "with": {
+            "node-version": "26.13.1"
+          }
+        },
+        {
+          "run": "if ! bash scripts/frontend-shadow.sh; then\n    echo \"::warning::Frontend budget measurement failed. See the job log.\"\nelif ! jq -e '.status == \"passed\"' reports/frontend-shadow.json >/dev/null; then\n    echo \"::warning::Frontend budgets exceeded. See the frontend-samples artifact.\"\nfi\n"
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "warn",
+            "name": "frontend-samples-${{ github.run_attempt }}",
+            "path": "reports/frontend-samples.json\nreports/frontend-shadow.json\n",
+            "retention-days": "30"
+          }
+        }
+      ],
+      "timeoutMinutes": 45,
+      "title": "Frontend absolute budgets (advisory)"
+    },
     "frontend-performance": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "frontend-performance",
       "policy": {
@@ -3541,9 +3539,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "make BASE=\"$BASE\" perf-front-diff"
+        "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" perf-front-diff"
       },
       "timeoutMinutes": 90,
       "title": "Frontend performance regression"
@@ -3551,7 +3549,7 @@
     "hardcoded-colors": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
+        "BASE": "${{ github.event.pull_request.base.sha }}",
         "QG_HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
         "QG_PULL_REQUEST": "${{ github.event.pull_request.number || '0' }}"
       },
@@ -3574,11 +3572,11 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
+          "BASE": "${{ github.event.pull_request.base.sha }}",
           "QG_HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
           "QG_PULL_REQUEST": "${{ github.event.pull_request.number || '0' }}"
         },
-        "run": "uv run --locked --group quality-graph --group ci python -m monori.ci.quality_graph.checks.hardcoded_colors --base \"$BASE\""
+        "run": "uv run --locked --group quality-graph --group ci python -m monori.ci.quality_graph.checks.hardcoded_colors --base \"${QG_BASE_SHA:-$BASE}\""
       },
       "title": "Hardcoded color gate"
     },
@@ -3669,12 +3667,12 @@
           "error"
         ]
       },
-      "profile": "web",
+      "profile": "lint-tools",
       "result": {
         "adapter": "exit-code"
       },
       "step": {
-        "run": "make lint-md"
+        "run": "make lint-md WEBBIN=tools/lint/node_modules/.bin"
       },
       "title": "Markdownlint"
     },
@@ -3834,7 +3832,7 @@
     "object-annotations": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "object-annotations",
       "policy": {
@@ -3854,9 +3852,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "uv run --locked --group quality-graph qg-python-object-annotations --base \"$BASE\""
+        "run": "uv run --locked --group quality-graph qg-python-object-annotations --base \"${QG_BASE_SHA:-$BASE}\""
       },
       "title": "Python object annotation gate"
     },
@@ -3899,12 +3897,12 @@
           "error"
         ]
       },
-      "profile": "web",
+      "profile": "lint-tools",
       "result": {
         "adapter": "exit-code"
       },
       "step": {
-        "run": "make prettier"
+        "run": "make prettier WEBBIN=tools/lint/node_modules/.bin"
       },
       "title": "Prettier"
     },
@@ -3935,7 +3933,7 @@
     "python-coverage": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "python-coverage",
       "policy": {
@@ -3971,12 +3969,12 @@
         {
           "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
           "with": {
-            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}",
+            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha || env.QG_BASE_SHA }}",
             "path": "coverage-baseline"
           }
         },
         {
-          "run": "make BASE=\"$BASE\" coverage-backend-diff"
+          "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" coverage-backend-diff"
         },
         {
           "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
@@ -4018,7 +4016,7 @@
     "python-mutation": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "python-mutation",
       "policy": {
@@ -4038,9 +4036,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "make BASE=\"$BASE\" m-back-diff"
+        "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" m-back-diff"
       },
       "timeoutMinutes": 360,
       "title": "Python mutation"
@@ -4311,7 +4309,7 @@
           "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
           "with": {
             "if-no-files-found": "error",
-            "name": "images-${{ github.sha }}",
+            "name": "${{ env.QG_ARTIFACT }}",
             "overwrite": "true",
             "path": "${{ runner.temp }}/images"
           }
@@ -4322,7 +4320,7 @@
     "rounded-left-accent": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "rounded-left-accent",
       "policy": {
@@ -4342,9 +4340,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "node --test ci/tests/rounded-left-accent.test.mjs\nnode ci/quality_graph/checks/rounded-left-accent.mjs \"$BASE\"\n"
+        "run": "node --test ci/tests/rounded-left-accent.test.mjs\nnode ci/quality_graph/checks/rounded-left-accent.mjs \"${QG_BASE_SHA:-$BASE}\"\n"
       },
       "title": "Rounded left accent gate"
     },
@@ -4591,7 +4589,7 @@
     "suppressions": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "suppressions",
       "policy": {
@@ -4611,9 +4609,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "uv run --locked --group quality-graph qg-python-suppressions --base \"$BASE\""
+        "run": "uv run --locked --group quality-graph qg-python-suppressions --base \"${QG_BASE_SHA:-$BASE}\""
       },
       "title": "Lint suppression gate"
     },
@@ -4644,7 +4642,7 @@
     "time-bombs": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "time-bombs",
       "policy": {
@@ -4664,16 +4662,16 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "uv run --locked --group quality-graph qg-python-time-bombs --base \"$BASE\""
+        "run": "uv run --locked --group quality-graph qg-python-time-bombs --base \"${QG_BASE_SHA:-$BASE}\""
       },
       "title": "Time bomb guardrail"
     },
     "triple-quotes": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "triple-quotes",
       "policy": {
@@ -4693,9 +4691,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "uv run --locked --group quality-graph qg-python-triple-quotes --base \"$BASE\""
+        "run": "uv run --locked --group quality-graph qg-python-triple-quotes --base \"${QG_BASE_SHA:-$BASE}\""
       },
       "title": "Triple-quoted string style"
     },
@@ -4796,7 +4794,7 @@
     "web-coverage": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "web-coverage",
       "policy": {
@@ -4832,12 +4830,12 @@
         {
           "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
           "with": {
-            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}",
+            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha || env.QG_BASE_SHA }}",
             "path": "coverage-baseline"
           }
         },
         {
-          "run": "make BASE=\"$BASE\" coverage-frontend-diff"
+          "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" coverage-frontend-diff"
         },
         {
           "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
@@ -4927,7 +4925,7 @@
     "web-mutation": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "web-mutation",
       "policy": {
@@ -4947,9 +4945,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "make BASE=\"$BASE\" m-front-diff"
+        "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" m-front-diff"
       },
       "timeoutMinutes": 360,
       "title": "Web mutation"
@@ -5142,7 +5140,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "run": "uv run --locked --group quality-graph qg validate\npython scripts/check_quality_paths.py\n"
+        "run": "uv run --locked --group quality-graph python scripts/release/render.py\npython scripts/check_quality_paths.py\n"
       },
       "title": "Workflow graph validation"
     }
@@ -5153,7 +5151,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": []
     },
@@ -5162,7 +5160,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5193,7 +5191,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5215,7 +5213,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -5232,7 +5230,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5264,7 +5262,7 @@
           }
         },
         {
-          "run": "rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
+          "run": "for attempt in 1 2 3; do\n    rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break\n    if [ \"$attempt\" = 3 ]; then exit 1; fi\n    sleep 5\ndone\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
         }
       ]
     },
@@ -5273,7 +5271,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5313,7 +5311,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5359,7 +5357,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "run": "npm install --no-audit --no-fund --prefix web"
@@ -5367,6 +5365,54 @@
         {
           "run": "npx playwright install --with-deps chromium",
           "working-directory": "web"
+        }
+      ]
+    },
+    "frontend-budgets": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "ubuntu-24.04",
+      "services": {},
+      "setup": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": "0",
+            "persist-credentials": "false"
+          }
+        }
+      ]
+    },
+    "lint-tools": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "services": {},
+      "setup": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": "0",
+            "persist-credentials": "false"
+          }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "with": {
+            "cache": "npm",
+            "cache-dependency-path": "tools/lint/package-lock.json",
+            "node-version": "22"
+          }
+        },
+        {
+          "run": "npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund"
         }
       ]
     },
@@ -5392,7 +5438,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5414,7 +5460,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         }
       ]
     },
@@ -5445,7 +5491,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -5472,7 +5518,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5492,7 +5538,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5532,7 +5578,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5553,7 +5599,7 @@
           }
         },
         {
-          "run": "rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
+          "run": "for attempt in 1 2 3; do\n    rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break\n    if [ \"$attempt\" = 3 ]; then exit 1; fi\n    sleep 5\ndone\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
         }
       ]
     },
@@ -5562,7 +5608,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5590,7 +5636,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5656,7 +5702,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "run": "npm install --no-audit --no-fund --prefix web"
@@ -5668,7 +5714,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5690,7 +5736,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "run": "npm install --no-audit --no-fund --prefix web"
@@ -5709,7 +5755,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5731,7 +5777,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "run": "npm install --no-audit --no-fund --prefix web"
@@ -5743,7 +5789,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5765,7 +5811,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -5779,7 +5825,7 @@
           "run": "uv lock"
         },
         {
-          "run": "rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
+          "run": "for attempt in 1 2 3; do\n    rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break\n    if [ \"$attempt\" = 3 ]; then exit 1; fi\n    sleep 5\ndone\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
         }
       ]
     },
@@ -5788,7 +5834,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5810,7 +5856,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "run": "npm install --no-audit --no-fund --prefix web"
@@ -5830,8 +5876,14 @@
     }
   },
   "provider": "github",
+  "releaseTrain": {
+    "artifact": "images",
+    "repository": "alchemmist/monori",
+    "schedule": "7,22,37,52 * * * *",
+    "workflow-dispatch": true
+  },
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@eb7f8087d3d81163d5ab109278bd089ab189b05b"
+    "action": "alchemmist/quality-graph@ddfe3d078c5bbc37d824e2a55f96f48e13168480"
   }
 }

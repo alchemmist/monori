@@ -17,9 +17,21 @@ Use the [ready-to-merge skill](.agents/skills/ready-to-merge/SKILL.md) when open
 a PR, preparing it for review or addressing review feedback. Follow its draft,
 CI and review-thread gates before marking ready or requesting reviewers.
 
+**Every PR must target `main`.** Do not stack PRs against feature branches,
+even temporarily or to stay under the size limit. If a change depends on an
+unmerged PR, wait for it to land, then rebase onto updated `main` before
+opening the dependent PR.
+
+Plan the rollout before splitting a feature. Choose atomic changes that are
+safe to deploy independently, even if the next PR never ships. Preserve existing
+contracts while consumers migrate. If compatibility code is temporary, open a
+cleanup PR against `main` as soon as the last consumer migrates. If a feature
+requires several pieces to work, keep it behind a default-off feature flag
+until all required pieces are deployed.
+
 **Keep every PR under 1,000 changed lines.** Count additions plus deletions
-against the PR's actual base branch, including tests, docs and generated files.
-Check `git diff --shortstat <base>...HEAD` before opening a PR and before each
+against `main`, including tests, docs and generated files.
+Check `git diff --shortstat origin/main...HEAD` before opening a PR and before each
 push. At 1,000 lines or more, split the work into smaller, independently
 reviewable changes. Keep each change safe to merge with its tests and docs.
 
