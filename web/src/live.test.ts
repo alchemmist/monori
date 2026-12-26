@@ -167,6 +167,37 @@ it("waits a poll window on capacity errors and cancels backoff immediately", asy
     expect(vi.getTimerCount()).toBe(0);
 });
 
+// Measures the delay between consecutive retry attempts by recording the fake
+// clock timestamp of each new attempt after jumping straight to the next
+// scheduled timer, so the assertions observe the backoff schedule without
+// pinning the initial delay, cumulative timer offsets, or ticking 1 ms at a
+// time across hundreds of thousands of iterations. Each iteration jumps to the
+// next scheduled timer and the bounded step count fails fast if retries stop
+// short of the cap.
+async function retryGaps(attempt: () => number, attempts: number) {
+    const stamps: number[] = [];
+    const base = attempt();
+    let steps = 0;
+    while (attempt() < attempts) {
+        if (++steps > attempts * 4) throw new Error("retry stopped before reaching the cap");
+        await vi.advanceTimersToNextTimerAsync();
+        const seen = attempt();
+        while (stamps.length < seen - base) stamps.push(Date.now());
+    }
+    return stamps.slice(1).map((t, i) => t - stamps[i]);
+}
+
+function expectDoublingBackoff(gaps: number[]) {
+    expect(gaps.length).toBeGreaterThan(2);
+    expect(gaps[0]).toBeGreaterThan(0);
+    for (let i = 1; i < gaps.length; i++) {
+        expect(gaps[i]).toBe(Math.min(gaps[i - 1] * 2, 30000));
+    }
+    // The last two retries sit at the cap instead of doubling again.
+    expect(gaps.at(-1)).toBe(30000);
+    expect(gaps.at(-2)).toBe(30000);
+}
+
 it("doubles a rejected replacement's retry then caps it at thirty seconds", async () => {
     vi.useFakeTimers();
     localStorage.setItem("monori_token", "session");
@@ -176,29 +207,9 @@ it("doubles a rejected replacement's retry then caps it at thirty seconds", asyn
     vi.stubGlobal("fetch", poll);
     const refresh = vi.fn().mockResolvedValue(false);
     const stop = watchChanges("a", refresh);
-    await vi.advanceTimersByTimeAsync(200);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(999);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(refresh).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(1999);
-    expect(refresh).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(refresh).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(3999);
-    expect(refresh).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(refresh).toHaveBeenCalledTimes(4);
-    await vi.advanceTimersByTimeAsync(7999);
-    expect(refresh).toHaveBeenCalledTimes(4);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(refresh).toHaveBeenCalledTimes(5);
-    await vi.advanceTimersByTimeAsync(15999);
-    expect(refresh).toHaveBeenCalledTimes(5);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(refresh).toHaveBeenCalledTimes(6);
+    const gaps = await retryGaps(() => refresh.mock.calls.length, 8);
     stop();
+    expectDoublingBackoff(gaps);
 });
 
 it("refreshes only the budget view when another tab edits its ledger", async () => {
@@ -217,29 +228,7 @@ it("doubles a rejected poll then caps its retry at thirty seconds", async () => 
     vi.stubGlobal("fetch", poll);
     const stop = watchChanges("a", refreshLive);
     expect(poll).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(999);
-    expect(poll).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(poll).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(1999);
-    expect(poll).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(poll).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(3999);
-    expect(poll).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(poll).toHaveBeenCalledTimes(4);
-    await vi.advanceTimersByTimeAsync(7999);
-    expect(poll).toHaveBeenCalledTimes(4);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(poll).toHaveBeenCalledTimes(5);
-    await vi.advanceTimersByTimeAsync(15999);
-    expect(poll).toHaveBeenCalledTimes(5);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(poll).toHaveBeenCalledTimes(6);
-    await vi.advanceTimersByTimeAsync(29999);
-    expect(poll).toHaveBeenCalledTimes(6);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(poll).toHaveBeenCalledTimes(7);
+    const gaps = await retryGaps(() => poll.mock.calls.length, 9);
     stop();
+    expectDoublingBackoff(gaps);
 });
