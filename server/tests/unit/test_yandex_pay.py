@@ -274,6 +274,12 @@ def test_parse_amount() -> None:
             parse_amount(invalid)
 
 
+def test_parse_amount_keeps_amounts_without_the_currency_sign() -> None:
+    assert parse_amount("\N{MINUS SIGN}1 234,50") == -123450
+    assert parse_amount("+99,9") == 9990
+    assert parse_amount("0,05") == 5
+
+
 def test_browser_connectors_share_only_the_neutral_lifecycle() -> None:
     assert issubclass(YandexPayConnector, PlaywrightConnector)
     assert issubclass(TBankPlaywrightConnector, PlaywrightConnector)
@@ -959,6 +965,15 @@ def march_week(week: PullPlan, monkeypatch: pytest.MonkeyPatch) -> PullPlan:
     clock.now.return_value = week.snapshot_at.astimezone(week.capabilities.timezone)
     monkeypatch.setattr(yandex_pay_module, "datetime", clock)
     return week
+
+
+@pytest.mark.parametrize(("amount", "expected"), [("-150", -15000), ("-5", -500), ("0,05", 5)])
+def test_history_accepts_amounts_without_the_currency_sign(
+    week: PullPlan, amount: str, expected: int
+) -> None:
+    html = _view(("one", "March 5, 2024"), ("old", "February 28, 2024")).replace("-100 ₽", amount)
+    batch = YandexPayConnector({}).download_period(FeedPage(html), week)
+    assert [row.amount for row in batch.rows] == [expected]
 
 
 def test_history_keeps_masked_card(week: PullPlan) -> None:
