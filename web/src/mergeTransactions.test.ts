@@ -7,6 +7,13 @@ const tx = (id: number, date: string, extra: Partial<Transaction> = {}) =>
     makeTx(id, { date, ...extra });
 
 describe("compareTx", () => {
+    it("prioritizes the date even when ids run in reverse", () => {
+        const earlier = tx(10, "2026-01-01");
+        const later = tx(1, "2026-01-02");
+        expect(compareTx(earlier, later)).toBeLessThan(0);
+        expect(compareTx(later, earlier)).toBeGreaterThan(0);
+    });
+
     it("orders by date, then by id, matching the server", () => {
         expect(compareTx(tx(1, "2026-01-01"), tx(2, "2026-01-02"))).toBe(-1);
         expect(compareTx(tx(1, "2026-01-02"), tx(2, "2026-01-01"))).toBe(1);
@@ -54,6 +61,11 @@ describe("mergeTransactions", () => {
         const loaded = [tx(1, "2026-01-01")];
         expect(mergeTransactions(loaded, [])).toBe(loaded);
         expect(mergeTransactions(loaded, [tx(1, "2026-01-01")])).toBe(loaded);
+    });
+
+    it("preserves an empty ledger when an empty page arrives", () => {
+        const empty: Transaction[] = [];
+        expect(mergeTransactions(empty, [])).toBe(empty);
     });
 
     it("handles an empty ledger", () => {
