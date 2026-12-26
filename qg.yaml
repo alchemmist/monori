@@ -36,7 +36,7 @@ profiles:
             - name: Install project dependencies
               run: scripts/setup-quality-graph.sh
     docs:
-        extends: shallow
+        extends: portable
         setup:
             - name: Install Lychee
               run: scripts/install-lychee.sh
@@ -118,13 +118,15 @@ profiles:
                   rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
                   echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
     wasm:
-        runner: ubuntu-latest
         extends: web
         setup:
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
               with:
                   name: mfk-wasm
                   path: web/mfk
+    wasm-heavy:
+        extends: wasm
+        runner: ubuntu-latest
     security:
         extends: portable
         setup:
@@ -382,7 +384,7 @@ operations:
         run: make oxlint-types
     web-vitest-unit:
         title: Web Vitest unit
-        profile: wasm
+        profile: wasm-heavy
         steps:
             - run: make vitest-unit VITEST_ARGS="--coverage --reporter=default --reporter=blob --outputFile.blob=blobs/unit.json"
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -394,7 +396,7 @@ operations:
                   retention-days: "1"
     web-vitest-components:
         title: Web Vitest components
-        profile: wasm
+        profile: wasm-heavy
         steps:
             - run: make vitest-components VITEST_ARGS="--coverage --reporter=default --reporter=blob --outputFile.blob=blobs/components.json"
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -474,32 +476,32 @@ operations:
         run: make lint-md
     lint-docs:
         title: Schema diagram
-        profile: shallow
+        profile: portable
         run: make lint-docs
     lint-actions:
         title: Actionlint
-        profile: shallow
+        profile: portable
         run: |
             scripts/install-ci-linters.sh actionlint
-            make lint-actions
+            PATH="$RUNNER_TEMP/monori-linters:$PATH" make lint-actions
     lint-docker:
         title: Hadolint
-        profile: shallow
+        profile: portable
         run: |
             scripts/install-ci-linters.sh hadolint
-            make lint-docker
+            PATH="$RUNNER_TEMP/monori-linters:$PATH" make lint-docker
     shellcheck:
         title: Shellcheck
-        profile: shallow
+        profile: portable
         run: |
             scripts/install-ci-linters.sh shellcheck
-            make shellcheck
+            PATH="$RUNNER_TEMP/monori-linters:$PATH" make shellcheck
     shfmt:
         title: Shfmt
-        profile: shallow
+        profile: portable
         run: |
             scripts/install-ci-linters.sh shfmt
-            make shfmt
+            PATH="$RUNNER_TEMP/monori-linters:$PATH" make shfmt
     spell:
         title: Codespell
         profile: security
@@ -557,7 +559,7 @@ operations:
         policy:
             approvals:
                 node: true
-        profile: wasm
+        profile: wasm-heavy
     python-mutation:
         title: Python mutation
         run: make BASE="$BASE" m-back-diff
