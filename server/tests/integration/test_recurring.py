@@ -99,7 +99,22 @@ def test_edit_preserves_history_and_reschedules_payments(api: Api, client: TestC
     assert client.put(url, json={**changed, "startDate": yesterday}).status_code == 400
     next_date = (today() + timedelta(days=2)).isoformat()
     assert client.put(url, json={**changed, "startDate": next_date}).status_code == 200
-    assert client.get("/api/recurring").json()["rows"][0]["nextDate"] == next_date
+    for interval in (1, 2):
+        edited = {**changed, "startDate": next_date, "interval": interval, "payee": "New landlord"}
+        assert client.put(url, json=edited).status_code == 200
+        assert client.get("/api/recurring").json()["rows"][0]["nextDate"] == next_date
+
+
+def test_interval_edit_uses_original_day_after_short_month(api: Api, client: TestClient) -> None:
+    body = {**rent_schedule(api), "startDate": "2024-01-30", "endDate": "2024-02-29"}
+    url = f"/api/recurring/{client.post('/api/recurring', json=body).json()['id']}"
+    assert len(client.get("/api/recurring").json()["createdTransactionIds"]) == 2
+    changed = {**body, "interval": 3, "endDate": "2024-05-30"}
+    assert client.put(url, json=changed).status_code == 200
+    result = client.get("/api/recurring").json()
+    assert len(result["createdTransactionIds"]) == 1
+    assert result["rows"][0]["nextDate"] == "2024-08-30"
+    assert not result["rows"][0]["active"]
 
 
 def test_manual_schedule_reminds_once(api: Api, client: TestClient) -> None:
@@ -129,6 +144,7 @@ def test_materialization_caps_backlog_per_request(
         **rent_schedule(api),
         "frequency": "daily",
         "startDate": (today() - timedelta(days=3)).isoformat(),
+        "endDate": today().isoformat(),
     }
     assert client.post("/api/recurring", json=body).status_code == 200
     first = client.get("/api/recurring").json()
@@ -137,3 +153,8 @@ def test_materialization_caps_backlog_per_request(
     assert first["materializationTruncated"] is True
     assert len(second["createdTransactionIds"]) == 2
     assert second["materializationTruncated"] is False
+    assert first["rows"][0]["active"] is True
+    assert first["rows"][0]["nextDate"] == (today() - timedelta(days=1)).isoformat()
+    assert second["rows"][0]["active"] is False
+    assert second["rows"][0]["nextDate"] == (today() + timedelta(days=1)).isoformat()
+    assert client.get("/api/recurring").json()["createdTransactionIds"] == []

@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS recurring_transactions (
   active BIGINT NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_recurring_user ON recurring_transactions (user_id);
+CREATE INDEX IF NOT EXISTS idx_recurring_user ON recurring_transactions (user_id, active, next_date);
 
 CREATE TABLE IF NOT EXISTS recurring_occurrences (
   recurring_id BIGINT NOT NULL REFERENCES recurring_transactions (

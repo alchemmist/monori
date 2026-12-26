@@ -256,10 +256,12 @@ def edit_recurring(recurring_id: int, body: RecurringBody, user: User) -> dict[s
         _validate_refs(c, user.id, body)
         last = row_optional_str(row, "last_due")
         due = body.start_date
-        if last and due.isoformat() == row_str(row, "start_date"):
-            due = advance(date.fromisoformat(last), body.frequency, body.interval, anchor=due)
-        elif last and due.isoformat() <= last:
-            raise HTTPException(400, "new start date must follow the last processed occurrence")
+        if last and due.isoformat() <= last:
+            if due.isoformat() != row_str(row, "start_date"):
+                raise HTTPException(400, "new start date must follow the last processed occurrence")
+            due = advance(
+                date.fromisoformat(last), body.frequency, body.interval, anchor=body.start_date
+            )
         c.execute(
             "UPDATE recurring_transactions SET account_id=?, category_id=?, payee=?,"
             " description=?, amount=?, frequency=?, interval=?, start_date=?, next_date=?,"
@@ -281,6 +283,7 @@ def delete_recurring(recurring_id: int, user: User) -> dict[str, bool]:
     Remove a schedule, leaving its transactions in the ledger.
     """
     with closing(conn()) as c:
+        begin_write(c)
         cur = c.execute(
             "DELETE FROM recurring_transactions WHERE id=? AND user_id=?", (recurring_id, user.id)
         )

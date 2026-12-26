@@ -34,7 +34,10 @@ CREATE TABLE IF NOT EXISTS recurring_transactions (
   created_at TEXT NOT NULL
 );
 """)
-    op.execute("CREATE INDEX IF NOT EXISTS idx_recurring_user ON recurring_transactions (user_id)")
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_recurring_user"
+        " ON recurring_transactions (user_id, active, next_date)"
+    )
     op.execute("""
 CREATE TABLE IF NOT EXISTS recurring_occurrences (
   recurring_id INTEGER NOT NULL REFERENCES recurring_transactions (id) ON DELETE CASCADE,
