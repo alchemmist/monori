@@ -88,3 +88,16 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     ]
     assert len(actions) == 1
     assert set(actions[0]["with"]) == {"images", "token"}
+
+
+def test_mutation_sandbox_delivers_quality_graph() -> None:
+    """
+    Assert the mutation sandbox delivers qg.yaml to the mutmut cwd.
+
+    The release test parses qg.yaml relative to the pytest cwd, which is
+    the mutants/ directory when mutmut runs the suite (m-back stats ran
+    there), so the staged sandbox and mutmut's also_copy must deliver the
+    file to that real cwd. Checking availability in the actual cwd covers
+    the staged copy and the also_copy entry without pinning script text.
+    """
+    assert Path("qg.yaml").is_file()
