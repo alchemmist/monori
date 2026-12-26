@@ -107,6 +107,7 @@ describe("seedDemoData on an empty account", () => {
         for (const r of rows) {
             expect(r.date).toMatch(/T12:00:00$/);
             expect(typeof r.amount).toBe("number");
+            expect(r.currency).toBe(demoSnapshot.accounts[0]!.currency);
             expect(r).toHaveProperty("bankCategory");
             expect(r).toHaveProperty("mcc");
         }
