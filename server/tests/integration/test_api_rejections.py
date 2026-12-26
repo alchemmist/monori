@@ -158,6 +158,7 @@ def test_import_commit_rejections(client: TestClient, api: Api) -> None:
     row = {
         "date": "2026-01-05T10:00:00",
         "amount": -100,
+        "currency": "RUB",
         "description": "Lenta",
     }
     r = client.post(
