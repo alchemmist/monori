@@ -299,10 +299,11 @@ audit-perf: audit-python-env
 		uv run --locked --group audit python -m monori.ci.lib.npm_audit_gate
 
 audit-deps-py: audit-python-env
-	@req=$$(mktemp); \
-	( uv export --group runtime --no-dev --no-hashes --format requirements-txt -o "$$req" \
-		&& uv run --locked --group audit pip-audit -r "$$req" ); code=$$?; \
-	rm -f "$$req"; exit $$code
+	@tmp=$$(mktemp -d) || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	req="$$tmp/requirements.txt"; \
+	uv export --group runtime --no-dev --no-hashes --format requirements-txt -o "$$req" \
+		&& uv run --locked --group audit pip-audit --cache-dir "$$tmp/cache" -r "$$req"
 
 audit-secrets: tools
 	@gitleaks_bin="$$(command -v gitleaks || printf '%s/gitleaks' "$(MONORI_TOOLS_BIN)")"; \
