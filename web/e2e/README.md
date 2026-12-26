@@ -76,3 +76,41 @@ The weekly and full archive journeys both import today’s purchase. Only
 the archive imports the 2019 purchase. The archive journey then enables a
 12-hour schedule, checks the tab with axe and removes the schedule before
 it runs. This does not establish real mobile browser or bank compatibility.
+
+## Visual regression
+
+Run `npm install --prefix web` after checkout or dependency changes. From the
+repository root, with Docker and Compose available:
+
+```sh
+make t-visual         # compare only; a missing baseline fails too
+make t-visual-update  # explicitly write missing or changed baselines
+make t-visual         # verify again against a fresh database
+```
+
+The `visual-regression` Quality Graph node is **advisory** on browser changes.
+Keep it non-blocking until repeated clean runs on unchanged UI establish a
+stable baseline and the team agrees to require diff review. The command still
+returns a failure for mismatches. CI reports them via JUnit without failing
+the workflow. Behavioral specs remain responsible for
+business rules and persistence; `*.visual.ts` runs only under the visual config.
+
+The runner shares the frontend container's network namespace for a stable
+localhost origin. The host health probe uses port 8079 by default (8078 for
+behavioral tests). Override it with `E2E_PORT`. CI renders on Linux ARM64. Use that architecture for updates;
+other architectures may rasterize differently. Keep the Playwright image in
+`scripts/e2e.sh` and `@playwright/test` at the same exact version. Review font
+or browser upgrades separately from UI changes.
+
+To add a state, extend `visual/screens.visual.ts` with fixed API data, wait for
+the meaningful content (not a timeout), and call `capture` with a unique name.
+Both themes run automatically. Only mask inherently variable fields such as the
+throwaway user's email and join date. Do not mask the component under test.
+
+On failure download the `visual-regression-<attempt>` artifact. Compare the
+expected, actual and diff PNGs in `test-results` or open the HTML report.
+Check spacing, clipping, chart labels and contrast in both themes. If the
+change was unintended, fix the UI or unstable setup, not the baseline. For
+intentional edits, run the update target, inspect `git diff --stat` and the
+changed images under `web/e2e/visual/baselines`, and commit only the reviewed
+images alongside the change. Never regenerate in CI.

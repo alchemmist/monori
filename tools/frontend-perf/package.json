@@ -6,6 +6,7 @@
     "dependencies": {
         "@lhci/cli": "^0.16.1",
         "@playwright/test": "^1.65.1",
+        "lighthouse": "13.7.0",
         "puppeteer-core": "^25.18.1"
     },
     "overrides": {
