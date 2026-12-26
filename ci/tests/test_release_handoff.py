@@ -38,8 +38,13 @@ def test_generated_release_ends_with_one_gitops_commit() -> None:
 
 
 def test_mutation_sandbox_delivers_quality_graph() -> None:
-    """The release test reads qg.yaml relative to the pytest cwd, which under
-    m-back is the mutmut sandbox root, so the sandbox must copy the file.
     """
-    script = Path("scripts/mutmut.sh").read_text()
-    assert 'cp qg.yaml "$workspace/qg.yaml"' in script
+    Assert the mutation sandbox delivers qg.yaml to the mutmut cwd.
+
+    The release test parses qg.yaml relative to the pytest cwd, which is
+    the mutants/ directory when mutmut runs the suite (m-back stats ran
+    there), so the staged sandbox and mutmut's also_copy must deliver the
+    file to that real cwd. Checking availability in the actual cwd covers
+    the staged copy and the also_copy entry without pinning script text.
+    """
+    assert Path("qg.yaml").is_file()

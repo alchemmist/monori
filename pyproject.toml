@@ -151,6 +151,7 @@ also_copy = [
   "tools/frontend-perf",
   "monori/server/schema.sql",
   "monori/server/migrations",
+  "qg.yaml",
 ]
 pytest_add_cli_args_test_selection = [
   "--import-mode=importlib",
