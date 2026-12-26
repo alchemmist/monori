@@ -6,32 +6,55 @@ import yaml
 ROOT = Path(".github/workflows")
 
 
-def test_main_runs_review_graph_before_building_images() -> None:
+def test_train_admits_full_graph_before_building_images() -> None:
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
-    main = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())
-    assert main["on"] == {"push": {"branches": ["main"]}}
+    main = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())
+    assert main["on"] == {"schedule": [{"cron": "7,22,37,52 * * * *"}], "workflow_dispatch": {}}
+    assert not (ROOT / "quality-graph-push.yml").exists()
+    assert not (ROOT / "quality-graph-push-check.yml").exists()
     jobs = main["jobs"]
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     review_flow = graph["flows"]["review"]
     release_flow = graph["flows"]["release"]
-    assert review_flow["dag"] == release_flow["dag"] == "quality"
+    assert review_flow["dag"] == "quality"
+    assert release_flow["dag"] == "production"
     assert review_flow["selection"] == "selective"
     assert release_flow["selection"] == "full"
     assert release_flow["nodes"]["accept"]["after-required"] is True
     checks = {name for name, job in review.items() if "QG_OPERATION_ID" in job.get("env", {})}
     assert review.keys() - checks == {"qg_paths"}
     assert "browser-changed" in review["qg_paths"]["outputs"]
-    assert set(jobs) == checks | {"coverage-full", "accept", "image"}
+    assert jobs["qg-admit"]["concurrency"]["cancel-in-progress"] is False
+    assert jobs["qg-admit"]["permissions"] == {"actions": "read", "contents": "read"}
+    assert set(jobs["qg-verified"]["needs"]) == jobs.keys() - {"qg-verified"}
+    for key in jobs.keys() - {"qg-admit"}:
+        assert "qg-admit" in jobs[key]["needs"]
+        assert "needs.qg-admit.outputs.reason == 'admitted'" in jobs[key]["if"]
+    jobs = {key: job for key, job in jobs.items() if key not in {"qg-admit", "qg-verified"}}
+    for job in jobs.values():
+        job["needs"].remove("qg-admit")
+        assert job["env"]["QG_BASE_SHA"] == "${{ needs.qg-admit.outputs.base }}"
+        assert job["env"]["QG_HEAD_SHA"] == "${{ github.sha }}"
+    assert set(jobs) == checks | {"frontend-budgets", "coverage-full", "accept", "image"}
     assert {node for node, job in jobs.items() if not job.get("needs")} == {"workflow-graph"}
     for node in checks:
         check = review[node]
         assert jobs[node]["env"]["QG_OPERATION_ID"] == check["env"]["QG_OPERATION_ID"]
         if "BASE" in check["env"]:
-            assert "github.event.before" in jobs[node]["env"]["BASE"]
-    assert "wasm-build" in jobs["web-eslint"]["needs"]
-    assert set(jobs["build"]["needs"]) == {"wasm-build", "test-slow"}
-    assert jobs["frontend-performance"]["needs"] == ["test-slow"]
-    assert jobs["flaky-tests"]["needs"] == ["test-slow"]
+            assert "QG_BASE_SHA" in str(jobs[node]["steps"])
+    producers = {
+        step["with"]["name"]: node
+        for node in checks
+        for step in jobs[node]["steps"]
+        if step.get("uses", "").startswith("actions/upload-artifact@")
+    }
+    for node in checks - {"workflow-graph"}:
+        artifacts = {
+            producers[step["with"]["name"]]
+            for step in jobs[node]["steps"]
+            if step.get("uses", "").startswith("actions/download-artifact@")
+        }
+        assert set(jobs[node]["needs"]) == (artifacts or {"workflow-graph"}), node
     assert set(jobs["python-coverage"]["needs"]) == {
         "python-pytest-unit",
         "python-pytest-integration",
@@ -50,9 +73,9 @@ def test_main_runs_review_graph_before_building_images() -> None:
 
 
 def test_release_consumes_images_from_successful_main_run() -> None:
-    main = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())
+    main = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())
-    assert main["name"] == "Quality Graph (push)"
+    assert main["name"] == "Quality Graph (release train)"
     assert release["on"]["workflow_run"] == {
         "workflows": [main["name"]],
         "branches": ["main"],
@@ -60,40 +83,36 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     }
     jobs = release["jobs"]
     publish = jobs["publish"]
-    assert publish["if"] == (
-        "github.event_name == 'workflow_run' && "
-        "github.event.workflow_run.conclusion == 'success' && "
-        "github.event.workflow_run.event == 'push' && "
-        "github.event.workflow_run.head_repository.full_name == github.repository"
-    )
+    candidate = jobs["candidate"]
+    assert "workflow_run.conclusion == 'success'" in candidate["if"]
+    assert "workflow_run.run_attempt == 1" in candidate["if"]
+    assert "workflow_run.head_repository.full_name == github.repository" in candidate["if"]
+    assert "quality-graph-train.yml" in candidate["if"]
+    assert publish["needs"] == "candidate"
+    assert publish["if"] == "needs.candidate.outputs.ready == 'true'"
     [checkout] = [
         step for step in publish["steps"] if step.get("uses", "").startswith("actions/checkout@")
     ]
-    [download] = [
-        step
-        for step in publish["steps"]
-        if step.get("uses", "").startswith("actions/download-artifact@")
-    ]
     assert any(
         step.get("uses", "").startswith("actions/upload-artifact@")
-        and step["with"]["name"] == "images-${{ github.sha }}"
+        and step["with"]["name"] == "${{ env.QG_ARTIFACT }}"
         for step in main["jobs"]["image"]["steps"]
     )
     sha = "${{ github.event.workflow_run.head_sha }}"
     assert checkout["with"]["ref"] == sha
-    assert download["with"]["run-id"] == "${{ github.event.workflow_run.id }}"
-    assert download["with"]["name"] == f"images-{sha}"
-    assert jobs["promote"]["needs"] == "publish"
+    assert "needs.candidate.outputs.artifact" in str(publish["steps"])
+    assert "sha256sum -c" in str(publish["steps"])
+    assert jobs["promote"]["needs"] == ["candidate", "publish"]
     assert jobs["github-release"]["needs"] == "promote"
-    actions = [
-        step for step in jobs["promote"]["steps"] if "deploy-to-socrat@" in step.get("uses", "")
-    ]
-    assert len(actions) == 1
-    assert set(actions[0]["with"]) == {"images", "token"}
+    promote = jobs["promote"]["steps"][-1]
+    assert promote["env"]["SOURCE_SHA"] == sha
+    assert promote["env"]["BASE_SHA"] == "${{ needs.candidate.outputs.base }}"
+    assert "train.py check-base" in promote["run"]
+    assert "train.py confirm" in promote["run"]
 
 
 def test_baseline_reuses_checked_reports_without_rebuilding_the_project() -> None:
-    jobs = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())["jobs"]
+    jobs = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())["jobs"]
     steps = jobs["coverage-full"]["steps"]
     downloads = {
         step["with"]["name"]: Path(step["with"]["path"])
@@ -134,14 +153,20 @@ def test_mutation_sandbox_delivers_quality_graph() -> None:
 
 
 def test_socrat_runner_routing() -> None:
-    push = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())["jobs"]
+    push = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())["jobs"]
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     route = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
-    guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    guard = (
+        "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') "
+        "&& github.ref == 'refs/heads/main' && github.ref_protected"
+    )
     portable = "${{ " + guard + " && " + route + " }}"
     hosted = {
+        "qg-admit": "ubuntu-latest",
+        "qg-verified": "ubuntu-latest",
         "image": "ubuntu-latest",
+        "frontend-budgets": "ubuntu-24.04",
         "test-slow": "ubuntu-latest",
         "frontend-performance": "ubuntu-latest",
         "visual-regression": "ubuntu-24.04-arm",
@@ -152,6 +177,7 @@ def test_socrat_runner_routing() -> None:
     for job in review.values():
         if "monori-main" in job["runs-on"]:
             assert job["runs-on"] == portable
+    assert release.pop("candidate")["runs-on"] == "ubuntu-latest"
     for job in release.values():
         assert job["runs-on"] == "${{ " + route + " }}"
         assert job["environment"] == "socrat-main"

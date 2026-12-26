@@ -76,7 +76,7 @@ and flaky-test decisions. When true, those decisions wait for Playwright.
 For example, a backend test alone can reach flaky discovery without a browser
 run. A failed Playwright run cannot take the bypass.
 
-Quality Graph 0.2.22 evaluates PR pathspec conditions in a single `qg_paths` job
+Quality Graph 0.2.24 evaluates PR pathspec conditions in a single `qg_paths` job
 instead of allocating a runner for each decision. A check with multiple
 alternative triggers uses `join: active`.
 Artifact consumers require every producer to succeed. A change to `Makefile`,
@@ -84,6 +84,12 @@ Artifact consumers require every producer to succeed. A change to `Makefile`,
 full graph. A README change does not compile Rust. Top-level Markdown files
 under `docs/` do affect the frontend: Vite embeds them via `web/src/content.ts`.
 The workflow validation job rejects tracked files without any matching route.
+
+The hybrid publisher refreshes the same PR comment on workflow completion,
+every five minutes, or on manual dispatch. The dashboard follows the current
+revision's plan, not the last commit in isolation. Until routing is known it
+may show “Determining checks…”. Selected checks remain visible when blocked;
+inactive branches and internal decisions do not appear in the table.
 
 The `browser-changed` decision covers production and browser harness inputs.
 Backend unit tests and unrelated JSON changes do not start Playwright or the
@@ -96,24 +102,56 @@ Regenerate from the repository root:
 
 ```sh
 uv lock
-uv run --locked --group quality-graph qg generate
-uv run --locked --group quality-graph qg validate
+uv run --locked --group quality-graph python scripts/release/render.py --write
+uv run --locked --group quality-graph python scripts/release/render.py
 python3 scripts/check_quality_paths.py
 ```
 
-Declare checks and routing once in `dags.quality`. `review` uses `selection: selective`;
-`release` uses `selection: full`. The compiler removes change selectors on main,
-not the checks they guard. For example, the PR can bypass Playwright, but on main
-`build` waits for both Playwright and WebAssembly. Full selection does not rewrite
-commands: comparisons still use the PR base or `github.event.before` on push.
+Define operations once and include the same checks in both DAGs. `review` uses
+`dags.quality` with selective routing. `release` uses `dags.production` with full
+selection. After graph validation, main checks wait only for artifact producers.
+For example, `build` needs WebAssembly but does not wait for Playwright. The
+release handoff tests enforce check parity and these dependencies. Full selection
+does not rewrite commands: comparisons use the PR base or `QG_BASE_SHA` on the train.
 
 The release-only `coverage-full` waits for both coverage gates and saves the baseline
 from their validated JSON reports. Only the stack-specific jobs merge raw test
 artifacts. `accept` requires the shared blocking checks via `after-required` and
 explicitly needs `coverage-full` because it is a local extension. Visual regression
 is advisory. After acceptance, `image` uploads the built images. The separate
-`github-release.yml` workflow publishes and promotes only after a successful
-main push. Both Quality Graph workflows remain read-only.
+`github-release.yml` workflow requires an admitted, verified candidate, not just a green run.
+Both Quality Graph workflows remain read-only.
+
+### Production release train
+
+A push no longer starts production verification. Every hour at :07, :22, :37 and :52 UTC
+(or `gh workflow run quality-graph-train.yml --ref main`), the hosted `qg-admit` job checks
+protected main and pins the event SHA. GitHub may delay ticks. New pushes do not cancel
+admitted checks. Restrict the `qg-admission` environment to the `main` branch only.
+
+The repository renderer runs upstream QG generation and validation in isolation, then
+binds the external resolver call to `scripts/release/train.py` in the protected admission
+job. Use the wrapper above, not bare `qg generate`. Admission uses a GitHub job concurrency
+group and an immutable `monori-train-lease-v1` artifact from admitted runs. Do not delete
+active train runs or artifacts. This assumes GitHub artifact visibility and retention;
+it is not a permanent external lock. The comparison base is the common SHA of all three
+images in `alchemmist/homelab:deploy/monori/values.yaml`. This confirms **GitOps state**,
+not Argo CD convergence. Inconsistent state fails closed.
+
+Busy or unchanged ticks skip verification. A failed SHA waits for a new commit or fresh
+dispatch; explicit infrastructure conclusions (`timed_out`, `startup_failure`, `stale`)
+get at most two automatic retries. Unknown failures are treated as quality failures.
+Never rerun the verification run: only attempt one is eligible. A successful candidate
+holds the lane until its GitOps revision is confirmed. If publication fails before GitOps
+promotion, rerun the **Release** workflow for the same source run, not the train. If only
+notes fail, rerun the failed notes job. For expired artifacts or unexpected GitOps drift,
+stop scheduling and reconcile before recovering the lane. Do not move the base to the
+latest tag or bypass a failed verification.
+
+The serialized publisher checks the latest lease, run, graph, base, candidate receipt and
+archive digest before registry login. It uses the pinned Socrat image updater, not its
+moving-branch guard: the GitOps commit is made only over the admitted baseline and pushed
+without force. A newer `main` tip never replaces the candidate SHA.
 
 The PR builds WebAssembly once for web consumers. The bundle check downloads
 `web-dist` and only rebuilds the base revision. Browser performance still
@@ -126,7 +164,7 @@ base SHA cache when available. Run `make coverage-diff` locally for both.
 
 | Previous check | Quality Graph node | Implementation |
 | --- | --- | --- |
-| workflow graph freshness | `workflow-graph` | `qg validate` |
+| workflow graph freshness | `workflow-graph` | `scripts/release/render.py` |
 | formatting | `fmt-check` | existing `make fmt-check` |
 | triple quotes | `triple-quotes` | `quality-graph-python` |
 | lint suppressions | `suppressions` | `quality-graph-python` |

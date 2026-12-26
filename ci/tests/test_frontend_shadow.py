@@ -1,6 +1,6 @@
 # Copyright (c) 2026
 """
-Keep the frontend shadow workload separate from releases and PR credentials.
+Keep budget measurements advisory and isolate Compute credentials.
 """
 
 from pathlib import Path
@@ -8,19 +8,27 @@ from pathlib import Path
 import yaml
 
 
+def test_frontend_budgets_are_main_only_and_advisory() -> None:
+    graph = yaml.safe_load(Path("qg.yaml").read_text())
+    assert graph["operations"]["frontend-budgets"]["policy"]["blocking"] is False
+    jobs = yaml.safe_load(Path(".github/workflows/quality-graph-train.yml").read_text())["jobs"]
+    hosted = jobs["frontend-budgets"]
+    assert set(hosted["needs"]) == {"workflow-graph", "qg-admit"}
+    assert "frontend-budgets" not in jobs["accept"]["needs"]
+    assert "frontend-performance" in jobs["accept"]["needs"]
+    assert "secrets." not in str(hosted)
+    assert "scripts/frontend-shadow.sh" in str(hosted)
+
+
 def test_frontend_shadow_protected_routing() -> None:
     workflow = yaml.safe_load(Path(".github/workflows/frontend-shadow.yml").read_text())
-    assert set(workflow["on"]) == {"push"}
-    assert workflow["on"]["push"]["branches"] == ["main"]
-    assert "web/**" in workflow["on"]["push"]["paths"]
-    assert set(workflow["jobs"]) == {"frontend-hosted", "frontend-compute"}
-    hosted = workflow["jobs"]["frontend-hosted"]
+    assert set(workflow["on"]) == {"workflow_dispatch"}
+    assert set(workflow["jobs"]) == {"frontend-compute"}
     remote = workflow["jobs"]["frontend-compute"]
-    assert hosted["if"] == "github.ref_protected && vars.SOCRAT_FRONTEND_SHA != github.sha"
-    assert remote["if"] == "github.ref_protected && vars.SOCRAT_FRONTEND_SHA == github.sha"
-    assert "environment" not in hosted
-    assert "secrets." not in str(hosted)
-    assert hosted["steps"][0]["with"]["persist-credentials"] == "false"
+    assert remote["if"] == (
+        "github.ref == 'refs/heads/main' && github.ref_protected "
+        "&& vars.SOCRAT_FRONTEND_SHA == github.sha"
+    )
     assert remote["environment"] == "socrat-frontend"
     assert "actions/checkout" not in str(remote)
     assert str(workflow).count("secrets.") == 1
@@ -30,15 +38,9 @@ def test_frontend_shadow_protected_routing() -> None:
         "revision": "${{ github.sha }}",
         "timeout": "1800",
     }
-    for job in (hosted, remote):
-        assert job["permissions"] == {"contents": "read"}
-        assert job["runs-on"] == "ubuntu-24.04"
-        assert job["steps"][-3]["with"]["adapter"] == "native"
-        assert job["steps"][-3]["if"] == "always()"
-        assert job["steps"][-1]["if"] == "always()"
-        for step in job["steps"]:
-            if "uses" in step:
-                assert len(step["uses"].split("@")[1]) == 40
+    assert workflow["permissions"] == {"contents": "read"}
+    for step in remote["steps"]:
+        assert len(step["uses"].split("@")[1]) == 40
 
 
 def test_frontend_shadow_uses_fresh_loopback_stack() -> None:

@@ -259,6 +259,8 @@ export default function SettingsPage({
                     >
                         <Switch
                             aria-label="New Year decorations"
+                            color="var(--m-accent)"
+                            radius="var(--m-radius-sm)"
                             checked={decorations}
                             onChange={(event) => setDecorations(event.currentTarget.checked)}
                         />

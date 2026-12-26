@@ -8,13 +8,15 @@ import logging
 import re
 from datetime import datetime, timedelta
 from http import HTTPStatus
-from typing import TYPE_CHECKING, ClassVar, cast, override
+from time import monotonic
+from typing import TYPE_CHECKING, ClassVar, Literal, Never, cast, override
 from zoneinfo import ZoneInfo
 
 import httpx
 
 from monori.common import JsonObject, array_value, decode_json, object_value, string_value
 from monori.server.app.connectors.base import (
+    CAPTCHA_REFRESH,
     ConnectorChallenge,
     ConnectorError,
     ConnectorParam,
@@ -22,6 +24,7 @@ from monori.server.app.connectors.base import (
     SyncResult,
     register,
 )
+from monori.server.app.connectors.diagnostics import log
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     USER_AGENT,
@@ -57,6 +60,16 @@ _PHONE = 'input[type="tel"]:not([maxlength="1"])'
 _DIGIT = 'input[type="tel"][maxlength="1"]'
 _SUBMIT = 'button[type="submit"]'
 _CAPTCHA = 'iframe[src^="https://captcha-api.yandex.ru/"][title="SmartCaptcha {}"]:visible'
+_CHECKBOX_CLICK = re.compile(r"click:([0-9]{1,5}):([0-9]{1,5})")
+_CAPTCHA_IMAGE = (
+    "img:is(.AdvancedCaptcha-Image, .AdvancedCaptcha-ImageWrapper img, "
+    '.Captcha-img, [src^="https://ext.captcha.yandex.net/image"]):visible'
+)
+_REFRESH_NAME = re.compile(
+    r"^(?:Another code|Refresh(?: CAPTCHA)?|Reload(?: CAPTCHA)?|New challenge|"
+    r"Другое задание|Другой код|Обновить(?: задание| картинку| капчу)?)$",
+    re.IGNORECASE,
+)
 _SMS_LENGTH = 6
 _STORAGE = """
 () => {
@@ -85,19 +98,105 @@ def _require_origin(page: sync_api.Page) -> None:
         raise PublicConnectorError(_LOGIN_FAILED)
 
 
-def _answer_captcha(widget: sync_api.Locator, answer: str) -> None:
-    if answer == "__refresh_captcha__" or not widget.is_visible():
-        return
-    click = re.fullmatch(r"click:([0-9]{1,5}):([0-9]{1,5})", answer)
+def _click_checkbox(widget: sync_api.Locator, answer: str) -> bool:
+    click = _CHECKBOX_CLICK.fullmatch(answer)
     if click:
         x, y = int(click[1]), int(click[2])
         box = widget.bounding_box()
         if box and x < box["width"] and y < box["height"]:
             widget.click(position={"x": x, "y": y}, timeout=3000)
+            return True
+    return False
+
+
+def _fail_captcha(stage: str, category: str, *, refresh: bool = False) -> Never:
+    log.warning(
+        "fns_captcha stage=%s phase=%s category=%s",
+        stage,
+        "refresh" if refresh else "initial",
+        category,
+    )
+    raise PublicConnectorError(FNS_TIMEOUT if category == "timeout" else _UNSUPPORTED) from None
+
+
+def _browser_failure(error: Exception) -> str:
+    return "timeout" if isinstance(error, PlaywrightTimeoutError) else "browser_error"
+
+
+def _capture_puzzle(
+    advanced: sync_api.Locator, previous: bytes | None
+) -> bytes | Literal["missing", "multiple", "not_loaded", "unchanged"]:
+    image = advanced.content_frame.locator(_CAPTCHA_IMAGE)
+    count = image.count()
+    if count != 1:
+        return "missing" if count == 0 else "multiple"
+    if not image.evaluate("img => img.complete && img.naturalWidth > 0", timeout=500):
+        return "not_loaded"
+    png = image.screenshot(
+        style=f"{_PHONE} {{ visibility: hidden !important; }}",
+        mask=[advanced.page.locator(f"{_PHONE}:visible")],
+        scale="css",
+        timeout=1000,
+    )
+    return "unchanged" if png == previous else png
+
+
+def _submit_enabled(submit: sync_api.Locator) -> bool:
+    return submit.is_visible() and submit.is_enabled(timeout=500)
+
+
+def _wait_for_captcha(
+    page: sync_api.Page,
+    checkbox: sync_api.Locator,
+    advanced: sync_api.Locator,
+    previous: bytes | None,
+    *,
+    clicked: bool,
+) -> tuple[bool, bytes] | None:
+    deadline = monotonic() + 8
+    while True:
+        _require_origin(page)
+        expired = monotonic() >= deadline
+        stage, category = "submit", "missing"
+        try:
+            if previous is None and _submit_enabled(page.locator(_SUBMIT)):
+                return None
+            stage = "frame"
+            frames = advanced.count()
+            if frames > 1:
+                category = "multiple"
+            elif frames == 1:
+                stage = "image_capture"
+                result = _capture_puzzle(advanced, previous)
+                if isinstance(result, bytes):
+                    return True, result
+                category = result
+            elif previous is None and checkbox.is_visible():
+                if not clicked or expired:
+                    stage = "checkbox_capture"
+                    return False, checkbox.screenshot(
+                        mask=[page.locator(_PHONE)], scale="css", timeout=1000
+                    )
+            else:
+                clicked = False
+        except PlaywrightError as error:
+            category = _browser_failure(error)
+        if expired:
+            _fail_captcha(stage, category, refresh=previous is not None)
+        page.wait_for_timeout(100)
+
+
+def _answer_captcha(widget: sync_api.Locator, answer: str) -> None:
+    if answer == CAPTCHA_REFRESH:
+        frame = widget.content_frame
+        refresh = frame.get_by_role("button", name=_REFRESH_NAME).or_(
+            frame.locator("button.AdvancedCaptcha-ReloadButton:visible")
+        )
+        refresh.click(timeout=3000)
         return
     field = widget.content_frame.locator('input:is([type="text"], :not([type])):visible')
     if field.count() != 1:
-        raise PublicConnectorError(_UNSUPPORTED)
+        _fail_captcha("answer_field", "not_unique")
     field.fill(answer)
     field.press("Enter")
 
@@ -140,30 +239,54 @@ class FnsConnector(PlaywrightConnector):
         checkbox = page.locator("#captcha-container " + _CAPTCHA.format("checkbox"))
         advanced = page.locator(_CAPTCHA.format("advanced"))
         submit = page.locator(_SUBMIT)
+        previous = None
+        clicked = False
         for _ in range(32):
-            _require_origin(page)
-            if submit.is_enabled():
-                return
-            widget = advanced if advanced.count() else checkbox
+            stage = "frame"
+            refresh = previous is not None
             try:
-                image = widget.screenshot(mask=[page.locator(_PHONE)], scale="css", timeout=8000)
-            except PlaywrightTimeoutError:
-                raise
-            except PlaywrightError:
-                raise PublicConnectorError(_UNSUPPORTED) from None
-            answer = self.ask_sms(
-                ConnectorChallenge(
-                    kind="captcha",
-                    prompt="Click the FNS CAPTCHA image or enter the characters shown.",
-                    image_url="data:image/png;base64," + base64.b64encode(image).decode("ascii"),
+                capture = _wait_for_captcha(page, checkbox, advanced, previous, clicked=clicked)
+                if capture is None:
+                    return
+                puzzle, image = capture
+                widget = advanced if puzzle else checkbox
+                clicked = False
+                previous = None
+                answer = self.ask_sms(
+                    ConnectorChallenge(
+                        kind="captcha" if puzzle else "captcha_checkbox",
+                        prompt=(
+                            "Enter the characters exactly as shown."
+                            if puzzle
+                            else "Click the FNS CAPTCHA checkbox."
+                        ),
+                        image_url="data:image/png;base64," + base64.b64encode(image).decode(),
+                    )
                 )
-            )
-            self.journey.mark("fns_captcha")
-            _require_origin(page)
-            if not submit.is_enabled():
-                _answer_captcha(widget, answer)
-                page.wait_for_timeout(700)
-        raise PublicConnectorError(_UNSUPPORTED)
+                self.journey.mark("fns_captcha")
+                _require_origin(page)
+                refresh = puzzle and answer == CAPTCHA_REFRESH
+                stage = "submit"
+                if _submit_enabled(submit):
+                    return
+                stage = "frame"
+                if not widget.is_visible():
+                    continue
+                if puzzle:
+                    if _CHECKBOX_CLICK.fullmatch(answer):
+                        continue
+                    stage = "refresh_click" if refresh else "text_answer"
+                    _answer_captcha(advanced, answer)
+                    if refresh:
+                        previous = image
+                    else:
+                        page.wait_for_timeout(700)
+                else:
+                    stage = "checkbox_click"
+                    clicked = _click_checkbox(checkbox, answer)
+            except PlaywrightError as error:
+                _fail_captcha(stage, _browser_failure(error), refresh=refresh)
+        _fail_captcha("challenge", "attempt_limit", refresh=previous is not None)
 
     def _sign_in(self, page: sync_api.Page, phone: str) -> JsonObject:
         response = page.goto(_LOGIN, wait_until="domcontentloaded")
