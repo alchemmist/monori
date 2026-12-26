@@ -554,7 +554,7 @@ export const api = {
             json(refundSuggestionsResponseSchema),
         );
     },
-    linkRefund: (
+    linkRefund(
         id: Id,
         originalId: Id,
         partUid?: string,
@@ -563,8 +563,8 @@ export const api = {
         refundOfId: Id;
         refundPartId?: string | null | undefined;
         categoryId: Id | null;
-    }> =>
-        apiFetch(`/api/transactions/${id}/refund`, {
+    }> {
+        return apiFetch(`/api/transactions/${id}/refund`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -573,11 +573,13 @@ export const api = {
                 sourceUid: source?.uid,
                 sourceAmount: source?.amount,
             }),
-        }).then(json(refundLinkResponseSchema)),
-    unlinkRefund: (id: Id): Promise<{ categoryId: Id | null }> =>
-        apiFetch(`/api/transactions/${id}/refund`, { method: "DELETE" }).then(
+        }).then(json(refundLinkResponseSchema));
+    },
+    unlinkRefund(id: Id): Promise<{ categoryId: Id | null }> {
+        return apiFetch(`/api/transactions/${id}/refund`, { method: "DELETE" }).then(
             json(refundUnlinkResponseSchema),
-        ),
+        );
+    },
     bulkTransactions: (
         action: "hide" | "unhide" | "delete",
         ids: Id[],
