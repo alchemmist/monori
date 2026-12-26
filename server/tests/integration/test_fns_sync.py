@@ -297,6 +297,11 @@ def test_fns_expired_challenge(
     assert "sign in again" in expired.text
     assert "bank=fns stage=resume" in caplog.text
     assert "012345" not in expired.text + caplog.text
+    saved = client.get("/api/snapshot").json()["connections"][0]
+    assert saved["status"] == "error"
+    assert saved["lastError"] == expired.json()["detail"]
+    runner.start.side_effect = None
+    assert client.post(url + "/sync").is_success
 
 
 _PAGE = {"receipts": [{"key": "private-key"}], "hasMore": False}

@@ -14,6 +14,7 @@ FNS_PROCESSING_FAILED = (
     "Monori could not process an FNS receipt. Try syncing again. "
     "If it fails again, report the issue without sharing receipt details."
 )
+FNS_SIGN_IN_EXPIRED = "FNS sign-in expired. Start sync and sign in again."
 FNS_CONFIRMATION_REQUIRED = "Sign in to FNS manually to confirm this connection."
 
 

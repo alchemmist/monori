@@ -64,6 +64,7 @@ from monori.server.app.domain_types import ConnectionStatus, TransactionSource
 from monori.server.app.fns import (
     FNS_CONFIRMATION_REQUIRED,
     FNS_PROCESSING_FAILED,
+    FNS_SIGN_IN_EXPIRED,
     FNS_SYNC_FAILED,
     FNS_TIMEOUT,
 )
@@ -1845,10 +1846,9 @@ def _sync_fns(
 ) -> SyncResponse | SyncStatusResponse:
     """Fence one account-independent pull. Never hold a database lock during FNS I/O."""
     cid = row.id
-    expired = "FNS sign-in expired. Start sync and sign in again."
     if answer and (answer.challenge_id is not None or row.status != ConnectionStatus.AWAITING_SMS):
         log.warning("bank=fns stage=resume error=no_pending_login")
-        raise HTTPException(409, expired)
+        raise HTTPException(409, FNS_SIGN_IN_EXPIRED)
     creds = _creds(row)
     session = crypto.decrypt(row.session_encrypted)
     token = _claim_fns(c, uid, row, slot)
@@ -1871,7 +1871,10 @@ def _sync_fns(
             return response
     except NoPendingLoginError as error:
         log.warning("bank=fns stage=resume error=no_pending_login")
-        raise HTTPException(409, expired) from error
+        dbmod.begin_write(c)
+        sync_lease.renew(c, cid, token)
+        _mark_error(c, cid, FNS_SIGN_IN_EXPIRED)
+        raise HTTPException(409, FNS_SIGN_IN_EXPIRED) from error
     except SmsRequiredError as challenge:
         dbmod.begin_write(c)
         sync_lease.renew(c, cid, token)
