@@ -306,9 +306,12 @@ def test_link_rejects_either_split_leg(ledger: sqlite3.Connection, leg: int) -> 
     assert service.list_transfers(ledger, 1) == []
 
 
+@pytest.mark.parametrize("automatic", [False, True])
 def test_link_locks_the_ledger_before_reading_either_leg(
     ledger: sqlite3.Connection,
     tmp_path: Path,
+    *,
+    automatic: bool,
 ) -> None:
     pair = add_pair(ledger)
     ledger.commit()
@@ -338,7 +341,11 @@ def test_link_locks_the_ledger_before_reading_either_leg(
 
     c.set_authorizer(interleave_write)
     try:
-        transfer_id = service.link(c, 1, pair)
+        if automatic:
+            [merged], _ = service.detect(c, 1)
+            transfer_id = merged.id
+        else:
+            transfer_id = service.link(c, 1, pair)
         assert attempted == ["database is locked"]
         assert tx_state(c) == [(101, -5000, None, transfer_id), (102, 5000, None, transfer_id)]
     finally:
@@ -485,6 +492,19 @@ def test_detect_honors_custom_auto_and_suggestion_windows(ledger: sqlite3.Connec
     assert len(merged) == 1
     assert (merged[0].out_tx_id, merged[0].in_tx_id, merged[0].days) == (101, 102, 3)
     assert suggested == []
+
+
+@pytest.mark.parametrize(("tx_id", "category"), [(101, 32), (102, 31)])
+def test_detection_preserves_legacy_classifications_that_cannot_be_restored(
+    ledger: sqlite3.Connection, tx_id: int, category: int
+) -> None:
+    add_pair(ledger)
+    ledger.execute("UPDATE accounts SET off_budget=1 WHERE id=11")
+    ledger.execute("DROP TRIGGER transactions_sign_update")
+    ledger.execute("UPDATE transactions SET category_id=? WHERE id=?", (category, tx_id))
+    before = tx_state(ledger)
+    assert service.detect(ledger, 1) == ([], [])
+    assert tx_state(ledger) == before
 
 
 def test_detect_skips_stale_candidate_after_split(
