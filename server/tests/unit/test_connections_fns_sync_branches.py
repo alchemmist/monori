@@ -3,6 +3,7 @@
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -174,6 +175,28 @@ def _armed(
     lease = FakeLease()
     schedule, matcher = _patch(monkeypatch, runner, lease)
     return c, lease, schedule, matcher
+
+
+@pytest.mark.parametrize(
+    "period",
+    [
+        manual_sync.Incremental(kind="incremental"),
+        manual_sync.NextGap(kind="next_gap", start=date(2020, 1, 1), end=date(2020, 1, 3)),
+    ],
+)
+def test_fns_verified_refresh_still_requires_rollout_flags(
+    monkeypatch: pytest.MonkeyPatch, period: manual_sync.Selection
+) -> None:
+    body = manual_sync.ManualBody(period=period)
+    monkeypatch.delenv("MONORI_MANUAL_PERIODS", raising=False)
+    monkeypatch.delenv("MONORI_VERIFIED_REFRESH", raising=False)
+    with pytest.raises(HTTPException, match="manual periods are disabled") as disabled:
+        manual_sync.capabilities(body, "fns", "playwright", 0)
+    assert disabled.value.status_code == 409
+    monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
+    with pytest.raises(HTTPException, match="verified refresh is disabled") as gated:
+        manual_sync.capabilities(body, "fns", "playwright", 0)
+    assert gated.value.status_code == 409
 
 
 def test_rejects_answer_when_no_login_is_awaiting_confirmation(

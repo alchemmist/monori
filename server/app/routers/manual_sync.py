@@ -282,7 +282,7 @@ def require_enabled(period: Selection | None = None) -> None:
 
 def capabilities(body: ManualBody, bank: str, kind: str, account_count: int) -> SyncCapabilities:
     """Validate the requested mode and connector before preparing a run."""
-    if bank != "fns":
+    if bank != "fns" or not isinstance(body.period, (Custom, Preset)):
         require_enabled(body.period)
     try:
         cls = base.get_connector_class(bank, kind)
