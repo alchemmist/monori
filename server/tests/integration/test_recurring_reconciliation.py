@@ -46,8 +46,18 @@ def test_import_links_only_one_payment_in_either_order(
         client.get("/api/recurring").raise_for_status()
     early = due - timedelta(days=3)
     rows = [
-        {"date": f"{early}T09:00:00", "amount": -100_000, "description": "Rent by bank"},
-        {"date": f"{early}T10:00:00", "amount": -100_000, "description": "Second payment"},
+        {
+            "date": f"{early}T09:00:00",
+            "amount": -100_000,
+            "description": "Rent by bank",
+            "currency": "RUB",
+        },
+        {
+            "date": f"{early}T10:00:00",
+            "amount": -100_000,
+            "description": "Second payment",
+            "currency": "RUB",
+        },
     ]
     payload = {"accountId": api.default_account(), "rows": rows}
     assert client.post("/api/import/commit", json=payload).json()["inserted"] == 2
@@ -70,7 +80,12 @@ def test_exact_hash_replaces_synthetic_before_replay(api: Api, client: TestClien
     due = datetime.now(UTC).date()
     _schedule(api, due)
     synthetic = client.get("/api/recurring").json()["createdTransactionIds"][0]
-    row = {"date": f"{due}T12:00:00", "amount": -100_000, "description": "Landlord"}
+    row = {
+        "date": f"{due}T12:00:00",
+        "amount": -100_000,
+        "description": "Landlord",
+        "currency": "RUB",
+    }
     payload = {"accountId": api.default_account(), "rows": [row, row]}
     assert client.post("/api/import/commit", json=payload).json()["inserted"] == 2
     assert client.post("/api/import/commit", json=payload).json()["skipped"] == 2
@@ -152,9 +167,14 @@ def test_match_requires_bank_source_account_signed_amount_and_window(
     if not bank_first:
         client.get("/api/recurring").raise_for_status()
     rows = [
-        {"accountId": other, "date": due.isoformat(), "amount": -100_000},
-        {"accountId": account, "date": due.isoformat(), "amount": 100_000},
-        {"accountId": account, "date": (due - timedelta(days=4)).isoformat(), "amount": -100_000},
+        {"accountId": other, "date": due.isoformat(), "amount": -100_000, "currency": "RUB"},
+        {"accountId": account, "date": due.isoformat(), "amount": 100_000, "currency": "RUB"},
+        {
+            "accountId": account,
+            "date": (due - timedelta(days=4)).isoformat(),
+            "amount": -100_000,
+            "currency": "RUB",
+        },
     ]
     assert client.post("/api/import/commit", json={"rows": rows}).json()["inserted"] == 3
     client.get("/api/recurring").raise_for_status()
@@ -179,7 +199,12 @@ def test_reconciliation_uses_the_occurrence_before_a_schedule_edit(
         "frequency": "monthly",
     }
     client.put(f"/api/recurring/{schedule}", json=changed).raise_for_status()
-    row = {"date": due.isoformat(), "amount": -100_000, "description": "Lease payment"}
+    row = {
+        "date": due.isoformat(),
+        "amount": -100_000,
+        "description": "Lease payment",
+        "currency": "RUB",
+    }
     client.post("/api/import/commit", json={"accountId": account, "rows": [row]}).raise_for_status()
     payment = api.tx_by(synthetic)
     assert payment.source == TransactionSource.IMPORT

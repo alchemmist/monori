@@ -54,6 +54,7 @@ def test_bank_import_reconciles_materialized_occurrence(api: Api, client: TestCl
                     "description": "ARENDA KVARTIRY / SBP",
                     "bank_category": "Housing",
                     "mcc": "",
+                    "currency": "RUB",
                 }
             ],
         },
