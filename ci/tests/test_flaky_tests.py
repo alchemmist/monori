@@ -817,6 +817,8 @@ def test_duplicate_selected_identities_are_rejected() -> None:
 
 def test_subprocess_executor_bounds_output_and_reports_timeout() -> None:
     executor = SubprocessExecutor()
+    discovery = executor.run((sys.executable, "-c", "print('a'*5000)"), ".", 10)
+    assert discovery.output == "a" * 5000 + "\n"
     result = executor.run(
         (
             sys.executable,

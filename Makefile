@@ -230,7 +230,7 @@ spell:
 type: type-back type-front
 
 type-casts:
-	uv run --locked python -m monori.ci.quality_graph.checks.type_casts --all --output reports/type-casts.json
+	uv run --locked --group test python -m monori.ci.quality_graph.checks.type_casts --fail --base "$(BASE)" --output reports/type-casts.json
 
 type-front:
 	cd web && ./node_modules/.bin/tsc --noEmit
@@ -297,8 +297,9 @@ t-fast:
 	$(MAKE) t-ci-unit
 
 t-medium:
+	uv run --locked --group test playwright install --with-deps chromium
 	cd web && npx vitest run --exclude "src/**/*.test.ts"
-	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests -m integration
+	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH MONORI_TEST_CHROMIUM=1 uv run --locked --group test pytest -q server/tests -m integration
 
 t-ci: t-ci-unit
 

@@ -385,7 +385,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55",
+  "graphDigest": "1649e6cc2d25515dde98ee20e3679573592f5840f480d6b820246df14153efdd",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -524,12 +524,19 @@
       "result": {
         "adapter": "exit-code"
       },
-      "step": {
-        "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+      "steps": [
+        {
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "fail-on-cache-miss": "true",
+            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}",
+            "path": "coverage-baseline"
+          }
         },
-        "run": "make BASE=\"$BASE\" coverage-diff"
-      },
+        {
+          "run": "make BASE=\"$BASE\" coverage-diff"
+        }
+      ],
       "title": "Coverage"
     },
     "coverage-full": {
@@ -1284,7 +1291,9 @@
     },
     "type-casts": {
       "diffOnly": false,
-      "env": {},
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+      },
       "id": "type-casts",
       "policy": {
         "approvals": {
@@ -1302,7 +1311,10 @@
         "adapter": "exit-code"
       },
       "step": {
-        "run": "make type-casts"
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        },
+        "run": "make BASE=\"$BASE\" type-casts"
       },
       "title": "Unsafe type cast gate"
     },

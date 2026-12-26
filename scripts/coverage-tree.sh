@@ -16,7 +16,7 @@ echo "collecting Python coverage..." >&2
 (cd "$root" && env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests \
   --cov=server/app --cov=common \
   --cov-report="json:$be" --cov-report="xml:$be_xml" --cov-report= \
-  --cov-fail-under=0 >/dev/null) || status=$?
+  --cov-fail-under=80 >/dev/null) || status=$?
 (cd "$root" && uv run --locked --group test coverage erase) || status=$?
 (cd "$root" && env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q ci/tests \
   --cov=ci --cov-report="json:$ci" --cov-report= --cov-fail-under=0 >/dev/null) || status=$?

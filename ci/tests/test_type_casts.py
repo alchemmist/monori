@@ -68,6 +68,21 @@ def test_finding_ids_are_stable_across_line_shifts() -> None:
     assert before.finding_id != changed.finding_id
 
 
+def test_diff_gate_only_rejects_new_casts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "example.py"
+    patch = "+++ b/example.py\n@@ -2,0 +3 @@\n+new = cast(int, raw)\n"
+    monkeypatch.setattr(
+        "monori.ci.quality_graph.checks.type_casts.patch_for_base", lambda *_: patch
+    )
+    args = ["--base", "main", "--fail"]
+    old = "from typing import cast\nold = cast(str, raw)\n"
+    path.write_text(old + "new = cast(int, raw)\n")
+    assert repository_main(args) == 1
+    path.write_text(old + "new = int(raw)\n")
+    assert repository_main(args) == 0
+
+
 def test_repository_mode_writes_machine_readable_findings(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

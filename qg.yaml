@@ -151,7 +151,9 @@ operations:
                 findings: true
     type-casts:
         title: Unsafe type cast gate
-        run: make type-casts
+        run: make BASE="$BASE" type-casts
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         policy:
             approvals:
                 files: true
@@ -189,7 +191,13 @@ operations:
         run: make build
     coverage:
         title: Coverage
-        run: make BASE="$BASE" coverage-diff
+        steps:
+            - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+              with:
+                  path: coverage-baseline
+                  key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}
+                  fail-on-cache-miss: "true"
+            - run: make BASE="$BASE" coverage-diff
         env:
             BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
     mutation:

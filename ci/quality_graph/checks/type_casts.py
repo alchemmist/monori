@@ -18,6 +18,8 @@ from typing import Literal
 from dulwich.repo import Repo
 
 from monori.ci.lib.findings import stable_finding_id
+from monori.ci.lib.flaky_tests import SubprocessExecutor, patch_for_base
+from monori.ci.lib.mutation_diff_gate import parse_changed_lines
 
 Language = Literal["python", "typescript"]
 SOURCE_SUFFIXES = {".py", ".ts", ".tsx", ".mts", ".cts"}
@@ -491,8 +493,18 @@ def repository_main(arguments: list[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path)
     parser.add_argument("--fail", action="store_true")
+    parser.add_argument("--base")
     options = parser.parse_args(arguments)
-    findings = scan_repository(Path.cwd())
+    if options.base:
+        changes = parse_changed_lines(patch_for_base(options.base, SubprocessExecutor()))
+        findings = [
+            finding
+            for path, lines in changes.items()
+            if Path(path).suffix in SOURCE_SUFFIXES and Path(path).is_file()
+            for finding in scan_file(path, Path(path).read_text(), lines)
+        ]
+    else:
+        findings = scan_repository(Path.cwd())
     report = json.dumps([asdict(finding) for finding in findings], indent=2, sort_keys=True) + "\n"
     if options.output:
         options.output.parent.mkdir(parents=True, exist_ok=True)
