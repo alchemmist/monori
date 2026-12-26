@@ -1723,6 +1723,41 @@ describe("Background manual sync", () => {
         expect(poll).toHaveBeenCalledTimes(2);
         expect(screen.queryByText("Resume sync")).toBeNull();
     });
+    it("sends a checkbox challenge once and restores Retry if the answer fails", async () => {
+        vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+        const send = vi
+            .spyOn(useStore.getState(), "backgroundSync")
+            .mockResolvedValueOnce({
+                status: "awaiting_sms",
+                challengeId: "checkbox",
+                challenge: {
+                    kind: "captcha_checkbox",
+                    prompt: "Click the FNS CAPTCHA checkbox.",
+                    imageUrl: "data:image/png;base64,AAAA",
+                    accounts: [],
+                    codeLength: null,
+                    canResend: false,
+                },
+            })
+            .mockRejectedValue(new Error("Challenge expired"));
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await screen.findByRole("button", { name: "Last month" });
+        await user.click(screen.getByRole("button", { name: "Sync now" }));
+        const image = await screen.findByRole("img", { name: "FNS CAPTCHA" });
+        Object.defineProperties(image, {
+            naturalWidth: { value: 80 },
+            naturalHeight: { value: 40 },
+        });
+        vi.spyOn(image, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 80, 40));
+        fireEvent.click(image, { clientX: 10, clientY: 10 });
+        fireEvent.click(image, { clientX: 10, clientY: 10 });
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(send).toHaveBeenLastCalledWith(7, { challengeId: "checkbox", code: "click:10:10" });
+        expect(await screen.findByRole("button", { name: "Retry" })).toBeEnabled();
+        expect(screen.queryByRole("img", { name: "FNS CAPTCHA" })).toBeNull();
+    });
     it("reopens a question, submits the rotating ID and leaves it running on close", async () => {
         vi.spyOn(api, "syncProgress").mockResolvedValue({ ...run, stage: "awaiting_user" });
         const send = vi
@@ -1737,8 +1772,7 @@ describe("Background manual sync", () => {
         expect(await screen.findByText(/Closing this tab does not stop/)).toBeVisible();
         await user.click(screen.getByText("Continue sign-in"));
         expect(send).toHaveBeenCalledWith(7, { runId: "saved" });
-        await user.type(await screen.findByLabelText("SMS code"), "1234");
-        await user.click(screen.getByRole("button", { name: "Confirm" }));
+        await user.type(await screen.findByLabelText("SMS code"), "1234{Enter}");
         expect(send).toHaveBeenLastCalledWith(7, { code: "1234", challengeId: "otp" });
         await user.click(await screen.findByText("Close"));
         expect(close).toHaveBeenCalled();
@@ -1844,6 +1878,9 @@ describe("Background manual sync", () => {
         });
         expect(screen.getByText(/Requested: 2024-02-01/)).toBeVisible();
         expect(screen.getByText(/Closing this tab/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Stop sync" })).not.toHaveAttribute(
+            "data-enter-submit",
+        );
         expect(screen.getByRole("button", { name: "Stop sync" })).toHaveAttribute(
             "data-variant",
             "outline",

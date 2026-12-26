@@ -157,8 +157,7 @@ it("relays the checkbox click, refreshes the CAPTCHA twice, accepts text and SMS
         );
         expect(screen.getByLabelText("CAPTCHA")).toHaveValue("");
     }
-    await user.type(await screen.findByLabelText("CAPTCHA"), "Ab-2");
-    await user.click(screen.getByText("Confirm"));
+    await user.type(await screen.findByLabelText("CAPTCHA"), "Ab-2{Enter}");
     expect(submit).toHaveBeenNthCalledWith(4, 8, "Ab-2");
     await user.type(await screen.findByLabelText("SMS code"), "0123");
     await user.click(screen.getByText("Confirm"));
