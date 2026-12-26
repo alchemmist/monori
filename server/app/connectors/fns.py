@@ -4,12 +4,11 @@
 from __future__ import annotations
 
 import base64
-import contextlib
 import re
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from time import monotonic
-from typing import TYPE_CHECKING, ClassVar, cast, override
+from typing import TYPE_CHECKING, ClassVar, Literal, Never, cast, override
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -24,10 +23,12 @@ from monori.server.app.connectors.base import (
     SyncResult,
     register,
 )
+from monori.server.app.connectors.diagnostics import log
 from monori.server.app.connectors.playwright import (
     USER_AGENT,
     PlaywrightConnector,
     PlaywrightError,
+    PlaywrightTimeoutError,
     load_sync_playwright,
 )
 from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED, Receipt, receipt_from_fiscal
@@ -98,6 +99,33 @@ def _click_checkbox(widget: sync_api.Locator, answer: str) -> bool:
     return False
 
 
+def _fail_captcha(stage: str, category: str, *, refresh: bool = False) -> Never:
+    log.warning(
+        "fns_captcha stage=%s phase=%s category=%s",
+        stage,
+        "refresh" if refresh else "initial",
+        category,
+    )
+    raise PublicConnectorError(_UNSUPPORTED) from None
+
+
+def _browser_failure(error: Exception) -> str:
+    return "timeout" if isinstance(error, PlaywrightTimeoutError) else "browser_error"
+
+
+def _capture_puzzle(
+    advanced: sync_api.Locator, previous: bytes | None
+) -> bytes | Literal["missing", "multiple", "not_loaded", "unchanged"]:
+    image = advanced.content_frame.locator(_CAPTCHA_IMAGE)
+    count = image.count()
+    if count != 1:
+        return "missing" if count == 0 else "multiple"
+    if not image.evaluate("img => img.complete && img.naturalWidth > 0", timeout=500):
+        return "not_loaded"
+    png = image.screenshot(mask=[advanced.page.locator(_PHONE)], scale="css", timeout=1000)
+    return "unchanged" if png == previous else png
+
+
 def _wait_for_captcha(
     page: sync_api.Page,
     checkbox: sync_api.Locator,
@@ -109,25 +137,29 @@ def _wait_for_captcha(
     deadline = monotonic() + 8
     while True:
         _require_origin(page)
-        if page.locator(_SUBMIT).is_enabled():
-            return None
         expired = monotonic() >= deadline
-        if advanced.count():
-            image = advanced.content_frame.locator(_CAPTCHA_IMAGE)
-            with contextlib.suppress(PlaywrightError):
-                if image.evaluate("img => img.complete && img.naturalWidth > 0", timeout=500):
-                    png = image.screenshot(mask=[page.locator(_PHONE)], scale="css", timeout=1000)
-                    if png != previous:
-                        return True, png
-        elif previous is None and checkbox.is_visible():
-            if not clicked or expired:
-                return False, checkbox.screenshot(
-                    mask=[page.locator(_PHONE)], scale="css", timeout=1000
-                )
-        else:
-            clicked = False
+        stage, category = "frame", "missing"
+        try:
+            if page.locator(_SUBMIT).is_enabled(timeout=500):
+                return None
+            if advanced.count():
+                stage = "image_capture"
+                result = _capture_puzzle(advanced, previous)
+                if isinstance(result, bytes):
+                    return True, result
+                category = result
+            elif previous is None and checkbox.is_visible():
+                if not clicked or expired:
+                    stage = "checkbox_capture"
+                    return False, checkbox.screenshot(
+                        mask=[page.locator(_PHONE)], scale="css", timeout=1000
+                    )
+            else:
+                clicked = False
+        except PlaywrightError as error:
+            category = _browser_failure(error)
         if expired:
-            raise PublicConnectorError(_UNSUPPORTED)
+            _fail_captcha(stage, category, refresh=previous is not None)
         page.wait_for_timeout(100)
 
 
@@ -141,7 +173,7 @@ def _answer_captcha(widget: sync_api.Locator, answer: str) -> None:
         return
     field = widget.content_frame.locator('input:is([type="text"], :not([type])):visible')
     if field.count() != 1:
-        raise PublicConnectorError(_UNSUPPORTED)
+        _fail_captcha("answer_field", "not_unique")
     field.fill(answer)
     field.press("Enter")
 
@@ -171,6 +203,8 @@ class FnsConnector(PlaywrightConnector):
         previous = None
         clicked = False
         for _ in range(32):
+            stage = "frame"
+            refresh = previous is not None
             try:
                 capture = _wait_for_captcha(page, checkbox, advanced, previous, clicked=clicked)
                 if capture is None:
@@ -191,6 +225,7 @@ class FnsConnector(PlaywrightConnector):
                     )
                 )
                 _require_origin(page)
+                refresh = puzzle and answer == CAPTCHA_REFRESH
                 if submit.is_enabled():
                     return
                 if not widget.is_visible():
@@ -198,16 +233,18 @@ class FnsConnector(PlaywrightConnector):
                 if puzzle:
                     if _CHECKBOX_CLICK.fullmatch(answer):
                         continue
+                    stage = "refresh_click" if refresh else "text_answer"
                     _answer_captcha(advanced, answer)
-                    if answer == CAPTCHA_REFRESH:
+                    if refresh:
                         previous = image
                     else:
                         page.wait_for_timeout(700)
                 else:
+                    stage = "checkbox_click"
                     clicked = _click_checkbox(checkbox, answer)
-            except PlaywrightError:
-                raise PublicConnectorError(_UNSUPPORTED) from None
-        raise PublicConnectorError(_UNSUPPORTED)
+            except PlaywrightError as error:
+                _fail_captcha(stage, _browser_failure(error), refresh=refresh)
+        _fail_captcha("challenge", "attempt_limit", refresh=previous is not None)
 
     def _sign_in(self, page: sync_api.Page, phone: str) -> JsonObject:
         page.goto(_LOGIN, wait_until="domcontentloaded")
