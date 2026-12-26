@@ -76,7 +76,7 @@ and flaky-test decisions. When true, those decisions wait for Playwright.
 For example, a backend test alone can reach flaky discovery without a browser
 run. A failed Playwright run cannot take the bypass.
 
-Quality Graph 0.2.20 routes the pull request through Git pathspec conditions. A check with multiple alternative triggers uses `join: active`.
+Quality Graph 0.2.21 routes the pull request through Git pathspec conditions. A check with multiple alternative triggers uses `join: active`.
 Artifact consumers require every producer to succeed. A change to `Makefile`,
 `qg.yaml`, shared setup scripts or the workspace Python configuration selects the
 full graph. A README change does not compile Rust. Top-level Markdown files
@@ -99,11 +99,17 @@ uv run --locked --group quality-graph qg validate
 python3 scripts/check_quality_paths.py
 ```
 
-The `main-checks` DAG runs every review operation on main without PR routing.
-Keep its artifact dependencies aligned with the review nodes. `coverage-full`
-waits for both coverage gates and saves the baseline from their validated JSON
-reports. Only the stack-specific jobs merge raw test artifacts. Acceptance waits
-for all required checks, then `image` uploads the built images. The separate
+Declare checks and routing once in `dags.quality`. `review` uses `selection: selective`;
+`release` uses `selection: full`. The compiler removes change selectors on main,
+not the checks they guard. For example, the PR can bypass Playwright, but on main
+`build` waits for both Playwright and WebAssembly. Full selection does not rewrite
+commands: comparisons still use the PR base or `github.event.before` on push.
+
+The release-only `coverage-full` waits for both coverage gates and saves the baseline
+from their validated JSON reports. Only the stack-specific jobs merge raw test
+artifacts. `accept` requires the shared blocking checks via `after-required` and
+explicitly needs `coverage-full` because it is a local extension. Visual regression
+is advisory. After acceptance, `image` uploads the built images. The separate
 `github-release.yml` workflow publishes and promotes only after a successful
 main push. Both Quality Graph workflows remain read-only.
 

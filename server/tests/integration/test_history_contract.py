@@ -220,17 +220,24 @@ def worker(
 
 @pytest.fixture
 def path(client: TestClient, api: Api, adapter: type[base.Connector]) -> str:
+    return _bind(client, adapter, api.default_account())
+
+
+def _bind(client: TestClient, adapter: type[base.Connector], account: int) -> str:
     credentials = {"phone": "+70000000000", "password": "test"}
     created = client.post(
         "/api/connections",
         json={"bank": adapter.bank, "kind": adapter.kind, "credentials": credentials},
     )
     cid = created.json()["id"]
-    account = api.default_account()
     client.patch(
         f"/api/accounts/{account}", json={"connectionId": cid, "bankRef": "fixture"}
     ).raise_for_status()
     return f"/api/connections/{cid}/sync"
+
+
+def _custom(start: date, end: date) -> dict[str, dict[str, str]]:
+    return {"period": {"kind": "custom", "start": start.isoformat(), "end": end.isoformat()}}
 
 
 @pytest.mark.usefixtures("worker")
@@ -255,7 +262,7 @@ def test_multiyear_replay(
         page.content.side_effect = _views()
         response = client.post(
             path,
-            json={"period": {"kind": "custom", "start": start.isoformat(), "end": end.isoformat()}},
+            json=_custom(start, end),
         )
         assert response.status_code == 200, response.text
         body = response.json()
@@ -272,6 +279,111 @@ def test_multiyear_replay(
         assert c.execute("SELECT COUNT(*) FROM sync_coverage").fetchone()[0] == (
             5 if verified else 0
         )
+
+
+@pytest.mark.usefixtures("worker")
+def test_overlapping_account_replay(
+    adapter: type[base.Connector], page: MagicMock, client: TestClient, api: Api, path: str
+) -> None:
+    first = api.default_account()
+    second = api.account("Independent")
+    other = _bind(client, adapter, second)
+    january, february, march = DAYS[-12:-9]
+    for endpoint, start, end, inserted, skipped in [
+        (path, january, february, 6, 0),
+        (other, february, march, 6, 0),
+        (path, february, march, 3, 3),
+        (other, january, february, 3, 3),
+        (path, january, march, 0, 9),
+        (other, january, march, 0, 9),
+    ]:
+        page.reset_mock()
+        page.content.side_effect = _views()
+        response = client.post(
+            endpoint,
+            json=_custom(start, end),
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body["inserted"], body["skipped"]) == (inserted, skipped)
+        _check_read(adapter, page, SyncPeriod(start=start, end=end))
+    assert Counter(
+        (tx.account_id, tx.date[:10], tx.amount) for tx in api.snapshot().transactions
+    ) == Counter(
+        (account, day.isoformat(), amount)
+        for account in (first, second)
+        for day, amount in EVENTS
+        if january <= day <= march
+    )
+
+
+@pytest.mark.parametrize("adapter", [CursorBank], indirect=True)
+@pytest.mark.parametrize("failure", ["expired", "changed_export"])
+@pytest.mark.usefixtures("worker")
+def test_interrupted_statement_restarts_from_first_page(
+    failure: str, page: MagicMock, client: TestClient, api: Api, path: str
+) -> None:
+    secret = "private-continuation-token"
+    window = SyncPeriod(start=DAYS[-9], end=DAYS[-1])
+    first = replace(_cursor_page("fixture", window, None), following=secret)
+    last = _cursor_page("fixture", window, "24")
+    page.statement.side_effect = [
+        first,
+        base.ConnectorError(f"Session expired: {secret}")
+        if failure == "expired"
+        else replace(last, export=secret),
+    ]
+    body = _custom(DAYS[-9], DAYS[-1])
+    failed = client.post(path, json=body)
+    assert failed.status_code == 502
+    assert secret not in failed.text
+    assert page.statement.call_args.args == ("fixture", window, secret)
+    progress = client.get(path + "/progress")
+    assert progress.status_code == 200
+    assert secret not in progress.text
+    assert not api.snapshot().transactions
+    with closing(db.connect()) as c:
+        assert not c.execute("SELECT 1 FROM sync_coverage").fetchone()
+    page.statement.side_effect = _cursor_page
+    for expected in [(27, 0), (0, 27)]:
+        page.reset_mock()
+        response = client.post(path, json=body)
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert (result["inserted"], result["skipped"]) == expected
+        _check_read(CursorBank, page, window)
+
+
+@pytest.mark.parametrize("adapter", [YandexPayConnector], indirect=True)
+@pytest.mark.usefixtures("worker")
+def test_login_redirect_during_history_read(
+    page: MagicMock, client: TestClient, api: Api, path: str
+) -> None:
+    secret = "private-login-token"
+
+    def expire_on_scroll(expression: str, *_args: object) -> bool:
+        if "window.scrollTo" in expression:
+            page.url = f"https://passport.yandex.ru/?token={secret}"
+        return True
+
+    page.evaluate.side_effect = expire_on_scroll
+    page.content.side_effect = _views()
+    body = _custom(DAYS[-2], DAYS[-1])
+    failed = client.post(path, json=body)
+    assert failed.status_code == 502, failed.text
+    assert "login" in failed.json()["detail"]
+    assert secret not in failed.text
+    progress = client.get(path + "/progress")
+    assert progress.status_code == 200
+    assert secret not in progress.text
+    assert page.content.call_count == 1
+    assert not api.snapshot().transactions
+    page.url = YandexPayConnector.HISTORY_URL
+    page.evaluate.side_effect = None
+    page.content.side_effect = _views()
+    retry = client.post(path, json=body)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["inserted"] == 6
 
 
 @pytest.mark.parametrize("adapter", [TBankPlaywrightConnector, YandexPayConnector], indirect=True)
@@ -303,7 +415,7 @@ def test_open_history_boundary(
 def test_stall_and_fresh_read(page: MagicMock, path: str, client: TestClient, api: Api) -> None:
     """The 65th view ends mid-day: keep 43 whole days and retry with a new intent."""
     views = _views()
-    body = {"period": {"kind": "custom", "start": DAYS[0].isoformat(), "end": DAYS[-1].isoformat()}}
+    body = _custom(DAYS[0], DAYS[-1])
     page.content.side_effect = views[:65] + [views[64]] * 10
     stopped = client.post(path, json=body).json()
     assert stopped["periods"][0]["outcome"] == "partial"

@@ -1,3 +1,4 @@
+import { remember } from "./reportCache.js";
 import type { Ledger, LedgerPage } from "../../mfk/mfk_wasm.js";
 
 interface Open {
@@ -43,13 +44,15 @@ function start(worker: Worker, request: Open) {
     let stopped = false;
     const opened = new PendingReport();
     const pending = new Map<number, { action: string; finish: () => void }>();
-    const cache = new Map<string, string | PendingReport>();
+    const waiting = new Map<string, PendingReport>();
+    const cache = new Map<string, string>();
     function stop() {
         stopped = true;
         worker.terminate();
         opened.finish();
         for (const entry of pending.values()) entry.finish();
         pending.clear();
+        waiting.clear();
         cache.clear();
     }
     worker.onerror = stop;
@@ -69,7 +72,8 @@ function start(worker: Worker, request: Open) {
         const entry = pending.get(reply.id);
         if (entry) {
             pending.delete(reply.id);
-            cache.set(entry.action, reply.result);
+            waiting.delete(entry.action);
+            remember(cache, entry.action, reply.result);
             entry.finish();
         }
     };
@@ -86,11 +90,12 @@ function start(worker: Worker, request: Open) {
         if (!read()) return;
         const value = cache.get(action);
         if (typeof value === "string") return value;
-        if (value) throw value;
+        const blocked = waiting.get(action);
+        if (blocked) throw blocked;
         const id = ++next;
         const promise = new PendingReport();
         pending.set(id, { action, finish: promise.finish });
-        cache.set(action, promise);
+        waiting.set(action, promise);
         worker.postMessage({ id, action });
         throw promise;
     }
