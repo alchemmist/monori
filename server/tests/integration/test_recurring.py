@@ -62,6 +62,22 @@ def test_disabled_recurring_preserves_due_schedules(
     assert api.tx_by(tx_id).amount == body["amount"]
 
 
+def test_schedule_guards_category_direction_before_first_payment(
+    api: Api, client: TestClient
+) -> None:
+    body = rent_schedule(api)
+    category = int(body["categoryId"])
+    group = api.cat(category).group_id
+    income = api.group("Income", "income")
+    path = "/api/recurring"
+    client.post(path, json=body).raise_for_status()
+    client.post(path, json={**body, "categoryId": None, "amount": -5}).raise_for_status()
+    assert client.patch(f"/api/categories/{category}", json={"groupId": income}).status_code == 409
+    assert client.patch(f"/api/groups/{group}", json={"kind": "income"}).status_code == 409
+    ids = client.get(path).json()["createdTransactionIds"]
+    assert sorted(api.tx_by(tx).amount for tx in ids) == [-100_000, -5]
+
+
 def test_materialize_once(api: Api, client: TestClient) -> None:
     body = rent_schedule(api)
     assert client.post("/api/recurring", json=body).status_code == 200
