@@ -310,6 +310,22 @@ def test_fns_rechecks_the_page_during_a_checkbox_gap(login_page: MagicMock, next
         connector.close()
 
 
+def test_fns_does_not_wait_on_a_missing_submit_during_a_challenge(login_page: MagicMock) -> None:
+    submit = login_page.locator(_SUBMIT)
+    submit.is_visible.return_value = False
+    connector = FnsConnector(_CREDENTIALS)
+    try:
+        with pytest.raises(SmsRequiredError):
+            connector.sync()
+        with pytest.raises(SmsRequiredError) as retry:
+            connector.resume_sync("click:9999:9999")
+        assert retry.value.challenge.kind == "captcha_checkbox"
+        submit.is_enabled.assert_not_called()
+        submit.click.assert_not_called()
+    finally:
+        connector.close()
+
+
 def test_fns_ignores_stale_human_actions_when_captcha_advances(login_page: MagicMock) -> None:
     checkbox = login_page.locator(_CHECKBOX)
     advanced = login_page.locator(_ADVANCED)

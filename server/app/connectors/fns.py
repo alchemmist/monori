@@ -126,6 +126,10 @@ def _capture_puzzle(
     return "unchanged" if png == previous else png
 
 
+def _submit_enabled(submit: sync_api.Locator) -> bool:
+    return submit.is_visible() and submit.is_enabled(timeout=500)
+
+
 def _wait_for_captcha(
     page: sync_api.Page,
     checkbox: sync_api.Locator,
@@ -140,7 +144,7 @@ def _wait_for_captcha(
         expired = monotonic() >= deadline
         stage, category = "frame", "missing"
         try:
-            if previous is None and page.locator(_SUBMIT).is_enabled(timeout=500):
+            if previous is None and _submit_enabled(page.locator(_SUBMIT)):
                 return None
             if advanced.count():
                 stage = "image_capture"
@@ -226,7 +230,7 @@ class FnsConnector(PlaywrightConnector):
                 )
                 _require_origin(page)
                 refresh = puzzle and answer == CAPTCHA_REFRESH
-                if submit.is_enabled():
+                if _submit_enabled(submit):
                     return
                 if not widget.is_visible():
                     continue

@@ -27,10 +27,12 @@ _LOGIN = """
 <script>
 const form = document.querySelector('form');
 const phone = form.querySelector('input');
+const submit = form.querySelector('button');
 phone.oninput = () => { phone.value = '+7' + phone.value.replace(/[^0-9]/g, '').slice(0, 10); };
 window.onmessage = event => {
     if (event.data === 'clicked') {
         document.querySelector('#captcha-container iframe').remove();
+        submit.remove();
         setTimeout(() => {
             const advanced = document.createElement('iframe');
             advanced.title = 'SmartCaptcha advanced';
@@ -38,7 +40,10 @@ window.onmessage = event => {
             document.body.appendChild(advanced);
         }, 1200);
     } else if (event.data === 'test-answer:2' && form.elements[0].value === '+70000000000'
-            && form.elements[1].checked) form.querySelector('button').disabled = false;
+            && form.elements[1].checked) {
+        submit.disabled = false;
+        form.appendChild(submit);
+    }
 };
 form.onsubmit = event => {
     event.preventDefault();
