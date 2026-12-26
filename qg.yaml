@@ -55,6 +55,9 @@ profiles:
                       npx playwright install --with-deps chromium
                   fi
               working-directory: web
+    frontend-budgets:
+        extends: minimal
+        runner: ubuntu-24.04
     performance:
         runner: ubuntu-latest
         extends: audit-node
@@ -335,6 +338,30 @@ operations:
                   scripts/install-wasm-bindgen.sh
                   scripts/bundle-size-quality-graph.sh
         profile: web-bundle
+    frontend-budgets:
+        title: Frontend absolute budgets (advisory)
+        profile: frontend-budgets
+        timeout-minutes: 45
+        policy:
+            blocking: false
+        steps:
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+              with:
+                  node-version: "26.13.1"
+            - run: |
+                  if ! bash scripts/frontend-shadow.sh; then
+                      echo "::warning::Frontend budget measurement failed. See the job log."
+                  elif ! jq -e '.status == "passed"' reports/frontend-shadow.json >/dev/null; then
+                      echo "::warning::Frontend budgets exceeded. See the frontend-samples artifact."
+                  fi
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: frontend-samples-${{ github.run_attempt }}
+                  path: |
+                      reports/frontend-samples.json
+                      reports/frontend-shadow.json
+                  if-no-files-found: warn
+                  retention-days: "30"
     frontend-performance:
         title: Frontend performance regression
         profile: performance
@@ -2395,6 +2422,8 @@ flows:
         dag: production
         selection: full
         nodes:
+            frontend-budgets:
+                needs: [workflow-graph]
             coverage-full:
                 needs: [python-coverage, web-coverage]
             accept:

@@ -22,7 +22,7 @@ def test_main_runs_review_graph_before_building_images() -> None:
     checks = {name for name, job in review.items() if "QG_OPERATION_ID" in job.get("env", {})}
     assert review.keys() - checks == {"qg_paths"}
     assert "browser-changed" in review["qg_paths"]["outputs"]
-    assert set(jobs) == checks | {"coverage-full", "accept", "image"}
+    assert set(jobs) == checks | {"frontend-budgets", "coverage-full", "accept", "image"}
     assert {node for node, job in jobs.items() if not job.get("needs")} == {"workflow-graph"}
     for node in checks:
         check = review[node]
@@ -152,6 +152,7 @@ def test_socrat_runner_routing() -> None:
     portable = "${{ " + guard + " && " + route + " }}"
     hosted = {
         "image": "ubuntu-latest",
+        "frontend-budgets": "ubuntu-24.04",
         "test-slow": "ubuntu-latest",
         "frontend-performance": "ubuntu-latest",
         "visual-regression": "ubuntu-24.04-arm",

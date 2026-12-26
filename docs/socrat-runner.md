@@ -3,7 +3,8 @@
 The `portable` profile in `qg.yaml` selects `monori-main` only on pushes to `main`.
 PR checks stay hosted. Release uses the same three-slot pool for publish, promotion and GitHub release.
 The pool is shared, not a priority queue. The ARC image includes Rust, PostgreSQL and Chromium dependencies.
-Four jobs stay hosted: `image` (Buildx), `test-slow` and `frontend-performance` (Compose), and
+Five jobs stay hosted: `image` (Buildx), `test-slow`, `frontend-performance` and
+`frontend-budgets` (Compose), and
 `visual-regression` (ARM + Docker). These jobs can still queue. Do not mount a host socket.
 
 For an outage, set the repository variable `SOCRAT_PAUSED=true` before starting a new run.

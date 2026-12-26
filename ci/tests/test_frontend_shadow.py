@@ -8,6 +8,18 @@ from pathlib import Path
 import yaml
 
 
+def test_frontend_budgets_are_main_only_and_advisory() -> None:
+    graph = yaml.safe_load(Path("qg.yaml").read_text())
+    assert graph["operations"]["frontend-budgets"]["policy"]["blocking"] is False
+    jobs = yaml.safe_load(Path(".github/workflows/quality-graph-push.yml").read_text())["jobs"]
+    hosted = jobs["frontend-budgets"]
+    assert hosted["needs"] == ["workflow-graph"]
+    assert "frontend-budgets" not in jobs["accept"]["needs"]
+    assert "frontend-performance" in jobs["accept"]["needs"]
+    assert "secrets." not in str(hosted)
+    assert "scripts/frontend-shadow.sh" in str(hosted)
+
+
 def test_frontend_shadow_protected_routing() -> None:
     workflow = yaml.safe_load(Path(".github/workflows/frontend-shadow.yml").read_text())
     assert set(workflow["on"]) == {"workflow_dispatch"}
