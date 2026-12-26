@@ -85,6 +85,12 @@ it("keeps a saved assignment visible when an unrelated future year exceeds the r
     const snapshot = wideBootstrap();
     localStorage.setItem("monori_token", "session");
     vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
+    vi.mocked(api.recurring).mockResolvedValue({
+        rows: [],
+        createdTransactionIds: [],
+        dueReminderIds: [],
+        materializationTruncated: false,
+    });
     vi.mocked(api.snapshot).mockResolvedValue(snapshot);
     vi.mocked(api.putBudget).mockResolvedValue({ ok: true });
     const { user, container } = renderUI(

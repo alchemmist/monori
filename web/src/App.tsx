@@ -2,7 +2,7 @@ import AuthPending from "./components/AuthPending.jsx";
 import { NewYear } from "./components/NewYear.jsx";
 import { localTables } from "./engine/localTable.js";
 import { PendingReport } from "./engine/reportWorker.js";
-import { readToken } from "./api.js";
+import { api, readToken } from "./api.js";
 import { ensureKernelReady, historyIncomplete } from "./engine/kernel.js";
 import {
     Suspense,
@@ -37,7 +37,7 @@ import {
 } from "@gravity-ui/icons";
 import { watchChanges } from "./live.js";
 import { useStore, isDemo, refreshLive, invalidateWarmedLedger } from "./store.js";
-import { showToast } from "./ui/notify.js";
+import { showRecurringReminders, showToast } from "./ui/notify.js";
 import { computeRange, budgetYears } from "./engine/budget.js";
 import RulesPage from "./pages/rules/RulesPage.jsx";
 import BudgetPage from "./pages/BudgetPage.jsx";
@@ -55,6 +55,7 @@ const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 const loadTransactions = () => import("./pages/TransactionsPage.jsx");
 const ColdTransactionsPage = lazy(loadTransactions);
 import AccountsPage from "./pages/AccountsPage.jsx";
+const RecurringPage = lazy(() => import("./pages/RecurringPage.jsx"));
 const CategoriesPage = lazy(() => import("./pages/CategoriesPage.jsx"));
 const loadSettings = () => import("./pages/SettingsPage.jsx");
 const SettingsPage = lazy(loadSettings);
@@ -66,6 +67,7 @@ type Page =
     | "budget"
     | "dashboard"
     | "transactions"
+    | "recurring"
     | "accounts"
     | "categories"
     | "rules"
@@ -77,6 +79,7 @@ const NAV: Array<{ id: MainPage; title: string; icon: typeof LayoutHeaderCellsLa
     { id: "budget", title: "Budget", icon: LayoutHeaderCellsLarge },
     { id: "dashboard", title: "Dashboard", icon: ChartColumn },
     { id: "transactions", title: "Transactions", icon: ListUl },
+    { id: "recurring", title: "Recurring", icon: ClockArrowRotateLeft },
     { id: "accounts", title: "Accounts", icon: Wallet },
     { id: "rules", title: "Rules", icon: SlidersVertical },
     { id: "categories", title: "Categories", icon: Tags },
@@ -105,6 +108,7 @@ const PAGE_PATHS: Record<Page, string> = {
     budget: "/budget",
     dashboard: "/dashboard",
     transactions: "/transactions",
+    recurring: "/recurring",
     accounts: "/accounts",
     categories: "/categories",
     rules: "/rules",
@@ -116,6 +120,7 @@ const PAGE_ENTRIES: Array<[Page, string]> = [
     ["budget", PAGE_PATHS.budget],
     ["dashboard", PAGE_PATHS.dashboard],
     ["transactions", PAGE_PATHS.transactions],
+    ["recurring", PAGE_PATHS.recurring],
     ["accounts", PAGE_PATHS.accounts],
     ["rules", PAGE_PATHS.rules],
     ["categories", PAGE_PATHS.categories],
@@ -227,13 +232,20 @@ export default function App({
     useLayoutEffect(() => {
         deferRulesRefresh.current = rulesOnly;
     }, [rulesOnly]);
-    const enter = useEffectEvent(() => {
+    const enter = useEffectEvent(async () => {
         deferredLoad.current = rulesOnly;
-        if (!rulesOnly && (demo || user)) void initialLoad(true);
+        if (rulesOnly) return;
+        if (!demo) {
+            if (!user) return;
+            const { dueReminderIds } = await api.recurring().catch(() => ({ dueReminderIds: [] }));
+            if (useStore.getState().user?.id !== user.id) return;
+            showRecurringReminders(dueReminderIds.length);
+        }
+        await initialLoad(true);
     });
     useEffect(() => {
-        enter();
-    }, [load, user]);
+        void enter();
+    }, [load, user?.id]);
 
     useEffect(() => {
         if (!demo && !user) return;
@@ -274,11 +286,13 @@ export default function App({
     const reloadView = !rulesOnly && (needsLedger || invalidView);
     useEffect(() => {
         if (rulesOnly || !user) return;
-        if (deferredLoad.current || (reloadView && error == null)) {
+        if (deferredLoad.current && !snapshot) {
+            void enter();
+        } else if (deferredLoad.current || (reloadView && error == null)) {
             deferredLoad.current = false;
             void initialLoad();
         }
-    }, [rulesOnly, reloadView, needsLedger, user, load, error]);
+    }, [rulesOnly, reloadView, needsLedger, user, load, error, snapshot]);
     const incomplete =
         !rulesOnly && snapshot != null && (reloadView || (!view && historyIncomplete(snapshot)));
     const TransactionsPage =
@@ -406,6 +420,7 @@ export default function App({
                         {page === "accounts" && (!incomplete || txProgress) && (
                             <AccountsPage key={user?.id} />
                         )}
+                        {page === "recurring" && <RecurringPage key={user?.id} />}
                         {page === "categories" && <CategoriesPage />}
                         {page === "admin" && user?.isAdmin === true && <AdminPage />}
                         {page === "settings" && (
