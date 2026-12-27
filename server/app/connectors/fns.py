@@ -9,7 +9,7 @@ import re
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from time import monotonic
-from typing import TYPE_CHECKING, ClassVar, Literal, Never, cast, override
+from typing import TYPE_CHECKING, ClassVar, Never, cast, override
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -25,6 +25,13 @@ from monori.server.app.connectors.base import (
     register,
 )
 from monori.server.app.connectors.diagnostics import log
+from monori.server.app.connectors.fns_captcha import (
+    _CHECKBOX_CLICK,
+    _PHONE,
+    _REFRESH_NAME,
+    _capture_puzzle,
+    _click_checkbox,
+)
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     USER_AGENT,
@@ -56,20 +63,9 @@ _UNAVAILABLE = "FNS is unavailable. Try syncing again later."
 _RENEW_FAILED = "FNS returned an invalid session response. Try syncing again later."
 _LOGIN_FAILED = "FNS sign-in failed. Please check the phone number and try again."
 _UNSUPPORTED = "This FNS CAPTCHA is unavailable or unsupported. Please retry sign-in."
-_PHONE = 'input[type="tel"]:not([maxlength="1"])'
 _DIGIT = 'input[type="tel"][maxlength="1"]'
 _SUBMIT = 'button[type="submit"]'
 _CAPTCHA = 'iframe[src^="https://captcha-api.yandex.ru/"][title="SmartCaptcha {}"]:visible'
-_CHECKBOX_CLICK = re.compile(r"click:([0-9]{1,5}):([0-9]{1,5})")
-_CAPTCHA_IMAGE = (
-    "img:is(.AdvancedCaptcha-Image, .AdvancedCaptcha-ImageWrapper img, "
-    '.Captcha-img, [src^="https://ext.captcha.yandex.net/image"]):visible'
-)
-_REFRESH_NAME = re.compile(
-    r"^(?:Another code|Refresh(?: CAPTCHA)?|Reload(?: CAPTCHA)?|New challenge|"
-    r"Другое задание|Другой код|Обновить(?: задание| картинку| капчу)?)$",
-    re.IGNORECASE,
-)
 _SMS_LENGTH = 6
 _STORAGE = """
 () => {
@@ -98,17 +94,6 @@ def _require_origin(page: sync_api.Page) -> None:
         raise PublicConnectorError(_LOGIN_FAILED)
 
 
-def _click_checkbox(widget: sync_api.Locator, answer: str) -> bool:
-    click = _CHECKBOX_CLICK.fullmatch(answer)
-    if click:
-        x, y = int(click[1]), int(click[2])
-        box = widget.bounding_box()
-        if box and x < box["width"] and y < box["height"]:
-            widget.click(position={"x": x, "y": y}, timeout=3000)
-            return True
-    return False
-
-
 def _fail_captcha(stage: str, category: str, *, refresh: bool = False) -> Never:
     log.warning(
         "fns_captcha stage=%s phase=%s category=%s",
@@ -121,24 +106,6 @@ def _fail_captcha(stage: str, category: str, *, refresh: bool = False) -> Never:
 
 def _browser_failure(error: Exception) -> str:
     return "timeout" if isinstance(error, PlaywrightTimeoutError) else "browser_error"
-
-
-def _capture_puzzle(
-    advanced: sync_api.Locator, previous: bytes | None
-) -> bytes | Literal["missing", "multiple", "not_loaded", "unchanged"]:
-    image = advanced.content_frame.locator(_CAPTCHA_IMAGE)
-    count = image.count()
-    if count != 1:
-        return "missing" if count == 0 else "multiple"
-    if not image.evaluate("img => img.complete && img.naturalWidth > 0", timeout=500):
-        return "not_loaded"
-    png = image.screenshot(
-        style=f"{_PHONE} {{ visibility: hidden !important; }}",
-        mask=[advanced.page.locator(f"{_PHONE}:visible")],
-        scale="css",
-        timeout=1000,
-    )
-    return "unchanged" if png == previous else png
 
 
 def _submit_enabled(submit: sync_api.Locator) -> bool:

@@ -3215,7 +3215,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "bbaf642fda6aa110e78dc3c56cd138386d78d8a9d6c250044c1edd55dcc12cdb",
+  "graphDigest": "c85663c0cd33c97500a086a57521f892391ffa66a9f6c4fc850c3899a7284d94",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -6007,6 +6007,6 @@
   },
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@ddfe3d078c5bbc37d824e2a55f96f48e13168480"
+    "action": "alchemmist/quality-graph@be876482dcac45c89411cf3ce9ae6d35794c7a8a"
   }
 }

@@ -4,8 +4,8 @@ provider:
     configuration:
         default-branch: main
         runtime:
-            action: alchemmist/quality-graph@ddfe3d078c5bbc37d824e2a55f96f48e13168480
-            publisher-action: alchemmist/quality-graph@ddfe3d078c5bbc37d824e2a55f96f48e13168480
+            action: alchemmist/quality-graph@be876482dcac45c89411cf3ce9ae6d35794c7a8a
+            publisher-action: alchemmist/quality-graph@be876482dcac45c89411cf3ce9ae6d35794c7a8a
 profiles:
     default:
         runner: ubuntu-latest
