@@ -5,10 +5,13 @@ Everything monori knows lives in one SQLite file (`MONORI_DB`, default
 WAL mode with foreign keys enabled. A handful of tables hold the whole budget —
 the diagram below is generated from the schema itself.
 
-The canonical SQLite schema starts with `server/schema.sql` and appends the SQL files
-in `server/schema/order.txt` order. Run `schema_sql()` from `monori.server.app.db`
-to read the complete schema. Its
-history lives as [Alembic](https://alembic.sqlalchemy.org/) revisions in
+`schema_sql()` in `server/app/sqlite_schema.py` assembles the canonical SQLite
+schema. It starts with `server/schema.sql`, then follows `server/schema/order.txt`.
+The `identities` step generates the same UID columns and triggers as migration
+0035. Every other step loads a SQL file from `server/schema/`. Executing the
+base file alone does not create a complete database.
+
+Schema history lives as [Alembic](https://alembic.sqlalchemy.org/) revisions in
 `server/migrations/versions/`. A fresh database is created straight from
 the complete schema and stamped at the latest revision; an existing database is
 upgraded through the migration chain on first connection. Databases created
@@ -25,7 +28,7 @@ if the schema changed and the diagram did not.
 
 <!-- schema-diagram:start -->
 
-<!-- generated from server/schema.sql by scripts/gen_schema_diagram.py — run `make schema-diagram` after changing the schema -->
+<!-- generated from the assembled SQLite schema by scripts/gen_schema_diagram.py — run `make schema-diagram` after changing the schema -->
 
 ```mermaid
 erDiagram

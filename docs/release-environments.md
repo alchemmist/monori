@@ -105,22 +105,22 @@ No timer shortcut or stop procedure is operational yet.
 
 ## Remote E2E evidence contract (not yet enforced)
 
-After link publication, **Verify preview workload (advisory)** downloads the
+After link publication, each **Preview E2E (advisory)** shard downloads the
 publisher's exact artifact by ID. It compares a fresh [Kosm observation](https://github.com/alchemmist/homelab/pull/1125)
 with the public HTTPS revision and the published candidate, then rechecks the
-ready PR head. The shared `web/e2e/public-preview.spec.ts` verifies the anonymous
+ready PR head. Two Chromium shards run the shared behavioral suite using the public signup API, unique synthetic tenants and random passwords. The separate offline connector server remains local. `web/e2e/public-preview.spec.ts` verifies the anonymous
 snapshot API returns 401 and the public dashboard and budget render in Chromium.
 The browser gets no credentials or DB access. After Chromium exits the job waits
 for an observation collected after completion, rejects replica or digest changes,
 and checks the PR head again. Only success archives `before.json` and `after.json` in
-`beta-observation-<pr>-<sha>-<attempt>` for seven days. The job checks out the
+`beta-observation-<shard>-<pr>-<sha>-<attempt>` for seven days. The job checks out the
 trusted listener SHA for tooling only. It never executes the PR checkout.
 
-This smoke test is advisory, not a required merge check. A visible preview link
+The PR head receives an advisory commit status only after both shards finish. The delivery workflow fails on a failed shard, but the status is not a required merge check. A visible preview link
 or a successful parent workflow does not imply that the observation passed.
 On warning inspect the advisory job, check Argo health and the observer's
 `workload` field, then confirm the current head before retrying. Do not reuse
-an old observation for a later suite. Authenticated tests still require isolated users.
+an old observation for a later suite. The generated accounts live until Kosm retires the preview database. There is no cleanup by email pattern, no reviewer account reuse and no database reset. Golden dataset copies remain separate work. Browser traces stay off remotely to keep bearer tokens out of artifacts.
 
 The shared [target check](../ci/quality_graph/checks/e2e_target.py) consumes two
 independent sources. Run it from trusted code, never a PR checkout. It checks
@@ -160,3 +160,29 @@ Keep the original candidate and first observation immutable across jobs. Require
 both successful shards and acceptance. Isolated provisioning,
 network restrictions and graph wiring are still prerequisites for remote runs.
 Local `make t-e2e` remains independent.
+
+## Dev gate activation (off until infrastructure validation)
+
+The publisher archives `images.json` and `release.json` once per attempt.
+The latter binds the source SHA, predecessor, train and archive IDs, archive
+digest, publisher run/attempt and per-role image digests. Both Dev and the
+production job fetch that artifact by numeric ID. Neither reads rolling tags.
+
+Leave `MONORI_DEV_GATE` **unset** during rollout. It preserves the former
+production path. An unexpected nonempty value fails closed. When infrastructure
+owners have verified [Dev prerequisites](https://github.com/alchemmist/homelab/blob/main/deploy/monori/stages/README.md),
+provision the main-only `dev` environment with `DEV_GITOPS_KEY` and
+`DEV_ARGO_READ_TOKEN`. Restrict access to Dev. Require automatic sync on the
+onboarded Dev application, reachable Argo read API including workload resources,
+valid public DNS/TLS, a verified separate database, a candidate serving
+`/revision.txt`, working signup, storage limits and an isolated runner path.
+Do not enable on an older queued candidate. Confirm all of this with a
+non-production operator before setting the variable to `enabled`.
+
+`release-dev.yml` locks Dev from the GitOps update through collection of
+`dev-verified-<run>-<attempt>`. Inspect Argo, the public revision, `imageID`
+formats and shard logs on failure. Browser jobs have no stage credentials.
+Do not change the flag during a release. The wider release mutex remains
+until the separate downstream lock, veto and migration contract are proven.
+`Rehearse release queue` uses a separate, secret-free, 60-minute rehearsal
+environment and never writes to the actual deployment applications.
