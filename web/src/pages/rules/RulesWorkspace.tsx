@@ -1,3 +1,5 @@
+import { legacyRules, categoryOptions } from "./workspaceSupport.js";
+import { tone, message, ruleName, awaitingAmounts, selectedTab } from "./workspaceSupport.js";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { z } from "zod";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -19,18 +21,6 @@ import Activity from "./Activity.jsx";
 import Tree from "./Tree.jsx";
 import { dragPriority } from "./reorder.js";
 import "./style.css";
-
-const tone = (id: number): React.CSSProperties & { "--tone": string } => ({
-    "--tone": `var(--m-chart-${(id % 12) + 1})`,
-});
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const ruleName = (text: string, suffix = "") =>
-    Array.from(text)
-        .slice(0, 100 - suffix.length)
-        .join("") + suffix;
-function needsAmounts(group: engine.Group): boolean {
-    return group.nodes.some((n) => ("nodes" in n ? needsAmounts(n) : n.field === "amount"));
-}
 
 export default function RulesWorkspace({
     snapshot,
@@ -89,11 +79,15 @@ export default function RulesWorkspace({
         document: Document;
         ledger: RuleContext;
     }>();
-    const run =
-        confirmation && confirmation.document === doc && confirmation.ledger === snapshot
-            ? confirmation.preview
-            : undefined;
-    const tabsOpen = Boolean(draft || run);
+    const currentRun = () => {
+        const run =
+            confirmation && confirmation.document === doc && confirmation.ledger === snapshot
+                ? confirmation.preview
+                : undefined;
+        const tabsOpen = Boolean(draft || run);
+        return { run, tabsOpen };
+    };
+    const { run, tabsOpen } = currentRun();
     useEffect(() => {
         onTabsChange?.(tabsOpen);
     }, [onTabsChange, tabsOpen]);
@@ -102,7 +96,7 @@ export default function RulesWorkspace({
     const [targets, setTargets] = useState<string[]>([]);
     const [status, setStatus] = useState("All statuses");
     const [params, setParams] = useSearchParams();
-    const tab = pageActive ? (params.get("tab") ?? "All rules") : null;
+    const tab = selectedTab(pageActive, params);
     const compact = useMediaQuery("(max-width: 1166px)");
     const categories = snapshot.categories.filter((c) => !c.archived);
     const names = new Map(snapshot.categories.map((c) => [c.id, c.name]));
@@ -118,15 +112,7 @@ export default function RulesWorkspace({
                   accountId: row.tx.account_id,
               }
             : snapshot.transactions.find((t) => t.id === row.id);
-    const options = snapshot.groups
-        .map((g) => ({
-            group: g.name,
-            kind: g.kind,
-            options: categories
-                .filter((c) => c.groupId === g.id)
-                .map((c) => ({ value: String(c.id), label: c.name })),
-        }))
-        .filter((g) => g.options.length);
+    const options = categoryOptions(snapshot, categories);
     const details = tab === "Coverage" || tab === "Suggestions";
     useEffect(() => {
         let active = true;
@@ -160,7 +146,7 @@ export default function RulesWorkspace({
         };
     }, [details, doc, revision]);
     const [amountsReady, setAmountsReady] = useState(false);
-    const waitingForAmounts = !!draft && needsAmounts(draft.when) && !amountsReady;
+    const waitingForAmounts = awaitingAmounts(draft, amountsReady);
     useEffect(() => {
         if (waitingForAmounts)
             void ensureKernelReady()
@@ -283,16 +269,21 @@ export default function RulesWorkspace({
             skip([]);
             setRun({ preview: p, document: doc, ledger: snapshot });
         });
-    const matches =
-        test?.preview?.rows.filter((x) => draft !== undefined && x.hits.includes(draft.id)) ?? [];
-    const scoped =
-        run?.rows.filter((x) => {
-            if (!x.pending) return false;
-            const date = transaction(x)?.date.slice(0, 10);
-            return !range || date === undefined || (date >= range[0] && date <= range[1]);
-        }) ?? [];
-    const omitted = new Set(skipped);
-    const changes = scoped.filter((x) => !omitted.has(x.id));
+    const previewRows = () => {
+        const matches =
+            test?.preview?.rows.filter((x) => draft !== undefined && x.hits.includes(draft.id)) ??
+            [];
+        const scoped =
+            run?.rows.filter((x) => {
+                if (!x.pending) return false;
+                const date = transaction(x)?.date.slice(0, 10);
+                return !range || date === undefined || (date >= range[0] && date <= range[1]);
+            }) ?? [];
+        const omitted = new Set(skipped);
+        const changes = scoped.filter((x) => !omitted.has(x.id));
+        return { matches, scoped, omitted, changes };
+    };
+    const { matches, scoped, omitted, changes } = previewRows();
     const meter: React.CSSProperties & { "--ratio": string } = {
         "--ratio": stats ? coverage : "0%",
     };
@@ -331,17 +322,7 @@ export default function RulesWorkspace({
             })}
         </>
     );
-    const legacy = (converted ? [] : categories)
-        .filter((c) => snapshot.groups.some((g) => g.id === c.groupId && g.kind !== "goal"))
-        .sort((a, b) => a.sort - b.sort || a.id - b.id)
-        .map((c): [number, string[]] => [
-            c.id,
-            c.keywords
-                .split("|")
-                .map((w) => w.trim().toLowerCase())
-                .filter(Boolean),
-        ])
-        .filter(([, words]) => words.length > 0);
+    const legacy = legacyRules(snapshot, categories, converted);
     const visible = doc.rules.filter(
         (r) =>
             (!targets.length || targets.includes(String(r.category))) &&
@@ -352,6 +333,375 @@ export default function RulesWorkspace({
                 .toLowerCase()
                 .includes(query.toLowerCase()),
     );
+    const renderMetrics = () => (
+        <>
+            {applied != null && (
+                <p role="status">
+                    Updated {applied} {applied === 1 ? "transaction" : "transactions"}
+                </p>
+            )}
+            <div className="metrics">
+                <button
+                    onClick={() => {
+                        changeTab("All rules");
+                        setStatus("Active");
+                    }}
+                >
+                    Active rules<strong>{doc.rules.filter((r) => r.enabled).length}</strong>
+                    <small>of {doc.rules.length} rules</small>
+                </button>
+                <button onClick={() => changeTab("Coverage")}>
+                    Category coverage<strong>{coverage}</strong>
+                    <small>
+                        {stats ? `${stats.covered} of ${stats.total} transactions` : "Transactions"}
+                    </small>
+                    <span className="meter" style={meter} />
+                </button>
+                <button disabled={busy} onClick={openRun}>
+                    Ready to apply<strong>{stats?.pending ?? "—"}</strong>
+                    <small>unassigned transactions</small>
+                </button>
+                <button
+                    onClick={() => {
+                        changeTab("All rules");
+                        filter(true);
+                        search("");
+                        setStatus("All statuses");
+                        setTargets([]);
+                    }}
+                >
+                    Conflicts<strong>{stats?.conflicts ?? "—"}</strong>
+                    <small>resolved by priority</small>
+                </button>
+            </div>
+        </>
+    );
+    const renderEmptyRules = () =>
+        !visible.length &&
+        !legacy.length && (
+            <p>
+                {doc.rules.length
+                    ? "No matching rules."
+                    : categories.length
+                      ? "Create your first rule to categorize incoming transactions."
+                      : "Create a category before adding rules."}
+            </p>
+        );
+    const renderRuleTab = () =>
+        tab === "Activity" ? (
+            <Activity
+                key={`${doc.revision}:${revision}`}
+                busy={busy}
+                onUndo={(id) =>
+                    void task(async () => {
+                        const result = await engine.undo(id);
+                        ledgerUpdated(result.updated);
+                    })
+                }
+            />
+        ) : details && !preview ? (
+            error ? null : (
+                <p role="status">Calculating coverage…</p>
+            )
+        ) : tab === "Coverage" ? (
+            <Coverage {...{ rows, review, show, category, busy }} />
+        ) : tab === "Suggestions" ? (
+            <Suggestions {...{ rows, review }} />
+        ) : (
+            <>
+                {(doc.rules.length > 0 || !legacy.length) && (
+                    <>
+                        {" "}
+                        <div className="tools flex wrap">
+                            <FTextInput
+                                className="search"
+                                leftSection={<Magnifier />}
+                                placeholder="Search rules…"
+                                value={query}
+                                onChange={(e) => search(e.currentTarget.value)}
+                            />
+                            <InlineSelect
+                                data={["All statuses", "Active", "Paused"]}
+                                value={status}
+                                onChange={setStatus}
+                            />
+                            <InlineSelect
+                                data={[{ value: "", label: "All categories" }, ...options]}
+                                multiple
+                                resetValue=""
+                                value={targets}
+                                onChange={setTargets}
+                            />
+                            <button
+                                className="conflict-filter"
+                                aria-pressed={conflicts}
+                                onClick={() => filter(!conflicts)}
+                            >
+                                <TriangleExclamation />
+                                Conflicts
+                            </button>
+                            <i />
+                            <small>First matching rule wins</small>
+                        </div>
+                        <div className="grid headings">
+                            <span>#</span>
+                            <span>Rule</span>
+                            <span>Category</span>
+                            <span>Matches</span>
+                            <span>Status</span>
+                        </div>
+                    </>
+                )}
+                {visible.map((r) => {
+                    const index = doc.rules.indexOf(r);
+                    const start = () => begin({ ...r, when: engine.amounts(r.when, false) });
+                    const count = stats ? (stats.counts[r.id] ?? 0) : "—";
+                    return (
+                        <div
+                            className={`grid item ${r.enabled ? "" : "paused"}`}
+                            data-priority={index}
+                            key={r.id}
+                        >
+                            <span
+                                className="handle"
+                                onPointerDown={(e) => {
+                                    if (!busy && visible.length === doc.rules.length)
+                                        dragPriority(e, move);
+                                }}
+                            >
+                                <Grip />
+                                {index + 1}
+                            </span>
+                            <div className="desc">
+                                <button className="name" onClick={start}>
+                                    {r.name}
+                                </button>
+                                <small>{engine.summary(r.when)}</small>
+                            </div>
+                            <div className="outputs">
+                                <span className="chip" style={tone(r.category)}>
+                                    {category(r.category)}
+                                </span>
+                            </div>
+                            <span className="flex">
+                                {count}
+                                {stats?.conflicting.includes(r.id) === true && (
+                                    <TriangleExclamation className="warn" />
+                                )}
+                            </span>
+                            <div className="controls flex">
+                                <button
+                                    role="switch"
+                                    aria-label={r.name}
+                                    aria-checked={r.enabled}
+                                    disabled={busy}
+                                    onClick={() =>
+                                        persist(
+                                            engine.replace(doc, {
+                                                ...r,
+                                                enabled: !r.enabled,
+                                            }),
+                                        )
+                                    }
+                                />
+                                <RowMenu
+                                    items={[
+                                        { text: "Edit rule", action: start },
+                                        {
+                                            text: "Duplicate",
+                                            action: () =>
+                                                begin({
+                                                    ...r,
+                                                    id: crypto.randomUUID(),
+                                                    name: ruleName(r.name, " copy"),
+                                                    when: engine.amounts(r.when, false),
+                                                }),
+                                        },
+                                        {
+                                            text: "Move to top",
+                                            action: () => {
+                                                if (!busy) move(index, 0);
+                                            },
+                                        },
+                                        {
+                                            text: "Delete",
+                                            theme: "danger",
+                                            action: () => remove(r),
+                                        },
+                                    ]}
+                                />
+                            </div>
+                        </div>
+                    );
+                })}
+                {legacy.length > 0 && (
+                    <section className="keyword-list" aria-label="Category keywords">
+                        <div className="keyword-intro">
+                            <h3>Category keywords</h3>
+                            <p>
+                                Keywords still categorize incoming transactions after rules are
+                                checked. Converting moves them out of Categories without changing
+                                past transactions.
+                            </p>
+                        </div>
+                        {legacy.map(([id, words]) => (
+                            <div key={id} className="keyword-row">
+                                <strong>{category(id)}</strong>
+                                <div className="flex wrap">
+                                    {words.map((word, index) => (
+                                        <span key={index}>{word}</span>
+                                    ))}
+                                </div>
+                            </div>
+                        ))}
+                    </section>
+                )}
+                {renderEmptyRules()}
+            </>
+        );
+    const renderEditorActions = (draft: Rule) => (
+        <>
+            <>
+                {error && <small role="alert">{error}</small>}
+                <button
+                    data-enter-submit
+                    disabled={!test?.preview || !draft.name.trim() || busy}
+                    className="primary"
+                    onClick={() => {
+                        if (test?.preview) persist(test.document, draft);
+                    }}
+                >
+                    Save rule
+                </button>
+            </>
+        </>
+    );
+    const renderDraft = () =>
+        draft && (
+            <Tab
+                title={doc.rules.some((x) => x.id === draft.id) ? "Edit rule" : "New rule"}
+                {...(compact ? {} : { width: 36 })}
+                persistKey="rule-editor"
+                key={draft.id}
+                collapse={{ collapsed, onChange: setCollapsed }}
+                onClose={() => setEditor(undefined)}
+                footer={renderEditorActions(draft)}
+            >
+                <div className="split">
+                    <section>
+                        <h4>Rule name</h4>
+                        <FTextInput
+                            placeholder="Rule name"
+                            maxLength={100}
+                            value={draft.name}
+                            onChange={(e) => edit({ ...draft, name: e.currentTarget.value })}
+                        />
+                        {!draft.enabled && (
+                            <p>
+                                This rule will be saved paused. Enable it in the list to match
+                                transactions.
+                            </p>
+                        )}
+                        <h4>When</h4>
+                        {!waitingForAmounts && (
+                            <Tree
+                                group={draft.when}
+                                accounts={snapshot.accounts}
+                                set={(when) => edit({ ...draft, when })}
+                            />
+                        )}
+                        <h4>Set comment if empty</h4>
+                        <FTextInput
+                            placeholder="Optional comment"
+                            maxLength={256}
+                            value={draft.comment}
+                            onChange={(e) => edit({ ...draft, comment: e.currentTarget.value })}
+                        />
+                        <h4>Set category</h4>
+                        <InlineSelect
+                            data={options}
+                            value={String(draft.category)}
+                            onChange={(v) => edit({ ...draft, category: Number(v) })}
+                        />
+                        <p>
+                            Only transactions with a compatible sign match. Saving does not change
+                            history.
+                        </p>
+                    </section>
+                    <section className="preview">
+                        <h3>Live preview</h3>
+                        {test?.error != null ? (
+                            <>
+                                <p role="alert">{test.error}</p>
+                                <button onClick={() => retry((v) => v + 1)}>Retry preview</button>
+                            </>
+                        ) : (
+                            <p>
+                                {test?.preview
+                                    ? `${matches.length} matches · ${matches.filter((x) => x.hits[0] === draft.id).length} won by this rule`
+                                    : candidate
+                                      ? "Calculating preview…"
+                                      : "Complete the conditions to preview."}
+                            </p>
+                        )}
+                        {list(matches)}
+                    </section>
+                </div>
+            </Tab>
+        );
+    const renderRun = () =>
+        run && (
+            <Tab
+                title="Run rules"
+                persistKey="rule-run"
+                onClose={() => setRun(undefined)}
+                footer={
+                    <>
+                        {error && <small role="alert">{error}</small>}
+                        <button
+                            className="primary"
+                            disabled={
+                                !changes.length || busy || changes.some((x) => !transaction(x))
+                            }
+                            onClick={() =>
+                                void task(async () => {
+                                    const result = await engine.apply(
+                                        run.token,
+                                        changes.map((x) => x.id),
+                                    );
+                                    setRun(undefined);
+                                    ledgerUpdated(result.updated);
+                                })
+                            }
+                        >
+                            Apply {changes.length} {changes.length === 1 ? "change" : "changes"}
+                        </button>
+                    </>
+                }
+            >
+                <section>
+                    <p>
+                        Only unassigned transactions will change. Existing assignments are
+                        protected.
+                    </p>
+                    <TransactionDateFilter
+                        value={range}
+                        onChange={setRange}
+                        latestDate={run.rows.reduce<string | undefined>((latest, item) => {
+                            const date = transaction(item)?.date.slice(0, 10);
+                            return date !== undefined && (latest === undefined || date > latest)
+                                ? date
+                                : latest;
+                        }, undefined)}
+                    />
+                    <p>
+                        {changes.length} selected · {scoped.length} eligible
+                    </p>
+                    {list(scoped, true)}
+                </section>
+            </Tab>
+        );
+
     return (
         <div className="rule-page">
             <div className="rule-body" hidden={!pageActive}>
@@ -395,47 +745,7 @@ export default function RulesWorkspace({
                     </button>
                 </header>
                 {error && <p role="alert">{error}</p>}
-                {applied != null && (
-                    <p role="status">
-                        Updated {applied} {applied === 1 ? "transaction" : "transactions"}
-                    </p>
-                )}
-                <div className="metrics">
-                    <button
-                        onClick={() => {
-                            changeTab("All rules");
-                            setStatus("Active");
-                        }}
-                    >
-                        Active rules<strong>{doc.rules.filter((r) => r.enabled).length}</strong>
-                        <small>of {doc.rules.length} rules</small>
-                    </button>
-                    <button onClick={() => changeTab("Coverage")}>
-                        Category coverage<strong>{coverage}</strong>
-                        <small>
-                            {stats
-                                ? `${stats.covered} of ${stats.total} transactions`
-                                : "Transactions"}
-                        </small>
-                        <span className="meter" style={meter} />
-                    </button>
-                    <button disabled={busy} onClick={openRun}>
-                        Ready to apply<strong>{stats?.pending ?? "—"}</strong>
-                        <small>unassigned transactions</small>
-                    </button>
-                    <button
-                        onClick={() => {
-                            changeTab("All rules");
-                            filter(true);
-                            search("");
-                            setStatus("All statuses");
-                            setTargets([]);
-                        }}
-                    >
-                        Conflicts<strong>{stats?.conflicts ?? "—"}</strong>
-                        <small>resolved by priority</small>
-                    </button>
-                </div>
+                {renderMetrics()}
                 <div className="tabs">
                     {["All rules", "Coverage", "Suggestions", "Activity"].map((t) => (
                         <button
@@ -448,326 +758,10 @@ export default function RulesWorkspace({
                         </button>
                     ))}
                 </div>
-                {tab === "Activity" ? (
-                    <Activity
-                        key={`${doc.revision}:${revision}`}
-                        busy={busy}
-                        onUndo={(id) =>
-                            void task(async () => {
-                                const result = await engine.undo(id);
-                                ledgerUpdated(result.updated);
-                            })
-                        }
-                    />
-                ) : details && !preview ? (
-                    error ? null : (
-                        <p role="status">Calculating coverage…</p>
-                    )
-                ) : tab === "Coverage" ? (
-                    <Coverage {...{ rows, review, show, category, busy }} />
-                ) : tab === "Suggestions" ? (
-                    <Suggestions {...{ rows, review }} />
-                ) : (
-                    <>
-                        {(doc.rules.length > 0 || !legacy.length) && (
-                            <>
-                                {" "}
-                                <div className="tools flex wrap">
-                                    <FTextInput
-                                        className="search"
-                                        leftSection={<Magnifier />}
-                                        placeholder="Search rules…"
-                                        value={query}
-                                        onChange={(e) => search(e.currentTarget.value)}
-                                    />
-                                    <InlineSelect
-                                        data={["All statuses", "Active", "Paused"]}
-                                        value={status}
-                                        onChange={setStatus}
-                                    />
-                                    <InlineSelect
-                                        data={[{ value: "", label: "All categories" }, ...options]}
-                                        multiple
-                                        resetValue=""
-                                        value={targets}
-                                        onChange={setTargets}
-                                    />
-                                    <button
-                                        className="conflict-filter"
-                                        aria-pressed={conflicts}
-                                        onClick={() => filter(!conflicts)}
-                                    >
-                                        <TriangleExclamation />
-                                        Conflicts
-                                    </button>
-                                    <i />
-                                    <small>First matching rule wins</small>
-                                </div>
-                                <div className="grid headings">
-                                    <span>#</span>
-                                    <span>Rule</span>
-                                    <span>Category</span>
-                                    <span>Matches</span>
-                                    <span>Status</span>
-                                </div>
-                            </>
-                        )}
-                        {visible.map((r) => {
-                            const index = doc.rules.indexOf(r);
-                            const start = () =>
-                                begin({ ...r, when: engine.amounts(r.when, false) });
-                            const count = stats ? (stats.counts[r.id] ?? 0) : "—";
-                            return (
-                                <div
-                                    className={`grid item ${r.enabled ? "" : "paused"}`}
-                                    data-priority={index}
-                                    key={r.id}
-                                >
-                                    <span
-                                        className="handle"
-                                        onPointerDown={(e) => {
-                                            if (!busy && visible.length === doc.rules.length)
-                                                dragPriority(e, move);
-                                        }}
-                                    >
-                                        <Grip />
-                                        {index + 1}
-                                    </span>
-                                    <div className="desc">
-                                        <button className="name" onClick={start}>
-                                            {r.name}
-                                        </button>
-                                        <small>{engine.summary(r.when)}</small>
-                                    </div>
-                                    <div className="outputs">
-                                        <span className="chip" style={tone(r.category)}>
-                                            {category(r.category)}
-                                        </span>
-                                    </div>
-                                    <span className="flex">
-                                        {count}
-                                        {stats?.conflicting.includes(r.id) === true && (
-                                            <TriangleExclamation className="warn" />
-                                        )}
-                                    </span>
-                                    <div className="controls flex">
-                                        <button
-                                            role="switch"
-                                            aria-label={r.name}
-                                            aria-checked={r.enabled}
-                                            disabled={busy}
-                                            onClick={() =>
-                                                persist(
-                                                    engine.replace(doc, {
-                                                        ...r,
-                                                        enabled: !r.enabled,
-                                                    }),
-                                                )
-                                            }
-                                        />
-                                        <RowMenu
-                                            items={[
-                                                { text: "Edit rule", action: start },
-                                                {
-                                                    text: "Duplicate",
-                                                    action: () =>
-                                                        begin({
-                                                            ...r,
-                                                            id: crypto.randomUUID(),
-                                                            name: ruleName(r.name, " copy"),
-                                                            when: engine.amounts(r.when, false),
-                                                        }),
-                                                },
-                                                {
-                                                    text: "Move to top",
-                                                    action: () => {
-                                                        if (!busy) move(index, 0);
-                                                    },
-                                                },
-                                                {
-                                                    text: "Delete",
-                                                    theme: "danger",
-                                                    action: () => remove(r),
-                                                },
-                                            ]}
-                                        />
-                                    </div>
-                                </div>
-                            );
-                        })}
-                        {legacy.length > 0 && (
-                            <section className="keyword-list" aria-label="Category keywords">
-                                <div className="keyword-intro">
-                                    <h3>Category keywords</h3>
-                                    <p>
-                                        Keywords still categorize incoming transactions after rules
-                                        are checked. Converting moves them out of Categories without
-                                        changing past transactions.
-                                    </p>
-                                </div>
-                                {legacy.map(([id, words]) => (
-                                    <div key={id} className="keyword-row">
-                                        <strong>{category(id)}</strong>
-                                        <div className="flex wrap">
-                                            {words.map((word, index) => (
-                                                <span key={index}>{word}</span>
-                                            ))}
-                                        </div>
-                                    </div>
-                                ))}
-                            </section>
-                        )}
-                        {!visible.length && !legacy.length && (
-                            <p>
-                                {doc.rules.length
-                                    ? "No matching rules."
-                                    : categories.length
-                                      ? "Create your first rule to categorize incoming transactions."
-                                      : "Create a category before adding rules."}
-                            </p>
-                        )}
-                    </>
-                )}
+                {renderRuleTab()}
             </div>
-            {draft && (
-                <Tab
-                    title={doc.rules.some((x) => x.id === draft.id) ? "Edit rule" : "New rule"}
-                    {...(compact ? {} : { width: 36 })}
-                    persistKey="rule-editor"
-                    key={draft.id}
-                    collapse={{ collapsed, onChange: setCollapsed }}
-                    onClose={() => setEditor(undefined)}
-                    footer={
-                        <>
-                            {error && <small role="alert">{error}</small>}
-                            <button
-                                data-enter-submit
-                                disabled={!test?.preview || !draft.name.trim() || busy}
-                                className="primary"
-                                onClick={() => {
-                                    if (test?.preview) persist(test.document, draft);
-                                }}
-                            >
-                                Save rule
-                            </button>
-                        </>
-                    }
-                >
-                    <div className="split">
-                        <section>
-                            <h4>Rule name</h4>
-                            <FTextInput
-                                placeholder="Rule name"
-                                maxLength={100}
-                                value={draft.name}
-                                onChange={(e) => edit({ ...draft, name: e.currentTarget.value })}
-                            />
-                            {!draft.enabled && (
-                                <p>
-                                    This rule will be saved paused. Enable it in the list to match
-                                    transactions.
-                                </p>
-                            )}
-                            <h4>When</h4>
-                            {!waitingForAmounts && (
-                                <Tree
-                                    group={draft.when}
-                                    accounts={snapshot.accounts}
-                                    set={(when) => edit({ ...draft, when })}
-                                />
-                            )}
-                            <h4>Set comment if empty</h4>
-                            <FTextInput
-                                placeholder="Optional comment"
-                                maxLength={256}
-                                value={draft.comment}
-                                onChange={(e) => edit({ ...draft, comment: e.currentTarget.value })}
-                            />
-                            <h4>Set category</h4>
-                            <InlineSelect
-                                data={options}
-                                value={String(draft.category)}
-                                onChange={(v) => edit({ ...draft, category: Number(v) })}
-                            />
-                            <p>
-                                Only transactions with a compatible sign match. Saving does not
-                                change history.
-                            </p>
-                        </section>
-                        <section className="preview">
-                            <h3>Live preview</h3>
-                            {test?.error != null ? (
-                                <>
-                                    <p role="alert">{test.error}</p>
-                                    <button onClick={() => retry((v) => v + 1)}>
-                                        Retry preview
-                                    </button>
-                                </>
-                            ) : (
-                                <p>
-                                    {test?.preview
-                                        ? `${matches.length} matches · ${matches.filter((x) => x.hits[0] === draft.id).length} won by this rule`
-                                        : candidate
-                                          ? "Calculating preview…"
-                                          : "Complete the conditions to preview."}
-                                </p>
-                            )}
-                            {list(matches)}
-                        </section>
-                    </div>
-                </Tab>
-            )}
-            {run && (
-                <Tab
-                    title="Run rules"
-                    persistKey="rule-run"
-                    onClose={() => setRun(undefined)}
-                    footer={
-                        <>
-                            {error && <small role="alert">{error}</small>}
-                            <button
-                                className="primary"
-                                disabled={
-                                    !changes.length || busy || changes.some((x) => !transaction(x))
-                                }
-                                onClick={() =>
-                                    void task(async () => {
-                                        const result = await engine.apply(
-                                            run.token,
-                                            changes.map((x) => x.id),
-                                        );
-                                        setRun(undefined);
-                                        ledgerUpdated(result.updated);
-                                    })
-                                }
-                            >
-                                Apply {changes.length} {changes.length === 1 ? "change" : "changes"}
-                            </button>
-                        </>
-                    }
-                >
-                    <section>
-                        <p>
-                            Only unassigned transactions will change. Existing assignments are
-                            protected.
-                        </p>
-                        <TransactionDateFilter
-                            value={range}
-                            onChange={setRange}
-                            latestDate={run.rows.reduce<string | undefined>((latest, item) => {
-                                const date = transaction(item)?.date.slice(0, 10);
-                                return date !== undefined && (latest === undefined || date > latest)
-                                    ? date
-                                    : latest;
-                            }, undefined)}
-                        />
-                        <p>
-                            {changes.length} selected · {scoped.length} eligible
-                        </p>
-                        {list(scoped, true)}
-                    </section>
-                </Tab>
-            )}
+            {renderDraft()}
+            {renderRun()}
         </div>
     );
 }
