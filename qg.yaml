@@ -225,7 +225,8 @@ operations:
         run: |
             curl -fsSL https://github.com/mozilla/rust-code-analysis/releases/download/v0.0.25/rust-code-analysis-linux-cli-x86_64.tar.gz -o "$RUNNER_TEMP/rca.tar.gz"
             echo "9ec2a217b8ff191e02dab5d5f2eee6158b63fd975c532b2c5d67c2e6c7249894  $RUNNER_TEMP/rca.tar.gz" | sha256sum -c -
-            tar xzf "$RUNNER_TEMP/rca.tar.gz" -C "$RUNNER_TEMP"
+            tar xzf "$RUNNER_TEMP/rca.tar.gz" -C "$RUNNER_TEMP" rust-code-analysis-cli
+            test -x "$RUNNER_TEMP/rust-code-analysis-cli"
             PATH="$RUNNER_TEMP:$PATH" python3 scripts/maintainability.py rust-code-analysis "$BASE" "${{ github.event.pull_request.head.sha }}"
     workflow-graph:
         title: Workflow graph validation
@@ -1024,6 +1025,7 @@ dags:
                     - scripts/check_quality_paths.py
                     - ci/quality_graph/**
                     - ci/**
+                    - scripts/maintainability.py
                     - scripts/release/**
                     - scripts/coverage-*
                     - scripts/mutation-*
