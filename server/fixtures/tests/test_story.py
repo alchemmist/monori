@@ -16,10 +16,10 @@ def test_manifest(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
     main()
     assert json.loads(capsys.readouterr().out) == {
         "as_of": "2026-06-15",
-        "version": 1,
+        "version": 2,
         "seed": 822,
         "entries": 959,
-        "fingerprint": "5643b105692b843057fb80cbf4f14da474102801c2c0c4601a69dd6024426b9d",
+        "fingerprint": "23e35dda3ac66a7159801f8692b422cb4f36a15160cecefe336b6a3e622c7256",
     }
     monkeypatch.setattr("sys.argv", ["fixtures", "--as-of", "2026-01-01", "--seed", "0", "--story"])
     main()
@@ -76,3 +76,52 @@ def test_invalid_history(key: str, changes: dict[str, JsonValue], reason: str) -
         STORY.validate_json(json.dumps(data))
     error = caught.value.errors()[0]
     assert reason == error["type"] or reason in error["msg"]
+
+
+@pytest.mark.parametrize(
+    ("section", "index", "changes", "reason"),
+    [
+        ("goals", 0, {"target": 126000000}, "active goal funded"),
+        ("goals", 0, {"start": "2023-07-12"}, "goal month"),
+        ("goals", 0, {"end": "2026-07-01"}, "goal window"),
+        ("goals", 1, {"deadline": "2025-01-01"}, "goal deadline"),
+        ("goals", 1, {"target": 320001}, "goal shortfall"),
+        ("rules", 0, {"category": "goal.home"}, "invalid rule category"),
+        ("rules", 1, {"category": "salary"}, "invalid rule category"),
+        ("rules", 2, {"category": "missing"}, "invalid rule category"),
+        ("rules", 0, {"key": "goal.home"}, "duplicate key"),
+        ("cards", 0, {"key": "account.unknown"}, "unexpected cards"),
+        ("cards", 1, {"x": 0}, "unexpected cards"),
+    ],
+)
+def test_invalid_scenarios(
+    section: str, index: int, changes: dict[str, JsonValue], reason: str
+) -> None:
+    data = STORY.dump_python(generate(), mode="json")
+    data[section][index].update(changes)
+    with pytest.raises(ValidationError, match=reason):
+        STORY.validate_json(json.dumps(data))
+
+
+def test_goal_calendar_and_dashboard() -> None:
+    story = generate(date(2028, 2, 29))
+    home, bike, campus = story.goals
+    assert len(home.periods()) == 36
+    assert home.start == date(2025, 3, 1)
+    assert home.deadline == date(2031, 2, 1)
+    assert bike.periods() == (
+        date(2027, 10, 1),
+        date(2027, 11, 1),
+        date(2027, 12, 1),
+        date(2028, 1, 1),
+    )
+    assert len(campus.periods()) == 3
+    occupied: set[tuple[bool, int, int]] = set()
+    assert len({card.key for card in story.cards}) == 40
+    for card in story.cards:
+        assert card.x + card.width <= 48
+        for x in range(card.x, card.x + card.width):
+            for y in range(card.y, card.y + card.height):
+                point = (card.key.startswith("year:"), x, y)
+                assert point not in occupied
+                occupied.add(point)
