@@ -356,3 +356,28 @@ def test_scheduled_slot_send_empty_credentials_and_finishes_completed(
     assert schedule.finished == [(slot, "completed", True)]
     assert schedule.reserved == [(slot, "Europe/Moscow")]
     c.close()
+
+
+@pytest.mark.parametrize("lost", ["credentials", "session"])
+def test_unreadable_fns_connection_returns_conflict_before_claim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lost: str
+) -> None:
+    monkeypatch.setenv("MONORI_ENCRYPTION_KEY", crypto.generate_key())
+    c, lease, _, _ = _armed(tmp_path, monkeypatch, ConnectionStatus.CONNECTED, FakeRunner())
+    try:
+        monkeypatch.setenv("MONORI_ENCRYPTION_KEY", crypto.generate_key())
+        if lost == "session":
+            c.execute(
+                "UPDATE bank_connections SET credentials_encrypted=? WHERE id=1",
+                (crypto.encrypt({"phone": "+7"}),),
+            )
+            c.commit()
+        row = _load(c, 1, 1)
+        with pytest.raises(HTTPException) as error:
+            _sync_fns(c, 1, row)
+        assert error.value.status_code == 409
+        assert "Re-enter your credentials" in error.value.detail
+        assert not lease.claimed
+        assert _load(c, 1, 1) == row
+    finally:
+        c.close()
