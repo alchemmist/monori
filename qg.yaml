@@ -207,6 +207,22 @@ profiles:
     release:
         runner: ubuntu-latest
 operations:
+    maintainability:
+        title: Duplication and complexity regression (advisory)
+        profile: python
+        policy:
+            blocking: false
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+            analyze() {
+              uv run --no-project --python 3.13 \
+              --with tree-sitter==0.25.2 --with tree-sitter-python==0.25.0 \
+              --with tree-sitter-typescript==0.23.2 --with tree-sitter-rust==0.24.0 \
+              python "$@"
+            }
+            analyze scripts/maintainability_test.py
+            analyze scripts/maintainability.py "${QG_BASE_SHA:-$BASE}"
     workflow-graph:
         title: Workflow graph validation
         run: |
@@ -2365,6 +2381,18 @@ dags:
         audit-perf:
             needs:
                 - audit-perf-changed.true
+        maintainability-changed:
+            type: decision
+            needs: [workflow-graph]
+            condition:
+                changed:
+                    - qg.yaml
+                    - scripts/maintainability*.py
+                    - server/app/**
+                    - web/src/**
+                    - kernel/src/**
+        maintainability:
+            needs: [maintainability-changed.true]
     production:
         workflow-graph: {}
         audit-secrets:

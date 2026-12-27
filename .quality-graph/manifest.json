@@ -3144,13 +3144,41 @@
           "ports": {
             "audit-perf-changed": true
           }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "scripts/maintainability*.py",
+              "server/app/**",
+              "web/src/**",
+              "kernel/src/**"
+            ]
+          },
+          "id": "maintainability-changed",
+          "needs": [
+            "workflow-graph"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "maintainability",
+          "needs": [
+            "maintainability-changed"
+          ],
+          "operation": "maintainability",
+          "ports": {
+            "maintainability-changed": true
+          }
         }
       ],
       "presentation": "github-pr",
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b",
+  "graphDigest": "c9f8491585bf81d3f3e298740b004e342a6096da8950d29ae02046c10604783c",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3729,6 +3757,35 @@
         "run": "make lint-yaml"
       },
       "title": "Yamllint"
+    },
+    "maintainability": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}"
+      },
+      "id": "maintainability",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": false,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "python",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}"
+        },
+        "run": "analyze() {\n  uv run --no-project --python 3.13 \\\n  --with tree-sitter==0.25.2 --with tree-sitter-python==0.25.0 \\\n  --with tree-sitter-typescript==0.23.2 --with tree-sitter-rust==0.24.0 \\\n  python \"$@\"\n}\nanalyze scripts/maintainability_test.py\nanalyze scripts/maintainability.py \"${QG_BASE_SHA:-$BASE}\"\n"
+      },
+      "title": "Duplication and complexity regression (advisory)"
     },
     "mfk-compare": {
       "diffOnly": false,
