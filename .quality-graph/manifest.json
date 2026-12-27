@@ -23,6 +23,54 @@
         },
         {
           "checkpoint": {},
+          "id": "test-count",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "test-count"
+        },
+        {
+          "checkpoint": {},
+          "id": "test-disabled",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "test-disabled"
+        },
+        {
+          "checkpoint": {},
+          "id": "assertion-count",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "assertion-count"
+        },
+        {
+          "checkpoint": {},
+          "id": "assertion-stubs",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "assertion-stubs"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-disabled",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "lint-disabled"
+        },
+        {
+          "checkpoint": {},
+          "id": "quality-floors",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "quality-floors"
+        },
+        {
+          "checkpoint": {},
           "id": "file-size",
           "needs": [
             "workflow-graph"
@@ -542,6 +590,12 @@
           "needs": [
             "coverage-full",
             "workflow-graph",
+            "test-count",
+            "test-disabled",
+            "assertion-count",
+            "assertion-stubs",
+            "lint-disabled",
+            "quality-floors",
             "file-size",
             "audit-secrets",
             "prettier",
@@ -638,6 +692,150 @@
             "workflow-graph"
           ],
           "operation": "pr-size"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "ci/quality_graph/checks/**",
+              "ci/tests/integrity.test.mjs",
+              "Makefile",
+              "scripts/setup-*.sh",
+              "pyproject.toml",
+              "uv.lock",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "**/*.rs",
+              "**/test_*.py",
+              "**/*_test.py",
+              "**/*.test.*",
+              "**/*.spec.*",
+              "**/tests/**",
+              "**/test/**",
+              "**/__tests__/**",
+              "**/e2e/**",
+              "**/pgtests/**"
+            ]
+          },
+          "id": "test-integrity-changed",
+          "needs": [
+            "workflow-graph"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "test-count",
+          "needs": [
+            "test-integrity-changed"
+          ],
+          "operation": "test-count",
+          "ports": {
+            "test-integrity-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "assertion-count",
+          "needs": [
+            "test-integrity-changed"
+          ],
+          "operation": "assertion-count",
+          "ports": {
+            "test-integrity-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "assertion-stubs",
+          "needs": [
+            "test-integrity-changed"
+          ],
+          "operation": "assertion-stubs",
+          "ports": {
+            "test-integrity-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "test-disabled",
+          "needs": [
+            "test-integrity-changed"
+          ],
+          "operation": "test-disabled",
+          "ports": {
+            "test-integrity-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "ci/quality_graph/checks/**",
+              "ci/tests/integrity.test.mjs",
+              "Makefile",
+              "scripts/setup-*.sh",
+              "pyproject.toml",
+              "uv.lock",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "**/eslint.config.*",
+              "**/.oxlintrc.json",
+              "**/.stylelintrc.json",
+              "**/stylelint.config.*"
+            ]
+          },
+          "id": "lint-policy-changed",
+          "needs": [
+            "workflow-graph"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "lint-disabled",
+          "needs": [
+            "lint-policy-changed"
+          ],
+          "operation": "lint-disabled",
+          "ports": {
+            "lint-policy-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "ci/quality_graph/checks/**",
+              "ci/tests/integrity.test.mjs",
+              "Makefile",
+              "scripts/setup-*.sh",
+              "pyproject.toml",
+              "uv.lock",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "web/vite.config.ts"
+            ]
+          },
+          "id": "quality-floor-changed",
+          "needs": [
+            "workflow-graph"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "quality-floors",
+          "needs": [
+            "quality-floor-changed"
+          ],
+          "operation": "quality-floors",
+          "ports": {
+            "quality-floor-changed": true
+          }
         },
         {
           "checkpoint": {},
@@ -3224,7 +3422,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "b014c72a3dd88ae9d22f4778669338f2fec7c8259d45a705f577755bc0e0dac8",
+  "graphDigest": "0e7144cd028b879160d1def3aa23143c61f9f5ab036f0c8491a7ef1185d6dd8d",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3237,6 +3435,64 @@
   },
   "manifestVersion": 1,
   "operations": {
+    "assertion-count": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}"
+      },
+      "id": "assertion-count",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "node",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}"
+        },
+        "run": "node ci/quality_graph/checks/assertion-count.mjs \"${QG_BASE_SHA:-$BASE}\""
+      },
+      "title": "Assertion statement count"
+    },
+    "assertion-stubs": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}"
+      },
+      "id": "assertion-stubs",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "node",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}"
+        },
+        "run": "node ci/quality_graph/checks/assertion-stubs.mjs \"${QG_BASE_SHA:-$BASE}\""
+      },
+      "title": "Constant assertion stubs"
+    },
     "audit-deps-py": {
       "diffOnly": false,
       "env": {},
@@ -3717,6 +3973,35 @@
         "run": "scripts/install-ci-linters.sh actionlint\nPATH=\"$RUNNER_TEMP/monori-linters:$PATH\" make lint-actions\n"
       },
       "title": "Actionlint"
+    },
+    "lint-disabled": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}"
+      },
+      "id": "lint-disabled",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "node",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}"
+        },
+        "run": "node ci/quality_graph/checks/lint-disabled.mjs \"${QG_BASE_SHA:-$BASE}\""
+      },
+      "title": "Disabled web lint rules"
     },
     "lint-docker": {
       "diffOnly": false,
@@ -4360,6 +4645,35 @@
       },
       "title": "Vulture"
     },
+    "quality-floors": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}"
+      },
+      "id": "quality-floors",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "node",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}"
+        },
+        "run": "node ci/quality_graph/checks/quality-floors.mjs \"${QG_BASE_SHA:-$BASE}\""
+      },
+      "title": "Coverage and mutation floors"
+    },
     "release-accept": {
       "diffOnly": false,
       "env": {},
@@ -4792,6 +5106,64 @@
         "run": "uv run --locked --group quality-graph qg-python-suppressions --base \"${QG_BASE_SHA:-$BASE}\""
       },
       "title": "Lint suppression gate"
+    },
+    "test-count": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}"
+      },
+      "id": "test-count",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "node",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}"
+        },
+        "run": "node --test ci/tests/integrity.test.mjs\nnode ci/quality_graph/checks/test-count.mjs \"${QG_BASE_SHA:-$BASE}\"\n"
+      },
+      "title": "Test declaration count"
+    },
+    "test-disabled": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}"
+      },
+      "id": "test-disabled",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "node",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}"
+        },
+        "run": "node ci/quality_graph/checks/test-disabled.mjs \"${QG_BASE_SHA:-$BASE}\""
+      },
+      "title": "Disabled tests"
     },
     "test-slow": {
       "diffOnly": false,
