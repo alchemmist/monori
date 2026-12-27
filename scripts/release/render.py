@@ -26,8 +26,29 @@ def bind(source):
     end = source.index("  qg-verified:\n", start)
     job = yaml.safe_load(source[start:end])["qg-admit"]
     resolve, upload = job["steps"]
+    pool = "${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}"
+    job["runs-on"] = pool
+    job["steps"].insert(
+        0,
+        {
+            "name": "Prepare pinned GitHub CLI without checking out candidate code",
+            "if": "runner.environment == 'self-hosted'",
+            "shell": "bash",
+            "run": """set -euo pipefail
+cd "$RUNNER_TEMP"
+curl -fsSL --retry 1 --max-time 45 --proto '=https' --proto-redir '=https' \\
+  https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz -o cli.tar.gz
+echo '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e  cli.tar.gz' | sha256sum -c -
+mkdir -p cli
+tar -xzf cli.tar.gz --strip-components=2 -C cli gh_2.108.0_linux_amd64/bin/gh
+echo "$RUNNER_TEMP/cli" >> "$GITHUB_PATH"
+""",
+        },
+    )
     script = resolve["run"]
-    guard = "jq -e '.protected == true and .commit.sha == env.GITHUB_SHA' <<< \"$branch\" >/dev/null"
+    guard = (
+        "jq -e '.protected == true and .commit.sha == env.GITHUB_SHA' <<< \"$branch\" >/dev/null"
+    )
     if script.count(guard) != 1:
         raise ValueError("Expected one protected head guard in admission")
     script = script.replace(
@@ -75,7 +96,7 @@ fi
     outcome = {
         "name": "Admission: ${{ needs.qg-admit.outputs.reason }}",
         "needs": ["qg-admit"],
-        "runs-on": "ubuntu-latest",
+        "runs-on": pool,
         "permissions": {"actions": "write"},
         "timeout-minutes": 2,
         "steps": [
@@ -88,7 +109,7 @@ fi
                 "env": {"GH_TOKEN": "${{ github.token }}"},
                 "run": (
                     'echo "No candidate. Quality checks did not run." >> "$GITHUB_STEP_SUMMARY"\n'
-                    'gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"\n'
+                    'curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"\n'
                     "sleep 60\n"
                     'echo "::error::Cancellation was not acknowledged; no checks ran."\n'
                     "exit 1\n"
