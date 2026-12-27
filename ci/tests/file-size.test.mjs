@@ -37,7 +37,14 @@ test("ratchet compares Git blobs with the base, including renames", (t) => {
     commit();
     git("mv", "old.py", "new name.py");
     write("new name.py", 600, "old.py");
-    write("test.tsx", 500);
+    write("screen.tsx", 499);
+    for (const dir of ["server/tests", "web/e2e", "web/src/test", "docs", "web/prototypes"]) {
+        mkdirSync(join(cwd, dir), { recursive: true });
+        write(`${dir}/example.ts`, 900);
+    }
+    for (const file of ["test_app.py", "app.test.tsx", "app.spec.ts", "app_test.py"]) {
+        write(file, 900);
+    }
     mkdirSync(join(cwd, "server/migrations"), { recursive: true });
     write("server/migrations/legacy.py", 800);
     write("client.generated.ts", 800);
@@ -45,12 +52,12 @@ test("ratchet compares Git blobs with the base, including renames", (t) => {
     const passing = check();
     assert.equal(passing.status, 0, passing.stderr);
     write("new name.py", 601, "old.py");
-    write("test.tsx", 501);
+    write("screen.tsx", 500);
     write("kernel.rs", 501);
     commit();
     const failing = check();
     assert.equal(failing.status, 1);
     assert.match(failing.stderr, /new name.py.*maximum 600/);
-    assert.match(failing.stderr, /test.tsx.*maximum 500/);
-    assert.match(failing.stderr, /kernel.rs.*maximum 500/);
+    assert.match(failing.stderr, /screen.tsx.*maximum 499/);
+    assert.match(failing.stderr, /kernel.rs.*maximum 499/);
 });
