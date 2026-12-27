@@ -3169,7 +3169,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "c84b1604f25b49f6d59700dd6543a7c25c6ee669587dc92fca2dda1488baa8d3",
+  "graphDigest": "c9af388805cff58337eca6404b775b00c0915284674e5cf8c85de8bc3d5fc350",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -5903,6 +5903,6 @@
   },
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@ddfe3d078c5bbc37d824e2a55f96f48e13168480"
+    "action": "alchemmist/quality-graph@be876482dcac45c89411cf3ce9ae6d35794c7a8a"
   }
 }
