@@ -2,7 +2,7 @@ export default {
     project: ["src/**/*.{ts,tsx}", "e2e/**/*.ts", "*.{config,conf}.ts"],
     entry: [
         "src/main.tsx",
-        "e2e/**/*.{spec,visual}.ts",
+        "e2e/**/*.{spec,visual,household}.ts",
         "e2e/fixtures/fixtures.ts",
         "*.{config,conf}.ts",
     ],
