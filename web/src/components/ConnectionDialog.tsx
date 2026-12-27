@@ -1,3 +1,4 @@
+import { formatYandexCode, formatCountdown } from "./challengeFormat.js";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Button, Checkbox, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
@@ -42,14 +43,6 @@ const NEW_LOGIN = "new";
 const CAPTCHA_REFRESH = "__refresh_captcha__";
 const CODE_RESEND = "__resend_yandex_code__";
 const RESEND_DELAY_SECONDS = 60;
-
-const formatYandexCode = (value: string, length: number) => {
-    const digits = value.replace(/\D/g, "").slice(0, length);
-    return length === 6 && digits.length > 3 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : digits;
-};
-
-const formatCountdown = (seconds: number) =>
-    `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
 type SignIn = { connectionId: Id } & (
     | { background: true; challengeId: string }
@@ -220,7 +213,7 @@ export default function ConnectionDialog({
     const [draftPeriod, setSelection] = useState<typeof standard>();
     const selection =
         (scoped && draftPeriod?.choice === "standard" ? undefined : draftPeriod) ??
-        (calendar
+        (calendar && !isFns
             ? { choice: "custom" as const, start: calendar.today, end: calendar.today }
             : standard);
     // The local calendar enables editing, not permission to start a scoped sync.
@@ -549,7 +542,7 @@ export default function ConnectionDialog({
             onApply: connect,
             applyProps: {
                 loading: busy,
-                disabled: !connector || !fnsCredentials,
+                disabled: !connector || !fnsCredentials || range === null,
             },
         };
     } else if (step === "credentials") {
@@ -1083,7 +1076,9 @@ export default function ConnectionDialog({
                     <SyncPeriodPicker
                         calendar={calendar}
                         selection={selection}
-                        longHistory={bank === "tbank" || bank === "yandex_pay" || bank === "split"}
+                        longHistory={
+                            isFns || bank === "tbank" || bank === "yandex_pay" || bank === "split"
+                        }
                         archiveSync={archiveSync}
                         verifiedRefresh={Boolean(readyConnector?.verifiedRefresh)}
                         onChange={(value) => {

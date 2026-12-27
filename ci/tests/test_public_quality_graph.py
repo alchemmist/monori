@@ -167,11 +167,10 @@ def selected(tmp_path_factory: pytest.TempPathFactory) -> StringSetFunction:
     return evaluate
 
 
-def test_css_reaches_both_test_suites_and_delivery_without_code_gates(
-    selected: StringSetFunction,
-) -> None:
+def test_css_selects_tests_and_delivery_without_code_gates(selected: StringSetFunction) -> None:
     expected = {
         "workflow-graph",
+        "file-size",
         "audit-secrets",
         "prettier",
         "spell",

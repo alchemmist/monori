@@ -8,7 +8,6 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from cryptography.fernet import Fernet
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -22,41 +21,14 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.fns import FnsConnector
 from monori.server.app.deps import conn
-from monori.server.app.fns import Receipt
 from monori.server.app.routers import connections
 from monori.server.app.routers.connections import _claim_fns, _load
 from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest
 from monori.server.tests.conftest import Api, login_as
+from monori.server.tests.fns_sync_setup import ITEM, LOGIN, PULL, SESSION, URL, _connect, fns_runner
 from monori.server.tests.sync_worker import remote_runner
 
 pytestmark = pytest.mark.integration
-URL = "/api/connections"
-LOGIN = {"phone": "+70000000000", "consent": "yes"}
-ITEM = Receipt("1:2:3", "2026-03-01T10:00:00", 10000, -7250, 1, "Shop", "123", "Market")
-SESSION = {"refreshToken": "test-session"}
-PULL = SyncResult(rows=[], session=SESSION, receipts=[ITEM])
-
-
-@pytest.fixture
-def runner(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """Replace only the worker boundary, leaving auth, leases and persistence intact."""
-    monkeypatch.setenv("MONORI_ENCRYPTION_KEY", Fernet.generate_key().decode())
-    for flag in ("SYNC_SCHEDULES", "MANUAL_PERIODS", "VERIFIED_REFRESH", "SYNC_BACKGROUND"):
-        monkeypatch.setenv("MONORI_" + flag, "1")
-    worker = Mock()
-    worker.start.return_value = PULL
-    monkeypatch.setattr(connections, "get_runner", lambda: worker)
-    return worker
-
-
-def _connect(client: TestClient, *, auto: bool = False) -> str:
-    credentials = {**LOGIN, "auto_link": "yes" if auto else "no"}
-    response = client.post(
-        URL, json={"bank": "fns", "kind": "playwright", "credentials": credentials}
-    )
-    assert response.status_code == 200, response.text
-    assert LOGIN["phone"] not in response.text
-    return f"{URL}/{response.json()['id']}"
 
 
 def test_fns_login_and_incremental_sync(client: TestClient, api: Api, runner: Mock) -> None:
@@ -260,6 +232,7 @@ def test_fns_schedule(client: TestClient, runner: Mock) -> None:
     path = url + "/sync/schedule"
     assert client.put(path, json={"hours": 6}).status_code == 409
     assert client.post(url + "/sync").is_success
+    baseline = client.get("/api/snapshot").json()["connections"][0]["lastSync"]
     assert client.put(path, json={"hours": 6}).json()["enabled"]
     with closing(conn()) as db:
         db.execute("UPDATE sync_schedules SET next_at=1")
@@ -269,7 +242,8 @@ def test_fns_schedule(client: TestClient, runner: Mock) -> None:
     request = runner.start.call_args.args[0]
     assert request.credentials == {}
     assert request.session == SESSION
-    assert request.since
+    assert request.since == baseline
+    assert request.receipt_plan is None
     assert client.get(path).json()["outcome"] == "completed"
     challenge = SmsRequiredError(ConnectorChallenge(kind="code", prompt="Code"))
     challenge.checkpoint = {"refreshToken": "rotated"}
@@ -305,6 +279,19 @@ def test_fns_stale_claim(client: TestClient) -> None:
         with pytest.raises(HTTPException, match="connection changed"):
             _claim_fns(db, uid, row, None)
         db.rollback()
+
+
+def test_rejected_period_keeps_fns_login_cancellable(client: TestClient, runner: Mock) -> None:
+    url = _connect(client)
+    runner.start.side_effect = SmsRequiredError(ConnectorChallenge(kind="code", prompt="Code"))
+    pending = client.post(url + "/sync")
+    assert pending.json()["status"] == "awaiting_sms"
+    run_id = pending.headers["X-Sync-Run-Id"]
+    reversed_range = {"kind": "custom", "start": "2020-01-03", "end": "2020-01-01"}
+    assert client.post(url + "/sync", json={"period": reversed_range}).status_code == 422
+    runner.start.assert_called_once()
+    assert client.post(url + "/cancel", params={"run_id": run_id}).is_success
+    runner.cancel.assert_called_once()
 
 
 def test_fns_expired_challenge(

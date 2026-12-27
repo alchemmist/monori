@@ -20,8 +20,6 @@ from dataclasses import dataclass
 from time import monotonic
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from pydantic import ConfigDict, Field
-from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonObject
 from monori.server.app.connectors import base as connectors
@@ -31,9 +29,16 @@ from monori.server.app.connectors.base import (
     SmsRequiredError,
     SyncResult,
 )
-from monori.server.app.connectors.periods import UnsupportedPeriodError
+from monori.server.app.connectors.periods import PullPlan, UnsupportedPeriodError
 from monori.server.app.connectors.preview import PREVIEW_HEADERS, authorized_preview, preview_cipher
-from monori.server.app.fns import Receipt
+from monori.server.app.sync_messages import (
+    PeriodAnswer,
+    PeriodBody,
+    RunBody,
+    RunDoneResponse,
+    RunStatusResponse,
+    SmsBody,
+)
 from monori.server.app.sync_protocol import (
     SCOPE,
     AnswerKey,
@@ -44,7 +49,8 @@ from monori.server.app.sync_protocol import (
     StaleAckError,
     StreamClose,
 )
-from monori.server.app.sync_runner import browser_preview
+from monori.server.app.sync_request import start_connector
+from monori.server.app.sync_runner import RECEIPT_PLAN, browser_preview
 
 
 @asynccontextmanager
@@ -84,26 +90,6 @@ PENDING: dict[int, PendingSession] = {}
 PENDING_LOCK = threading.RLock()
 
 
-@pydantic_dataclass(config=ConfigDict(extra="forbid"))
-class RunStatusResponse:
-    """Represent RunStatusResponse."""
-
-    status: str
-    message: str | None = None
-    challenge: connectors.ConnectorChallenge | None = None
-    checkpoint: JsonObject | None = None
-
-
-@pydantic_dataclass(config=ConfigDict(extra="forbid"))
-class RunDoneResponse:
-    """Represent RunDoneResponse."""
-
-    status: str
-    rows: list[connectors.SyncRow]
-    session: JsonObject | None
-    receipts: list[Receipt] | None = Field(default=None, exclude_if=lambda value: value is None)
-
-
 def _error(cid: int, error: Exception) -> RunStatusResponse:
     log.warning("sync run %s failed: %s", cid, type(error).__name__)
     checkpoint = error.checkpoint if isinstance(error, ConnectorError) else None
@@ -112,25 +98,6 @@ def _error(cid: int, error: Exception) -> RunStatusResponse:
             status=connectors.PUBLIC_ERROR_STATUS, message=str(error), checkpoint=checkpoint
         )
     return RunStatusResponse(status="error", message=SYNC_FAILED, checkpoint=checkpoint)
-
-
-@pydantic_dataclass(config=ConfigDict(populate_by_name=True, extra="forbid"))
-class RunBody:
-    """Represent RunBody."""
-
-    bank: str
-    kind: str
-    credentials: JsonObject
-    session: JsonObject | None = None
-    since: str | None = None
-    account_ref: str | None = Field(default=None, alias="accountRef")
-
-
-@pydantic_dataclass(config=ConfigDict(populate_by_name=True, extra="forbid"))
-class SmsBody:
-    """Represent SmsBody."""
-
-    code: str
 
 
 def _close_connector(connector: connectors.Connector) -> None:
@@ -196,7 +163,11 @@ def shutdown() -> None:
 
 def _done(result: SyncResult) -> RunDoneResponse:
     return RunDoneResponse(
-        status="done", rows=result.rows, session=result.session, receipts=result.receipts
+        status="done",
+        rows=result.rows,
+        session=result.session,
+        receipts=result.receipts,
+        manual_receipts=result.manual_receipts,
     )
 
 
@@ -206,6 +177,15 @@ def health() -> dict[str, bool]:
     return {"ok": True}
 
 
+def _receipt_plan(payload: JsonObject | None) -> PullPlan | None:
+    if payload is None:
+        return None
+    try:
+        return RECEIPT_PLAN.validate_json(connectors.JSON_OBJECT_ADAPTER.dump_json(payload))
+    except (ValueError, UnsupportedPeriodError):
+        raise HTTPException(422, "invalid receipt plan") from None
+
+
 @app.post("/runs/{cid}")
 def start_run(cid: int, body: RunBody) -> RunDoneResponse | RunStatusResponse:
     """Handle start run."""
@@ -213,6 +193,7 @@ def start_run(cid: int, body: RunBody) -> RunDoneResponse | RunStatusResponse:
         cls = connectors.get_connector_class(body.bank, body.kind)
     except ConnectorError as e:
         return _error(cid, e)
+    plan = _receipt_plan(body.receipt_plan)
     connector = cls(body.credentials, body.session, account_ref=body.account_ref)
     try:
         with PENDING_LOCK:
@@ -223,7 +204,7 @@ def start_run(cid: int, body: RunBody) -> RunDoneResponse | RunStatusResponse:
     for old in stale:
         _close_connector(old)
     try:
-        result = _done(connector.sync(body.since))
+        result = _done(start_connector(connector, body.since, plan))
     except SmsRequiredError as error:
         with PENDING_LOCK:
             parked = _park_if_owned(cid, token, connector)
@@ -321,21 +302,6 @@ def cancel_run(cid: int) -> dict[str, int]:
     return {"cancelled": cid}
 
 
-@pydantic_dataclass(config=ConfigDict(extra="forbid"), kw_only=True)
-class PeriodBody(RunBody):
-    """The nested JSON preserves strict calendar and timezone validation."""
-
-    scope: JsonObject
-
-
-@pydantic_dataclass(config=ConfigDict(extra="forbid"))
-class PeriodAnswer:
-    """No plan overrides are accepted while a challenge is parked."""
-
-    code: str
-    key: AnswerKey
-
-
 @app.get("/v2/capabilities")
 def capabilities() -> dict[str, int]:
     """Advertise support separately from legacy health probes."""
@@ -394,7 +360,7 @@ def _advance_period(
 @app.post("/v2/runs/{cid}")
 def start_period(cid: int, body: PeriodBody) -> PeriodReply:
     """Reserve one typed run using the legacy worker's capacity and ownership lock."""
-    if body.since is not None:
+    if body.since is not None or body.receipt_plan is not None:
         raise HTTPException(422, "ambiguous period")
     try:
         scope = SCOPE.validate_json(connectors.JSON_OBJECT_ADAPTER.dump_json(body.scope))
