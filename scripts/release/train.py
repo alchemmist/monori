@@ -69,7 +69,7 @@ def current_deployment():
     return record
 
 
-def production():
+def production(*, allow_rollback=False):
     desired = gitops(raw("alchemmist/homelab", VALUES, "main"))
     record = current_deployment()
     if record is None:
@@ -84,7 +84,7 @@ def production():
         "GitOps differs from confirmed production",
     )
     require(
-        record["payload"]["mode"] != "rollback",
+        allow_rollback or record["payload"]["mode"] != "rollback",
         "Release train held after rollback; reconcile to resume",
     )
     return record["sha"]

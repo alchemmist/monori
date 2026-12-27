@@ -249,5 +249,5 @@ def render_report(
     if comment:
         lines.extend(["", "</details>"])
     elif config is not None:
-        lines.extend(["", *render_standards(config)])
+        lines.extend(render_standards(config))
     return "\n".join(lines).rstrip() + "\n"
