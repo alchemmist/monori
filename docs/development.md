@@ -486,3 +486,25 @@ An incompatible worker or invalid payload fails closed. Manual calls still
 fail once. Scheduled retries reuse the frozen plan and skip already committed
 sources. The failure journal and retry budget commit together under the
 current lease. A partial source, stream or checkpoint prevents rearming.
+
+### Preview browser layers and publish latency
+
+The main-only browser-base workflow builds the pinned Linux/amd64 runtime once per
+`deploy/beta/Dockerfile.browsers` hash. It stores it in the private Harbor beta
+project and advertises the identical digest in GHCR. When the Playwright lock or
+runtime changes, update the browser recipe and wait for that workflow to finish.
+A failed bootstrap can be resumed on main via **Publish trusted Monori beta browser base**.
+The build reads GHCR only, verifies the OCI base digest and layer prefix, then runs
+both browsers and the PostgreSQL smoke checks against the image to be published.
+PR builds never receive a Harbor credential. Older heads without the Bake recipe
+retain their original build. Production images are unaffected.
+
+The publisher mounts base blobs into the per-PR repository, without proxying their
+bodies through the runner. HTTP 201 means mounted, HEAD 200 means already present;
+HTTP 202 is not success. The publisher stops instead of uploading the base again.
+For two ordinary eligible PRs using the same recipe, compare their build outputs,
+`Mounted browser base` digests, reused byte counts and registry import timestamps.
+Verify both public revisions. For a stalled import correlate UTC start/end, PR,
+registry request ID, upload UUID and HTTP method/status across registry and ingress;
+compare bytes received with the expected request length before changing timeouts.
+Never paste Authorization headers, upload state URLs or robot credentials into logs.
