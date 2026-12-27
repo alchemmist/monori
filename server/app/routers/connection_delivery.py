@@ -31,7 +31,12 @@ from monori.server.app.ingest import (
 )
 from monori.server.app.legacy_delivery import DeliverySource, reconcile
 from monori.server.app.routers import sync_runtime as runtime
-from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
+from monori.server.app.routers.connection_context import (
+    ConnectionRow,
+    LinkedAccount,
+    SyncContext,
+    decrypt_connection,
+)
 from monori.server.app.routers.connections_models import (
     AccountSyncSummary,
     SmsBody,
@@ -352,7 +357,7 @@ def _resume_legacy(
         c.rollback()
         _fail(c, row, e)
     c.commit()
-    session = result.session or crypto.decrypt(row.session_encrypted)
+    session = result.session or decrypt_connection(row.session_encrypted)
     ids = [a.id for a in accounts]
     after = ids.index(pending_id) + 1 if pending_id in ids else len(ids)
     remaining = accounts[after:]

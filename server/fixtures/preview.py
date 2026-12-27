@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Trusted beta startup. No application route accepts a seed request or a database URL."""
 
+import base64
 import hashlib
 import hmac
 import os
@@ -128,6 +129,14 @@ def binding() -> tuple[str, str, str]:
         dsn, os.environ.get("MONORI_FIXTURE_TARGET", ""), socket.gethostname()
     )
     return dsn, principal, password
+
+
+def connection_key() -> str:
+    """Derive an API-only Fernet key independent of the reviewer login and pod name."""
+    dsn, principal, _ = binding()
+    secret = str(conninfo_to_dict(dsn)["password"])
+    purpose = f"monori:preview:connections:v1:{principal}".encode()
+    return base64.urlsafe_b64encode(hmac.digest(secret.encode(), purpose, "sha256")).decode()
 
 
 def prepare() -> None:
