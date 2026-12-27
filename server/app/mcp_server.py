@@ -62,20 +62,13 @@ def _expand(value: JsonValue, definitions: JsonObject) -> JsonValue:
     return {key: _expand(item, definitions) for key, item in value.items()}
 
 
-def _endpoints(paths: dict[str, dict[str, JsonObject]]) -> list[tuple[str, str, JsonObject]]:
-    return [
-        (path, method, operation)
-        for path, methods in paths.items()
-        for method, operation in methods.items()
-    ]
-
-
 @cache
 def catalogue() -> dict[str, Operation]:
     """Derive tool contracts from the same API schemas as the web app."""
     spec = finance.openapi()
     operations: dict[str, Operation] = {}
-    for path, method, operation in _endpoints(spec["paths"]):
+    for path, method in _methods(spec["paths"]):
+        operation = spec["paths"][path][method]
         params = operation.get("parameters", [])
         properties = {p["name"]: p["schema"] for p in params}
         required = [p["name"] for p in params if p.get("required")]
@@ -198,3 +191,7 @@ def _add_body(body: JsonObject | None, properties: JsonObject, required: list[st
     if body.get("required"):
         required.append("body")
     return True
+
+
+def _methods(paths: dict[str, dict[str, JsonObject]]) -> list[tuple[str, str]]:
+    return [(path, method) for path, methods in paths.items() for method in methods]

@@ -885,7 +885,7 @@ def submit_sms(
             )
         dispatch.enter_context(runtime.legacy_dispatch(c, (uid, cid), response, answer=True))
 
-        return _resume_legacy(c, (uid, row), body, accounts, _creds)
+        return _resume_legacy(c, (uid, row), body, _creds, accounts)
 
 
 def _require_schedule(row: ConnectionRow) -> None:
