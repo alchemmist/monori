@@ -8,10 +8,8 @@ from typing import Annotated
 
 import monori_mfk
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import ConfigDict, Field, TypeAdapter, model_validator
-from pydantic.dataclasses import dataclass as pydantic_dataclass
+from pydantic import TypeAdapter
 
-from monori.common import JsonValue
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
 from monori.server.app.db_records import (
@@ -22,6 +20,17 @@ from monori.server.app.db_records import (
 )
 from monori.server.app.deps import IdResponse, begin_ledger_read, conn
 from monori.server.app.domain_types import GoalStatus
+from monori.server.app.routers.categories_models import (
+    ArchiveGoalBody,
+    CategoryBody,
+    CategoryPatch,
+    HistoryConflict,
+    HistoryPreview,
+    HistoryRequest,
+    MergeBody,
+    OkResponse,
+    Reorder,
+)
 from monori.server.app.rule_history import eligible_rows, history_seed
 from monori.server.app.rules import Facts, load_engine
 from monori.server.app.value_types import MAX_MONEY
@@ -31,71 +40,6 @@ NAME_TAKEN_SQL = (
     "SELECT c.id FROM categories c JOIN category_groups g ON g.id = c.group_id"
     " WHERE g.user_id=? AND c.group_id=? AND c.name=? AND c.id<>?"
 )
-
-
-_CONFIG = ConfigDict(extra="forbid", populate_by_name=True)
-
-
-@pydantic_dataclass(config=_CONFIG)
-class CategoryBody:
-    """Represent CategoryBody."""
-
-    name: str
-    group_id: int = Field(alias="groupId")
-    keywords: str = ""
-    goal_target: int | None = Field(default=None, alias="goalTarget")
-    goal_target_date: str | None = Field(default=None, alias="goalTargetDate")
-
-
-@pydantic_dataclass(config=_CONFIG)
-class CategoryPatch:
-    """Represent CategoryPatch."""
-
-    name: str | None = None
-    group_id: int | None = Field(default=None, alias="groupId")
-    keywords: str | None = None
-    archived: bool | None = None
-    goal_target: int | None = Field(default=None, alias="goalTarget")
-    goal_target_date: str | None = Field(default=None, alias="goalTargetDate")
-    goal_status: GoalStatus | None = Field(default=None, alias="goalStatus")
-    goal_target_provided: bool = Field(default=False, exclude=True, repr=False)
-    goal_target_date_provided: bool = Field(default=False, exclude=True, repr=False)
-
-    @model_validator(mode="before")
-    @classmethod
-    def record_presence(cls, values: dict[str, JsonValue]) -> dict[str, JsonValue]:
-        """Handle record presence."""
-        values["goal_target_provided"] = "goalTarget" in values or "goal_target" in values
-        values["goal_target_date_provided"] = (
-            "goalTargetDate" in values or "goal_target_date" in values
-        )
-        return values
-
-
-@pydantic_dataclass(config=_CONFIG)
-class ArchiveGoalBody:
-    """Represent ArchiveGoalBody."""
-
-
-@pydantic_dataclass(config=_CONFIG)
-class Reorder:
-    """Represent Reorder."""
-
-    ids: list[int]
-
-
-@pydantic_dataclass(config=_CONFIG)
-class MergeBody:
-    """Represent MergeBody."""
-
-    into: int
-
-
-@pydantic_dataclass(config=_CONFIG)
-class OkResponse:
-    """Represent OkResponse."""
-
-    ok: bool
 
 
 def _merge_keywords(a: str, b: str) -> str:
@@ -476,36 +420,6 @@ def merge_category(
         return OkResponse(ok=True)
     finally:
         c.close()
-
-
-@pydantic_dataclass(config=_CONFIG)
-class HistoryRequest:
-    """Without a preview token, this operation is read-only."""
-
-    token: str | None = None
-    overwrite: bool = False
-    include_conflicts: bool = Field(default=False, alias="includeConflicts")
-
-
-@pydantic_dataclass(config=_CONFIG)
-class HistoryConflict:
-    """One transaction also matched by other active rules."""
-
-    id: int
-    description: str
-    categories: list[str]
-    category_id: int | None = Field(serialization_alias="categoryId")
-
-
-@pydantic_dataclass(config=_CONFIG)
-class HistoryPreview:
-    """Matching transactions grouped by current assignment."""
-
-    token: str
-    uncategorized: int
-    other: int
-    current: int
-    conflicts: list[HistoryConflict]
 
 
 def _keywords(text: str) -> set[str]:
