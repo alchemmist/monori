@@ -118,6 +118,13 @@ known-first-party = ["monori"]
   "PLC0415",
   "TRY301",
 ]
+"server/tests/unit/test_sync_preview_contract_mutation.py" = [
+  "ANN001",
+  "ARG001",
+  "ARG002",
+  "EM101",
+  "TRY003",
+]
 "server/tests/integration/test_tbank_dom.py" = ["SLF001"]
 "server/tests/integration/test_yandex_card_dom.py" = ["SLF001"]
 "server/migrations/**/*.py" = ["S101", "INP001"]
