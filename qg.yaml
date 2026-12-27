@@ -211,7 +211,7 @@ operations:
         title: jscpd
         profile: node
         policy:
-            blocking: false
+            blocking: true
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/maintainability.py jscpd "$BASE" "${{ github.event.pull_request.head.sha }}"
@@ -219,7 +219,7 @@ operations:
         title: rust-code-analysis
         profile: minimal
         policy:
-            blocking: false
+            blocking: true
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -235,6 +235,65 @@ operations:
             uv run --locked --group quality-graph python scripts/release/render.py
             python scripts/check_quality_paths.py
         profile: python
+    pr-size:
+        title: Pull request line limit
+        profile: node
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+            HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+            node --test ci/tests/pr-size.test.mjs
+            node ci/quality_graph/checks/pr-size.mjs "$BASE" "$HEAD_SHA"
+    test-count:
+        title: Test declaration count
+        profile: node
+        policy:
+            blocking: true
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+            node --test ci/tests/integrity.test.mjs
+            node ci/quality_graph/checks/test-count.mjs "${QG_BASE_SHA:-$BASE}"
+    test-disabled:
+        title: Disabled tests
+        profile: node
+        policy:
+            blocking: true
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+        run: node ci/quality_graph/checks/test-disabled.mjs "${QG_BASE_SHA:-$BASE}"
+    assertion-count:
+        title: Assertion statement count
+        profile: node
+        policy:
+            blocking: true
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+        run: node ci/quality_graph/checks/assertion-count.mjs "${QG_BASE_SHA:-$BASE}"
+    assertion-stubs:
+        title: Constant assertion stubs
+        profile: node
+        policy:
+            blocking: true
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+        run: node ci/quality_graph/checks/assertion-stubs.mjs "${QG_BASE_SHA:-$BASE}"
+    lint-disabled:
+        title: Disabled web lint rules
+        profile: node
+        policy:
+            blocking: true
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+        run: node ci/quality_graph/checks/lint-disabled.mjs "${QG_BASE_SHA:-$BASE}"
+    quality-floors:
+        title: Coverage and mutation floors
+        profile: node
+        policy:
+            blocking: true
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+        run: node ci/quality_graph/checks/quality-floors.mjs "${QG_BASE_SHA:-$BASE}"
     file-size:
         title: Source file line limit
         profile: node
@@ -794,6 +853,77 @@ operations:
 dags:
     quality:
         workflow-graph: {}
+        pr-size:
+            needs: [workflow-graph]
+        test-integrity-changed:
+            type: decision
+            needs: [workflow-graph]
+            condition:
+                changed:
+                    - qg.yaml
+                    - ci/quality_graph/checks/**
+                    - ci/tests/integrity.test.mjs
+                    - Makefile
+                    - scripts/setup-*.sh
+                    - pyproject.toml
+                    - uv.lock
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - "**/*.rs"
+                    - "**/test_*.py"
+                    - "**/*_test.py"
+                    - "**/*.test.*"
+                    - "**/*.spec.*"
+                    - "**/tests/**"
+                    - "**/test/**"
+                    - "**/__tests__/**"
+                    - "**/e2e/**"
+                    - "**/pgtests/**"
+        test-count:
+            needs: [test-integrity-changed.true]
+        assertion-count:
+            needs: [test-integrity-changed.true]
+        assertion-stubs:
+            needs: [test-integrity-changed.true]
+        test-disabled:
+            needs: [test-integrity-changed.true]
+        lint-policy-changed:
+            type: decision
+            needs: [workflow-graph]
+            condition:
+                changed:
+                    - qg.yaml
+                    - ci/quality_graph/checks/**
+                    - ci/tests/integrity.test.mjs
+                    - Makefile
+                    - scripts/setup-*.sh
+                    - pyproject.toml
+                    - uv.lock
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - "**/eslint.config.*"
+                    - "**/.oxlintrc.json"
+                    - "**/.stylelintrc.json"
+                    - "**/stylelint.config.*"
+        lint-disabled:
+            needs: [lint-policy-changed.true]
+        quality-floor-changed:
+            type: decision
+            needs: [workflow-graph]
+            condition:
+                changed:
+                    - qg.yaml
+                    - ci/quality_graph/checks/**
+                    - ci/tests/integrity.test.mjs
+                    - Makefile
+                    - scripts/setup-*.sh
+                    - pyproject.toml
+                    - uv.lock
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - "web/vite.config.ts"
+        quality-floors:
+            needs: [quality-floor-changed.true]
         file-size:
             needs: [workflow-graph]
         audit-secrets:
@@ -2422,6 +2552,18 @@ dags:
             needs: [maintainability-changed.true]
     production:
         workflow-graph: {}
+        test-count:
+            needs: [workflow-graph]
+        test-disabled:
+            needs: [workflow-graph]
+        assertion-count:
+            needs: [workflow-graph]
+        assertion-stubs:
+            needs: [workflow-graph]
+        lint-disabled:
+            needs: [workflow-graph]
+        quality-floors:
+            needs: [workflow-graph]
         file-size:
             needs: [workflow-graph]
         audit-secrets:

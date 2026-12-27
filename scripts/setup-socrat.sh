@@ -19,6 +19,10 @@ checks)
     echo "UV_PYTHON=/usr/bin/python3"
     echo "CARGO_BUILD_JOBS=2"
     echo "MUTATION_JOBS=2"
+    echo "NPM_CONFIG_PREFER_OFFLINE=true"
+    echo "NPM_CONFIG_FETCH_TIMEOUT=60000"
+    echo "NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=15000"
+    echo "NPM_CONFIG_MAXSOCKETS=8"
   } >>"$GITHUB_ENV"
   ;;
 publish)

@@ -103,7 +103,20 @@ support, runner capacity, isolated network access, Kosm retention and cleanup,
 Argo applications, DNS/TLS and host-specific auth with infrastructure owners.
 No timer shortcut or stop procedure is operational yet.
 
-## Remote E2E evidence contract (not yet wired into deployment)
+## Remote E2E evidence contract (not yet enforced)
+
+After link publication, **Verify preview workload (advisory)** downloads the
+publisher's exact artifact by ID. It compares a fresh [Kosm observation](https://github.com/alchemmist/homelab/pull/1125)
+with the public HTTPS revision and the published candidate, then rechecks the
+ready PR head. A successful check archives `before.json` in
+`beta-observation-<pr>-<sha>-<attempt>` for seven days. The job checks out the
+trusted listener SHA for tooling only. It never executes the PR checkout.
+
+This is not a browser result or a required merge check. A visible preview link
+or a successful parent workflow does not imply that the observation passed.
+On warning inspect the advisory job, check Argo health and the observer's
+`workload` field, then confirm the current head before retrying. Do not reuse
+an old observation for a later suite. No job yet collects `after.json`.
 
 The shared [target check](../ci/quality_graph/checks/e2e_target.py) consumes two
 independent sources. Run it from trusted code, never a PR checkout. It checks
@@ -114,6 +127,13 @@ from the browser job. Do not send DB credentials or arbitrary URLs to it.
   previews only, `revision` (full lowercase candidate commit) and `images`
   (`front`, `back`, `sync` mapped to immutable `sha256:` digests). Use the
   published Kosm digest for all three roles in the single-container preview.
+  Find this file in `beta-candidate-<pr>-<sha>-<attempt>` on the trusted
+  [PR beta delivery](../.github/workflows/pr-beta.yml) run for seven days.
+  Select the exact publisher run and attempt, not the newest artifact by PR.
+  The publisher checks the ready head before each import and after resolving
+  the Harbor digest. The artifact records publication only: it can outlive a
+  failed rollout or a subsequent push. Recheck the PR head at admission and
+  acceptance. Never use the artifact as proof of which image is serving.
 - `before.json` and `after.json`: `origin` (HTTPS origin without trailing slash),
   observed `revision` and `images` in the same format, boolean `ready`, positive
   integer `sample` increasing per observation, and `generation` (opaque string
@@ -133,6 +153,6 @@ uv run --locked --group ci python -m monori.ci.quality_graph.checks.e2e_target \
 
 Only admission emits `E2E_BASE_URL`. On failure stop, never default to Compose.
 Keep the original candidate and first observation immutable across jobs. Require
-both successful shards and acceptance. The observer, isolated provisioning,
+both successful shards and acceptance. Isolated provisioning,
 network restrictions and graph wiring are still prerequisites for remote runs.
 Local `make t-e2e` remains independent.

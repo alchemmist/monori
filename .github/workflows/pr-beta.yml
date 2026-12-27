@@ -79,9 +79,14 @@ jobs:
                   retention-days: 1
 
     publish:
+        concurrency:
+            group: monori-beta-publish-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}
+            cancel-in-progress: false
         needs: [source, build]
         runs-on: ubuntu-latest
         environment: socrat-beta
+        outputs:
+            candidate: ${{ steps.candidate.outputs.artifact-id }}
         timeout-minutes: 40
         permissions:
             pull-requests: read
@@ -101,7 +106,10 @@ jobs:
                   USERNAME: ${{ secrets.BETA_HARBOR_USER }}
                   PASSWORD: ${{ secrets.BETA_HARBOR_PASSWORD }}
               run: |
-                  test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not)) | .head.sha')" = "$SHA"
+                  check_head() {
+                      test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not)) | .head.sha')" = "$SHA"
+                  }
+                  check_head
                   umask 077
                   export REGCTL_CONFIG="$RUNNER_TEMP/registry.json"
                   trap 'rm -f "$REGCTL_CONFIG"' EXIT
@@ -111,10 +119,26 @@ jobs:
                   "$ctl" registry set "$host" --skip-check --blob-chunk 4194304 --blob-max 4194304
                   printf '%s' "$PASSWORD" | "$ctl" registry login "$host" --skip-check -u "$USERNAME" --pass-stdin
                   for delay in 10 30 60; do
-                      if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" && "$ctl" manifest digest "$target"; then exit 0; fi
+                      check_head
+                      if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" && digest=$("$ctl" manifest digest "$target"); then
+                          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+                          check_head
+                          jq -n --argjson pr "$PR" --arg sha "$SHA" --arg digest "$digest" \
+                              '{target:"pr-beta", pr:$pr, revision:$sha, images:{front:$digest, back:$digest, sync:$digest}}' \
+                              > "$RUNNER_TEMP/candidate.json"
+                          exit 0
+                      fi
                       sleep "$delay"
                   done
                   exit 1
+            - name: Record published preview candidate
+              id: candidate
+              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: beta-candidate-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/candidate.json
+                  if-no-files-found: error
+                  retention-days: 7
 
     rollout:
         name: Wait for Argo, Kosm and public HTTPS
@@ -161,3 +185,55 @@ jobs:
                       const previous = comments.find(c => c.user.login === 'github-actions[bot]' && [link, `PR beta: ${process.env.URL}`].includes(c.body));
                       if (!previous) await github.rest.issues.createComment({...issue, body: link});
                       else if (previous.body !== link) await github.rest.issues.updateComment({...context.repo, comment_id: previous.id, body: link});
+
+    evidence:
+        name: Verify preview workload (advisory)
+        needs: [source, publish, rollout]
+        if: needs.source.outputs.sha != '' && needs.source.outputs.pr != ''
+        runs-on: ubuntu-latest
+        timeout-minutes: 6
+        continue-on-error: true
+        permissions:
+            contents: read
+            pull-requests: read
+        env:
+            PR: ${{ needs.source.outputs.pr }}
+            SHA: ${{ needs.source.outputs.sha }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+              with:
+                  version: 0.13.13
+                  enable-cache: false
+            - name: Require this publisher's artifact ID
+              env:
+                  CANDIDATE: ${{ needs.publish.outputs.candidate }}
+              run: '[[ "$CANDIDATE" =~ ^[1-9][0-9]*$ ]]'
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  artifact-ids: ${{ needs.publish.outputs.candidate }}
+                  merge-multiple: true
+                  path: ${{ runner.temp }}/expected
+            - name: Compare live replicas and public HTTPS revision to the published image
+              run: |
+                  uv sync --locked --only-group ci
+                  bash scripts/observe-preview.sh > "$RUNNER_TEMP/before.json"
+                  .venv/bin/python -m monori.ci.quality_graph.checks.e2e_target \
+                      "$RUNNER_TEMP/expected/candidate.json" "$RUNNER_TEMP/before.json" --admit
+            - name: Reject closed, draft or superseded heads
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not) and .head.repo.full_name == .base.repo.full_name) | .head.sha')" = "$SHA"
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: beta-observation-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/before.json
+                  if-no-files-found: error
+                  retention-days: 7
+            - name: Report missing evidence
+              if: failure()
+              run: echo '::warning::Preview workload not verified. Do not use this run for remote E2E.'

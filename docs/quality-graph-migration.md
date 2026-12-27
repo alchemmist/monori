@@ -247,16 +247,37 @@ independent. Promotion and maintenance share the serialized `monori-release` lan
    rebuild or new release tag is performed. The train remains on hold after rollback.
    Review the fix on main before using `reconcile` on the restored SHA to resume.
 
-## Advisory PR checks
+## Blocking maintainability checks
 
 Both compare the PR head with its merge base in `server/app`, `web/src` and
 `kernel/src`. Run `python3 scripts/maintainability.py TOOL origin/main HEAD`.
 For exact reproduction substitute the PR base SHA for `origin/main` and the
 PR head SHA for `HEAD`. Both commands resolve the merge base internally.
 Tooling changes also trigger both jobs to exercise the integration.
+Both commands exit nonzero on findings. Existing debt may stay flat or fall;
+improvements elsewhere cannot offset a regression in another function.
 
 - `jscpd` (via npm) reports new clone fingerprints at 70 tokens and 10 lines.
-- `rust-code-analysis` (install `rust-code-analysis-cli` 0.0.25) reports growth
-  above 10 cyclomatic points. Debt sums excess points per function, excluding
+- `rust-code-analysis` (install `rust-code-analysis-cli` 0.0.25) blocks new
+  functions above 10 and increases that end above 10. Debt sums excess points per function, excluding
   nested scores. Matching uses renamed paths, scopes, names and occurrence;
   renamed functions and reordered anonymous callbacks can appear new.
+
+### Integrity gates
+
+Six independent blocking operations run on matching PR paths and on the release train.
+Run `node ci/quality_graph/checks/<operation>.mjs origin/main` on committed changes.
+
+- `test-count` and `assertion-count` reject a net loss of recognized test declarations
+  or assertion statements across changed Python, JavaScript, TypeScript and Rust files.
+  A move is allowed. A sample location is not necessarily the removed statement.
+- `test-disabled` rejects new skip, focus and expected-failure markers.
+- `assertion-stubs` rejects common literal-true assertions.
+- `lint-disabled` rejects new explicit off entries in web lint configuration.
+- `quality-floors` protects numeric mutation and coverage floors in the Makefile,
+  graph commands and Vitest configuration.
+
+These checks compare line patterns, not program semantics. Parameterized cases count
+as one declaration. Reformatting or consolidating tests can affect counts, and new
+assertions can offset deleted ones. Inspect the base and head when a check fails.
+Run `node --test ci/tests/integrity.test.mjs` for regression fixtures.
