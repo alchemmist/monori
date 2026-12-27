@@ -14,3 +14,5 @@ export interface ActionContext {
     sessionStamp: () => SessionStamp;
     assertCurrentSession: (stamp: SessionStamp) => void;
 }
+
+export class SessionChangedError extends Error {}
