@@ -1,7 +1,6 @@
+import { id, nullableId, connectionStatusSchema, count } from "./schemaFields.js";
 import { z } from "zod";
-
-const id = z.number().int().positive();
-const nullableId = id.nullable();
+export { connectionStatusSchema } from "./schemaFields.js";
 
 const widgetSchema = z
     .object({
@@ -26,13 +25,7 @@ export const dashboardLayoutSchema = z.object({
 
 export const accountTypeSchema = z.enum(["card", "cash", "savings", "other"]);
 export const categoryGroupKindSchema = z.enum(["income", "expense", "goal"]);
-export const connectionStatusSchema = z.enum([
-    "disconnected",
-    "awaiting_sms",
-    "connected",
-    "error",
-    "pending",
-]);
+
 export const transactionSourceSchema = z.enum([
     "manual",
     "import",
@@ -361,7 +354,7 @@ const sourceResult = z.strictObject({
     requested: requestedDates,
     outcome: z.enum(["complete", "empty", "partial"]),
 });
-const count = z.int().nonnegative();
+
 export const syncScheduleSchema = z
     .strictObject({
         hours: z.literal([6, 12, 24]),
