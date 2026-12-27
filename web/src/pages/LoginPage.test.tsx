@@ -47,6 +47,14 @@ describe("LoginPage", () => {
         vi.restoreAllMocks();
         resetStore();
     });
+    it.each([null, "error"] as const)("reports policy state %s before sign-in", (state) => {
+        vi.mocked(useLoginPolicy).mockReturnValueOnce(state);
+        renderLogin();
+        expect(
+            screen.getByText(state === null ? /Loading sign-in/ : /Sign-in is unavailable/),
+        ).toBeVisible();
+    });
+
     it("offers only the SSO action for restricted installations", () => {
         vi.mocked(useLoginPolicy).mockReturnValueOnce({ enabled: true, ssoOnly: true });
         renderLogin();

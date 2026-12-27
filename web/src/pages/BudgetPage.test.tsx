@@ -112,6 +112,12 @@ describe("BudgetPage", () => {
     });
 
     describe("year mode", () => {
+        it("opens the new category form from the annual grid", async () => {
+            const { user } = render();
+            await user.click(screen.getByLabelText("Add category"));
+            expect(screen.getByText("New category")).toBeInTheDocument();
+        });
+
         it("renders every expense category with its yearly totals", () => {
             render();
 
@@ -663,6 +669,8 @@ describe("BudgetPage", () => {
             await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
             expect(screen.getByRole("dialog")).toHaveTextContent("Delete Groceries");
+            await user.click(screen.getByRole("button", { name: "Cancel" }));
+            await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
         });
 
         it("colors the available card as income when positive and shows the month end", async () => {
@@ -778,6 +786,17 @@ describe("BudgetPage", () => {
             expect(screen.getByText("Goals")).toBeInTheDocument();
         });
 
+        it("opens goal distribution from the annual grid", async () => {
+            seedWithGoal();
+            const { user } = renderGoal();
+            const row = screen.getByText("Trip").closest<HTMLElement>("tr")!;
+            await user.click(row.querySelector<HTMLElement>(".yg-row-menu button")!);
+            await user.click(
+                await screen.findByRole("menuitem", { name: "Distribute across months" }),
+            );
+            expect(await screen.findByText("Distribute Trip")).toBeInTheDocument();
+        });
+
         it("offers Distribute across months when the goal has a target", async () => {
             seedWithGoal();
             const { user } = renderGoal();
@@ -788,6 +807,12 @@ describe("BudgetPage", () => {
                 await screen.findByRole("menuitem", { name: "Distribute across months" }),
             ).toBeInTheDocument();
             expect(screen.getByRole("menuitem", { name: "Close goal" })).toBeInTheDocument();
+            await user.click(screen.getByRole("menuitem", { name: "Distribute across months" }));
+            expect(await screen.findByText("Distribute Trip")).toBeInTheDocument();
+            await user.click(screen.getByRole("button", { name: "Cancel" }));
+            await waitFor(() =>
+                expect(screen.queryByText("Distribute Trip")).not.toBeInTheDocument(),
+            );
         });
 
         it("asks to set a target first when the goal has none", async () => {

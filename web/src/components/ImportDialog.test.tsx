@@ -34,6 +34,35 @@ describe("ImportDialog", () => {
         }
     });
 
+    it("opens the file picker and previews a positive row with its comment", async () => {
+        seed({ accounts: [{ id: 1, name: "Cash", archived: false }] });
+        vi.spyOn(api, "importPreview").mockResolvedValue({
+            rows: [
+                {
+                    date: "2026-07-03",
+                    card: "",
+                    description: "Refund",
+                    amount: 500,
+                    comment: "Ticket",
+                    duplicate: false,
+                },
+            ],
+            errors: [],
+        });
+        const { user, container } = renderUI(<ImportDialog onClose={vi.fn()} />);
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+        const click = vi.spyOn(input, "click");
+        await user.click(screen.getByRole("button", { name: "Upload bank CSV" }));
+        expect(click).toHaveBeenCalledOnce();
+        const file = new File(["statement"], "bank.csv", { type: "text/csv" });
+        Object.assign(file, {
+            arrayBuffer: async () => new TextEncoder().encode("statement").buffer,
+        });
+        await user.upload(input, file);
+        expect(await screen.findByText("Comment: Ticket")).toBeInTheDocument();
+        expect(container.querySelector(".money_pos")).toBeInTheDocument();
+    });
+
     it("routes a statement to its uniquely matching card and imports only fresh rows", async () => {
         seed({
             accounts: [
