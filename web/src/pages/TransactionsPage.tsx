@@ -1,3 +1,12 @@
+import { transactionAmount, transactionMoney } from "./ledgerControls.js";
+import {
+    rowTransactionId,
+    ledgerShortcut,
+    selectAllShortcut,
+    needsExpansion,
+    useLedgerUrl,
+} from "./ledgerControls.js";
+import { TransactionDock, DockAction, RowAction } from "./TransactionDock.jsx";
 import TransactionCount from "../components/TransactionCount.jsx";
 import { localTables } from "../engine/localTable.js";
 import { facets, ledgerTable } from "../engine/ledgerTable.js";
@@ -32,16 +41,8 @@ import {
     useRef,
     useState,
 } from "react";
-import type { Dispatch, ReactNode, SetStateAction } from "react";
-import {
-    ActionIcon,
-    Button,
-    CloseButton,
-    Menu,
-    Popover,
-    Tooltip,
-    UnstyledButton,
-} from "@mantine/core";
+import type { Dispatch, SetStateAction } from "react";
+import { Button, CloseButton, Menu, Popover, Tooltip, UnstyledButton } from "@mantine/core";
 import { FTextInput } from "../ui/fields.jsx";
 import EditableCell from "../ui/EditableCell.jsx";
 import InlineSelect from "../ui/InlineSelect.jsx";
@@ -108,15 +109,6 @@ import "./transfers.css";
 import type { Id, Transaction } from "../types.js";
 import type { SelectOption, SelectSection } from "../ui/InlineSelect.js";
 
-const transactionAmount = new Intl.NumberFormat("ru-RU", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-});
-
-function transactionMoney(kop: number): string {
-    return `${transactionAmount.format(kop / 100)} ₽`;
-}
-
 // td is a fixed 38px + a 1px bottom border; measured for real on mount so zoom
 // or font metrics can't let the windowing math drift over thousands of rows
 const ROW_H_FALLBACK = 39;
@@ -127,22 +119,6 @@ interface SplitTableItem {
     tx: EffectiveTransaction;
 }
 type LedgerItem = TransferTableItem | SplitTableItem;
-
-function ledgerShortcut(event: Event) {
-    if (
-        event.defaultPrevented ||
-        document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')
-    )
-        return false;
-    const target = event.target;
-    return !(
-        target instanceof HTMLElement &&
-        (target.isContentEditable ||
-            target.closest(
-                'input:not([type="checkbox"]), textarea, select, [role="textbox"], [contenteditable="true"]',
-            ))
-    );
-}
 
 type TransactionsProps = { createRule?: (ids: number[]) => void };
 export default function TransactionsPage(props: TransactionsProps) {
@@ -199,7 +175,9 @@ function TransactionList({ createRule }: TransactionsProps) {
     const link = new URLSearchParams(window.location.search).get("selection");
     const linkedId = params.get("transactionId") ?? "";
     const linkedEntry = /^\d+$/.test(linkedId);
-    const [query, setQuery] = useState(params.get("q") ?? (linkedEntry ? `#${linkedId}` : ""));
+    const [query, setQuery] = useState(
+        () => params.get("q") ?? (linkedEntry ? `#${linkedId}` : ""),
+    );
     const [sort, setSort] = useState<LedgerSort>(() => {
         const column = params.get("sort");
         const direction = params.get("direction");
@@ -220,8 +198,12 @@ function TransactionList({ createRule }: TransactionsProps) {
         () => setCopied(false),
         1800,
     );
-    const loadingLink = link !== null && linkedRows === null;
-    const collection = linkedRows !== null && linkedRows.size !== 1;
+    const linkState = () => {
+        const loadingLink = link !== null && linkedRows === null;
+        const collection = linkedRows !== null && linkedRows.size !== 1;
+        return { loadingLink, collection };
+    };
+    const { loadingLink, collection } = linkState();
     useEffect(() => {
         if (link === null) return;
         let active = true;
@@ -282,10 +264,10 @@ function TransactionList({ createRule }: TransactionsProps) {
     const [acctFilter, setAcctFilter] = useState(() =>
         params.getAll("account").filter((id) => /^\d+$/.test(id)),
     );
-    const [showHidden, setShowHidden] = useState(
+    const [showHidden, setShowHidden] = useState(() =>
         params.has("hidden") ? params.get("hidden") === "1" : linkedEntry || link !== null,
     );
-    const [showTransfers, setShowTransfers] = useState(
+    const [showTransfers, setShowTransfers] = useState(() =>
         params.has("transfers") ? params.get("transfers") === "1" : linkedEntry || link !== null,
     );
     const [amountRange, setAmountRange] = useState<AmountRange>(() => {
@@ -306,40 +288,7 @@ function TransactionList({ createRule }: TransactionsProps) {
         void Promise.resolve(loadHiddenTx()).finally(() => setLoadingHidden(false));
     }, [loadingHidden, loadHiddenTx]);
 
-    useEffect(() => {
-        const url = new URL(window.location.href);
-        const p = url.searchParams;
-        const keepLink = linkedEntry && query === `#${linkedId}`;
-        if (keepLink) p.set("transactionId", linkedId);
-        else p.delete("transactionId");
-        if (customRange !== undefined) p.delete("transferPair");
-        const values = {
-            q: keepLink ? null : query || null,
-            from: customRange?.[0],
-            to: customRange?.[1],
-            minKop: amountRange[0],
-            maxKop: amountRange[1],
-            hidden: showHidden === (keepLink || link !== null) ? null : Number(showHidden),
-            transfers: showTransfers === (keepLink || link !== null) ? null : Number(showTransfers),
-            sort: sort?.column,
-            direction: sort?.direction,
-        };
-        for (const [key, value] of Object.entries(values)) {
-            if (value == null) p.delete(key);
-            else p.set(key, String(value));
-        }
-        p.delete("category");
-        p.delete("account");
-        p.delete("card");
-        p.delete("currency");
-        for (const card of cardFilter) p.append("card", card);
-        for (const currency of currencyFilter) p.append("currency", currency);
-        for (const id of catFilter) p.append("category", id);
-        for (const id of acctFilter) p.append("account", id);
-        // Keep the router entry and input focus while typing or dragging.
-        if (url.href !== window.location.href)
-            window.history.replaceState(window.history.state, "", url);
-    }, [
+    useLedgerUrl({
         query,
         link,
         linkedEntry,
@@ -353,7 +302,7 @@ function TransactionList({ createRule }: TransactionsProps) {
         acctFilter,
         cardFilter,
         currencyFilter,
-    ]);
+    });
     const [transferring, setTransferring] = useState(false);
     const [selection, setSelected] = useState<Set<Id | string>>(new Set());
     const [unmerging, setUnmerging] = useState(false);
@@ -454,20 +403,23 @@ function TransactionList({ createRule }: TransactionsProps) {
             ? catSections.filter((section) => section.kind === kind)
             : catSections;
         if (!cur || !cur.archived) return [uncategorized, ...matchingSections];
-        const g = groupById.get(cur.groupId);
-        const opt = { value: String(cur.id), label: cur.name };
-        const clone = matchingSections.map((s) => ({ ...s, options: [...s.options] }));
-        if (kind && g?.kind !== kind) return [uncategorized, ...clone];
-        const sec = clone.find((s) => s.id === cur.groupId);
-        if (sec) sec.options.push(opt);
-        else
-            clone.push({
-                id: cur.groupId,
-                group: g?.name ?? "Archived",
-                ...(g?.kind === undefined ? {} : { kind: g.kind }),
-                options: [opt],
-            });
-        return [uncategorized, ...clone];
+        const includeArchived = () => {
+            const g = groupById.get(cur.groupId);
+            const opt = { value: String(cur.id), label: cur.name };
+            const clone = matchingSections.map((s) => ({ ...s, options: [...s.options] }));
+            if (kind && g?.kind !== kind) return [uncategorized, ...clone];
+            const sec = clone.find((s) => s.id === cur.groupId);
+            if (sec) sec.options.push(opt);
+            else
+                clone.push({
+                    id: cur.groupId,
+                    group: g?.name ?? "Archived",
+                    ...(g?.kind === undefined ? {} : { kind: g.kind }),
+                    options: [opt],
+                });
+            return [uncategorized, ...clone];
+        };
+        return includeArchived();
     };
 
     const [addedFilters, setAddedFilters] = useState<string[]>([]);
@@ -485,20 +437,22 @@ function TransactionList({ createRule }: TransactionsProps) {
     local?.waitForRecovery();
     if (
         local &&
-        (sql ||
-            query !== "" ||
-            link !== null ||
-            dateRange ||
-            sort ||
-            acctFilter.length ||
-            catFilter.length ||
-            cardFilter.length ||
-            currencyFilter.length ||
-            amountRange.some((n) => n !== null) ||
-            showTransfers ||
-            showHidden ||
-            expanded.size ||
-            selection.size)
+        [
+            sql,
+            query !== "",
+            link !== null,
+            dateRange,
+            sort,
+            acctFilter.length,
+            catFilter.length,
+            cardFilter.length,
+            currencyFilter.length,
+            amountRange.some((n) => n !== null),
+            showTransfers,
+            showHidden,
+            expanded.size,
+            selection.size,
+        ].some(Boolean)
     )
         throw local.resume();
     const partial = partialSnapshots.get(snapshot);
@@ -506,12 +460,17 @@ function TransactionList({ createRule }: TransactionsProps) {
         const ledger = local ? peekSeed(snapshot.transactions) : nativeSnapshots.get(snapshot);
         return partial ?? (ledger ? { ledger } : undefined);
     }, [partial, snapshot, local]);
-    const indexed = [...catFilter, ...acctFilter].every(
-        (id) => id === "none" || (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
-    )
-        ? source
-        : undefined;
-    const native = sql ? undefined : indexed;
+    const indexedSource = () => {
+        const indexed = [...catFilter, ...acctFilter].every(
+            (id) =>
+                id === "none" || (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
+        )
+            ? source
+            : undefined;
+        const native = sql ? undefined : indexed;
+        return native;
+    };
+    const native = indexedSource();
     const info = useMemo(
         () => (native ? facets.parse(local ? local.header.facets : native.ledger.facets()) : null),
         [native, local],
@@ -583,14 +542,17 @@ function TransactionList({ createRule }: TransactionsProps) {
         let latestDate: string | undefined = (local?.header.bounds ?? native?.ledger.bounds())
             ?.at(-1)
             ?.slice(0, 10);
-        if (info) {
-            for (const card of info.cards) cards.add(card);
-            for (const code of info.currencies) currencies.add(code);
-            for (const id of info.accounts) {
-                const code = acctById.get(id)?.currency;
-                if (code != null && code !== "") currencies.add(code);
+        const collectFacets = () => {
+            if (info) {
+                for (const card of info.cards) cards.add(card);
+                for (const code of info.currencies) currencies.add(code);
+                for (const id of info.accounts) {
+                    const code = acctById.get(id)?.currency;
+                    if (code != null && code !== "") currencies.add(code);
+                }
             }
-        }
+        };
+        collectFacets();
         for (const row of combined) {
             const date = row.date.slice(0, 10);
             if (latestDate === undefined || date > latestDate) latestDate = date;
@@ -634,33 +596,38 @@ function TransactionList({ createRule }: TransactionsProps) {
             });
             return Array.from(hits, (i) => sqlRows[i]!);
         }
-        let rows =
-            link !== null && linkedRows?.size !== 1
-                ? sqlRows.filter((t) => linkedRows?.ids.has(t.id) === true)
-                : sqlRows;
-        if (dateRange !== null) {
-            rows = rows.filter((t) => {
-                const date = t.date.slice(0, 10);
-                return date >= dateRange[0] && date <= dateRange[1];
-            });
-        }
-        if (acctFilter.length) {
-            const ids = new Set(acctFilter.map(Number));
-            rows = rows.filter((t) => ids.has(t.accountId));
-        }
-        if (cardFilter.length) rows = rows.filter((t) => cardFilter.includes(t.card ?? ""));
-        if (currencyFilter.length)
-            rows = rows.filter((t) => currencyFilter.includes(currencyOf(t)));
-        if (catFilter.length) {
-            const ids = new Set(catFilter);
-            rows = rows.filter((t) => {
-                if (t.categoryId == null && (t.splits?.length ?? 0) === 0) return ids.has("none");
-                return (
-                    ids.has(String(t.categoryId)) ||
-                    (t.splits?.some((part) => ids.has(String(part.categoryId))) ?? false)
-                );
-            });
-        }
+        const filterLedger = () => {
+            let rows =
+                link !== null && linkedRows?.size !== 1
+                    ? sqlRows.filter((t) => linkedRows?.ids.has(t.id) === true)
+                    : sqlRows;
+            if (dateRange !== null) {
+                rows = rows.filter((t) => {
+                    const date = t.date.slice(0, 10);
+                    return date >= dateRange[0] && date <= dateRange[1];
+                });
+            }
+            if (acctFilter.length) {
+                const ids = new Set(acctFilter.map(Number));
+                rows = rows.filter((t) => ids.has(t.accountId));
+            }
+            if (cardFilter.length) rows = rows.filter((t) => cardFilter.includes(t.card ?? ""));
+            if (currencyFilter.length)
+                rows = rows.filter((t) => currencyFilter.includes(currencyOf(t)));
+            if (catFilter.length) {
+                const ids = new Set(catFilter);
+                rows = rows.filter((t) => {
+                    if (t.categoryId == null && (t.splits?.length ?? 0) === 0)
+                        return ids.has("none");
+                    return (
+                        ids.has(String(t.categoryId)) ||
+                        (t.splits?.some((part) => ids.has(String(part.categoryId))) ?? false)
+                    );
+                });
+            }
+            return rows;
+        };
+        let rows = filterLedger();
         if (/^#\d+$/.test(q)) return rows.filter((t) => t.id === Number(q.slice(1)));
         if (q !== "")
             rows = rows.filter(
@@ -694,9 +661,10 @@ function TransactionList({ createRule }: TransactionsProps) {
         let total = 0;
         let min = Infinity;
         let max = -Infinity;
+        const included = (t: Transaction) =>
+            (showHidden || t.hidden !== true) && (showTransfers || t.transferId == null);
         const filtered = amountSourceRows.filter((t) => {
-            const visible =
-                (showHidden || t.hidden !== true) && (showTransfers || t.transferId == null);
+            const visible = included(t);
             if (visible) {
                 total++;
                 min = Math.min(min, t.amount);
@@ -815,30 +783,44 @@ function TransactionList({ createRule }: TransactionsProps) {
                 : []),
         [items, selected, nativeSelection],
     );
-    const outgoing = chosen.find((t) => t.amount < 0);
-    const incoming = chosen.find((t) => t.amount > 0);
-    const single = selected.size === 1 && chosen[0]?.hidden !== true ? chosen[0] : undefined;
-    const hasOtherAccount = (id: Id) => activeAccounts.some((a) => a.id !== id);
-    const noRefund = (t: Transaction) => t.refundOfId == null && (t.refundIds?.length ?? 0) === 0;
-    const transferEligible = (t: Transaction) =>
-        t.hidden !== true &&
-        (t.splits?.length ?? 0) === 0 &&
-        t.source !== "adjustment" &&
-        t.amount !== 0 &&
-        noRefund(t);
-    const canConvert =
-        single !== undefined && transferEligible(single) && hasOtherAccount(single.accountId);
-    // The merge dialog can move one leg to another active account.
-    const canMerge =
-        selected.size === 2 &&
-        outgoing !== undefined &&
-        incoming !== undefined &&
-        chosen.every(transferEligible) &&
-        (outgoing.accountId !== incoming.accountId || hasOtherAccount(outgoing.accountId));
-    const canSplit =
-        transferIds.length === 0 &&
-        (bulkSelection?.splittable ??
-            chosen.every((t) => t.hidden !== true && Math.abs(t.amount) >= 2 && noRefund(t)));
+    const transferCandidates = () => {
+        const outgoing = chosen.find((t) => t.amount < 0);
+        const incoming = chosen.find((t) => t.amount > 0);
+        const single = selected.size === 1 && chosen[0]?.hidden !== true ? chosen[0] : undefined;
+        const hasOtherAccount = (id: Id) => activeAccounts.some((a) => a.id !== id);
+        const noRefund = (t: Transaction) =>
+            t.refundOfId == null && (t.refundIds?.length ?? 0) === 0;
+        const transferEligible = (t: Transaction) =>
+            t.hidden !== true &&
+            (t.splits?.length ?? 0) === 0 &&
+            t.source !== "adjustment" &&
+            t.amount !== 0 &&
+            noRefund(t);
+        return { outgoing, incoming, single, hasOtherAccount, noRefund, transferEligible };
+    };
+    const { outgoing, incoming, single, hasOtherAccount, noRefund, transferEligible } =
+        transferCandidates();
+    const transferActions = () => {
+        const canConvert =
+            single !== undefined && transferEligible(single) && hasOtherAccount(single.accountId);
+        // The merge dialog can move one leg to another active account.
+        const canMerge =
+            selected.size === 2 &&
+            outgoing !== undefined &&
+            incoming !== undefined &&
+            chosen.every(transferEligible) &&
+            (outgoing.accountId !== incoming.accountId || hasOtherAccount(outgoing.accountId));
+        return { canConvert, canMerge };
+    };
+    const { canConvert, canMerge } = transferActions();
+    const splitEligibility = () => {
+        const canSplit =
+            transferIds.length === 0 &&
+            (bulkSelection?.splittable ??
+                chosen.every((t) => t.hidden !== true && Math.abs(t.amount) >= 2 && noRefund(t)));
+        return { canSplit };
+    };
+    const { canSplit } = splitEligibility();
     const runBulk = async (action: "hide" | "unhide" | "delete", rows: Transaction[]) => {
         setBulkBusy(true);
         try {
@@ -875,9 +857,13 @@ function TransactionList({ createRule }: TransactionsProps) {
             setBulkBusy(false);
         }
     };
-    const restore = chosen.length > 0 && chosen.every((t) => t.hidden === true);
-    const hasHidden = chosen.some((t) => t.hidden === true);
-    const mixedVisibility = !restore && hasHidden;
+    const selectionVisibility = () => {
+        const restore = chosen.length > 0 && chosen.every((t) => t.hidden === true);
+        const hasHidden = chosen.some((t) => t.hidden === true);
+        const mixedVisibility = !restore && hasHidden;
+        return { restore, mixedVisibility, hasHidden };
+    };
+    const { restore, mixedVisibility, hasHidden } = selectionVisibility();
     const changeVisibility = () => {
         if (bulkSelection) {
             void runBulk("hide", bulkSelection.read());
@@ -911,15 +897,18 @@ function TransactionList({ createRule }: TransactionsProps) {
         }
     };
     const hasSelection = selected.size > 0;
-    if (merging && !canMerge) setMerging(false);
 
     const [menuId, setMenuId] = useState<Id | string | null>(null);
-    if (
-        menuId !== null &&
-        (selected.size !== 1 || !selected.has(menuId) || bulkBusy || unmerging)
-    ) {
-        setMenuId(null);
-    }
+    const closeMenu = () => {
+        if (merging && !canMerge) setMerging(false);
+        if (
+            menuId !== null &&
+            (selected.size !== 1 || !selected.has(menuId) || bulkBusy || unmerging)
+        ) {
+            setMenuId(null);
+        }
+    };
+    closeMenu();
     const { handlers, onCheckboxChange } = useLedgerSelection(
         selectionKeys,
         selected,
@@ -1057,14 +1046,18 @@ function TransactionList({ createRule }: TransactionsProps) {
         });
     };
 
-    const pending =
-        txProgress !== null ||
-        (showHidden && loadingHidden && hiddenTx === null) ||
-        (loadingLink && !linkFailed);
-    const incomplete =
-        (showHidden && hiddenTx === null) ||
-        partial !== undefined ||
-        (!native && snapshot.transactions.length < (snapshot.transactionsTotal ?? 0));
+    const loadingState = () => {
+        const pending =
+            txProgress !== null ||
+            (showHidden && loadingHidden && hiddenTx === null) ||
+            (loadingLink && !linkFailed);
+        const incomplete =
+            (showHidden && hiddenTx === null) ||
+            partial !== undefined ||
+            (!native && snapshot.transactions.length < (snapshot.transactionsTotal ?? 0));
+        return { pending, incomplete };
+    };
+    const { pending, incomplete } = loadingState();
     const restoring = useLedgerReloadScroll(pending, incomplete);
 
     const handleSelectionKey = useEffectEvent((event: KeyboardEvent) => {
@@ -1072,14 +1065,7 @@ function TransactionList({ createRule }: TransactionsProps) {
             if (hasSelection && !event.repeat && ledgerShortcut(event)) setSelected(new Set());
             return;
         }
-        if (
-            !(event.ctrlKey || event.metaKey) ||
-            event.altKey ||
-            event.shiftKey ||
-            (event.code !== "KeyA" && event.key.toLowerCase() !== "a") ||
-            !ledgerShortcut(event)
-        )
-            return;
+        if (!selectAllShortcut(event)) return;
         event.preventDefault();
         if (event.repeat) return;
         window.getSelection()?.removeAllRanges();
@@ -1102,11 +1088,15 @@ function TransactionList({ createRule }: TransactionsProps) {
         }
         return rows;
     }, [filtered, items, selected, nativeSelection]);
-    const partialTransfer =
-        expandedLegSelected ||
-        (collection &&
-            hasSelection &&
-            summaryRows.some((t) => t.transferId != null && selected.has(t.id)));
+    const selectionState = () => {
+        const partialTransfer =
+            expandedLegSelected ||
+            (collection &&
+                hasSelection &&
+                summaryRows.some((t) => t.transferId != null && selected.has(t.id)));
+        return { partialTransfer };
+    };
+    const { partialTransfer } = selectionState();
     const summaryAmount = useMemo(
         () =>
             bulkSelection?.amount ??
@@ -1149,7 +1139,7 @@ function TransactionList({ createRule }: TransactionsProps) {
         const row = view ? view.lookup(id) : combined.find((t) => t.id === id);
         if (!row) return;
         const transfer = row.transferId;
-        if (transfer != null && !expanded.has(transfer)) {
+        if (needsExpansion(transfer, expanded)) {
             // Wait for the expanded row and its virtual position before jumping.
             setExpanded((prev) => new Set(prev).add(transfer));
             return;
@@ -1197,38 +1187,33 @@ function TransactionList({ createRule }: TransactionsProps) {
         }
     };
 
-    const renderTxRow = (
+    const renderTxRow = function renderTxRow(
         t: Transaction | EffectiveTransaction,
         index: number,
         leg: boolean,
         splitPart = false,
-    ) => {
-        const transactionId =
-            typeof t.id === "number" ? t.id : "parentId" in t ? t.parentId : undefined;
+    ) {
+        const transactionId = rowTransactionId(t);
         if (transactionId == null) return null;
-        const currency = currencyOf(t);
-        const amount =
-            currency && currency !== "RUB"
-                ? transactionAmount.format(t.amount / 100)
-                : transactionMoney(t.amount);
-        // Historical assignments stay visible without becoming searchable choices.
-        const categoryLabel = t.categoryId != null ? catById.get(t.categoryId)?.name : undefined;
-        const editable = !splitPart && isEditable(t, leg);
-        const splits = t.splits ?? [];
-        const splitExpanded = expanded.has(`s${transactionId}`);
-        const Chevron = splitExpanded ? ChevronDown : ChevronRight;
-        return (
-            <tr
-                key={leg ? `l${t.id}` : t.id}
-                data-transaction-id={transactionId}
-                data-transfer-focus={
-                    transactionId === focusId ||
-                    (customRange === undefined &&
-                        (transactionId === pair?.out || transactionId === pair?.incoming)) ||
-                    undefined
-                }
-                className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
-            >
+        const rowDetails = () => {
+            const currency = currencyOf(t);
+            const amount =
+                currency && currency !== "RUB"
+                    ? transactionAmount.format(t.amount / 100)
+                    : transactionMoney(t.amount);
+            // Historical assignments stay visible without becoming searchable choices.
+            const categoryLabel =
+                t.categoryId != null ? catById.get(t.categoryId)?.name : undefined;
+            const editable = !splitPart && isEditable(t, leg);
+            const splits = t.splits ?? [];
+            const splitExpanded = expanded.has(`s${transactionId}`);
+            const Chevron = splitExpanded ? ChevronDown : ChevronRight;
+            return { currency, amount, splits, editable, splitExpanded, Chevron, categoryLabel };
+        };
+        const { currency, amount, splits, editable, splitExpanded, Chevron, categoryLabel } =
+            rowDetails();
+        const renderRowStart = () => (
+            <>
                 <td className="tx-selection">
                     {leg && !splitPart && t.transferId != null
                         ? legBox(transactionId, t.transferId)
@@ -1251,109 +1236,116 @@ function TransactionList({ createRule }: TransactionsProps) {
                         )}
                     </td>
                 )}
-                {visible.includes("Description") && (
-                    <td
-                        className="tx-cell"
-                        style={{
-                            textAlign: "left",
-                            maxWidth: 380,
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                        }}
-                    >
-                        {splits.length > 0 && (
-                            <>
-                                <button
-                                    type="button"
-                                    className="tx-transfer__toggle"
-                                    aria-expanded={splitExpanded}
-                                    aria-label={`split · ${splits.length}`}
-                                    title={`${splitExpanded ? "Hide" : "Show"} split parts (${splits.length})`}
-                                    onClick={() => toggleSplit(transactionId)}
-                                >
-                                    <Chevron width={12} height={12} />
-                                </button>
-                                <BranchesRight
-                                    className="tx-transfer__icon"
-                                    width={14}
-                                    height={14}
-                                />
-                            </>
-                        )}
-                        <div className="tx-description">
-                            {editable ? (
-                                <EditableCell
-                                    label="Description"
-                                    placeholder="No description"
-                                    draft={t.description}
-                                    display={t.description}
-                                    onCommit={(v) =>
-                                        void updateTransaction(transactionId, { description: v })
-                                    }
-                                />
-                            ) : (
-                                t.description
-                            )}
-                            {t.source === "adjustment" && (
-                                <Tag theme="warning" style={{ marginLeft: 8 }}>
-                                    adjustment
-                                </Tag>
-                            )}
-                            {t.transferId != null && !leg && (
-                                <Tag theme="info" style={{ marginLeft: 8 }}>
-                                    transfer
-                                </Tag>
-                            )}
-                            {!leg && t.refundOfId != null && (
-                                <Button
-                                    variant="subtle"
-                                    size="compact-xs"
-                                    style={{ marginLeft: 8 }}
-                                    onClick={() => jumpToTransaction(t.refundOfId!)}
-                                >
-                                    refund
-                                </Button>
-                            )}
-                            {t.hidden === true && <Tag style={{ marginLeft: 8 }}>hidden</Tag>}
-                        </div>
-                    </td>
-                )}
-                {visible.includes("Amount") && (
-                    <td className="tx-cell">
-                        <span className={`tx-amount money num ${t.amount > 0 ? "money_pos" : ""}`}>
-                            {editable ? (
-                                <EditableCell
-                                    currency
-                                    label="Amount"
-                                    align="right"
-                                    draft={amountInput(t.amount) || "0"}
-                                    display={amount}
-                                    onCommit={(v) => {
-                                        // typed in rubles, stored in kopecks; the sign is
-                                        // part of what you type, so an expense keeps its
-                                        // minus and a refund can be flipped to income
-                                        if (v === "") return;
-                                        const kop = parseRub(v);
-                                        if (kop != null && kop !== t.amount)
-                                            void updateTransaction(transactionId, { amount: kop });
-                                    }}
-                                />
-                            ) : (
-                                amount
-                            )}
-                        </span>
-                        {!leg && t.refundIds != null && t.refundIds.length > 0 && (
-                            <Button
-                                variant="subtle"
-                                size="compact-xs"
-                                className="tx-refund-amount"
-                                onClick={() => jumpToTransaction(t.refundIds![0]!)}
+            </>
+        );
+        const renderDescriptionDetails = () => (
+            <>
+                <div className="tx-description">
+                    {editable ? (
+                        <EditableCell
+                            label="Description"
+                            placeholder="No description"
+                            draft={t.description}
+                            display={t.description}
+                            onCommit={(v) =>
+                                void updateTransaction(transactionId, { description: v })
+                            }
+                        />
+                    ) : (
+                        t.description
+                    )}
+                    {t.source === "adjustment" && (
+                        <Tag theme="warning" style={{ marginLeft: 8 }}>
+                            adjustment
+                        </Tag>
+                    )}
+                    {t.transferId != null && !leg && (
+                        <Tag theme="info" style={{ marginLeft: 8 }}>
+                            transfer
+                        </Tag>
+                    )}
+                    {!leg && t.refundOfId != null && (
+                        <Button
+                            variant="subtle"
+                            size="compact-xs"
+                            style={{ marginLeft: 8 }}
+                            onClick={() => jumpToTransaction(t.refundOfId!)}
+                        >
+                            refund
+                        </Button>
+                    )}
+                    {t.hidden === true && <Tag style={{ marginLeft: 8 }}>hidden</Tag>}
+                </div>
+            </>
+        );
+        const renderDescription = () =>
+            visible.includes("Description") && (
+                <td
+                    className="tx-cell"
+                    style={{
+                        textAlign: "left",
+                        maxWidth: 380,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                    }}
+                >
+                    {splits.length > 0 && (
+                        <>
+                            <button
+                                type="button"
+                                className="tx-transfer__toggle"
+                                aria-expanded={splitExpanded}
+                                aria-label={`split · ${splits.length}`}
+                                title={`${splitExpanded ? "Hide" : "Show"} split parts (${splits.length})`}
+                                onClick={() => toggleSplit(transactionId)}
                             >
-                                refunded · {transactionMoney(refundTotals[t.id]!)}
-                            </Button>
+                                <Chevron width={12} height={12} />
+                            </button>
+                            <BranchesRight className="tx-transfer__icon" width={14} height={14} />
+                        </>
+                    )}
+                    {renderDescriptionDetails()}
+                </td>
+            );
+        const renderAmount = () =>
+            visible.includes("Amount") && (
+                <td className="tx-cell">
+                    <span className={`tx-amount money num ${t.amount > 0 ? "money_pos" : ""}`}>
+                        {editable ? (
+                            <EditableCell
+                                currency
+                                label="Amount"
+                                align="right"
+                                draft={amountInput(t.amount) || "0"}
+                                display={amount}
+                                onCommit={(v) => {
+                                    // typed in rubles, stored in kopecks; the sign is
+                                    // part of what you type, so an expense keeps its
+                                    // minus and a refund can be flipped to income
+                                    if (v === "") return;
+                                    const kop = parseRub(v);
+                                    if (kop != null && kop !== t.amount)
+                                        void updateTransaction(transactionId, { amount: kop });
+                                }}
+                            />
+                        ) : (
+                            amount
                         )}
-                    </td>
-                )}
+                    </span>
+                    {!leg && t.refundIds != null && t.refundIds.length > 0 && (
+                        <Button
+                            variant="subtle"
+                            size="compact-xs"
+                            className="tx-refund-amount"
+                            onClick={() => jumpToTransaction(t.refundIds![0]!)}
+                        >
+                            refunded · {transactionMoney(refundTotals[t.id]!)}
+                        </Button>
+                    )}
+                </td>
+            );
+        const renderBankDetails = () => (
+            <>
                 {visible.includes("Currency") && <td style={{ textAlign: "left" }}>{currency}</td>}
                 {visible.includes("Card") && <td style={{ textAlign: "left" }}>{t.card}</td>}
                 {visible.includes("Bank category") && (
@@ -1380,60 +1372,78 @@ function TransactionList({ createRule }: TransactionsProps) {
                         )}
                     </td>
                 )}
-                {visible.includes("Category") && (
-                    <td className="tx-cell" style={{ textAlign: "left" }}>
-                        {splitPart ? (
-                            <InlineSelect
-                                small
-                                borderless
-                                searchable
-                                placeholder={categoryLabel ?? "—"}
-                                value={t.categoryId != null ? String(t.categoryId) : null}
-                                onChange={(value) => {
-                                    if (value !== "") void setSplitCategory(t, +value);
-                                }}
-                                data={catSectionsFor(t)}
-                            />
-                        ) : t.transferId != null || t.hidden === true || splits.length > 0 ? (
-                            <span style={{ color: "var(--m-text-faint)", paddingLeft: 4 }}>
-                                {t.transferId != null
-                                    ? "—"
-                                    : t.hidden === true
-                                      ? (categoryLabel ?? "—")
-                                      : "Split"}
-                            </span>
-                        ) : (
-                            <InlineSelect
-                                small
-                                borderless
-                                searchable
-                                placeholder={categoryLabel ?? "—"}
-                                value={t.categoryId != null ? String(t.categoryId) : null}
-                                onChange={(v) => setTxCategory(transactionId, v ? +v : null)}
-                                data={catSectionsFor(t)}
-                            />
-                        )}
-                    </td>
-                )}
-                {visible.includes("Comment") && (
-                    <td className="tx-cell tx-comment" style={{ textAlign: "left" }}>
-                        {editable ? (
-                            <EditableCell
-                                label="Comment"
-                                placeholder="Add a comment"
-                                draft={t.comment}
-                                display={t.comment}
-                                onCommit={(v) =>
-                                    void updateTransaction(transactionId, { comment: v })
-                                }
-                            />
-                        ) : (
-                            <span style={{ color: "var(--m-text-dim)", paddingLeft: 4 }}>
-                                {t.comment}
-                            </span>
-                        )}
-                    </td>
-                )}
+            </>
+        );
+        const renderFixedCategory = () => (
+            <>
+                <span style={{ color: "var(--m-text-faint)", paddingLeft: 4 }}>
+                    {t.transferId != null
+                        ? "—"
+                        : t.hidden === true
+                          ? (categoryLabel ?? "—")
+                          : "Split"}
+                </span>
+            </>
+        );
+        const renderCategory = () =>
+            visible.includes("Category") && (
+                <td className="tx-cell" style={{ textAlign: "left" }}>
+                    {!splitPart &&
+                    (t.transferId != null || t.hidden === true || splits.length > 0) ? (
+                        renderFixedCategory()
+                    ) : (
+                        <InlineSelect
+                            small
+                            borderless
+                            searchable
+                            placeholder={categoryLabel ?? "—"}
+                            value={t.categoryId != null ? String(t.categoryId) : null}
+                            onChange={(v) => {
+                                if (!splitPart) return setTxCategory(transactionId, v ? +v : null);
+                                if (v !== "") void setSplitCategory(t, +v);
+                            }}
+                            data={catSectionsFor(t)}
+                        />
+                    )}
+                </td>
+            );
+        const renderComment = () =>
+            visible.includes("Comment") && (
+                <td className="tx-cell tx-comment" style={{ textAlign: "left" }}>
+                    {editable ? (
+                        <EditableCell
+                            label="Comment"
+                            placeholder="Add a comment"
+                            draft={t.comment}
+                            display={t.comment}
+                            onCommit={(v) => void updateTransaction(transactionId, { comment: v })}
+                        />
+                    ) : (
+                        <span style={{ color: "var(--m-text-dim)", paddingLeft: 4 }}>
+                            {t.comment}
+                        </span>
+                    )}
+                </td>
+            );
+
+        return (
+            <tr
+                key={leg ? `l${t.id}` : t.id}
+                data-transaction-id={transactionId}
+                data-transfer-focus={
+                    transactionId === focusId ||
+                    (customRange === undefined &&
+                        (transactionId === pair?.out || transactionId === pair?.incoming)) ||
+                    undefined
+                }
+                className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
+            >
+                {renderRowStart()}
+                {renderDescription()}
+                {renderAmount()}
+                {renderBankDetails()}
+                {renderCategory()}
+                {renderComment()}
             </tr>
         );
     };
@@ -1480,7 +1490,7 @@ function TransactionList({ createRule }: TransactionsProps) {
 
     function selectionActions(menu: boolean) {
         const Action = menu ? RowAction : DockAction;
-        return (
+        const ruleActions = () => (
             <>
                 {createRule &&
                     !isDemo() &&
@@ -1512,6 +1522,10 @@ function TransactionList({ createRule }: TransactionsProps) {
                             account={tx.transferId != null ? acctName.get(tx.accountId) : undefined}
                         />
                     ))}
+            </>
+        );
+        const linkActions = () => (
+            <>
                 {!isDemo() && selected.size === 1 && chosen.length === 1 && (
                     <Action
                         label="FNS receipt"
@@ -1526,111 +1540,124 @@ function TransactionList({ createRule }: TransactionsProps) {
                         onClick={() => void copyLink()}
                     />
                 )}
+            </>
+        );
+        const visibilityAction = () =>
+            transferIds.length === 0 &&
+            !mixedVisibility && (
+                <Action
+                    label={`${restore ? "Unhide" : "Hide"} transaction${selected.size === 1 ? "" : "s"}`}
+                    icon={restore ? Eye : EyeSlash}
+                    onClick={changeVisibility}
+                />
+            );
+        const splitActions = () => (
+            <>
+                {canSplit && (
+                    <Action
+                        label={
+                            single
+                                ? (single.splits?.length ?? 0) > 0
+                                    ? "Edit split"
+                                    : "Split transaction"
+                                : "Split transactions"
+                        }
+                        tooltip={single ? undefined : "Open a split tab for each transaction"}
+                        icon={Scissors}
+                        onClick={() => {
+                            if (openSplitTabs(bulkSelection?.ids ?? chosen.map((t) => t.id)))
+                                setSelected(new Set());
+                        }}
+                    />
+                )}
+                {canConvert && single && (
+                    <Action
+                        label="Convert to transfer"
+                        tooltip="Create a matching transfer entry"
+                        icon={Shuffle}
+                        onClick={() => setConverting(single)}
+                    />
+                )}
+            </>
+        );
+        const refundActions = () =>
+            single &&
+            (!isDemo() || (single.splits?.length ?? 0) === 0) &&
+            single.amount > 0 && (
+                <>
+                    <Action
+                        label={single.refundOfId != null ? "Change refund link" : "Mark as refund"}
+                        icon={ArrowUturnCcwLeft}
+                        onClick={() => setRefunding(single)}
+                    />
+                    {single.refundOfId != null && (
+                        <Action
+                            label="Unlink refund"
+                            icon={LinkSlash}
+                            onClick={() =>
+                                void unlinkRefund(single.id).catch((error: unknown) =>
+                                    notify({
+                                        title: "Failed to unlink refund",
+                                        theme: "danger",
+                                        content: String(error),
+                                    }),
+                                )
+                            }
+                        />
+                    )}
+                </>
+            );
+        const transferActions = () => (
+            <>
+                {transferIds.length === selected.size && (
+                    <Action
+                        label="Unmerge"
+                        tooltip="Separate transfers into individual transactions"
+                        icon={CodeFork}
+                        onClick={() => void unmerge()}
+                    />
+                )}
+                {canMerge && (
+                    <Action
+                        label="Merge as transfer"
+                        icon={CodeMerge}
+                        onClick={() => setMerging(true)}
+                    />
+                )}
+                <Action
+                    label={
+                        transferIds.length === 1 && selected.size === 1
+                            ? "Delete both transactions"
+                            : selected.size === 1
+                              ? "Delete transaction"
+                              : "Delete transactions"
+                    }
+                    icon={TrashBin}
+                    danger
+                    onClick={() => {
+                        const legs =
+                            nativeSelection?.filter((t) => t.transferId != null) ??
+                            items.flatMap((item) =>
+                                item.kind === "transfer" && selected.has(item.transferId)
+                                    ? [item.out, item.in]
+                                    : [],
+                            );
+                        setDeleting(bulkSelection?.read() ?? [...chosen, ...legs]);
+                    }}
+                />
+            </>
+        );
+
+        return (
+            <>
+                {ruleActions()}
+                {linkActions()}
                 {!partialTransfer && (
                     <>
-                        {transferIds.length === 0 && !mixedVisibility && (
-                            <Action
-                                label={`${restore ? "Unhide" : "Hide"} transaction${selected.size === 1 ? "" : "s"}`}
-                                icon={restore ? Eye : EyeSlash}
-                                onClick={changeVisibility}
-                            />
-                        )}
-                        {canSplit && (
-                            <Action
-                                label={
-                                    single
-                                        ? (single.splits?.length ?? 0) > 0
-                                            ? "Edit split"
-                                            : "Split transaction"
-                                        : "Split transactions"
-                                }
-                                tooltip={
-                                    single ? undefined : "Open a split tab for each transaction"
-                                }
-                                icon={Scissors}
-                                onClick={() => {
-                                    if (
-                                        openSplitTabs(bulkSelection?.ids ?? chosen.map((t) => t.id))
-                                    )
-                                        setSelected(new Set());
-                                }}
-                            />
-                        )}
-                        {canConvert && (
-                            <Action
-                                label="Convert to transfer"
-                                tooltip="Create a matching transfer entry"
-                                icon={Shuffle}
-                                onClick={() => setConverting(single)}
-                            />
-                        )}
-                        {single &&
-                            (!isDemo() || (single.splits?.length ?? 0) === 0) &&
-                            single.amount > 0 && (
-                                <>
-                                    <Action
-                                        label={
-                                            single.refundOfId != null
-                                                ? "Change refund link"
-                                                : "Mark as refund"
-                                        }
-                                        icon={ArrowUturnCcwLeft}
-                                        onClick={() => setRefunding(single)}
-                                    />
-                                    {single.refundOfId != null && (
-                                        <Action
-                                            label="Unlink refund"
-                                            icon={LinkSlash}
-                                            onClick={() =>
-                                                void unlinkRefund(single.id).catch(
-                                                    (error: unknown) =>
-                                                        notify({
-                                                            title: "Failed to unlink refund",
-                                                            theme: "danger",
-                                                            content: String(error),
-                                                        }),
-                                                )
-                                            }
-                                        />
-                                    )}
-                                </>
-                            )}
-                        {transferIds.length === selected.size && (
-                            <Action
-                                label="Unmerge"
-                                tooltip="Separate transfers into individual transactions"
-                                icon={CodeFork}
-                                onClick={() => void unmerge()}
-                            />
-                        )}
-                        {canMerge && (
-                            <Action
-                                label="Merge as transfer"
-                                icon={CodeMerge}
-                                onClick={() => setMerging(true)}
-                            />
-                        )}
-                        <Action
-                            label={
-                                transferIds.length === 1 && selected.size === 1
-                                    ? "Delete both transactions"
-                                    : selected.size === 1
-                                      ? "Delete transaction"
-                                      : "Delete transactions"
-                            }
-                            icon={TrashBin}
-                            danger
-                            onClick={() => {
-                                const legs =
-                                    nativeSelection?.filter((t) => t.transferId != null) ??
-                                    items.flatMap((item) =>
-                                        item.kind === "transfer" && selected.has(item.transferId)
-                                            ? [item.out, item.in]
-                                            : [],
-                                    );
-                                setDeleting(bulkSelection?.read() ?? [...chosen, ...legs]);
-                            }}
-                        />
+                        {visibilityAction()}
+                        {splitActions()}
+                        {refundActions()}
+                        {transferActions()}
                     </>
                 )}
             </>
@@ -1640,195 +1667,202 @@ function TransactionList({ createRule }: TransactionsProps) {
     // Fixed-position overlays must not live under .fade-in: its transform
     // animation reparents their containing block for 250ms and snaps them to
     // the viewport when it finishes (a countable layout shift on /transactions).
-    const filterCatalog = [
-        {
-            name: "Hide",
-            icon: EyeSlash,
-            active: !showHidden || !showTransfers,
-            clear: () => {
-                if (!showHidden) setLoadingHidden(true);
-                resetScroll(setShowHidden)(true);
-                setShowTransfers(true);
-            },
-            control: (
-                <Popover
-                    position="bottom-start"
-                    trapFocus
-                    width={158}
-                    onOpen={() => {
-                        void loadHiddenTx();
-                    }}
-                >
-                    <Popover.Target>
-                        <Button variant="default" leftSection={<EyeSlash width={14} height={14} />}>
-                            Hide
-                        </Button>
-                    </Popover.Target>
-                    <Popover.Dropdown className="glass" p={4}>
-                        {[
-                            {
-                                label: "Transfers",
-                                count: transferCount,
-                                shown: showTransfers,
-                                otherShown: showHidden,
-                                setShown: setShowTransfers,
-                            },
-                            {
-                                label: "Hidden",
-                                count: hiddenTx == null ? "…" : hiddenCount,
-                                shown: showHidden,
-                                otherShown: showTransfers,
-                                setShown: setShowHidden,
-                            },
-                        ].map(({ label, count, shown, otherShown, setShown }) => (
-                            <UnstyledButton
-                                key={label}
-                                className="tx-visibility-option"
-                                role="checkbox"
-                                aria-checked={!shown}
-                                onClick={() => {
-                                    resetScroll(setShown)(!shown);
-                                    if (!shown && otherShown)
-                                        setAddedFilters((names) =>
-                                            names.filter((name) => name !== "Hide"),
-                                        );
-                                }}
+    const buildFilterCatalog = () => {
+        const filterCatalog = [
+            {
+                name: "Hide",
+                icon: EyeSlash,
+                active: !showHidden || !showTransfers,
+                clear: () => {
+                    if (!showHidden) setLoadingHidden(true);
+                    resetScroll(setShowHidden)(true);
+                    setShowTransfers(true);
+                },
+                control: (
+                    <Popover
+                        position="bottom-start"
+                        trapFocus
+                        width={158}
+                        onOpen={() => {
+                            void loadHiddenTx();
+                        }}
+                    >
+                        <Popover.Target>
+                            <Button
+                                variant="default"
+                                leftSection={<EyeSlash width={14} height={14} />}
                             >
-                                <span>
-                                    {!shown && <Check width={14} height={14} aria-hidden />}
-                                </span>
-                                {label} ({count})
-                            </UnstyledButton>
-                        ))}
-                    </Popover.Dropdown>
-                </Popover>
-            ),
-        },
-        {
-            name: "Category",
-            icon: Tags,
-            active: catFilter.length > 0,
-            clear: () => resetScroll(setCatFilter)([]),
-            control: (
-                <InlineSelect
-                    multiple
-                    resetValue="all"
-                    leftSection={<Tags width={14} height={14} aria-hidden />}
-                    value={catFilter}
-                    onChange={resetScroll(setCatFilter)}
-                    data={[
-                        { value: "all", label: "All categories" },
-                        { value: "none", label: "Uncategorized" },
-                        ...catOptions,
-                    ]}
-                    searchable
-                />
-            ),
-        },
-        {
-            name: "Date",
-            icon: Calendar,
-            active: dateRange !== null,
-            clear: () => resetScroll(setDateRange)(null),
-            control: (
-                <TransactionDateFilter
-                    value={dateRange}
-                    onChange={resetScroll(setDateRange)}
-                    latestDate={metadata.latestDate}
-                />
-            ),
-        },
-        {
-            name: "Account",
-            icon: Wallet,
-            active: acctFilter.length > 0,
-            clear: () => resetScroll(setAcctFilter)([]),
-            control: (
-                <InlineSelect
-                    multiple
-                    resetValue="all"
-                    leftSection={<Wallet width={14} height={14} aria-hidden />}
-                    value={acctFilter}
-                    onChange={resetScroll(setAcctFilter)}
-                    data={[
-                        { value: "all", label: "All accounts" },
-                        ...acctOptions,
-                        ...acctFilter
-                            .filter((id) => !acctOptions.some((option) => option.value === id))
-                            .map((value) => ({
-                                value,
-                                label: acctName.get(Number(value)) ?? `Account #${value}`,
-                            })),
-                    ]}
-                />
-            ),
-        },
-        {
-            name: "Amount",
-            icon: Calculator,
-            active: amountRange.some((n) => n !== null),
-            clear: () => resetScroll(setAmountRange)([null, null]),
-            control: (
-                <TransactionAmountFilter
-                    bounds={amountBounds}
-                    range={amountRange}
-                    onRangeChange={resetScroll(setAmountRange)}
-                    count={view?.count ?? filtered.length}
-                    total={total}
-                />
-            ),
-        },
-        {
-            name: "Card",
-            icon: CreditCard,
-            active: cardFilter.length > 0,
-            clear: () => resetScroll(setCardFilter)([]),
-            control: (
-                <InlineSelect
-                    multiple
-                    resetValue="all"
-                    leftSection={<CreditCard width={14} height={14} aria-hidden />}
-                    value={cardFilter}
-                    onChange={resetScroll(setCardFilter)}
-                    searchable
-                    data={[{ value: "all", label: "All cards" }, ...metadata.cards]}
-                />
-            ),
-        },
-        {
-            name: "Currency",
-            icon: CircleDollar,
-            active: currencyFilter.length > 0,
-            clear: () => resetScroll(setCurrencyFilter)([]),
-            control: (
-                <InlineSelect
-                    multiple
-                    resetValue="all"
-                    leftSection={<CircleDollar width={14} height={14} aria-hidden />}
-                    value={currencyFilter}
-                    onChange={resetScroll(setCurrencyFilter)}
-                    searchable
-                    data={[{ value: "all", label: "All currencies" }, ...metadata.currencies]}
-                />
-            ),
-        },
-        {
-            name: "SQL",
-            icon: Database,
-            active: Boolean(sql),
-            clear: () => useStore.setState({ sqlFilter: null }),
-            control: (
-                <Button
-                    variant={sql ? "light" : "default"}
-                    leftSection={<Database width={14} height={14} aria-hidden />}
-                    aria-pressed={Boolean(sql)}
-                    onClick={() => openTab("transaction-sql", {}, "transaction-sql")}
-                >
-                    SQL{sql ? ` · ${sql.ids.size}` : ""}
-                </Button>
-            ),
-        },
-    ].filter((item) => item.name !== "Account" || activeAccounts.length > 1 || item.active);
+                                Hide
+                            </Button>
+                        </Popover.Target>
+                        <Popover.Dropdown className="glass" p={4}>
+                            {[
+                                {
+                                    label: "Transfers",
+                                    count: transferCount,
+                                    shown: showTransfers,
+                                    otherShown: showHidden,
+                                    setShown: setShowTransfers,
+                                },
+                                {
+                                    label: "Hidden",
+                                    count: hiddenTx == null ? "…" : hiddenCount,
+                                    shown: showHidden,
+                                    otherShown: showTransfers,
+                                    setShown: setShowHidden,
+                                },
+                            ].map(({ label, count, shown, otherShown, setShown }) => (
+                                <UnstyledButton
+                                    key={label}
+                                    className="tx-visibility-option"
+                                    role="checkbox"
+                                    aria-checked={!shown}
+                                    onClick={() => {
+                                        resetScroll(setShown)(!shown);
+                                        if (!shown && otherShown)
+                                            setAddedFilters((names) =>
+                                                names.filter((name) => name !== "Hide"),
+                                            );
+                                    }}
+                                >
+                                    <span>
+                                        {!shown && <Check width={14} height={14} aria-hidden />}
+                                    </span>
+                                    {label} ({count})
+                                </UnstyledButton>
+                            ))}
+                        </Popover.Dropdown>
+                    </Popover>
+                ),
+            },
+            {
+                name: "Category",
+                icon: Tags,
+                active: catFilter.length > 0,
+                clear: () => resetScroll(setCatFilter)([]),
+                control: (
+                    <InlineSelect
+                        multiple
+                        resetValue="all"
+                        leftSection={<Tags width={14} height={14} aria-hidden />}
+                        value={catFilter}
+                        onChange={resetScroll(setCatFilter)}
+                        data={[
+                            { value: "all", label: "All categories" },
+                            { value: "none", label: "Uncategorized" },
+                            ...catOptions,
+                        ]}
+                        searchable
+                    />
+                ),
+            },
+            {
+                name: "Date",
+                icon: Calendar,
+                active: dateRange !== null,
+                clear: () => resetScroll(setDateRange)(null),
+                control: (
+                    <TransactionDateFilter
+                        value={dateRange}
+                        onChange={resetScroll(setDateRange)}
+                        latestDate={metadata.latestDate}
+                    />
+                ),
+            },
+            {
+                name: "Account",
+                icon: Wallet,
+                active: acctFilter.length > 0,
+                clear: () => resetScroll(setAcctFilter)([]),
+                control: (
+                    <InlineSelect
+                        multiple
+                        resetValue="all"
+                        leftSection={<Wallet width={14} height={14} aria-hidden />}
+                        value={acctFilter}
+                        onChange={resetScroll(setAcctFilter)}
+                        data={[
+                            { value: "all", label: "All accounts" },
+                            ...acctOptions,
+                            ...acctFilter
+                                .filter((id) => !acctOptions.some((option) => option.value === id))
+                                .map((value) => ({
+                                    value,
+                                    label: acctName.get(Number(value)) ?? `Account #${value}`,
+                                })),
+                        ]}
+                    />
+                ),
+            },
+            {
+                name: "Amount",
+                icon: Calculator,
+                active: amountRange.some((n) => n !== null),
+                clear: () => resetScroll(setAmountRange)([null, null]),
+                control: (
+                    <TransactionAmountFilter
+                        bounds={amountBounds}
+                        range={amountRange}
+                        onRangeChange={resetScroll(setAmountRange)}
+                        count={view?.count ?? filtered.length}
+                        total={total}
+                    />
+                ),
+            },
+            {
+                name: "Card",
+                icon: CreditCard,
+                active: cardFilter.length > 0,
+                clear: () => resetScroll(setCardFilter)([]),
+                control: (
+                    <InlineSelect
+                        multiple
+                        resetValue="all"
+                        leftSection={<CreditCard width={14} height={14} aria-hidden />}
+                        value={cardFilter}
+                        onChange={resetScroll(setCardFilter)}
+                        searchable
+                        data={[{ value: "all", label: "All cards" }, ...metadata.cards]}
+                    />
+                ),
+            },
+            {
+                name: "Currency",
+                icon: CircleDollar,
+                active: currencyFilter.length > 0,
+                clear: () => resetScroll(setCurrencyFilter)([]),
+                control: (
+                    <InlineSelect
+                        multiple
+                        resetValue="all"
+                        leftSection={<CircleDollar width={14} height={14} aria-hidden />}
+                        value={currencyFilter}
+                        onChange={resetScroll(setCurrencyFilter)}
+                        searchable
+                        data={[{ value: "all", label: "All currencies" }, ...metadata.currencies]}
+                    />
+                ),
+            },
+            {
+                name: "SQL",
+                icon: Database,
+                active: Boolean(sql),
+                clear: () => useStore.setState({ sqlFilter: null }),
+                control: (
+                    <Button
+                        variant={sql ? "light" : "default"}
+                        leftSection={<Database width={14} height={14} aria-hidden />}
+                        aria-pressed={Boolean(sql)}
+                        onClick={() => openTab("transaction-sql", {}, "transaction-sql")}
+                    >
+                        SQL{sql ? ` · ${sql.ids.size}` : ""}
+                    </Button>
+                ),
+            },
+        ].filter((item) => item.name !== "Account" || activeAccounts.length > 1 || item.active);
+        return { filterCatalog };
+    };
+    const { filterCatalog } = buildFilterCatalog();
     const visibleFilters = [
         ...new Set([...addedFilters, ...filterCatalog.filter((f) => f.active).map((f) => f.name)]),
     ];
@@ -1847,343 +1881,324 @@ function TransactionList({ createRule }: TransactionsProps) {
         });
         return () => cancelAnimationFrame(frame);
     }, [addedFilters]);
-    const addFilter = availableFilters.length > 0 && (
-        <Menu position="bottom-start" width={210} shadow="md">
-            <Menu.Target>
-                <Button
-                    variant="subtle"
-                    className="tx-filter-add"
-                    aria-label="Add filter"
-                    leftSection={<Plus width={16} height={16} />}
-                >
-                    Add filter
-                </Button>
-            </Menu.Target>
-            <Menu.Dropdown>
-                <Menu.Label>Transaction filters</Menu.Label>
-                {availableFilters.map(({ name, icon: Icon }) => (
-                    <Menu.Item
-                        key={name}
-                        leftSection={<Icon width={16} height={16} />}
-                        onClick={() => {
-                            if (filterRow.current) filterRow.current.scrollLeft = 0;
-                            openAddedFilter.current = true;
-                            setAddedFilters([name, ...visibleFilters]);
-                        }}
+    const renderAddFilter = () =>
+        availableFilters.length > 0 && (
+            <Menu position="bottom-start" width={210} shadow="md">
+                <Menu.Target>
+                    <Button
+                        variant="subtle"
+                        className="tx-filter-add"
+                        aria-label="Add filter"
+                        leftSection={<Plus width={16} height={16} />}
                     >
-                        {name}
-                    </Menu.Item>
-                ))}
-            </Menu.Dropdown>
-        </Menu>
-    );
+                        Add filter
+                    </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                    <Menu.Label>Transaction filters</Menu.Label>
+                    {availableFilters.map(({ name, icon: Icon }) => (
+                        <Menu.Item
+                            key={name}
+                            leftSection={<Icon width={16} height={16} />}
+                            onClick={() => {
+                                if (filterRow.current) filterRow.current.scrollLeft = 0;
+                                openAddedFilter.current = true;
+                                setAddedFilters([name, ...visibleFilters]);
+                            }}
+                        >
+                            {name}
+                        </Menu.Item>
+                    ))}
+                </Menu.Dropdown>
+            </Menu>
+        );
 
-    return (
+    const renderTransactionCount = () => (
         <>
-            {receiptTx && (
-                <ReceiptDialog
-                    tx={receiptTx}
-                    accountCurrency={currencyOf({ accountId: receiptTx.accountId })}
-                    onClose={() => setReceiptTx(null)}
+            <TransactionCount
+                count={view?.count ?? filtered.length}
+                rows={
+                    partial?.loaded ??
+                    (native ? snapshot.transactionsTotal! : snapshot.transactions.length)
+                }
+                progress={txProgress}
+                live={link !== null}
+                message={
+                    linkFailed ? "Link unavailable" : loadingLink ? "Loading selection…" : null
+                }
+            >
+                {linkedRows && collection && linkedRows.ids.size < linkedRows.size && (
+                    <span>· {linkedRows.size - linkedRows.ids.size} unavailable</span>
+                )}
+                {showHidden && hiddenCount > 0 && <span>· {hiddenCount} hidden</span>}
+            </TransactionCount>
+        </>
+    );
+    const renderToolbar = () => (
+        <>
+            <div className="budget-toolbar tx-toolbar">
+                <h1 className="page-title" style={{ margin: 0 }}>
+                    Transactions
+                </h1>
+                {renderTransactionCount()}
+                <div className="tx-actions">
+                    <FTextInput
+                        value={query}
+                        onChange={(e) => resetScroll(setQuery)(e.target.value)}
+                        placeholder="Search description or comment"
+                        className="tx-search"
+                        label={<Magnifier width={14} height={14} />}
+                        aria-label="Search description or comment"
+                        rightSectionPointerEvents="all"
+                        rightSection={
+                            query ? (
+                                <CloseButton
+                                    size="sm"
+                                    aria-label="Clear search"
+                                    onClick={() => resetScroll(setQuery)("")}
+                                />
+                            ) : null
+                        }
+                    />
+                </div>
+                <InlineSelect
+                    multiple
+                    searchable={false}
+                    data={allLabels.map((label) => ({
+                        label,
+                        value: label,
+                        disabled: visible.length === 1 && visible.includes(label),
+                    }))}
+                    value={visible}
+                    onChange={changeColumns}
+                    className="tx-columns"
+                    iconTrigger={{
+                        label: "Choose columns",
+                        icon: (
+                            <>
+                                <Gear width={17} height={17} aria-hidden />
+                                {visible.length < allLabels.length && (
+                                    <span className="tx-columns-dot" aria-hidden />
+                                )}
+                            </>
+                        ),
+                    }}
+                />
+                <div className="tx-filter-bar">
+                    {renderAddFilter()}
+                    <div className="tx-filters" ref={filterRow}>
+                        {visibleFilters.map((name) => {
+                            const filter = filterCatalog.find((f) => f.name === name);
+                            if (!filter) return null;
+                            return (
+                                <div className="tx-filter-chip" key={name}>
+                                    {filter.control}
+                                    <CloseButton
+                                        size="xs"
+                                        aria-label={`Remove ${name} filter`}
+                                        onClick={() => {
+                                            filter.clear();
+                                            setAddedFilters(
+                                                visibleFilters.filter((key) => key !== name),
+                                            );
+                                        }}
+                                    />
+                                </div>
+                            );
+                        })}
+                        {(collection || linkFailed) && (
+                            <Tooltip
+                                label={
+                                    linkFailed
+                                        ? "Return to the full transaction list."
+                                        : "Only transactions from this link are shown. Select Show all to return to the full transaction list."
+                                }
+                                openDelay={700}
+                                position="bottom"
+                                multiline
+                                w={250}
+                            >
+                                <Button
+                                    component="a"
+                                    href="/transactions"
+                                    aria-description="Return to the full transaction list"
+                                    variant="default"
+                                    leftSection={<Link width={14} height={14} aria-hidden />}
+                                >
+                                    Show all
+                                </Button>
+                            </Tooltip>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </>
+    );
+    const renderTable = () => (
+        <>
+            <div className="card tx-table">
+                <table
+                    className="budget-grid tx-grid ledger-grid"
+                    style={{
+                        minWidth: columns.reduce(
+                            (sum, c) =>
+                                sum +
+                                (columns.length === allColumns.length ? (c.width ?? 140) : c.min),
+                            selectionWidth,
+                        ),
+                    }}
+                >
+                    <TransactionHeader
+                        key={visible.join(".")}
+                        columns={columns}
+                        selection={
+                            <input
+                                type="checkbox"
+                                aria-label={
+                                    hasSelection
+                                        ? "Deselect all transactions"
+                                        : "Select all transactions"
+                                }
+                                disabled={!selectionMembers.size}
+                                checked={
+                                    hasSelection &&
+                                    !expandedLegSelected &&
+                                    selected.size === selectionMembers.size
+                                }
+                                ref={(node) => {
+                                    if (node)
+                                        node.indeterminate =
+                                            hasSelection &&
+                                            (expandedLegSelected ||
+                                                selected.size < selectionMembers.size);
+                                }}
+                                onChange={() =>
+                                    setSelected(
+                                        hasSelection ? new Set() : new Set(selectionMembers.keys()),
+                                    )
+                                }
+                            />
+                        }
+                        sort={sort}
+                        onSort={resetScroll(setSort)}
+                    />
+                    <tbody ref={bodyRef} {...handlers}>
+                        {padTop > 0 && (
+                            <tr aria-hidden="true">
+                                <td
+                                    colSpan={columns.length + 1}
+                                    style={{ height: padTop, padding: 0, border: 0 }}
+                                />
+                            </tr>
+                        )}
+                        {visibleRows.map((item, index) =>
+                            item.kind === "transfer" ? (
+                                <TransferRow
+                                    visible={visible}
+                                    key={item.key}
+                                    item={item}
+                                    selection={selectionBox(start + index)}
+                                    accountName={(id) => acctName.get(id) ?? "—"}
+                                    expanded={expanded.has(item.transferId)}
+                                    onToggle={() => toggleTransfer(item.transferId)}
+                                />
+                            ) : (
+                                renderTxRow(
+                                    item.tx,
+                                    start + index,
+                                    item.kind === "leg" || item.kind === "split",
+                                    item.kind === "split",
+                                )
+                            ),
+                        )}
+                        {padBottom > 0 && (
+                            <tr aria-hidden="true">
+                                <td
+                                    colSpan={columns.length + 1}
+                                    style={{ height: padBottom, padding: 0, border: 0 }}
+                                />
+                            </tr>
+                        )}
+                        {(view?.count ?? filtered.length) === 0 && (
+                            <tr>
+                                <td
+                                    colSpan={columns.length + 1}
+                                    style={{
+                                        textAlign: "center",
+                                        color: "var(--m-text-faint)",
+                                        height: 80,
+                                    }}
+                                >
+                                    Nothing found
+                                </td>
+                            </tr>
+                        )}
+                    </tbody>
+                </table>
+            </div>
+        </>
+    );
+    const renderTransferDialogs = () => (
+        <>
+            {transferring && (
+                <TransferDialog accounts={accounts} onClose={() => setTransferring(false)} />
+            )}
+            {merging && outgoing && incoming && (
+                <MergeTransferDialog
+                    out={outgoing}
+                    incoming={incoming}
+                    onClose={() => setMerging(false)}
+                    onMerged={() => {
+                        setMerging(false);
+                        setSelected(new Set());
+                    }}
                 />
             )}
-            <div className="fade-in tx-ledger">
-                <div className="budget-toolbar tx-toolbar">
-                    <h1 className="page-title" style={{ margin: 0 }}>
-                        Transactions
-                    </h1>
-                    <TransactionCount
-                        count={view?.count ?? filtered.length}
-                        rows={
-                            partial?.loaded ??
-                            (native ? snapshot.transactionsTotal! : snapshot.transactions.length)
-                        }
-                        progress={txProgress}
-                        live={link !== null}
-                        message={
-                            linkFailed
-                                ? "Link unavailable"
-                                : loadingLink
-                                  ? "Loading selection…"
-                                  : null
-                        }
-                    >
-                        {collection && linkedRows.ids.size < linkedRows.size && (
-                            <span>· {linkedRows.size - linkedRows.ids.size} unavailable</span>
-                        )}
-                        {showHidden && hiddenCount > 0 && <span>· {hiddenCount} hidden</span>}
-                    </TransactionCount>
-                    <div className="tx-actions">
-                        <FTextInput
-                            value={query}
-                            onChange={(e) => resetScroll(setQuery)(e.target.value)}
-                            placeholder="Search description or comment"
-                            className="tx-search"
-                            label={<Magnifier width={14} height={14} />}
-                            aria-label="Search description or comment"
-                            rightSectionPointerEvents="all"
-                            rightSection={
-                                query ? (
-                                    <CloseButton
-                                        size="sm"
-                                        aria-label="Clear search"
-                                        onClick={() => resetScroll(setQuery)("")}
-                                    />
-                                ) : null
-                            }
-                        />
+            {converting && (
+                <ConvertTransferDialog
+                    transaction={converting}
+                    accounts={accounts}
+                    onClose={() => setConverting(null)}
+                />
+            )}
+            {refunding && (
+                <RefundDialog transaction={refunding} onClose={() => setRefunding(null)} />
+            )}
+        </>
+    );
+    const renderDeleteDialog = () =>
+        deleting &&
+        (deleting.length === 1 && deleting[0]!.hidden !== true ? (
+            <DeleteTxDialog tx={deleting[0]!} onClose={() => setDeleting(null)} />
+        ) : (
+            <AppDialog
+                title={`Delete ${deleting.length} transaction${deleting.length === 1 ? "" : "s"}?`}
+                applyText="Delete"
+                applyDanger
+                applyLoading={bulkBusy}
+                onClose={() => {
+                    if (!bulkBusy) setDeleting(null);
+                }}
+                onApply={() => void runBulk("delete", deleting)}
+            >
+                <p>
+                    {deleting.some((t) => t.transferId != null) && (
+                        <strong>Both sides of each selected transfer will be deleted. </strong>
+                    )}
+                    This permanently removes the selected transactions and updates your totals. This
+                    cannot be undone.
+                </p>
+                {deleting.slice(0, 3).map((t) => (
+                    <div key={t.id}>
+                        {fmtDate(t.date)} · {t.description || "No description"} ·{" "}
+                        {transactionMoney(t.amount)}
                     </div>
-                    <InlineSelect
-                        multiple
-                        searchable={false}
-                        data={allLabels.map((label) => ({
-                            label,
-                            value: label,
-                            disabled: visible.length === 1 && visible.includes(label),
-                        }))}
-                        value={visible}
-                        onChange={changeColumns}
-                        className="tx-columns"
-                        iconTrigger={{
-                            label: "Choose columns",
-                            icon: (
-                                <>
-                                    <Gear width={17} height={17} aria-hidden />
-                                    {visible.length < allLabels.length && (
-                                        <span className="tx-columns-dot" aria-hidden />
-                                    )}
-                                </>
-                            ),
-                        }}
-                    />
-                    <div className="tx-filter-bar">
-                        {addFilter}
-                        <div className="tx-filters" ref={filterRow}>
-                            {visibleFilters.map((name) => {
-                                const filter = filterCatalog.find((f) => f.name === name);
-                                if (!filter) return null;
-                                return (
-                                    <div className="tx-filter-chip" key={name}>
-                                        {filter.control}
-                                        <CloseButton
-                                            size="xs"
-                                            aria-label={`Remove ${name} filter`}
-                                            onClick={() => {
-                                                filter.clear();
-                                                setAddedFilters(
-                                                    visibleFilters.filter((key) => key !== name),
-                                                );
-                                            }}
-                                        />
-                                    </div>
-                                );
-                            })}
-                            {(collection || linkFailed) && (
-                                <Tooltip
-                                    label={
-                                        linkFailed
-                                            ? "Return to the full transaction list."
-                                            : "Only transactions from this link are shown. Select Show all to return to the full transaction list."
-                                    }
-                                    openDelay={700}
-                                    position="bottom"
-                                    multiline
-                                    w={250}
-                                >
-                                    <Button
-                                        component="a"
-                                        href="/transactions"
-                                        aria-description="Return to the full transaction list"
-                                        variant="default"
-                                        leftSection={<Link width={14} height={14} aria-hidden />}
-                                    >
-                                        Show all
-                                    </Button>
-                                </Tooltip>
-                            )}
-                        </div>
-                    </div>
-                </div>
-
-                <div className="card tx-table">
-                    <table
-                        className="budget-grid tx-grid ledger-grid"
-                        style={{
-                            minWidth: columns.reduce(
-                                (sum, c) =>
-                                    sum +
-                                    (columns.length === allColumns.length
-                                        ? (c.width ?? 140)
-                                        : c.min),
-                                selectionWidth,
-                            ),
-                        }}
-                    >
-                        <TransactionHeader
-                            key={visible.join(".")}
-                            columns={columns}
-                            selection={
-                                <input
-                                    type="checkbox"
-                                    aria-label={
-                                        hasSelection
-                                            ? "Deselect all transactions"
-                                            : "Select all transactions"
-                                    }
-                                    disabled={!selectionMembers.size}
-                                    checked={
-                                        hasSelection &&
-                                        !expandedLegSelected &&
-                                        selected.size === selectionMembers.size
-                                    }
-                                    ref={(node) => {
-                                        if (node)
-                                            node.indeterminate =
-                                                hasSelection &&
-                                                (expandedLegSelected ||
-                                                    selected.size < selectionMembers.size);
-                                    }}
-                                    onChange={() =>
-                                        setSelected(
-                                            hasSelection
-                                                ? new Set()
-                                                : new Set(selectionMembers.keys()),
-                                        )
-                                    }
-                                />
-                            }
-                            sort={sort}
-                            onSort={resetScroll(setSort)}
-                        />
-                        <tbody ref={bodyRef} {...handlers}>
-                            {padTop > 0 && (
-                                <tr aria-hidden="true">
-                                    <td
-                                        colSpan={columns.length + 1}
-                                        style={{ height: padTop, padding: 0, border: 0 }}
-                                    />
-                                </tr>
-                            )}
-                            {visibleRows.map((item, index) =>
-                                item.kind === "transfer" ? (
-                                    <TransferRow
-                                        visible={visible}
-                                        key={item.key}
-                                        item={item}
-                                        selection={selectionBox(start + index)}
-                                        accountName={(id) => acctName.get(id) ?? "—"}
-                                        expanded={expanded.has(item.transferId)}
-                                        onToggle={() => toggleTransfer(item.transferId)}
-                                    />
-                                ) : (
-                                    renderTxRow(
-                                        item.tx,
-                                        start + index,
-                                        item.kind === "leg" || item.kind === "split",
-                                        item.kind === "split",
-                                    )
-                                ),
-                            )}
-                            {padBottom > 0 && (
-                                <tr aria-hidden="true">
-                                    <td
-                                        colSpan={columns.length + 1}
-                                        style={{ height: padBottom, padding: 0, border: 0 }}
-                                    />
-                                </tr>
-                            )}
-                            {(view?.count ?? filtered.length) === 0 && (
-                                <tr>
-                                    <td
-                                        colSpan={columns.length + 1}
-                                        style={{
-                                            textAlign: "center",
-                                            color: "var(--m-text-faint)",
-                                            height: 80,
-                                        }}
-                                    >
-                                        Nothing found
-                                    </td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-                {showTop && (
-                    <button
-                        type="button"
-                        className="scroll-top"
-                        aria-label="Back to top"
-                        title="Back to top"
-                        onClick={() => {
-                            // honour reduced-motion: jump instantly instead of panning
-                            const reduce = window.matchMedia(
-                                "(prefers-reduced-motion: reduce)",
-                            ).matches;
-                            window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
-                        }}
-                    >
-                        <ArrowUpToLine width={18} height={18} />
-                    </button>
-                )}
-
-                {transferring && (
-                    <TransferDialog accounts={accounts} onClose={() => setTransferring(false)} />
-                )}
-                {merging && outgoing && incoming && (
-                    <MergeTransferDialog
-                        out={outgoing}
-                        incoming={incoming}
-                        onClose={() => setMerging(false)}
-                        onMerged={() => {
-                            setMerging(false);
-                            setSelected(new Set());
-                        }}
-                    />
-                )}
-                {converting && (
-                    <ConvertTransferDialog
-                        transaction={converting}
-                        accounts={accounts}
-                        onClose={() => setConverting(null)}
-                    />
-                )}
-                {refunding && (
-                    <RefundDialog transaction={refunding} onClose={() => setRefunding(null)} />
-                )}
-                {deleting &&
-                    (deleting.length === 1 && deleting[0]!.hidden !== true ? (
-                        <DeleteTxDialog tx={deleting[0]!} onClose={() => setDeleting(null)} />
-                    ) : (
-                        <AppDialog
-                            title={`Delete ${deleting.length} transaction${deleting.length === 1 ? "" : "s"}?`}
-                            applyText="Delete"
-                            applyDanger
-                            applyLoading={bulkBusy}
-                            onClose={() => {
-                                if (!bulkBusy) setDeleting(null);
-                            }}
-                            onApply={() => void runBulk("delete", deleting)}
-                        >
-                            <p>
-                                {deleting.some((t) => t.transferId != null) && (
-                                    <strong>
-                                        Both sides of each selected transfer will be deleted.{" "}
-                                    </strong>
-                                )}
-                                This permanently removes the selected transactions and updates your
-                                totals. This cannot be undone.
-                            </p>
-                            {deleting.slice(0, 3).map((t) => (
-                                <div key={t.id}>
-                                    {fmtDate(t.date)} · {t.description || "No description"} ·{" "}
-                                    {transactionMoney(t.amount)}
-                                </div>
-                            ))}
-                            {deleting.length > 3 && <div>and {deleting.length - 3} more</div>}
-                        </AppDialog>
-                    ))}
-            </div>
+                ))}
+                {deleting.length > 3 && <div>and {deleting.length - 3} more</div>}
+            </AppDialog>
+        ));
+    const renderDock = () => (
+        <>
             <TransactionDock>
                 {activeAccounts.length > 0 && (
                     <DockAction
@@ -2225,6 +2240,10 @@ function TransactionList({ createRule }: TransactionsProps) {
                     <div className="tx-dock-context">{selectionActions(false)}</div>
                 )}
             </TransactionDock>
+        </>
+    );
+    const renderSummary = () => (
+        <>
             <div className="glass tx-summary" role="group" aria-label="Transaction summary">
                 <span>
                     {hasSelection ? "Selected" : pending || incomplete ? "Loaded" : "Count"}{" "}
@@ -2239,75 +2258,43 @@ function TransactionList({ createRule }: TransactionsProps) {
             </div>
         </>
     );
-}
-
-function TransactionDock({ children }: { children: ReactNode }) {
-    const dock = useRef<HTMLDivElement>(null);
-    const actions = useRef<HTMLDivElement>(null);
-
-    useLayoutEffect(() => {
-        const shell = dock.current!;
-        // Measure the natural row independently of the shell's animated width.
-        const observer = new ResizeObserver(([entry]) => {
-            if (entry) shell.style.width = `${entry.contentRect.width}px`;
-        });
-        observer.observe(actions.current!);
-        return () => observer.disconnect();
-    }, []);
 
     return (
-        <div ref={dock} className="glass tx-dock" role="group" aria-label="Transaction actions">
-            <div ref={actions} className="tx-dock-actions">
-                {children}
+        <>
+            {receiptTx && (
+                <ReceiptDialog
+                    tx={receiptTx}
+                    accountCurrency={currencyOf({ accountId: receiptTx.accountId })}
+                    onClose={() => setReceiptTx(null)}
+                />
+            )}
+            <div className="fade-in tx-ledger">
+                {renderToolbar()}
+
+                {renderTable()}
+                {showTop && (
+                    <button
+                        type="button"
+                        className="scroll-top"
+                        aria-label="Back to top"
+                        title="Back to top"
+                        onClick={() => {
+                            // honour reduced-motion: jump instantly instead of panning
+                            const reduce = window.matchMedia(
+                                "(prefers-reduced-motion: reduce)",
+                            ).matches;
+                            window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+                        }}
+                    >
+                        <ArrowUpToLine width={18} height={18} />
+                    </button>
+                )}
+
+                {renderTransferDialogs()}
+                {renderDeleteDialog()}
             </div>
-        </div>
-    );
-}
-
-function RowAction({ label, icon: Icon, danger, onClick }: Parameters<typeof DockAction>[0]) {
-    return (
-        <Menu.Item
-            leftSection={<Icon width={16} height={16} />}
-            style={danger === true ? { color: "var(--m-expense-text)" } : undefined}
-            onClick={onClick}
-        >
-            {label}
-        </Menu.Item>
-    );
-}
-
-function DockAction({
-    label,
-    icon: Icon,
-    tooltip,
-    danger = false,
-    onClick,
-}: {
-    label: string;
-    icon: typeof Plus;
-    tooltip?: string | undefined;
-    danger?: boolean;
-    onClick: () => void;
-}) {
-    return (
-        <Tooltip
-            label={tooltip ?? label}
-            multiline
-            maw={260}
-            position="top"
-            offset={8}
-            openDelay={160}
-            events={{ hover: true, focus: true, touch: true }}
-        >
-            <ActionIcon
-                variant="subtle"
-                size={30}
-                style={danger ? { color: "var(--m-expense-text)" } : undefined}
-                aria-label={label}
-                onClick={onClick}
-            >
-                <Icon width={16} height={16} />
-            </ActionIcon>
-        </Tooltip>
+            {renderDock()}
+            {renderSummary()}
+        </>
     );
 }
