@@ -128,7 +128,6 @@ export function AccountEditTab({
                 icon,
                 color,
                 iconImage: image,
-                ...(isNew ? { currency: currency || DEFAULT_CURRENCY } : {}),
                 openingBalance,
                 ...(openingDate ? { openingDate } : {}),
                 cardTails: tails
@@ -136,7 +135,8 @@ export function AccountEditTab({
                     .map((t) => t.replace(/\D/g, ""))
                     .filter(Boolean),
             };
-            if (account.id == null) await createAccount(body);
+            if (account.id == null)
+                await createAccount({ ...body, currency: currency || DEFAULT_CURRENCY });
             else await patchAccount(account.id, body);
             onClose();
         } catch (e) {
