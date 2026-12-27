@@ -41,6 +41,7 @@ package-dir = { "monori.server" = "." }
 packages = [
   "monori.server",
   "monori.server.app",
+  "monori.server.fixtures",
   "monori.server.app.connectors",
   "monori.server.app.routers",
   "monori.server.app.workbook",

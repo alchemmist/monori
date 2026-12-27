@@ -34,8 +34,6 @@ a {
 
 .sidebar {
     width: var(--sidebar-width);
-    font-size: 13px;
-    line-height: 18px;
     flex-shrink: 0;
     padding: 20px 12px 0;
     border-right: 1px solid var(--m-sidebar-edge);

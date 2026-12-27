@@ -9,7 +9,7 @@ import re
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from time import monotonic
-from typing import TYPE_CHECKING, ClassVar, Literal, Never, cast, override
+from typing import TYPE_CHECKING, ClassVar, Never, cast, override
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -25,6 +25,14 @@ from monori.server.app.connectors.base import (
     register,
 )
 from monori.server.app.connectors.diagnostics import log
+from monori.server.app.connectors.fns_captcha import (
+    _CHECKBOX_CLICK,
+    _PHONE,
+    _REFRESH_NAME,
+    _capture_puzzle,
+    _click_checkbox,
+)
+from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     USER_AGENT,
     PlaywrightConnector,
@@ -45,7 +53,6 @@ if TYPE_CHECKING:
     from playwright import sync_api
 
     from monori.server.app.connectors.diagnostics import Stage
-    from monori.server.app.connectors.periods import PullPlan
 
 _ORIGIN = "https://lkdr.nalog.ru"
 _LOGIN = _ORIGIN + "/login"
@@ -56,20 +63,9 @@ _UNAVAILABLE = "FNS is unavailable. Try syncing again later."
 _RENEW_FAILED = "FNS returned an invalid session response. Try syncing again later."
 _LOGIN_FAILED = "FNS sign-in failed. Please check the phone number and try again."
 _UNSUPPORTED = "This FNS CAPTCHA is unavailable or unsupported. Please retry sign-in."
-_PHONE = 'input[type="tel"]:not([maxlength="1"])'
 _DIGIT = 'input[type="tel"][maxlength="1"]'
 _SUBMIT = 'button[type="submit"]'
 _CAPTCHA = 'iframe[src^="https://captcha-api.yandex.ru/"][title="SmartCaptcha {}"]:visible'
-_CHECKBOX_CLICK = re.compile(r"click:([0-9]{1,5}):([0-9]{1,5})")
-_CAPTCHA_IMAGE = (
-    "img:is(.AdvancedCaptcha-Image, .AdvancedCaptcha-ImageWrapper img, "
-    '.Captcha-img, [src^="https://ext.captcha.yandex.net/image"]):visible'
-)
-_REFRESH_NAME = re.compile(
-    r"^(?:Another code|Refresh(?: CAPTCHA)?|Reload(?: CAPTCHA)?|New challenge|"
-    r"Другое задание|Другой код|Обновить(?: задание| картинку| капчу)?)$",
-    re.IGNORECASE,
-)
 _SMS_LENGTH = 6
 _STORAGE = """
 () => {
@@ -98,17 +94,6 @@ def _require_origin(page: sync_api.Page) -> None:
         raise PublicConnectorError(_LOGIN_FAILED)
 
 
-def _click_checkbox(widget: sync_api.Locator, answer: str) -> bool:
-    click = _CHECKBOX_CLICK.fullmatch(answer)
-    if click:
-        x, y = int(click[1]), int(click[2])
-        box = widget.bounding_box()
-        if box and x < box["width"] and y < box["height"]:
-            widget.click(position={"x": x, "y": y}, timeout=3000)
-            return True
-    return False
-
-
 def _fail_captcha(stage: str, category: str, *, refresh: bool = False) -> Never:
     log.warning(
         "fns_captcha stage=%s phase=%s category=%s",
@@ -121,24 +106,6 @@ def _fail_captcha(stage: str, category: str, *, refresh: bool = False) -> Never:
 
 def _browser_failure(error: Exception) -> str:
     return "timeout" if isinstance(error, PlaywrightTimeoutError) else "browser_error"
-
-
-def _capture_puzzle(
-    advanced: sync_api.Locator, previous: bytes | None
-) -> bytes | Literal["missing", "multiple", "not_loaded", "unchanged"]:
-    image = advanced.content_frame.locator(_CAPTCHA_IMAGE)
-    count = image.count()
-    if count != 1:
-        return "missing" if count == 0 else "multiple"
-    if not image.evaluate("img => img.complete && img.naturalWidth > 0", timeout=500):
-        return "not_loaded"
-    png = image.screenshot(
-        style=f"{_PHONE} {{ visibility: hidden !important; }}",
-        mask=[advanced.page.locator(f"{_PHONE}:visible")],
-        scale="css",
-        timeout=1000,
-    )
-    return "unchanged" if png == previous else png
 
 
 def _submit_enabled(submit: sync_api.Locator) -> bool:
@@ -226,6 +193,9 @@ class FnsConnector(PlaywrightConnector):
     kind = "playwright"
     label = "FNS My Receipts"
     scheduled_session = True
+    capabilities = SyncCapabilities(
+        timezone=ZoneInfo("Europe/Moscow"), selection="range", history="unknown", resume="replay"
+    )
     connection_params: ClassVar[list[ConnectorParam]] = [
         ConnectorParam(name="phone", label="Phone", required=True),
         ConnectorParam(name="consent", label="Consent to FNS data processing", required=True),
@@ -400,18 +370,43 @@ class FnsConnector(PlaywrightConnector):
             raise _FnsResponseError(response.status_code, FNS_CONFIRMATION_REQUIRED)
         return _json(response)
 
-    def _receipts(self, client: httpx.Client, since: str | None) -> list[Receipt]:
-        """Import 30 days initially; overlap the previous sync by a week for late receipts."""
-        today = datetime.now(ZoneInfo("Europe/Moscow")).date()
+    def sync_receipts(self, plan: PullPlan) -> SyncResult:
+        """Keep the frozen receipt range on the worker across login challenges."""
+        if plan.capabilities != self.capabilities:
+            msg = (
+                "FNS sync settings differ between the API and worker. "
+                "Update both to the same version."
+            )
+            raise PublicConnectorError(msg)
+        return self._start(plan)
+
+    def _dates(self, request: str | PullPlan | None) -> tuple[str, str]:
+        """Import 30 days initially; overlap incremental syncs by a week for late receipts."""
+        if isinstance(request, PullPlan):
+            if request.period.start is None:
+                raise ConnectorError(FNS_SYNC_FAILED)
+            return request.period.start.isoformat(), request.period.end.isoformat()
+        end = datetime.now(self.capabilities.timezone).date()
         start = (
-            datetime.fromisoformat(since).date() - timedelta(days=7)
-            if since
-            else today - timedelta(days=29)
+            datetime.fromisoformat(request).date() - timedelta(days=7)
+            if request
+            else end - timedelta(days=29)
         )
+        return start.isoformat(), end.isoformat()
+
+    def _receipt(self, client: httpx.Client, key: str, row: JsonObject) -> Receipt:
+        data = self._post(client, "receipt/fiscal_data", {"key": key})
+        for name in ("fiscalDriveNumber", "fiscalDocumentNumber"):
+            if name in row and str(row[name]) != str(data[name]):
+                raise PublicConnectorError(FNS_PROCESSING_FAILED)
+        return receipt_from_fiscal(data)
+
+    def _receipts(self, client: httpx.Client, request: str | PullPlan | None) -> list[Receipt]:
+        start, end = self._dates(request)
         query: JsonObject = {
             "limit": 1000,
-            "dateFrom": start.isoformat(),
-            "dateTo": today.isoformat(),
+            "dateFrom": start,
+            "dateTo": end,
             "orderBy": "CREATED_DATE:ASC",
             "inn": None,
             "kktOwner": None,
@@ -431,11 +426,11 @@ class FnsConnector(PlaywrightConnector):
                 if key in seen:
                     continue
                 seen.add(key)
-                data = self._post(client, "receipt/fiscal_data", {"key": key})
-                receipt = receipt_from_fiscal(data)
-                for name in ("fiscalDriveNumber", "fiscalDocumentNumber"):
-                    if name in row and str(row[name]) != str(data[name]):
-                        raise PublicConnectorError(FNS_PROCESSING_FAILED)
+                receipt = self._receipt(client, key, row)
+                if isinstance(request, PullPlan) and not request.period.contains(
+                    datetime.fromisoformat(receipt.issued).date()
+                ):
+                    continue
                 if receipts.setdefault(receipt.key, receipt) != receipt:
                     raise PublicConnectorError(FNS_PROCESSING_FAILED)
             if page["hasMore"] is False:
@@ -446,9 +441,6 @@ class FnsConnector(PlaywrightConnector):
 
     @override
     def _browse(self, request: str | PullPlan | None) -> None:
-        if request is not None and not isinstance(request, str):
-            self.from_worker.put(("public_error", FNS_SYNC_FAILED))
-            return
         try:
             if self.credentials:
                 _phone(self.credentials)
@@ -458,7 +450,12 @@ class FnsConnector(PlaywrightConnector):
                 timeout=30,
             ) as client:
                 receipts = self._receipts(client, request)
-            result = SyncResult(rows=[], session=self.session, receipts=receipts)
+            result = SyncResult(
+                rows=[],
+                session=self.session,
+                receipts=receipts,
+                manual_receipts=isinstance(request, PullPlan),
+            )
             self.journey.mark("finished")
             self.from_worker.put(("result", result))
         except (

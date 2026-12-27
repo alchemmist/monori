@@ -1,0 +1,138 @@
+# Preview and release environments: review baseline
+
+[Issue 824](https://github.com/alchemmist/monori/issues/824) is not enabled.
+Keep following the [current review gates](../.agents/skills/ready-to-merge/SKILL.md).
+This inventory is for operators, not a workflow or a promotion authorization.
+
+## Repeat the inventory
+
+From a trusted checkout, with Bash, jq and GitHub CLI authenticated for read
+access to repository rules, environments and deployments:
+
+```sh
+bash scripts/release/inventory.sh > inventory.json
+jq '.main_rules, .environments[]' inventory.json
+```
+
+Keep the report local (it includes reviewer identities). Compare snapshots
+before changing protections. Requests are sequential, not an atomic snapshot.
+The report samples the newest deployment per environment and its newest
+status, **not** the last successful release. Null means no visible record.
+Creators are API actors, not proof of which workflow made the request.
+Check classic branch protection separately from effective rulesets; the
+classic endpoint returned 404 during this audit.
+
+## Observed before cutover
+
+Monori `74d318fa`, Homelab checkout `62a6f5df9`; chart inspection does not
+establish live DNS, certificate validity or the revision Argo is serving.
+
+- Main rules require `Quality Graph` (GitHub Actions app 15368), one approval,
+  code ownership, last-push approval and resolved threads. Pushes dismiss stale
+  reviews. A preview link or admission job cannot replace the aggregate.
+- `production`, `production-auto`, `socrat-beta`, `socrat-compute`, `socrat-main`
+  and `qg-admission` each restrict deployments to the `main` branch. Only
+  `production` has reviewer protection. `copilot` has neither restriction.
+  Admin bypass is enabled; no wait timers or dedicated Dev, Prestable or soak
+  environments were present. This does not establish operator eligibility.
+- `pr-beta-build.yml` signals on same-repo non-draft open, reopen, ready and
+  synchronize. `pr-beta.yml` revalidates the workflow run and current head,
+  builds and probes a container with disposable Postgres, then uses
+  `socrat-beta` to deliver the image. Its native `deploy` record is not a
+  per-PR deployment. The stable Kosm link does not attest the running SHA.
+  `deploy/beta/start.sh` runs preparation with the Kosm DSN, strips both DB
+  variables from loopback sync (8010), then starts the API (8000).
+- Playwright defaults to localhost:8078, has no `webServer`, and runs parallel
+  Chromium with two CI retries, HTML report, failure screenshots and first
+  retry traces. `sync-browser.spec.ts` explicitly gates on a loopback origin;
+  changing `E2E_BASE_URL` alone cannot establish remote parity.
+- `qg.yaml` and `scripts/release/render.py` generate the scheduled/manual
+  train. `github-release.yml` accepts successful first attempts on main,
+  checks provenance and uses `workflow_run.head_sha`, not the listener's tip.
+  The workflow-wide `monori-release` group (`queue: max`) also serializes
+  maintenance. Release jobs suppress implicit deployments. A historical
+  `deploy` on `production-auto` is not evidence that production is live.
+- `scripts/release/deployment.py` checks the GitOps base or identical target,
+  guards against rollback holds and reports `monori-rollout` on `production`
+  via API with the candidate ref. Without observer enrollment it can hand off
+  to GitOps alone. That path cannot certify rollout. Reconcile checks current
+  health; rollback selects a prior deployment, not a database restore.
+- Homelab `deploy/monori/values.yaml` and `charts/monori/templates` configure
+  Traefik TLS via cert-manager, ingress to `monori:80`, `monori-back`, a schema
+  job and one `monori-sync` with a persistent claim mounted at `/app/data`.
+  Sync checks a handoff marker and has bank-specific trust and key wiring.
+  A second chart installation must not clone those credentials into Dev or
+  mount the same state as a second independent production writer.
+
+## Proposed boundaries for review
+
+1. Keep draft checks independent of preview. For ready heads run fast checks
+   then Kosm, revision probes, shared browser jobs and repeat probes alongside
+   remaining checks. Start advisory. Before enforcing, change the draft handoff
+   in AGENTS and the review skill together so ready-only checks cannot block
+   leaving draft. Never pass fork code deployment secrets. Preserve reviewer
+   DB edits; stop on migration conflict. Require trusted target discovery,
+   isolated provisioning using #822 and HTTPS-only browser access without DB
+   credentials. Do not accept PR-provided URLs as deployment metadata.
+2. Build once. Serialize Dev migration through result sealing in one reusable
+   workflow; queue another reusable workflow for the entire Prestable through
+   Production interval, including maintenance in the same exclusion domain.
+   Do not nest the old outer lock. Check candidate ancestry and eligibility at
+   entry: build completion order is not release order. Re-read production
+   values and live digests, not just Homelab HEAD. Stop on drift. Serialize
+   `publish.py` tag allocation (highest semantic tag plus bump) with publication;
+   parallel builds must not independently choose the next version.
+3. Block shared writes pending operator agreement on singleton sync ownership,
+   predecessor/candidate read-write rehearsal on synthetic data, PITR evidence
+   and a single bounded migration owner. Verify old Production after migration
+   before admitting candidate traffic. Never replay migration at promotion.
+   Prestable edits are real. On uncertainty freeze the queue, contain exposure
+   with the operator and forward-repair; never automatically restore user data.
+4. Use candidate-ref API deployments with one status writer per environment.
+   After verified Prestable smoke, gate only the timer job on a secret-free
+   `production-soak` (main only, 60 minutes, admin bypass). Keep maintenance
+   reviews separate. Recheck veto, slot, predecessor and digests before GitOps
+   commit. Cancellation cannot undo that commit. Functional rejection should
+   leave Prestable running; block retries until deliberate clearance.
+
+Before enabling, rehearse A/B/C queue retention, out-of-order builds, stale
+bases, failure and cancellation at expiry, reruns, bypass permissions and
+whether the timer works without an implicit deployment in a disposable repo.
+Require a durable veto if cancellation cannot prevent retry. Confirm plan
+support, runner capacity, isolated network access, Kosm retention and cleanup,
+Argo applications, DNS/TLS and host-specific auth with infrastructure owners.
+No timer shortcut or stop procedure is operational yet.
+
+## Remote E2E evidence contract (not yet wired into deployment)
+
+The shared [target check](../ci/quality_graph/checks/e2e_target.py) consumes two
+independent sources. Run it from trusted code, never a PR checkout. It checks
+consistency, not authenticity. Neither metadata nor the executable may come
+from the browser job. Do not send DB credentials or arbitrary URLs to it.
+
+- `candidate.json`: `target` (`pr-beta` or `dev`), positive integer `pr` for
+  previews only, `revision` (full lowercase candidate commit) and `images`
+  (`front`, `back`, `sync` mapped to immutable `sha256:` digests). Use the
+  published Kosm digest for all three roles in the single-container preview.
+- `before.json` and `after.json`: `origin` (HTTPS origin without trailing slash),
+  observed `revision` and `images` in the same format, boolean `ready`, positive
+  integer `sample` increasing per observation, and `generation` (opaque string
+  changing on every rollout, including replacement with the same commit).
+  A trusted observer must check all serving replicas, route ownership and
+  uncached public revision, and refuse mixed versions. A preview title and
+  `beta-revision.txt` alone cannot establish this. Do not copy expected fields
+  into observations or substitute the listener SHA for the candidate SHA.
+
+```sh
+uv run --locked --group ci python -m monori.ci.quality_graph.checks.e2e_target \
+    candidate.json before.json --admit
+# After all browser shards, with a new independent observation:
+uv run --locked --group ci python -m monori.ci.quality_graph.checks.e2e_target \
+    candidate.json before.json --accept after.json
+```
+
+Only admission emits `E2E_BASE_URL`. On failure stop, never default to Compose.
+Keep the original candidate and first observation immutable across jobs. Require
+both successful shards and acceptance. The observer, isolated provisioning,
+network restrictions and graph wiring are still prerequisites for remote runs.
+Local `make t-e2e` remains independent.
