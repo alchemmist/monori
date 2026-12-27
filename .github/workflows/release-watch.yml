@@ -1,13 +1,21 @@
 name: Release watchdog
 "on":
     workflow_dispatch: {}
+    schedule:
+        - cron: "2-59/5 * * * *"
+    push:
+        branches: [main]
+    workflow_run:
+        workflows: ["Quality Graph (release train)", "Release"]
+        branches: [main]
+        types: [completed]
 concurrency:
     group: monori-release-watch
     cancel-in-progress: false
 permissions: {}
 jobs:
     watch:
-        if: github.ref == 'refs/heads/main' && github.ref_protected && vars.RELEASE_WATCH == 'true'
+        if: github.ref == 'refs/heads/main' && github.ref_protected && vars.RELEASE_WATCH != 'disabled'
         runs-on: ubuntu-latest
         timeout-minutes: 4
         permissions:
@@ -23,6 +31,7 @@ jobs:
             - run: python3 -I scripts/release/watch.py
               env:
                   GH_TOKEN: ${{ github.token }}
+                  RELEASE_WATCH: ${{ vars.RELEASE_WATCH }}
                   JOURNAL: ${{ vars.RELEASE_JOURNAL }}
                   WATCH_KEY: ${{ secrets.RELEASE_WATCH_KEY }}
                   WATCH_URL: ${{ secrets.RELEASE_WATCH_URL }}
