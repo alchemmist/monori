@@ -21,8 +21,9 @@ from monori.server.app.connectors import base
 from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncRow
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
 from monori.server.app.routers import connections, manual_sync
+from monori.server.app.routers import sync_receipts as receipts
 from monori.server.app.routers import sync_runtime as runtime
-from monori.server.app.routers.connections import _apply_manual
+from monori.server.app.routers.sync_receipts import apply_manual
 from monori.server.app.sync_coverage import covered
 from monori.server.app.sync_lease import _pulse
 from monori.server.app.sync_protocol import PeriodResult, Scope
@@ -531,16 +532,16 @@ def test_repeated_delivery_recovers_committed_summary(
         delivery: Scope,
         result: base.SyncResult,
     ) -> None:
-        _apply_manual(context, run, delivery, result)
+        apply_manual(context, run, delivery, result)
         original = list(run.results)
         run.periods.clear()
         run.results.clear()
-        _apply_manual(context, run, delivery, result)
+        apply_manual(context, run, delivery, result)
         assert run.results == original
-        _apply_manual(context, run, delivery, result)
+        apply_manual(context, run, delivery, result)
         assert run.results == original
 
-    monkeypatch.setattr(connections, "_apply_manual", lose_ack)
+    monkeypatch.setattr(receipts, "apply_manual", lose_ack)
     response = client.post(f"/api/connections/{cid}/sync", json=CUSTOM)
     assert response.json()["inserted"] == 1
     assert len(response.json()["periods"]) == 1
@@ -1277,7 +1278,7 @@ def test_resume_disjoint_windows_at_commit_boundary(
             c.execute("DROP TRIGGER stop_second")
             c.commit()
         else:
-            crash.setattr(connections, "_record_receipt", Mock(side_effect=RuntimeError("crash")))
+            crash.setattr(receipts, "_record_receipt", Mock(side_effect=RuntimeError("crash")))
             with pytest.raises(RuntimeError, match="crash"):
                 client.post(path, json=RANGE, headers=KEY)
         assert c.execute("SELECT COUNT(*) FROM sync_receipts").fetchone()[0] == 1
@@ -1565,9 +1566,7 @@ def test_background_crash_is_resumable(
 ) -> None:
     path = f"/api/connections/{cid}/sync"
     with monkeypatch.context() as failed:
-        failed.setattr(
-            connections, "_apply_manual", Mock(side_effect=RuntimeError("private payload"))
-        )
+        failed.setattr(receipts, "apply_manual", Mock(side_effect=RuntimeError("private payload")))
         accepted = client.post(path + "?background=true", json=CUSTOM)
         assert accepted.status_code == 202
         assert background.wait(5)
