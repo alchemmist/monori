@@ -67,39 +67,33 @@ def catalogue() -> dict[str, Operation]:
     """Derive tool contracts from the same API schemas as the web app."""
     spec = finance.openapi()
     operations: dict[str, Operation] = {}
-    for path, methods in spec["paths"].items():
-        for method, operation in methods.items():
-            params = operation.get("parameters", [])
-            properties = {p["name"]: p["schema"] for p in params}
-            required = [p["name"] for p in params if p.get("required")]
-            if "requestBody" in operation:
-                content = operation["requestBody"]["content"]
-                if "application/json" not in content:
-                    continue
-                properties["body"] = content["application/json"]["schema"]
-                if operation["requestBody"].get("required"):
-                    required.append("body")
-            name = operation["operationId"].split("_api_")[0]
-            tool = types.Tool(
-                name=name,
-                description=operation["summary"] + ". " + operation.get("description", ""),
-                inputSchema={
-                    "type": "object",
-                    "properties": _expand(properties, spec["components"]["schemas"]),
-                    "required": required,
-                    "additionalProperties": False,
-                },
-                annotations=types.ToolAnnotations(
-                    readOnlyHint=method == "get", openWorldHint=False
-                ),
-            )
-            operations[name] = Operation(
-                tool,
-                method,
-                path,
-                tuple(p["name"] for p in params if p["in"] == "path"),
-                tuple(p["name"] for p in params if p["in"] == "query"),
-            )
+    for path, method in _operations():
+        operation = spec["paths"][path][method]
+        params = operation.get("parameters", [])
+        properties = {p["name"]: p["schema"] for p in params}
+        required = [p["name"] for p in params if p.get("required")]
+        if not _add_body(operation.get("requestBody"), properties, required):
+            continue
+        name = operation["operationId"].split("_api_")[0]
+        tool = types.Tool(
+            name=name,
+            description=operation["summary"] + ". " + operation.get("description", ""),
+            inputSchema={
+                "type": "object",
+                "properties": _expand(properties, spec["components"]["schemas"]),
+                "required": required,
+                "additionalProperties": False,
+            },
+            annotations=types.ToolAnnotations(readOnlyHint=method == "get", openWorldHint=False),
+        )
+        operations[name] = Operation(
+            tool,
+            method,
+            path,
+            tuple(p["name"] for p in params if p["in"] == "path"),
+            tuple(p["name"] for p in params if p["in"] == "query"),
+        )
+
     return operations
 
 
@@ -118,14 +112,7 @@ def _parameter(value: JsonValue) -> str:
 
 async def call_tool(name: str, arguments: JsonObject) -> types.CallToolResult:
     """Preserve application validation and ownership checks on every action."""
-    op = catalogue().get(name)
-    if op is None:
-        message = f"Unknown tool: {name}"
-        raise ValueError(message)
-    ids = {key: _parameter(arguments[key]) for key in op.path_keys}
-    if any(not re.fullmatch(r"[A-Za-z0-9_-]+", value) for value in ids.values()):
-        message = "Invalid financial record ID"
-        raise ValueError(message)
+    op, ids = _tool_path(name, arguments)
     query = {
         key: _parameter(arguments[key]) for key in op.query_keys if arguments.get(key) is not None
     }
@@ -176,3 +163,38 @@ def endpoint(request: Request, token: Annotated[str, Depends(oauth2_scheme)]) ->
     if origins and origins != [os.getenv("MONORI_MCP_ORIGIN")]:
         raise HTTPException(403, "Untrusted MCP origin")
     return TransportResponse(authenticate(token))
+
+
+def _tool_path(name: str, arguments: JsonObject) -> tuple[Operation, dict[str, str]]:
+    op = catalogue().get(name)
+    if op is None:
+        message = f"Unknown tool: {name}"
+        raise ValueError(message)
+    ids = {key: _parameter(arguments[key]) for key in op.path_keys}
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]+", value) for value in ids.values()):
+        message = "Invalid financial record ID"
+        raise ValueError(message)
+
+    return op, ids
+
+
+def _operations() -> list[tuple[str, str]]:
+
+    return [
+        (path, method) for path, methods in finance.openapi()["paths"].items() for method in methods
+    ]
+
+
+def _add_body(body: JsonObject | None, properties: JsonObject, required: list[str]) -> bool:
+    if body is None:
+        return True
+    content = body["content"]
+    if not isinstance(content, dict) or not isinstance(content.get("application/json"), dict):
+        return False
+    item = content["application/json"]
+    if not isinstance(item, dict):
+        return False
+    properties["body"] = item["schema"]
+    if body.get("required"):
+        required.append("body")
+    return True

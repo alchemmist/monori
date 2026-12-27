@@ -99,6 +99,41 @@ function grow(svg: SVGSVGElement, o: Layer) {
         c.setAttribute("fill", fill);
         g.appendChild(c);
     };
+    function drawBlossoms(g: SVGElement, x: number) {
+        const h = rnd(o.maxH * 0.55, o.maxH * 1.0);
+        stem(g, x, h, 1.2 * o.scale);
+        const orange = Math.random() < o.seedOrange;
+        const n = Math.round(rnd(5, 10));
+        for (let k = 0; k < n; k++) {
+            dot(
+                g,
+                x + rnd(-7, 7) * o.scale,
+                H - h + rnd(-8, 5) * o.scale,
+                rnd(1.4, 3) * o.scale,
+                orange ? o.petal : pick(o.inks),
+            );
+        }
+    }
+
+    function drawSprig(g: SVGElement, x: number) {
+        const h = rnd(o.maxH * 0.5, o.maxH * 0.9);
+        const ink = pick(o.inks);
+        stem(g, x, h, 1.6 * o.scale);
+        const n = Math.round(rnd(3, 6));
+        for (let k = 0; k < n; k++) {
+            const f = 0.3 + (k / n) * 0.65;
+            const side = k % 2 ? 1 : -1;
+            leaf(
+                g,
+                x + side * rnd(4, 9) * o.scale,
+                H - h * f,
+                rnd(6, 12) * o.scale,
+                side * rnd(20, 50),
+                ink,
+            );
+        }
+    }
+
     for (let x = -20; x < W + 20; x += rnd(o.step * 0.5, o.step * 1.25)) {
         const g = mk("g");
         g.setAttribute("class", "meadow__sway");
@@ -111,51 +146,27 @@ function grow(svg: SVGSVGElement, o: Layer) {
             const n = Math.round(rnd(7, 14));
             for (let b = 0; b < n; b++) blade(g, x + rnd(-o.spread, o.spread), rnd(o.minH, o.maxH));
         } else if (t < 0.6) {
-            const h = rnd(o.maxH * 0.5, o.maxH * 0.9);
-            const ink = pick(o.inks);
-            stem(g, x, h, 1.6 * o.scale);
-            const n = Math.round(rnd(3, 6));
-            for (let k = 0; k < n; k++) {
-                const f = 0.3 + (k / n) * 0.65;
-                const side = k % 2 ? 1 : -1;
-                leaf(
-                    g,
-                    x + side * rnd(4, 9) * o.scale,
-                    H - h * f,
-                    rnd(6, 12) * o.scale,
-                    side * rnd(20, 50),
-                    ink,
-                );
-            }
+            drawSprig(g, x);
         } else if (t < 0.78) {
-            const h = rnd(o.maxH * 0.55, o.maxH * 1.0);
-            stem(g, x, h, 1.2 * o.scale);
-            const orange = Math.random() < o.seedOrange;
-            const n = Math.round(rnd(5, 10));
-            for (let k = 0; k < n; k++) {
-                dot(
-                    g,
-                    x + rnd(-7, 7) * o.scale,
-                    H - h + rnd(-8, 5) * o.scale,
-                    rnd(1.4, 3) * o.scale,
-                    orange ? o.petal : pick(o.inks),
-                );
-            }
+            drawBlossoms(g, x);
         } else if (t < 0.9) {
-            const ink = pick(o.inks);
-            const n = Math.round(rnd(3, 5));
-            for (let k = 0; k < n; k++) {
-                const h = rnd(o.minH, o.maxH * 0.7);
-                const side = k % 2 ? 1 : -1;
-                leaf(
-                    g,
-                    x + side * rnd(2, 8),
-                    H - h,
-                    rnd(10, 20) * o.scale,
-                    side * rnd(35, 70) - 90,
-                    ink,
-                );
+            function drawLeaves(g: SVGElement, x: number) {
+                const ink = pick(o.inks);
+                const n = Math.round(rnd(3, 5));
+                for (let k = 0; k < n; k++) {
+                    const h = rnd(o.minH, o.maxH * 0.7);
+                    const side = k % 2 ? 1 : -1;
+                    leaf(
+                        g,
+                        x + side * rnd(2, 8),
+                        H - h,
+                        rnd(10, 20) * o.scale,
+                        side * rnd(35, 70) - 90,
+                        ink,
+                    );
+                }
             }
+            drawLeaves(g, x);
         } else {
             const h = rnd(o.maxH * 0.5, o.maxH * 0.85);
             const r = rnd(5, 9) * o.scale;

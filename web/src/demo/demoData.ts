@@ -199,6 +199,32 @@ function build(): Snapshot {
     let cashBalance = R(8000);
     const day2 = (n: number) => String(n).padStart(2, "0");
 
+    function recurring(y: number, m: number) {
+        // Recurring income and expenses; groceries, cafes and transport partly paid in cash
+        const cashCats = new Set(["Groceries", "Cafes & restaurants", "Transport"]);
+        for (const [groupId, name, , , perMonth, [lo, hi], merchants] of CATS) {
+            if (!perMonth) continue;
+            const n = Math.max(1, Math.round(perMonth * between(0.7, 1.15)));
+            for (let k = 0; k < n; k++) {
+                const amount = R(between(lo, hi));
+                const cashCandidate = cashCats.has(name) && rand() < 0.35;
+                const accountId = cashCandidate && cashBalance >= amount ? 2 : 1;
+                if (accountId === 2) cashBalance -= amount;
+                transactions.push({
+                    id: tid++,
+                    date: `${y}-${day2(m)}-${day2(1 + Math.floor(rand() * 27))}`,
+                    amount: groupId === 1 ? amount : -amount,
+                    description: pick(merchants),
+                    bankCategory: name,
+                    categoryId: categoryId(name),
+                    accountId,
+                    transferId: null,
+                    comment: "",
+                });
+            }
+        }
+    }
+
     for (const [y, m] of months) {
         // budgets for every expense category
         for (const [groupId, name, , budgetRub] of CATS) {
@@ -271,29 +297,7 @@ function build(): Snapshot {
             source: "transfer",
         });
 
-        // Recurring income and expenses; groceries, cafes and transport partly paid in cash
-        const cashCats = new Set(["Groceries", "Cafes & restaurants", "Transport"]);
-        for (const [groupId, name, , , perMonth, [lo, hi], merchants] of CATS) {
-            if (!perMonth) continue;
-            const n = Math.max(1, Math.round(perMonth * between(0.7, 1.15)));
-            for (let k = 0; k < n; k++) {
-                const amount = R(between(lo, hi));
-                const cashCandidate = cashCats.has(name) && rand() < 0.35;
-                const accountId = cashCandidate && cashBalance >= amount ? 2 : 1;
-                if (accountId === 2) cashBalance -= amount;
-                transactions.push({
-                    id: tid++,
-                    date: `${y}-${day2(m)}-${day2(1 + Math.floor(rand() * 27))}`,
-                    amount: groupId === 1 ? amount : -amount,
-                    description: pick(merchants),
-                    bankCategory: name,
-                    categoryId: categoryId(name),
-                    accountId,
-                    transferId: null,
-                    comment: "",
-                });
-            }
-        }
+        recurring(y, m);
     }
 
     transactions.sort(compareTx);

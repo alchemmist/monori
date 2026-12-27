@@ -190,16 +190,7 @@ def _import_transactions(
         account_id = mapping[account_slot(tx)]
         named = tx.monori_category
         if named:
-            category_id = (
-                category_ids.get((_norm(tx.monori_category_group), _norm(named)))
-                if tx.monori_category_group
-                else None
-            )
-            legacy = index.get(_norm(named), [])
-            if category_id is None and not tx.monori_category_group and len(legacy) == 1:
-                category_id = legacy[0]
-            if category_id is not None and tx.amount * signs[category_id] < 0:
-                category_id = None
+            category_id = _mapped_category(tx, category_ids, index, signs)
             if category_id is None:
                 unmatched.add(named)
         else:
@@ -360,3 +351,24 @@ def apply_workbook(
         budgets_skipped=budgets_skipped,
         warnings=warnings,
     )
+
+
+def _mapped_category(
+    tx: WorkbookTransaction,
+    category_ids: Mapping[tuple[str, str], int],
+    index: dict[str, list[int]],
+    signs: dict[int, int],
+) -> int | None:
+    named = tx.monori_category
+    category_id = (
+        category_ids.get((_norm(tx.monori_category_group), _norm(named)))
+        if tx.monori_category_group
+        else None
+    )
+    legacy = index.get(_norm(named), [])
+    if category_id is None and not tx.monori_category_group and len(legacy) == 1:
+        category_id = legacy[0]
+    if category_id is not None and tx.amount * signs[category_id] < 0:
+        category_id = None
+
+    return category_id

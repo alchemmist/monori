@@ -103,11 +103,17 @@ export function createRemovalActions({
             }
             const snapshot = requireSnapshot(get().snapshot);
             const hiddenTx = get().hiddenTx;
-            if (
-                action === "unhide" &&
-                snapshot.transactions.length <
-                    (snapshot.transactionsTotal ?? snapshot.transactions.length)
-            ) {
+            function partialRestore() {
+                if (
+                    action === "unhide" &&
+                    snapshot.transactions.length <
+                        (snapshot.transactionsTotal ?? snapshot.transactions.length)
+                ) {
+                    return true;
+                }
+            }
+
+            if (partialRestore() === true) {
                 const error = await get().load({ preserveView: true });
                 if (error !== null)
                     throw new Error(`Transactions restored, but refresh failed: ${error}`);

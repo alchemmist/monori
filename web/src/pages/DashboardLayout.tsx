@@ -144,9 +144,15 @@ export default function DashboardLayout({ owner, ...props }: Props) {
         () => (movable && width >= 660 ? { "--dash-grid-guides": guides(width) } : undefined),
         [movable, width],
     );
-    const main: Widget[] = [],
-        annualItems: Widget[] = [];
-    for (const item of items) (yearly(item) ? annualItems : main).push(item);
+    function partitionWidgets() {
+        const main: Widget[] = [],
+            annualItems: Widget[] = [];
+        for (const item of items) (yearly(item) ? annualItems : main).push(item);
+
+        return { main, annualItems };
+    }
+
+    const { main, annualItems } = partitionWidgets();
     const [scroll] = useState(createDashboardScroll);
     useEffect(() => {
         const stop = scroll.onDragStop;
@@ -232,6 +238,20 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                 <PageLoader />
             </section>
         );
+    function renderError() {
+        return (
+            error && (
+                <div role="alert">
+                    {error}{" "}
+                    {!saved && (
+                        <Button variant="subtle" onClick={cancel}>
+                            Retry
+                        </Button>
+                    )}
+                </div>
+            )
+        );
+    }
     return (
         <section className="dash-grid" ref={containerRef}>
             <Group className="dash-head" justify="space-between" mb="md">
@@ -294,16 +314,7 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                     unsaved layout changes.
                 </AppDialog>
             )}
-            {error && (
-                <div role="alert">
-                    {error}{" "}
-                    {!saved && (
-                        <Button variant="subtle" onClick={cancel}>
-                            Retry
-                        </Button>
-                    )}
-                </div>
-            )}
+            {renderError()}
             {movable && <p>Drag a grip to move a card or either bottom corner to resize.</p>}
             {renderGrid(main, mainResize)}
             <div className="dash-section">

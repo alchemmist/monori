@@ -36,11 +36,7 @@ export function useLedgerMotion(
 
     useLayoutEffect(() => {
         const body = bodyRef.current;
-        if (
-            !body?.animate ||
-            !body.clientWidth ||
-            window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ) {
+        if (!body || !canAnimate(body)) {
             cancel();
             previous.current = null;
             return;
@@ -68,54 +64,70 @@ export function useLedgerMotion(
             transformOrigin: "top",
             opacity: scale,
         });
-        let origin = 0;
-        for (const [row, i] of after) {
-            const from = before.get(row);
-            if (from !== undefined) origin = from + 1;
-            if (from === i) continue;
-            animations.push(
-                row.animate(
-                    [frame((from ?? origin) - i, from === undefined ? 0 : 1), frame(0, 1)],
-                    timing,
-                ),
-            );
+        function moveRows() {
+            let origin = 0;
+            for (const [row, i] of after) {
+                const from = before.get(row);
+                if (from !== undefined) origin = from + 1;
+                if (from === i) continue;
+                animations.push(
+                    row.animate(
+                        [frame((from ?? origin) - i, from === undefined ? 0 : 1), frame(0, 1)],
+                        timing,
+                    ),
+                );
+            }
         }
+
+        moveRows();
 
         // React has detached outgoing rows. Keep only a noninteractive visual
         // copy until the neighbouring rows have closed the gap.
-        let target = 0;
-        let widths: number[] | undefined;
-        for (const [row, i] of before) {
-            const to = after.get(row);
-            if (to !== undefined) {
-                target = to + 1;
-                continue;
+        const animateDepartures = () => {
+            let target = 0;
+            let widths: number[] | undefined;
+            for (const [row, i] of before) {
+                const to = after.get(row);
+                if (to !== undefined) {
+                    target = to + 1;
+                    continue;
+                }
+                if (target >= rows.length && end < items.length) break;
+                widths ??= Array.from(
+                    body.closest("table")?.querySelectorAll("thead th") ?? [],
+                    (th) => th.getBoundingClientRect().width,
+                );
+                const ghost = document.createElement("tr");
+                for (const cell of row.cells) ghost.append(cell.cloneNode(true));
+                ghost.inert = true;
+                ghost.className = `${row.className} tx-row-exit`;
+                ghost.style.top = `${(start + i) * height}px`;
+                let column = 0;
+                for (const cell of ghost.cells) {
+                    const next = column + cell.colSpan;
+                    cell.style.width = `${widths.slice(column, next).reduce((a, b) => a + b, 0)}px`;
+                    column = next;
+                }
+                body.append(ghost);
+                ghosts.push(ghost);
+                const animation = ghost.animate([frame(0, 1), frame(target - i, 0)], timing);
+                animation.onfinish = () => ghost.remove();
+                animations.push(animation);
             }
-            if (target >= rows.length && end < items.length) break;
-            widths ??= Array.from(
-                body.closest("table")?.querySelectorAll("thead th") ?? [],
-                (th) => th.getBoundingClientRect().width,
-            );
-            const ghost = document.createElement("tr");
-            for (const cell of row.cells) ghost.append(cell.cloneNode(true));
-            ghost.inert = true;
-            ghost.className = `${row.className} tx-row-exit`;
-            ghost.style.top = `${(start + i) * height}px`;
-            let column = 0;
-            for (const cell of ghost.cells) {
-                const next = column + cell.colSpan;
-                cell.style.width = `${widths.slice(column, next).reduce((a, b) => a + b, 0)}px`;
-                column = next;
-            }
-            body.append(ghost);
-            ghosts.push(ghost);
-            const animation = ghost.animate([frame(0, 1), frame(target - i, 0)], timing);
-            animation.onfinish = () => ghost.remove();
-            animations.push(animation);
-        }
+        };
+
+        animateDepartures();
         stopMotion.current = () => {
             for (const animation of animations) animation.cancel();
             for (const ghost of ghosts) ghost.remove();
         };
     }, [bodyRef, items, start, end, height, cancel]);
+}
+
+function canAnimate(body: HTMLElement) {
+    return (
+        typeof body.animate === "function" &&
+        body.clientWidth > 0 &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
 }

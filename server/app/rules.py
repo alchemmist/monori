@@ -98,19 +98,25 @@ class Condition:
             msg = "Expected ordered integer kopecks or an account ID"
             raise ValueError(msg)
 
+    def _valid_date_range(self) -> bool:
+
+        valid = date.fromisoformat(self.value).isoformat() == self.value
+        if self.op == "between":
+            valid = (
+                valid
+                and date.fromisoformat(self.end).isoformat() == self.end
+                and self.end >= self.value
+            )
+
+        return valid
+
     def _date(self) -> None:
         if self.op == "year":
             valid = len(self.value) == YEAR_LENGTH and self.value.isascii() and self.value.isdigit()
         elif self.op == "month":
             valid = self.value in {f"{m:02}" for m in range(1, 13)}
         elif self.op in ("before", "after", "equals", "between"):
-            valid = date.fromisoformat(self.value).isoformat() == self.value
-            if self.op == "between":
-                valid = (
-                    valid
-                    and date.fromisoformat(self.end).isoformat() == self.end
-                    and self.end >= self.value
-                )
+            valid = self._valid_date_range()
         else:
             valid = False
         if not valid:

@@ -106,15 +106,7 @@ export function createVisibilityActions({
             sessionStamp();
             const epoch = (hiddenRequest = epochs.hidden = {});
             const mutationEpoch = epochs.txMutation;
-            try {
-                let rows: Transaction[] = [];
-                for (;;) {
-                    const page = await api.hiddenTx(rows.length);
-                    if (epoch !== epochs.hidden) return;
-                    if (mutationEpoch !== epochs.txMutation) return await get().loadHiddenTx();
-                    rows.push(...page.rows);
-                    if (rows.length >= page.total || page.rows.length === 0) break;
-                }
+            function reconcile(rows: Transaction[]) {
                 for (const [id, visibility] of hiddenRevisions) {
                     const existing = rows.find((row) => row.id === id);
                     rows = rows.filter((row) => row.id !== id);
@@ -128,6 +120,26 @@ export function createVisibilityActions({
                         rows.push({ ...row, hidden: true });
                     }
                 }
+
+                return rows;
+            }
+
+            try {
+                async function readHidden() {
+                    const rows: Transaction[] = [];
+                    for (;;) {
+                        const page = await api.hiddenTx(rows.length);
+                        if (epoch !== epochs.hidden) return;
+                        if (mutationEpoch !== epochs.txMutation) return await get().loadHiddenTx();
+                        rows.push(...page.rows);
+                        if (rows.length >= page.total || page.rows.length === 0) break;
+                    }
+                    return rows;
+                }
+                const pending = await readHidden();
+                if (!pending) return;
+                let rows = pending;
+                rows = reconcile(rows);
                 set({ hiddenTx: rows.sort(compareTx) });
             } catch (e) {
                 if (epoch !== epochs.hidden) return;
@@ -169,16 +181,21 @@ export function createVisibilityActions({
                 hiddenRevisions.delete(txId);
                 return;
             }
+            function confirm(hidden: boolean) {
+                if (
+                    stamp.token !== localStorage.getItem("monori_token") ||
+                    hiddenRevisions.get(txId) !== visibility
+                )
+                    return false;
+                visibility.confirmedHidden = hidden;
+                if (visibility.revision !== revision) return false;
+                return true;
+            }
+
             void (async () => {
                 try {
                     await chainedPatchTx(txId, { hidden: true });
-                    if (
-                        stamp.token !== localStorage.getItem("monori_token") ||
-                        hiddenRevisions.get(txId) !== visibility
-                    )
-                        return;
-                    visibility.confirmedHidden = true;
-                    if (visibility.revision !== revision) return;
+                    if (!confirm(true)) return;
                     const current = requireSnapshot(get().snapshot);
                     const currentRow = current.transactions.find((row) => row.id === txId);
                     if (currentRow) {
@@ -223,11 +240,7 @@ export function createVisibilityActions({
                         () => describeError(e),
                     );
                 } finally {
-                    if (
-                        hiddenRevisions.get(txId) === visibility &&
-                        visibility.revision === revision
-                    )
-                        hiddenRevisions.delete(txId);
+                    releaseVisibility(txId, visibility, revision);
                 }
             })();
         },
@@ -258,6 +271,17 @@ export function createVisibilityActions({
                 return;
             }
             let rollbackRow = t;
+            function confirm(hidden: boolean) {
+                if (
+                    stamp.token !== localStorage.getItem("monori_token") ||
+                    hiddenRevisions.get(txId) !== visibility
+                )
+                    return false;
+                visibility.confirmedHidden = hidden;
+                if (visibility.revision !== revision) return false;
+                return true;
+            }
+
             void (async () => {
                 try {
                     await chainedPatchTx(txId, () => {
@@ -268,13 +292,7 @@ export function createVisibilityActions({
                             ) ?? t;
                         return { hidden: false };
                     });
-                    if (
-                        stamp.token !== localStorage.getItem("monori_token") ||
-                        hiddenRevisions.get(txId) !== visibility
-                    )
-                        return;
-                    visibility.confirmedHidden = false;
-                    if (visibility.revision !== revision) return;
+                    if (!confirm(false)) return;
                     const current = requireSnapshot(get().snapshot);
                     if (
                         current.transactions.length <
@@ -317,13 +335,18 @@ export function createVisibilityActions({
                         rollbackRow,
                     );
                 } finally {
-                    if (
-                        hiddenRevisions.get(txId) === visibility &&
-                        visibility.revision === revision
-                    )
-                        hiddenRevisions.delete(txId);
+                    releaseVisibility(txId, visibility, revision);
                 }
             })();
         },
     };
+}
+
+function releaseVisibility(
+    txId: Id,
+    visibility: NonNullable<ReturnType<typeof hiddenRevisions.get>>,
+    revision: typeof visibility.revision,
+) {
+    if (hiddenRevisions.get(txId) === visibility && visibility.revision === revision)
+        hiddenRevisions.delete(txId);
 }

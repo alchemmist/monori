@@ -1,3 +1,4 @@
+import { BudgetUnavailable } from "./BudgetUnavailable.jsx";
 import { useBudgetEditor } from "./useBudgetEditor.js";
 import { GoalUrgency, DistributeGoalDialog } from "./BudgetGoals.js";
 import { useMemo, useState, type CSSProperties } from "react";
@@ -43,24 +44,8 @@ export default function BudgetPage({
             return null;
         }
     }, [results, year, snapshot, firstYear]);
-    const years: number[] = [];
-    for (let y = firstYear; y <= lastYear; y++) years.push(y);
-    if (!range)
-        return (
-            <div className="fade-in">
-                <div className="budget-toolbar">
-                    <h1 className="page-title" style={{ margin: 0 }}>
-                        Budget
-                    </h1>
-                    <InlineSelect
-                        value={String(year)}
-                        onChange={(v) => setYear(+v)}
-                        data={years.map(String)}
-                    />
-                </div>
-                <p role="alert">Cannot calculate budget for {year}. Try another year.</p>
-            </div>
-        );
+    const years = Array.from({ length: lastYear - firstYear + 1 }, (_, i) => firstYear + i);
+    if (!range) return <BudgetUnavailable year={year} years={years} setYear={setYear} />;
     return (
         <BudgetContent
             snapshot={snapshot}
@@ -127,8 +112,8 @@ function BudgetContent({
         fillForward,
         createNextYear,
     } = useBudgetEditor(snapshot, range, year, lastYear);
-    return (
-        <div className="fade-in">
+    function renderToolbar() {
+        return (
             <div className="budget-toolbar">
                 <h1 className="page-title" style={{ margin: 0 }}>
                     Budget
@@ -198,6 +183,62 @@ function BudgetContent({
                     ]}
                 />
             </div>
+        );
+    }
+    function renderEditors() {
+        return (
+            <>
+                {dialog?.type === "delete" && (
+                    <CategoryDeleteDialog
+                        category={dialog.category}
+                        categories={snapshot.categories}
+                        txCount={txCountByCat.get(dialog.category.id) ?? 0}
+                        onClose={() => setDialog(null)}
+                    />
+                )}
+                {dialog?.type === "distribute" && (
+                    <DistributeGoalDialog
+                        goal={dialog.category}
+                        budgets={snapshot.budgets}
+                        startYear={year}
+                        startMonth={mode === "month" ? month + 1 : now.getMonth() + 1}
+                        setBudgets={setBudgets}
+                        notify={notify}
+                        onClose={() => setDialog(null)}
+                    />
+                )}
+            </>
+        );
+    }
+    function renderAnnual() {
+        return (
+            mode === "year" && (
+                <YearGrid
+                    res={res}
+                    prevRes={range.get(year - 1) ?? null}
+                    groups={groups}
+                    catsByGroup={catsByGroup}
+                    year={year}
+                    currentMonth={year === now.getFullYear() ? now.getMonth() : -1}
+                    completeMonth={completeMonth}
+                    collapsed={collapsed}
+                    setCollapsed={setCollapsed}
+                    setBudget={saveBudget}
+                    onSelectBudget={setSelectedBudgetCell}
+                    onAddCategory={(groupId) => setDialog({ type: "edit", category: { groupId } })}
+                    onCategoryMenu={catMenu}
+                    goalProgressFor={(c) =>
+                        groups.find((g) => g.id === c.groupId)?.kind === "goal"
+                            ? goalProgress(c, snapshot.budgets, todayYear, todayMonth)
+                            : null
+                    }
+                />
+            )
+        );
+    }
+    return (
+        <div className="fade-in">
+            {renderToolbar()}
 
             {mode === "month" && (
                 <>
@@ -445,28 +486,7 @@ function BudgetContent({
                 </>
             )}
 
-            {mode === "year" && (
-                <YearGrid
-                    res={res}
-                    prevRes={range.get(year - 1) ?? null}
-                    groups={groups}
-                    catsByGroup={catsByGroup}
-                    year={year}
-                    currentMonth={year === now.getFullYear() ? now.getMonth() : -1}
-                    completeMonth={completeMonth}
-                    collapsed={collapsed}
-                    setCollapsed={setCollapsed}
-                    setBudget={saveBudget}
-                    onSelectBudget={setSelectedBudgetCell}
-                    onAddCategory={(groupId) => setDialog({ type: "edit", category: { groupId } })}
-                    onCategoryMenu={catMenu}
-                    goalProgressFor={(c) =>
-                        groups.find((g) => g.id === c.groupId)?.kind === "goal"
-                            ? goalProgress(c, snapshot.budgets, todayYear, todayMonth)
-                            : null
-                    }
-                />
-            )}
+            {renderAnnual()}
 
             {dialog?.type === "edit" && (
                 <CategoryEditDialog
@@ -475,25 +495,7 @@ function BudgetContent({
                     onClose={() => setDialog(null)}
                 />
             )}
-            {dialog?.type === "delete" && (
-                <CategoryDeleteDialog
-                    category={dialog.category}
-                    categories={snapshot.categories}
-                    txCount={txCountByCat.get(dialog.category.id) ?? 0}
-                    onClose={() => setDialog(null)}
-                />
-            )}
-            {dialog?.type === "distribute" && (
-                <DistributeGoalDialog
-                    goal={dialog.category}
-                    budgets={snapshot.budgets}
-                    startYear={year}
-                    startMonth={mode === "month" ? month + 1 : now.getMonth() + 1}
-                    setBudgets={setBudgets}
-                    notify={notify}
-                    onClose={() => setDialog(null)}
-                />
-            )}
+            {renderEditors()}
         </div>
     );
 }

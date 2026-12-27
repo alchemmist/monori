@@ -110,6 +110,24 @@ export function AccountEditTab({
         }
     };
 
+    function accountPayload(openingBalance: number) {
+        return {
+            name: name.trim(),
+            type,
+            ...(isNew || offBudget !== initialOffBudget ? { offBudget } : {}),
+            icon,
+            color,
+            iconImage: image,
+            currency: currency || DEFAULT_CURRENCY,
+            openingBalance,
+            ...(openingDate ? { openingDate } : {}),
+            cardTails: tails
+                .split(",")
+                .map((t) => t.replace(/\D/g, ""))
+                .filter(Boolean),
+        };
+    }
+
     const apply = async () => {
         if (!name.trim() || dateField.invalid) return;
         const openingBalance = parseExactRub(opening);
@@ -119,21 +137,7 @@ export function AccountEditTab({
         }
         setBusy(true);
         try {
-            const body = {
-                name: name.trim(),
-                type,
-                ...(isNew || offBudget !== initialOffBudget ? { offBudget } : {}),
-                icon,
-                color,
-                iconImage: image,
-                currency: currency || DEFAULT_CURRENCY,
-                openingBalance,
-                ...(openingDate ? { openingDate } : {}),
-                cardTails: tails
-                    .split(",")
-                    .map((t) => t.replace(/\D/g, ""))
-                    .filter(Boolean),
-            };
+            const body = accountPayload(openingBalance);
             if (account.id == null) await createAccount(body);
             else await patchAccount(account.id, body);
             onClose();

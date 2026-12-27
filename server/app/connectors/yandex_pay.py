@@ -11,11 +11,9 @@ import json
 import logging
 import os
 import re
-from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime, timedelta
-from html.parser import HTMLParser
+from datetime import UTC, date, datetime
 from time import monotonic
-from typing import TYPE_CHECKING, ClassVar, Literal, cast, override
+from typing import TYPE_CHECKING, ClassVar, Literal, override
 from zoneinfo import ZoneInfo
 
 from monori.server.app.connectors.bank_links import detail_url, operation_ref
@@ -28,7 +26,7 @@ from monori.server.app.connectors.base import (
     SyncRow,
     register,
 )
-from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
+from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     Element,
     FrameLocator,
@@ -38,13 +36,44 @@ from monori.server.app.connectors.playwright import (
     PlaywrightError,
     PlaywrightTimeoutError,
 )
-from monori.server.app.sync_protocol import MAX_BATCH_ROWS
-from monori.server.app.value_types import bank_amount, card_from_metadata
+from monori.server.app.connectors.yandex_history import (
+    _dated_heading,
+    _Feed,
+    _history_rows,
+    _HistoryHtmlParser,
+    _new_payments,
+    _Payment,
+    _UncertainHistoryError,
+    _viewport,
+    history_years,
+    parse_amount,
+    parse_date,
+    parse_history_html,
+    parse_payment_item,
+)
 
 if TYPE_CHECKING:
     from monori.common import JsonValue
     from monori.server.app.connectors.diagnostics import Stage
 
+__all__ = [
+    "SplitConnector",
+    "YandexPayConnector",
+    "_Feed",
+    "_HistoryHtmlParser",
+    "_Payment",
+    "_UncertainHistoryError",
+    "_dated_heading",
+    "_history_rows",
+    "_new_payments",
+    "_viewport",
+    "history_pilot_capabilities",
+    "history_years",
+    "parse_amount",
+    "parse_date",
+    "parse_history_html",
+    "parse_payment_item",
+]
 MONTHS = {
     "января": 1,
     "февраля": 2,
@@ -129,7 +158,7 @@ PAY_ALERT_SELECTOR = (
     "[role='alert']:not(:empty:not([aria-label],[aria-labelledby],[title],[tabindex])):visible"
 )
 LOGIN_FAILED = "Yandex ID login did not reach payment history"
-NO_TRANSACTIONS = "Yandex Pay returned no transactions"
+
 PAY_LABELS = ("Pay card", "Карта Пэй", "Pay", "Пэй")
 SPLIT_LABELS = ("Split", "Сплит")
 SOURCE_MENUS = ("All cards and accounts", "\u0412\u0441\u0435 карты и счета")
@@ -139,7 +168,7 @@ HISTORY_FORMAT_CHANGED = "Yandex Pay history format changed"
 PAY_CODE_LENGTH = 4
 PAY_IDLE_POLLS = 3
 CODE_RESEND = "__resend_yandex_code__"
-MIN_TITLES = 2
+
 HISTORY_VIEW_LIMIT = 200
 HISTORY_TIMEOUT_SECONDS = 120
 CARD_BUDGET_SECONDS = 90.0
@@ -238,12 +267,7 @@ def _detail_card(page: Page, ref: str) -> tuple[str, Stage]:
     target = detail_url(ref)
     if not target:
         return "", "pay_card_scope"
-    status = page.evaluate(_OPEN_DETAIL, target)
-    if status == "busy":
-        page.wait_for_timeout(350)
-        if page.url != before:
-            raise PublicConnectorError(HISTORY_READ_FAILED)
-        status = page.evaluate(_OPEN_DETAIL, target)
+    status = _open_detail(page, target, before)
     if status != "opened":
         if status == "scope":
             return "", "pay_card_scope"
@@ -261,198 +285,6 @@ def _detail_card(page: Page, ref: str) -> tuple[str, Stage]:
     raise PublicConnectorError(HISTORY_READ_FAILED)
 
 
-class _HistoryHtmlParser(HTMLParser):
-    """
-    Extract visible transaction fields from a Yandex Pay history document.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.in_main = False
-        self.in_heading = False
-        self.in_item = False
-        self.in_paragraph = False
-        self.heading = ""
-        self.heading_time = ""
-        self.times: list[str] = []
-        self.text = ""
-        self.paragraphs: list[str] = []
-        self.metadata: list[str] = []
-        self.items: list[dict[str, JsonValue]] = []
-        self.anchors: list[str] = []
-        self.anchor = ""
-
-    @override
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        attributes = dict(attrs)
-        if tag == "main":
-            self.in_main = True
-        elif self.in_main and tag == "h3":
-            self.in_heading = True
-            self.heading_time = ""
-            self.text = ""
-        elif self.in_heading and tag == "time":
-            self.heading_time = attributes.get("datetime") or ""
-        elif self.in_main and tag == "a" and attributes.get("aria-haspopup") == "true":
-            self.in_item = True
-            self.anchor = attributes.get("href") or ""
-            self.paragraphs = []
-            self.metadata = []
-        elif self.in_item and tag == "p":
-            self.in_paragraph = True
-            self.text = ""
-
-        if self.in_item and (not self.in_paragraph or self.paragraphs):
-            self.metadata.extend(
-                attributes.get(key) or "" for key in ("aria-label", "alt", "title")
-            )
-
-    @override
-    def handle_endtag(self, tag: str) -> None:
-        if tag == "h3" and self.in_heading:
-            self.heading = " ".join(self.text.split())
-            self.in_heading = False
-        elif tag == "p" and self.in_paragraph:
-            self.paragraphs.append(" ".join(self.text.split()))
-            self.in_paragraph = False
-        elif tag == "a" and self.in_item:
-            amount = next((value for value in self.paragraphs[1:] if AMOUNT_RE.search(value)), "")
-            card = card_from_metadata(
-                " ".join([p for p in self.paragraphs[1:] if p != amount] + self.metadata)
-            )
-            self.times.append(self.heading_time)
-            self.anchors.append(self.anchor)
-            self.items.append(
-                {
-                    "titles": cast("list[JsonValue]", self.paragraphs[:1]),
-                    **({"card": card} if card else {}),
-                    "amount": amount,
-                    "date": self.heading,
-                }
-            )
-            self.in_item = False
-        elif tag == "main":
-            self.in_main = False
-
-    @override
-    def handle_data(self, data: str) -> None:
-        if self.in_heading or self.in_paragraph:
-            self.text += data
-        elif self.in_item:
-            self.metadata.append(data)
-
-
-def parse_history_html(value: str) -> list[dict[str, JsonValue]]:
-    """
-    Extract deterministic transaction records from saved Yandex Pay HTML.
-    """
-    parser = _HistoryHtmlParser()
-    parser.feed(value)
-    return parser.items
-
-
-def parse_amount(value: str) -> int:
-    """
-    Parse a localized Yandex Pay amount into minor currency units.
-    """
-    match = AMOUNT_RE.fullmatch(value.strip().removesuffix("₽").strip())
-    if match is None or (amount := bank_amount(match[1])) is None:
-        raise ConnectorError(AMOUNT_MISSING)
-    return amount
-
-
-def parse_date(value: str, *, year: int, reference_date: date | None = None) -> str:
-    """
-    Parse a localized Yandex Pay date into an ISO timestamp.
-    """
-    normalized = value.strip().lower()
-    today = reference_date or datetime.now(UTC).date()
-    if normalized in {"сегодня", "today"}:
-        result = today
-    elif normalized in {"вчера", "yesterday"}:
-        result = today - timedelta(days=1)
-    else:
-        match = DATE_RE.search(normalized)
-        if match is not None and match.group(2) in MONTHS:
-            result = date(
-                int(match.group(3) or year),
-                MONTHS[match.group(2)],
-                int(match.group(1)),
-            )
-        else:
-            english = EN_DATE_RE.search(normalized)
-            if english is not None and english.group(1) in EN_MONTHS:
-                result = date(
-                    int(english.group(3) or year),
-                    EN_MONTHS[english.group(1)],
-                    int(english.group(2)),
-                )
-            else:
-                month_year = MONTH_YEAR_RE.search(normalized)
-                if month_year is None or month_year.group(1) not in MONTHS:
-                    raise ConnectorError(DATE_MISSING)
-                result = date(int(month_year.group(2)), MONTHS[month_year.group(1)], 1)
-    return f"{result.isoformat()}T00:00:00"
-
-
-def parse_payment_item(
-    titles: list[str], descriptions: list[str], *, year: int, reference_date: date | None = None
-) -> SyncRow:
-    """
-    Convert one Yandex Pay history item into a sync row.
-    """
-    if len(titles) < MIN_TITLES or not descriptions:
-        raise ConnectorError(ITEM_INVALID)
-    return SyncRow(
-        date=parse_date(descriptions[0], year=year, reference_date=reference_date),
-        amount=parse_amount(titles[1]),
-        description=titles[0].strip(),
-        bank_category="",
-        mcc="",
-        card="",
-        currency="RUB",
-    )
-
-
-def history_years(
-    headings: list[str], *, year: int, reference_date: date | None = None
-) -> list[int]:
-    """
-    Return the calendar year for each descending history date heading.
-    """
-    result: list[int] = []
-    current_year = year
-    today = reference_date or datetime.now(UTC).date()
-    previous = (today.month, today.day) if year == today.year else None
-    for heading in headings:
-        normalized = heading.strip().lower()
-        date_match = DATE_RE.search(normalized)
-        english_match = EN_DATE_RE.search(normalized)
-        month_day: tuple[int, int] | None
-        if date_match is not None and date_match.group(2) in MONTHS:
-            month_day = (MONTHS[date_match.group(2)], int(date_match.group(1)))
-            explicit_year = date_match.group(3)
-        elif english_match is not None and english_match.group(1) in EN_MONTHS:
-            month_day = (EN_MONTHS[english_match.group(1)], int(english_match.group(2)))
-            explicit_year = english_match.group(3)
-        else:
-            relative = today - timedelta(days=1 if normalized in {"вчера", "yesterday"} else 0)
-            if normalized in {"сегодня", "today", "вчера", "yesterday"}:
-                explicit_year = str(relative.year)
-                month_day = (relative.month, relative.day)
-            else:
-                month_day = None
-                explicit_year = None
-        if explicit_year is not None:
-            current_year = int(explicit_year)
-        elif month_day is not None and previous is not None and month_day > previous:
-            current_year -= 1
-        result.append(current_year)
-        if month_day is not None:
-            previous = month_day
-    return result
-
-
 def history_pilot_capabilities() -> SyncCapabilities | None:
     """Keep the unverified feed out of the default sync path."""
     if os.getenv("MONORI_YANDEX_HISTORY_PILOT") != "1":
@@ -465,161 +297,10 @@ def history_pilot_capabilities() -> SyncCapabilities | None:
     )
 
 
-@dataclass(frozen=True, slots=True)
-class _Payment:
-    day: date
-    row: SyncRow = field(repr=False)
-    anchor: str = field(repr=False)
-
-
 class StalledPinError(PublicConnectorError):
     """
     Leave the login loop before checking whether the session was established.
     """
-
-
-class _UncertainHistoryError(Exception):
-    """Stop without certifying an ambiguous year or page transition."""
-
-    def __init__(self, stage: Stage = "feed_overlap") -> None:
-        super().__init__(stage)
-        self.stage = stage
-
-
-def _dated_heading(heading: str, today: date, machine: str) -> date:
-    """
-    Use the current Moscow year for unlabelled dates unless a matching date stamp exists.
-    """
-    label = heading.lower()
-    stamp = (
-        date.fromisoformat(machine)
-        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", machine)
-        else None
-    )
-    year = today.year
-    if label not in {"today", "yesterday", "сегодня", "вчера"}:
-        match = DATE_RE.fullmatch(label) or EN_DATE_RE.fullmatch(label)
-        if match is None:
-            raise _UncertainHistoryError(stage="feed_heading_unknown")
-        if not match.group(3) and stamp:
-            year = stamp.year
-    parsed = date.fromisoformat(parse_date(label, year=year, reference_date=today)[:10])
-    if stamp is not None and stamp != parsed:
-        raise _UncertainHistoryError(stage="feed_date_conflict")
-    return parsed
-
-
-def _viewport(
-    html: str, today: date, previous: list[_Payment]
-) -> tuple[list[_Payment], Stage | None]:
-    parser = _HistoryHtmlParser()
-    parser.feed(html)
-    parser.close()
-    if parser.in_item or parser.in_heading:
-        raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
-    known = {item.anchor: item.day for item in previous if item.anchor}
-    items: list[_Payment] = []
-    day: date | None = None
-    for raw, anchor, machine in zip(parser.items, parser.anchors, parser.times, strict=True):
-        titles = raw["titles"]
-        amount = str(raw["amount"])
-        heading = str(raw["date"])
-        if (
-            not isinstance(titles, list)
-            or not titles
-            or not titles[0]
-            or not AMOUNT_RE.fullmatch(amount.removesuffix("₽").strip())
-        ):
-            raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
-        try:
-            if heading:
-                day = _dated_heading(heading, today, machine)
-            elif day is None:
-                day = known.get(anchor)
-            if day is None:
-                return items, "feed_heading_missing"
-            row = SyncRow(
-                f"{day.isoformat()}T00:00:00",
-                parse_amount(amount),
-                str(titles[0]),
-                "",
-                "",
-                str(raw.get("card", "")),
-                currency="RUB",
-                bank_operation=operation_ref("yandex_pay", anchor),
-            )
-        except _UncertainHistoryError as error:
-            return items, error.stage
-        except (ValueError, ConnectorError):
-            raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from None
-        if day > today or (items and day > items[-1].day):
-            return items, "feed_order"
-        items.append(_Payment(day, row, anchor))
-    return items, None
-
-
-def _new_payments(previous: list[_Payment], current: list[_Payment]) -> list[_Payment]:
-    """Require a unique shared tail link as an in-memory anchor, not a transaction ID."""
-    if not previous:
-        return current
-    if not current or previous == current:
-        return []
-    tail = previous[-1].anchor
-    matches = [i for i, item in enumerate(current) if item.anchor == tail]
-    if (
-        not tail
-        or tail == "#"
-        or len(matches) != 1
-        or any(item.anchor == tail for item in previous[:-1])
-    ):
-        raise _UncertainHistoryError
-    overlap = matches[0] + 1
-    if current[:overlap] != previous[-overlap:]:
-        raise _UncertainHistoryError
-    return current[overlap:]
-
-
-@dataclass(slots=True)
-class _Feed:
-    window: SyncPeriod
-    previous: list[_Payment] = field(default_factory=list)
-    rows: list[SyncRow] = field(default_factory=list, repr=False)
-    closed: int = 0
-    day_anchors: set[str] = field(default_factory=set, repr=False)
-
-    def observe(self, html: str, today: date) -> Literal["wait", "scroll", "stop"]:
-        current, boundary = _viewport(html, today, self.previous)
-        action = self._consume(current)
-        if boundary and action != "stop":
-            raise _UncertainHistoryError(boundary)
-        return action
-
-    def _consume(self, current: list[_Payment]) -> Literal["wait", "scroll", "stop"]:
-        fresh = _new_payments(self.previous, current)
-        if not fresh:
-            return "wait"
-        last = self.previous[-1].day if self.previous else None
-        for item in fresh:
-            if item.day != last:
-                self.closed = len(self.rows)
-                last = item.day
-                self.day_anchors.clear()
-            if item.anchor:
-                if item.anchor in self.day_anchors:
-                    raise _UncertainHistoryError
-                self.day_anchors.add(item.anchor)
-            if self.window.start is not None and item.day < self.window.start:
-                return "stop"
-            if self.window.contains(item.day):
-                if len(self.rows) >= MAX_BATCH_ROWS:
-                    return "stop"
-                self.rows.append(replace(item.row))
-        self.previous = current
-        return "scroll"
-
-    def result(self) -> SyncBatch:
-        """Withhold the trailing day because it may continue on the next page."""
-        return SyncBatch(window=self.window, rows=tuple(self.rows[: self.closed]))
 
 
 @register
@@ -696,6 +377,17 @@ class YandexPayConnector(PlaywrightConnector):
             self.journey.mark("browser_error")
             raise PublicConnectorError(LOGIN_FAILED) from None
 
+    def _can_probe(self, page: Page) -> bool:
+
+        if not page.url.startswith("https://bank.yandex.ru/"):
+            self.journey.mark("pay_offsite")
+            return False
+        if self._pin_prompt(page) != "Enter your Yandex Pay PIN.":
+            self.journey.mark("pay_pin_not_entry")
+            return False
+
+        return True
+
     def _recover_pin_history(self, page: Page) -> bool:
         """
         Probe the same session once, outside the authentication loop. Never drive a new form.
@@ -706,11 +398,7 @@ class YandexPayConnector(PlaywrightConnector):
         )
         dialogs = ":is(dialog, [role='dialog']):visible"
         try:
-            if not page.url.startswith("https://bank.yandex.ru/"):
-                self.journey.mark("pay_offsite")
-                return False
-            if self._pin_prompt(page) != "Enter your Yandex Pay PIN.":
-                self.journey.mark("pay_pin_not_entry")
+            if not self._can_probe(page):
                 return False
             guards: tuple[tuple[str, Stage], ...] = (
                 (f"[aria-invalid='true']:visible, {PAY_ALERT_SELECTOR}", "pay_alert"),
@@ -823,18 +511,22 @@ class YandexPayConnector(PlaywrightConnector):
                 return control
         return None
 
+    def _retry_code(self, page: Page, scope: Page | FrameLocator, error: str) -> bool:
+
+        if error == PAY_REJECTED and self.drive_code_step(page, scope, rejected=True):
+            for _ in range(10):
+                self.pause(page, 500)
+                if self._pay_error(page, scope) != PAY_REJECTED:
+                    return True
+        raise PublicConnectorError(error)
+
     def _recover_pay_code(self, page: Page, scope: Page | FrameLocator) -> bool:
         error = self._pay_error(page, scope)
         if not error:
             return False
         control = self._resend_control(scope)
         if not control:
-            if error == PAY_REJECTED and self.drive_code_step(page, scope, rejected=True):
-                for _ in range(10):
-                    self.pause(page, 500)
-                    if self._pay_error(page, scope) != PAY_REJECTED:
-                        return True
-            raise PublicConnectorError(error)
+            return self._retry_code(page, scope, error)
         url = page.url
         prompt = (
             "Your Yandex Pay code expired. Select Resend SMS to request a new code."
@@ -880,6 +572,35 @@ class YandexPayConnector(PlaywrightConnector):
             return True
         return any(page.get_by_text(label, exact=True).count() for label in HISTORY_CONTROLS)
 
+    def _redirect_history(self, page: Page, *, reopened: bool) -> bool:
+
+        if not reopened and page.url.partition("?")[0] in {
+            "https://bank.yandex.ru/",
+            "https://bank.yandex.ru/my",
+            "https://bank.yandex.ru/my/",
+        }:
+            reopened = True
+            self.journey.mark("history_redirect")
+            self._open_login_history(page)
+
+        return reopened
+
+    def _advance_login(self, page: Page) -> bool:
+
+        if self._pay_retry(page):
+            return True
+        if self.drive_pin_step(page):
+            self.pause(page, 1500)
+            return True
+
+        return False
+
+    def _idle_position(self, page: Page, previous: str, count: int) -> tuple[str, int]:
+        url = page.url
+        if not self._idle_pay_page(page):
+            return url, 0
+        return url, count + 1 if previous == url else 1
+
     def _login(self, page: Page) -> None:
         self._pay_typed = False
         self._open_login_history(page)
@@ -888,12 +609,8 @@ class YandexPayConnector(PlaywrightConnector):
         idle_url = ""
         idle = 0
         for _ in range(30):
-            if self._pay_retry(page):
+            if self._advance_login(page):
                 idle = 0
-                continue
-            if self.drive_pin_step(page):
-                idle = 0
-                self.pause(page, 1500)
                 continue
             if self._login_history_ready(page, reopened=reopened):
                 return
@@ -902,23 +619,13 @@ class YandexPayConnector(PlaywrightConnector):
                 idle = 0
                 continue
             if self._pay_typed and not reopened:
-                url = page.url
-                idle = idle + 1 if idle_url == url else 1
-                idle_url = url
-                if not self._idle_pay_page(page):
-                    idle = 0
+                idle_url, idle = self._idle_position(page, idle_url, idle)
                 if idle >= PAY_IDLE_POLLS:
                     reopened = True
                     self.journey.mark("pay_reopen")
                     self._open_login_history(page)
-            elif not reopened and page.url.partition("?")[0] in {
-                "https://bank.yandex.ru/",
-                "https://bank.yandex.ru/my",
-                "https://bank.yandex.ru/my/",
-            }:
-                reopened = True
-                self.journey.mark("history_redirect")
-                self._open_login_history(page)
+            else:
+                reopened = self._redirect_history(page, reopened=reopened)
             self.pause(page, 1500)
         reason = {
             "pay_alert": PAY_ALERT,
@@ -1060,19 +767,21 @@ class YandexPayConnector(PlaywrightConnector):
             self.journey.mark("pay_pin_keyboard")
             node.type(value, delay=100, timeout=5000)
 
-    def _pin_answer(self, page: Page, prompt: str) -> str:
-        created, self._created_pin = self._created_pin, None
-        if self._submitted_pin and prompt != PIN_REPEAT:
-            if prompt != PIN_CONFIRM or not created or not self._empty_pin_field(page):
-                raise PublicConnectorError(PIN_UNCHANGED)
-            return created
+    def _request_pin(self, prompt: str, created: str | None) -> str:
+
+        value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
+        if prompt == PIN_REPEAT and created and value != created:
+            raise PublicConnectorError(PIN_MISMATCH)
+        if prompt in (PIN_ENTER, PIN_CREATE) and value.startswith(PIN_REMEMBER):
+            value = value.removeprefix(PIN_REMEMBER)
+            self._pending_pin = value
+        return value
+
+    def _saved_answer(self, page: Page, prompt: str) -> str | None:
+
         saved = (self.session or {}).get("pay_pin")
         if prompt in (PIN_ENTER, PIN_CREATE) and saved is not None:
-            if self.session:
-                self.session.pop("pay_pin", None)
-            self._checkpoint_cookies()
-            if self._checkpoint:
-                self._checkpoint.pop("pay_pin", None)
+            self._forget_pin()
             if (
                 prompt == PIN_ENTER
                 and not self._pay_typed
@@ -1082,13 +791,40 @@ class YandexPayConnector(PlaywrightConnector):
             ):
                 self._pending_pin = saved
                 return saved
-        value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
-        if prompt == PIN_REPEAT and created and value != created:
-            raise PublicConnectorError(PIN_MISMATCH)
-        if prompt in (PIN_ENTER, PIN_CREATE) and value.startswith(PIN_REMEMBER):
-            value = value.removeprefix(PIN_REMEMBER)
-            self._pending_pin = value
-        return value
+
+        return None
+
+    def _forget_pin(self) -> None:
+
+        if self.session:
+            self.session.pop("pay_pin", None)
+        self._checkpoint_cookies()
+        if self._checkpoint:
+            self._checkpoint.pop("pay_pin", None)
+
+    def _pin_answer(self, page: Page, prompt: str) -> str:
+        created, self._created_pin = self._created_pin, None
+        if self._submitted_pin and prompt != PIN_REPEAT:
+            if prompt != PIN_CONFIRM or not created or not self._empty_pin_field(page):
+                raise PublicConnectorError(PIN_UNCHANGED)
+            return created
+        saved = self._saved_answer(page, prompt)
+        if saved is not None:
+            return saved
+        return self._request_pin(prompt, created)
+
+    def _keypad_changed(
+        self, page: Page, field: Locator, node: Element, expected: tuple[str, str], *, repeat: bool
+    ) -> bool:
+        url, prompt = expected
+        return (
+            page.url != url
+            or not node.is_visible()
+            or self._pin_prompt(page) != prompt
+            or field.count() != 1
+            or node.get_attribute("inputmode") != "none"
+            or (repeat and not self._empty_pin_field(page))
+        )
 
     def _keypad_step(self, page: Page) -> bool:
         field = page.locator("input[inputmode='none']:visible:not([autocomplete='one-time-code'])")
@@ -1102,39 +838,38 @@ class YandexPayConnector(PlaywrightConnector):
         try:
             node = field.element_handle(timeout=2000)
             try:
-                for repeat in (False, True):
-                    self.journey.mark("pay_pin_repeat" if repeat else "pin")
-                    question = PIN_REPEAT if repeat else prompt
-                    value = self._pin_answer(page, question)
-                    if re.fullmatch(r"[0-9]{4}", value) is None:
-                        raise PublicConnectorError(PIN_INVALID)
-                    if (
-                        page.url != url
-                        or not node.is_visible()
-                        or self._pin_prompt(page) != prompt
-                        or field.count() != 1
-                        or node.get_attribute("inputmode") != "none"
-                        or (repeat and not self._empty_pin_field(page))
-                    ):
-                        self._pending_pin = None
-                        if repeat:
-                            raise PublicConnectorError(PIN_INPUT_FAILED)
-                        return True
-                    self._submitted_pin = True
-                    if question == PIN_CREATE:
-                        self._created_pin = value
-                    self._type_pin(page, node, url, value)
-                    del value
-                    if not self._wait_for_keypad_change(
-                        page, node, url, prompt, creating=not repeat and prompt == PIN_CREATE
-                    ):
-                        break
+                self._send_pin(page, field, node, (url, prompt))
             finally:
                 node.dispose()
         except PlaywrightError:
             self.journey.mark("pay_pin_browser_error")
             raise PublicConnectorError(PIN_INPUT_FAILED) from None
         return True
+
+    def _send_pin(
+        self, page: Page, field: Locator, node: Element, expected: tuple[str, str]
+    ) -> None:
+        url, prompt = expected
+        for repeat in (False, True):
+            self.journey.mark("pay_pin_repeat" if repeat else "pin")
+            question = PIN_REPEAT if repeat else prompt
+            value = self._pin_answer(page, question)
+            if re.fullmatch(r"[0-9]{4}", value) is None:
+                raise PublicConnectorError(PIN_INVALID)
+            if self._keypad_changed(page, field, node, (url, prompt), repeat=repeat):
+                self._pending_pin = None
+                if repeat:
+                    raise PublicConnectorError(PIN_INPUT_FAILED)
+                return
+            self._submitted_pin = True
+            if question == PIN_CREATE:
+                self._created_pin = value
+            self._type_pin(page, node, url, value)
+            del value
+            if not self._wait_for_keypad_change(
+                page, node, url, prompt, creating=not repeat and prompt == PIN_CREATE
+            ):
+                break
 
     def _panel_answer(self, page: Page, heading: str) -> str:
         """Apply the same one-use saved PIN checks to the desktop panel."""
@@ -1153,27 +888,8 @@ class YandexPayConnector(PlaywrightConnector):
             ConnectorChallenge(kind="pin", prompt=recognized or heading, code_length=4)
         )
 
-    def drive_pin_step(self, page: Page) -> bool:
-        """
-        Use the bank's visible keypad or send key events to its desktop PIN field.
-        """
-        if not page.url.startswith("https://bank.yandex.ru/"):
-            return False
-        field = page.locator(f"{self.PIN_PANEL} input[inputmode='none']:visible")
-        if field.count() != 1:
-            restored = bool(self.session and self.session.get("cookies"))
-            return (self._pay_typed or restored) and self._keypad_step(page)
-        headings = page.locator(f"{self.PIN_PANEL} h1").all_inner_texts()
-        if not headings or not headings[0].strip():
-            return False
-        value = self._panel_answer(page, headings[0].strip())
-        if re.fullmatch(r"[0-9]{4}", value) is None:
-            raise PublicConnectorError(PIN_INVALID)
-        if not page.url.startswith("https://bank.yandex.ru/"):
-            raise PublicConnectorError(PIN_INPUT_FAILED)
-        if field.count() != 1 or page.locator(f"{self.PIN_PANEL} h1").all_inner_texts() != headings:
-            self._pending_pin = None
-            return False
+    def _enter_panel_pin(self, page: Page, field: Locator, value: str) -> bool:
+
         buttons = page.locator(f"{self.PIN_PANEL} button:visible")
         labels = buttons.all_inner_texts()
         keys = [re.sub(r"[^0-9]", "", label) for label in labels]
@@ -1186,6 +902,50 @@ class YandexPayConnector(PlaywrightConnector):
         except PlaywrightError:
             raise PublicConnectorError(PIN_INPUT_FAILED) from None
         return True
+
+    def _resume_keypad(self, page: Page) -> bool:
+
+        restored = bool(self.session and self.session.get("cookies"))
+        return (self._pay_typed or restored) and self._keypad_step(page)
+
+    def drive_pin_step(self, page: Page) -> bool:
+        """
+        Use the bank's visible keypad or send key events to its desktop PIN field.
+        """
+        if not page.url.startswith("https://bank.yandex.ru/"):
+            return False
+        field = page.locator(f"{self.PIN_PANEL} input[inputmode='none']:visible")
+        if field.count() != 1:
+            return self._resume_keypad(page)
+        headings = page.locator(f"{self.PIN_PANEL} h1").all_inner_texts()
+        if not headings or not headings[0].strip():
+            return False
+        value = self._panel_answer(page, headings[0].strip())
+        if re.fullmatch(r"[0-9]{4}", value) is None:
+            raise PublicConnectorError(PIN_INVALID)
+        if not page.url.startswith("https://bank.yandex.ru/"):
+            raise PublicConnectorError(PIN_INPUT_FAILED)
+        if field.count() != 1 or page.locator(f"{self.PIN_PANEL} h1").all_inner_texts() != headings:
+            self._pending_pin = None
+            return False
+        return self._enter_panel_pin(page, field, value)
+
+    def _select_login(self, page: Page) -> Locator:
+
+        cards = page.locator("button.AccountSuggestList-select-button")
+        labels = cards.all_inner_texts()
+        if not labels:
+            raise PublicConnectorError(ACCOUNT_NOT_FOUND)
+        options = [" ".join(label.split()) or f"Account {i}" for i, label in enumerate(labels, 1)]
+        answer = self.ask_sms(
+            ConnectorChallenge(
+                kind="account", prompt="Select your Yandex account.", accounts=options
+            )
+        )
+        choices = {str(i + 1): i for i in range(len(labels))}
+        if answer not in choices or cards.all_inner_texts() != labels:
+            raise PublicConnectorError(ACCOUNT_NOT_FOUND)
+        return cards.nth(choices[answer])
 
     def choose_suggested_account(self, page: Page) -> bool:
         """
@@ -1203,22 +963,7 @@ class YandexPayConnector(PlaywrightConnector):
             "button.AccountSuggestList-select-button .UserLogin-loginElement"
         ).filter(has_text=re.compile(rf"^\s*{pattern}\s*$", re.IGNORECASE))
         if not login or candidate.count() != 1:
-            cards = page.locator("button.AccountSuggestList-select-button")
-            labels = cards.all_inner_texts()
-            if not labels:
-                raise PublicConnectorError(ACCOUNT_NOT_FOUND)
-            options = [
-                " ".join(label.split()) or f"Account {i}" for i, label in enumerate(labels, 1)
-            ]
-            answer = self.ask_sms(
-                ConnectorChallenge(
-                    kind="account", prompt="Select your Yandex account.", accounts=options
-                )
-            )
-            choices = {str(i + 1): i for i in range(len(labels))}
-            if answer not in choices or cards.all_inner_texts() != labels:
-                raise PublicConnectorError(ACCOUNT_NOT_FOUND)
-            candidate = cards.nth(choices[answer])
+            candidate = self._select_login(page)
         candidate.click(timeout=5000)
         self.pause(page, 1500)
         return True
@@ -1234,6 +979,32 @@ class YandexPayConnector(PlaywrightConnector):
                 chooser.first.click(timeout=5000)
                 page.wait_for_timeout(1000)
                 return True
+        return False
+
+    def _handle_captcha(self, page: Page, scope: Page | FrameLocator) -> bool:
+
+        captcha = scope.locator("input[placeholder='Enter the characters']")
+        if captcha.count():
+            source = str(page.evaluate("document.querySelector('img.Captcha-img')?.src || ''"))
+            if not source.startswith("https://ext.captcha.yandex.net/image"):
+                source = ""
+            value = self.ask_sms(
+                ConnectorChallenge(
+                    kind="captcha",
+                    prompt="Enter the characters exactly as shown.",
+                    image_url=source or None,
+                )
+            )
+            if value == CAPTCHA_REFRESH:
+                page.get_by_text("Another code", exact=True).first.click(timeout=5000)
+                self.pause(page, 1000)
+                return True
+            self.shot(page, "captcha-before")
+            captcha.first.fill(value, timeout=5000)
+            page.get_by_text("Submit", exact=True).first.click(timeout=5000)
+            self.pause(page, 1500)
+            self.shot(page, "captcha-after")
+            return True
         return False
 
     def drive_auth_step(self, page: Page) -> bool:
@@ -1269,29 +1040,7 @@ class YandexPayConnector(PlaywrightConnector):
             password.first.fill(value, timeout=5000)
             page.keyboard.press("Enter")
             return True
-        captcha = scope.locator("input[placeholder='Enter the characters']")
-        if captcha.count():
-            source = str(page.evaluate("document.querySelector('img.Captcha-img')?.src || ''"))
-            if not source.startswith("https://ext.captcha.yandex.net/image"):
-                source = ""
-            value = self.ask_sms(
-                ConnectorChallenge(
-                    kind="captcha",
-                    prompt="Enter the characters exactly as shown.",
-                    image_url=source or None,
-                )
-            )
-            if value == CAPTCHA_REFRESH:
-                page.get_by_text("Another code", exact=True).first.click(timeout=5000)
-                self.pause(page, 1000)
-                return True
-            self.shot(page, "captcha-before")
-            captcha.first.fill(value, timeout=5000)
-            page.get_by_text("Submit", exact=True).first.click(timeout=5000)
-            self.pause(page, 1500)
-            self.shot(page, "captcha-after")
-            return True
-        return False
+        return self._handle_captcha(page, scope)
 
     def _drive_visible_code_step(self, page: Page) -> bool:
         if self.drive_code_step(page, page):
@@ -1356,6 +1105,16 @@ class YandexPayConnector(PlaywrightConnector):
             field.fill("", timeout=5000)
         field.click(timeout=5000)
 
+    def _code_kind(
+        self, field: Element, challenge_url: str, *, rejected: bool
+    ) -> tuple[bool, str | None] | None:
+
+        try:
+            maximum = field.get_attribute("maxlength")
+        except PlaywrightError:
+            return None
+        return rejected or "/_pay/login" in challenge_url or maximum == "4", maximum
+
     def _answer_code(
         self,
         page: Page,
@@ -1366,11 +1125,10 @@ class YandexPayConnector(PlaywrightConnector):
         rejected: bool,
     ) -> bool:
         """Keep the answer bound to the visible field that initiated this prompt."""
-        try:
-            maximum = field.get_attribute("maxlength")
-        except PlaywrightError:
+        challenge = self._code_kind(field, challenge_url, rejected=rejected)
+        if challenge is None:
             return True
-        yandex_pay_code = rejected or "/_pay/login" in challenge_url or maximum == "4"
+        yandex_pay_code, maximum = challenge
 
         def current() -> bool:
             """Check the original node, not a fresh locator match."""
@@ -1464,17 +1222,24 @@ class YandexPayConnector(PlaywrightConnector):
             budget -= monotonic() - start
         return budget
 
+    def _deadline_reached(self, deadline: float) -> bool:
+
+        if self.cancelled.is_set():
+            msg = "History sync cancelled"
+            raise ConnectorError(msg)
+        if monotonic() >= deadline:
+            self.journey.mark("feed_deadline")
+            return True
+
+        return False
+
     def _read_period(self, page: Page, plan: PullPlan, today: date) -> SyncBatch | None:
         feed = _Feed(plan.period)
         card_budget = CARD_BUDGET_SECONDS
         deadline = monotonic() + HISTORY_TIMEOUT_SECONDS
         for view in range(HISTORY_VIEW_LIMIT):
             for delay in HISTORY_POLL_MS:
-                if self.cancelled.is_set():
-                    msg = "History sync cancelled"
-                    raise ConnectorError(msg)
-                if monotonic() >= deadline:
-                    self.journey.mark("feed_deadline")
+                if self._deadline_reached(deadline):
                     return feed.result()
                 self.pause(page, delay)
                 first = len(feed.rows)
@@ -1590,27 +1355,9 @@ class YandexPayConnector(PlaywrightConnector):
             raise PublicConnectorError(FILTER_MISSING)
         parser = _HistoryHtmlParser()
         parser.feed(page.content())
-        payload = parser.items
+
         today = datetime.now(UTC).date()
-        date_texts = [str(item.get("date", "")) for item in payload]
-        years = history_years(date_texts, year=today.year, reference_date=today)
-        rows: list[SyncRow] = []
-        for item, item_year, anchor in zip(payload, years, parser.anchors, strict=True):
-            titles = [str(value) for value in cast("list[JsonValue]", item.get("titles", []))]
-            amount = str(item.get("amount", ""))
-            date_text = str(item.get("date", ""))
-            if not titles or not titles[0] or not amount or not date_text:
-                raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
-            titles.append(amount)
-            try:
-                row = parse_payment_item(titles, [date_text], year=item_year, reference_date=today)
-                row.card = str(item.get("card", ""))
-                row.bank_operation = operation_ref("yandex_pay", anchor)
-            except (ConnectorError, ValueError) as error:
-                raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from error
-            rows.append(row)
-        if not rows:
-            raise PublicConnectorError(NO_TRANSACTIONS)
+        rows = _history_rows(parser, today)
         self._read_cards(page, rows, CARD_BUDGET_SECONDS)
         return rows
 
@@ -1681,3 +1428,15 @@ class SplitConnector(YandexPayConnector):
     FILTER_LABELS: ClassVar[tuple[str, ...]] = SPLIT_LABELS
     OTHER_LABELS: ClassVar[tuple[str, ...]] = PAY_LABELS
     use_transactions_page = False
+
+
+def _open_detail(page: Page, target: str, before: str) -> JsonValue:
+
+    status = page.evaluate(_OPEN_DETAIL, target)
+    if status == "busy":
+        page.wait_for_timeout(350)
+        if page.url != before:
+            raise PublicConnectorError(HISTORY_READ_FAILED)
+        status = page.evaluate(_OPEN_DETAIL, target)
+
+    return status

@@ -90,16 +90,9 @@ def list_transactions(
                 previous = _PAGE_TAGS.get(
                     (user.id, revision, filters.limit, filters.offset - filters.limit)
                 )
-            if known is not None and request.headers.get("if-none-match") == known.tag:
-                return Response(
-                    status_code=304,
-                    headers={
-                        "Vary": "Accept, X-Monori-Delta",
-                        "Cache-Control": "private, no-store",
-                        "ETag": known.tag,
-                        "X-Monori-Ledger": revision,
-                    },
-                )
+            cached = _not_modified(request, known, revision)
+            if cached is not None:
+                return cached
         if previous is not None and filters.offset < previous.total:
             page = _next_window(c, user.id, filters.limit, previous)
         else:
@@ -112,12 +105,7 @@ def list_transactions(
             packet = monori_mfk.ledger_page(page.total, page.rows)
         result = _ledger_response(request, user.id, packet)
         result.headers["X-Monori-Ledger"] = revision
-        if key is not None and page.rows:
-            last = page.rows[-1]
-            with _BASE_LOCK:
-                _PAGE_TAGS[key] = _Window(result.headers["etag"], page.total, last.date, last.id)
-                if len(_PAGE_TAGS) > _TAG_LIMIT:
-                    del _PAGE_TAGS[next(iter(_PAGE_TAGS))]
+        _remember_window(key, page, result.headers["etag"])
         return result
     response.headers.update(headers)
     return page
@@ -195,3 +183,31 @@ def _read_page(
         cursor = c.cursor()
         with load_trace.stage("transactions.hydrate"):
             return TransactionListResponse(total=total, rows=serialize_transactions(cursor, rows))
+
+
+def _not_modified(request: Request, known: _Window | None, revision: str) -> Response | None:
+
+    if known is not None and request.headers.get("if-none-match") == known.tag:
+        return Response(
+            status_code=304,
+            headers={
+                "Vary": "Accept, X-Monori-Delta",
+                "Cache-Control": "private, no-store",
+                "ETag": known.tag,
+                "X-Monori-Ledger": revision,
+            },
+        )
+
+    return None
+
+
+def _remember_window(
+    key: tuple[int, str, int, int] | None, page: TransactionListResponse, etag: str
+) -> None:
+
+    if key is not None and page.rows:
+        last = page.rows[-1]
+        with _BASE_LOCK:
+            _PAGE_TAGS[key] = _Window(etag, page.total, last.date, last.id)
+            if len(_PAGE_TAGS) > _TAG_LIMIT:
+                del _PAGE_TAGS[next(iter(_PAGE_TAGS))]
