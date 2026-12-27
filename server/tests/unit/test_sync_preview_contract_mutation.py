@@ -13,7 +13,7 @@ from monori.server.app.connectors.preview import (
     MAX_PREVIEW_BYTES,
     PREVIEW_TIMEOUT,
 )
-from monori.server.app.sync_runner import RemoteRunner, _decrypt_preview
+from monori.server.app.remote_runner import RemoteRunner, _decrypt_preview
 
 KEY = Fernet.generate_key()
 TICKET = "preview:7"
@@ -50,8 +50,8 @@ def test_preview_cipher_ttl_matches_the_screen_refresh_window(
 ) -> None:
     real = Fernet(KEY)
     recorder = Mock(wraps=real)
-    monkeypatch.setattr("monori.server.app.sync_runner.preview_key", lambda: "raw-ticket")
-    monkeypatch.setattr("monori.server.app.sync_runner.preview_cipher", lambda: recorder)
+    monkeypatch.setattr("monori.server.app.remote_runner.preview_key", lambda: "raw-ticket")
+    monkeypatch.setattr("monori.server.app.remote_runner.preview_cipher", lambda: recorder)
     body: dict[str, bytes] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -69,8 +69,8 @@ def test_preview_cipher_ttl_matches_the_screen_refresh_window(
 
 def _local_plain(monkeypatch: pytest.MonkeyPatch) -> None:
     """Enable the ticketed plain preview path without a deployed cipher."""
-    monkeypatch.setattr("monori.server.app.sync_runner.preview_key", lambda: "local-key")
-    monkeypatch.setattr("monori.server.app.sync_runner.preview_cipher", lambda: None)
+    monkeypatch.setattr("monori.server.app.remote_runner.preview_key", lambda: "local-key")
+    monkeypatch.setattr("monori.server.app.remote_runner.preview_cipher", lambda: None)
 
 
 def test_plain_preview_requires_the_loopback_worker(
@@ -134,7 +134,7 @@ def test_plain_preview_sends_an_extra_ping_budget(monkeypatch: pytest.MonkeyPatc
 
 
 def test_preview_never_fires_without_a_preview_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("monori.server.app.sync_runner.preview_key", lambda: "")
+    monkeypatch.setattr("monori.server.app.remote_runner.preview_key", lambda: "")
 
     handler = Mock(return_value=httpx.Response(200))
     client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://sync")
@@ -152,10 +152,10 @@ def test_preview_transport_failures_come_back_as_none(monkeypatch: pytest.Monkey
 
 
 def test_decrypted_frames_flow_through_the_cipher_ticket(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("monori.server.app.sync_runner.preview_key", lambda: "raw-ticket")
+    monkeypatch.setattr("monori.server.app.remote_runner.preview_key", lambda: "raw-ticket")
     secret = Fernet.generate_key()
     monkeypatch.setattr(
-        "monori.server.app.sync_runner.preview_cipher",
+        "monori.server.app.remote_runner.preview_cipher",
         lambda: Fernet(secret),
     )
 

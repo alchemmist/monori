@@ -27,6 +27,20 @@ def bind(source):
     job = yaml.safe_load(source[start:end])["qg-admit"]
     resolve, upload = job["steps"]
     script = resolve["run"]
+    guard = "jq -e '.protected == true and .commit.sha == env.GITHUB_SHA' <<< \"$branch\" >/dev/null"
+    if script.count(guard) != 1:
+        raise ValueError("Expected one protected head guard in admission")
+    script = script.replace(
+        guard,
+        """
+jq -e '.protected == true and (.commit.sha | test("^[0-9a-f]{40}$"))' <<< "$branch" >/dev/null
+if ! jq -e '.commit.sha == env.GITHUB_SHA' <<< "$branch" >/dev/null; then
+  echo 'reason=superseded' >> "$GITHUB_OUTPUT"
+  echo 'Main advanced before admission. No lease acquired.' >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
+""".strip(),
+    )
     first = script.index("status=$(curl ")
     last = script.index('test "$status" = 200\n', first) + len('test "$status" = 200\n')
     resolve["run"] = (
@@ -43,6 +57,7 @@ def bind(source):
     job["environment"] = {"name": "qg-admission", "deployment": False}
     job["permissions"] = {"actions": "read", "contents": "read", "deployments": "read"}
     job["concurrency"] = {"group": "monori-train-admission", "cancel-in-progress": False}
+    upload["if"] = "steps.resolve.outputs.reason != 'superseded'"
     job["steps"].append(
         {
             "name": "Reserve this candidate until verification and GitOps handoff finish",

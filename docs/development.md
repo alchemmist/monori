@@ -257,6 +257,33 @@ points straight at the failing tool.
   when opening a PR or addressing feedback. Open as a draft; complete its CI
   and feedback gates before handing it to the code owner for review.
 
+## Preview and release handoff
+
+1. Start in draft, run the focused tests and `make t-e2e` for browser changes.
+   For fixture changes follow the [Golden Dataset contract](../server/fixtures/README.md).
+   Update the expected financial results and ownership tests; never regenerate
+   a fingerprint just to turn CI green. Resolve review threads, conflicts and
+   required `Quality Graph` failures before marking ready.
+2. For same-repository ready heads, `Build PR beta image` signals `Monori PR
+   beta delivery`. The sticky `PR beta` comment links to the stable Kosm URL.
+   The link is **not** a test result. Forks and drafts do not get deployment
+   credentials. Never hand a fork checkout to the trusted publisher.
+3. Run `gh pr view NUMBER --json headRefOid,mergeable,reviewDecision` and
+   `gh pr checks NUMBER --required`. Inspect `Preview E2E (advisory)` on the
+   same commit. Follow its run link to both Chromium shards and compare each
+   [observation pair](release-environments.md#remote-e2e-evidence-contract-not-yet-enforced)
+   against the publisher artifact. If a link is missing inspect source,
+   build, publish and rollout in that order. On a transient error retry the
+   failed delivery jobs only for the current ready head. A new push invalidates
+   earlier evidence. Do not reset a reviewer database or use an older green run.
+4. Reviewers enforce branch protections and approvals. The preview status is
+   advisory during rollout. It cannot replace CI or approve a release. After
+   merge the release operator monitors `Quality Graph (release train)` and
+   `Release`. Dev and Prestable are **not live gates yet**. Dev is for isolated
+   synthetic E2E; Prestable will edit real production data. Escalate rollout
+   drift, migration or sync failures to the operator. Do not bypass timers,
+   cancel production releases or promote a candidate as part of PR review.
+
 ## Offline period connector contract
 
 `server/app/connectors/periods.py` defines the typed `pull(plan, window)` path

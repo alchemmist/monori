@@ -105,22 +105,22 @@ No timer shortcut or stop procedure is operational yet.
 
 ## Remote E2E evidence contract (not yet enforced)
 
-After link publication, **Verify preview workload (advisory)** downloads the
+After link publication, each **Preview E2E (advisory)** shard downloads the
 publisher's exact artifact by ID. It compares a fresh [Kosm observation](https://github.com/alchemmist/homelab/pull/1125)
 with the public HTTPS revision and the published candidate, then rechecks the
-ready PR head. The shared `web/e2e/public-preview.spec.ts` verifies the anonymous
+ready PR head. Two Chromium shards run the shared behavioral suite using the public signup API, unique synthetic tenants and random passwords. The separate offline connector server remains local. `web/e2e/public-preview.spec.ts` verifies the anonymous
 snapshot API returns 401 and the public dashboard and budget render in Chromium.
 The browser gets no credentials or DB access. After Chromium exits the job waits
 for an observation collected after completion, rejects replica or digest changes,
 and checks the PR head again. Only success archives `before.json` and `after.json` in
-`beta-observation-<pr>-<sha>-<attempt>` for seven days. The job checks out the
+`beta-observation-<shard>-<pr>-<sha>-<attempt>` for seven days. The job checks out the
 trusted listener SHA for tooling only. It never executes the PR checkout.
 
-This smoke test is advisory, not a required merge check. A visible preview link
+The PR head receives an advisory commit status only after both shards finish. The delivery workflow fails on a failed shard, but the status is not a required merge check. A visible preview link
 or a successful parent workflow does not imply that the observation passed.
 On warning inspect the advisory job, check Argo health and the observer's
 `workload` field, then confirm the current head before retrying. Do not reuse
-an old observation for a later suite. Authenticated tests still require isolated users.
+an old observation for a later suite. The generated accounts live until Kosm retires the preview database. There is no cleanup by email pattern, no reviewer account reuse and no database reset. Golden dataset copies remain separate work. Browser traces stay off remotely to keep bearer tokens out of artifacts.
 
 The shared [target check](../ci/quality_graph/checks/e2e_target.py) consumes two
 independent sources. Run it from trusted code, never a PR checkout. It checks

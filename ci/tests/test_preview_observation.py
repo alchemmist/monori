@@ -119,7 +119,11 @@ def test_advisory_job_uses_trusted_code_and_exact_publisher_artifact() -> None:
     assert job["needs"] == ["source", "publish", "rollout"]
     assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
     assert "environment" not in job
-    assert job["continue-on-error"] is True
+    assert not job.get("continue-on-error", False)
+    assert job["strategy"] == {"fail-fast": False, "matrix": {"shard": [1, 2]}}
+    assert jobs["report"]["permissions"] == {"pull-requests": "read", "statuses": "write"}
+    assert jobs["report"]["env"]["OUTCOME"] == "${{ needs.evidence.result }}"
+    assert "evidence" in jobs["report"]["needs"]
     assert jobs["publish"]["outputs"]["candidate"] == "${{ steps.candidate.outputs.artifact-id }}"
     actions = {step["uses"].split("@")[0]: step["with"] for step in job["steps"] if "uses" in step}
     assert actions["actions/checkout"] == {"ref": "${{ github.sha }}", "persist-credentials": False}

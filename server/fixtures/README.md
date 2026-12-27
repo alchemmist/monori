@@ -86,6 +86,32 @@ rows. No FNS session, phone, real fiscal data or live bank is needed. The
 PostgreSQL suite checks cross-user denial, stale receipt decisions, preserved
 manual choices on replay, and atomic rollback when receipt persistence fails.
 
+## Static demo export
+
+```sh
+bash scripts/pgtests/run.sh --export-demo --as-of 2026-06-15 --seed 822 > /tmp/monori-demo.json
+```
+
+This produces `{version, asOf, fingerprint, snapshot}` in canonical UTF-8 JSON.
+Only `snapshot` contains financial data. It uses the wire format of `/api/snapshot`
+(including snake-case transfer fields); use the normal snapshot decoder. The
+fingerprint identifies the source story, not the file bytes. Choose a civil
+reference date explicitly for a refreshed release. The default stays pinned for
+reproducibility. The web consumer is a separate rollout step.
+
+Unlike `--story`, this path never accepts a stored ledger, account name, DSN or
+input JSON. It verifies private cluster ownership and refuses a non-empty schema
+before applying numbered migrations and generating a fresh user in a single
+transaction. It checks deferred constraints, serializes the visible snapshot
+and rolls back, even on success. No persistent demo identity is created.
+
+Public output excludes hidden activity, auth and receipt data, card suffixes,
+connection details and internal lookup keys. New DTO fields require explicit
+review. Disconnected accounts keep the API's empty connection fields. The
+export replaces random transfer and split identifiers consistently and orders
+same-day transfers by outgoing leg. The harness compares two exports byte for
+byte and compares every normalized field with a separately provisioned login.
+
 ## Disposable PostgreSQL
 
 Run `bash scripts/pgtests/run.sh --fixtures-only` from the repository root with
@@ -113,7 +139,7 @@ schema revision before writing. Do not copy this marker to another server.
 Remote targets including Kosm are intentionally not supported by this adapter.
 
 Only schema revision `0047` is accepted. When adding a migration, review the
-fixture mapping and update the exact revision in `postgres._verify` alongside
+fixture mapping and update the exact revision in `postgres._verify_schema` alongside
 `server/postgres/revision`. Do not accept unknown future schemas by range.
 The seed explicitly uses `READ COMMITTED` so a concurrent initializer sees the
 committed copy after waiting for the transaction-scoped application write lock.

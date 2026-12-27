@@ -100,8 +100,8 @@ known-first-party = ["monori"]
 "server/tests/integration/test_tbank_dom.py" = ["SLF001"]
 "server/tests/integration/test_yandex_card_dom.py" = ["SLF001"]
 "server/migrations/**/*.py" = ["S101", "INP001"]
-"server/app/workbook/parser.py" = ["RUF001"]
-"server/app/connectors/tbank_playwright.py" = ["RUF001"]
+"server/app/workbook/sheet_values.py" = ["RUF001"]
+"server/app/connectors/tbank_login.py" = ["RUF001"]
 
 [tool.mypy]
 python_version = "3.12"
