@@ -61,7 +61,7 @@ def _expand(value: JsonValue, definitions: JsonObject, trail: tuple[str, ...] = 
     ref = value.get("$ref")
     if isinstance(ref, str):
         if trail.count(ref) >= MAX_DEPTH:
-            return False
+            return {"not": {}}
         return _expand(definitions[ref.split("/")[-1]], definitions, (*trail, ref))
     return {key: _expand(item, definitions, trail) for key, item in value.items()}
 
