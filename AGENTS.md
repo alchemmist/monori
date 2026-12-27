@@ -11,12 +11,14 @@ of the language of the request. This includes commit messages, branch and tag
 names, documentation, issue and PR titles and descriptions, comments, reviews,
 review replies, status updates, labels and release notes.
 
+## Issues
+
+Apply the relevant repository labels to every GitHub issue when you create it.
+
 ## Pull requests
 
-All agents must work on a branch and submit changes through a pull request.
-Never push directly to `main` or bypass required checks. A successful admission
-job is not evidence that the Quality Graph ran. Verify the required checks for
-the exact PR head before merging.
+A successful admission job is not evidence that the Quality Graph ran.
+Verify the required checks for the exact PR head before merging.
 
 Use the [ready-to-merge skill](.agents/skills/ready-to-merge/SKILL.md) when opening
 a PR, preparing it for review or addressing review feedback. Follow its draft,

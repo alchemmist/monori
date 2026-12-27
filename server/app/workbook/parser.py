@@ -327,6 +327,31 @@ def _kind_of(group_name: str, groups: Iterable[WorkbookGroupRow]) -> str:
     return next((g.kind for g in groups if g.name == group_name), "expense")
 
 
+def _category_row(
+    row: tuple[Cell | MergedCell, ...], warnings: list[str]
+) -> WorkbookGroupRow | WorkbookCategoryRow | None:
+    c1, c2, c3, c4 = (list(row) + [None] * 4)[:4]
+    s1, s2, s3 = _s(c1), _s(c2), _s(c3)
+    if s1 in ("Sort Order", "Category Group") or not any((s1, s2)):
+        return None
+    if s3 in (spec.TYPE_IN, spec.TYPE_OUT) and c2 is not None and isinstance(c2.value, int | float):
+        name, _ = spec.strip_glyph(_unquote(s1))
+        return WorkbookGroupRow(
+            name=name, sort=int(c2.value), kind="income" if s3 == spec.TYPE_IN else "expense"
+        )
+    if c1 is not None and isinstance(c1.value, int | float) and all((s2, s3)):
+        name, kind = spec.strip_glyph(_unquote(s2))
+        return WorkbookCategoryRow(
+            group=name,
+            group_kind=_group_kind(kind),
+            group_sort=int(c1.value),
+            name=_unquote(s3),
+            keywords=_unquote(_s(c4)),
+        )
+    warnings.append(f"Categories: unrecognized row skipped: {[s1, s2, s3]}")
+    return None
+
+
 def _parse_categories(
     ws: Worksheet,
     warnings: list[str],
@@ -340,41 +365,13 @@ def _parse_categories(
     """
     groups: list[WorkbookGroupRow] = []
     categories: list[WorkbookCategoryRow] = []
-    group_rows_seen = False
     for row in ws.iter_rows(min_row=1):
-        cells = list(row) + [None] * (4 - len(row))
-        c1, c2, c3, c4 = cells[:4]
-        s1, s2, s3 = _s(c1), _s(c2), _s(c3)
-        if s1 in ("Sort Order", "Category Group") or (not s1 and not s2):
-            continue
-        c2_value = None if c2 is None else c2.value
-        c1_value = None if c1 is None else c1.value
-        if s3 in (spec.TYPE_IN, spec.TYPE_OUT) and isinstance(c2_value, int | float):
-            name, _ = spec.strip_glyph(_unquote(s1))
-            groups.append(
-                WorkbookGroupRow(
-                    name=name,
-                    sort=int(c2_value),
-                    kind="income" if s3 == spec.TYPE_IN else "expense",
-                ),
-            )
-            group_rows_seen = True
-            continue
-        if isinstance(c1_value, int | float) and s2 and s3:
-            name, kind = spec.strip_glyph(_unquote(s2))
-            categories.append(
-                WorkbookCategoryRow(
-                    group=name,
-                    group_kind=_group_kind(kind),
-                    group_sort=int(c1_value),
-                    name=_unquote(s3),
-                    keywords=_unquote(_s(c4)),
-                ),
-            )
-            continue
-        if s1 or s2 or s3:
-            warnings.append(f"Categories: unrecognized row skipped: {[s1, s2, s3][:3]}")
-    if not group_rows_seen:
+        item = _category_row(row, warnings)
+        if isinstance(item, WorkbookGroupRow):
+            groups.append(item)
+        elif item is not None:
+            categories.append(item)
+    if not groups:
         seen: dict[str, WorkbookGroupRow] = {}
         for cat in categories:
             if cat.group not in seen:
