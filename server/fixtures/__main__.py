@@ -6,7 +6,7 @@ import json
 import sys
 from datetime import date
 
-from monori.server.fixtures.story import DEFAULT_SEED, REFERENCE_DATE, generate
+from monori.server.fixtures.story import DEFAULT_SEED, REFERENCE_DATE, STORY, generate
 
 
 def main() -> None:
@@ -17,11 +17,11 @@ def main() -> None:
     parser.add_argument("--story", action="store_true")
     args = parser.parse_args()
     story = generate(args.as_of, args.seed)
-    manifest = story.model_dump(mode="json", include={"version", "as_of", "seed"})
+    manifest = STORY.dump_python(story, mode="json", include={"version", "as_of", "seed"})
     manifest["fingerprint"] = story.fingerprint()
     manifest["entries"] = len(story.entries)
     if args.story:
-        manifest["story"] = story.model_dump(mode="json")
+        manifest["story"] = STORY.dump_python(story, mode="json")
     json.dump(manifest, sys.stdout, ensure_ascii=False, indent=2)
     sys.stdout.write("\n")
 

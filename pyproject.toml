@@ -125,7 +125,7 @@ enable_error_code = [
 ]
 
 [tool.bandit]
-exclude_dirs = ["server/tests", "ci/tests", "**/.venv/**", "**/build/**", "**/mutants/**"]
+exclude_dirs = ["server/tests", "server/fixtures/tests", "ci/tests", "**/.venv/**", "**/build/**", "**/mutants/**"]
 skips = ["B105"]
 
 [tool.vulture]

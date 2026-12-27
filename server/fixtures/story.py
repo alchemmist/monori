@@ -7,16 +7,20 @@ import json
 from datetime import date
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, TypeAdapter, model_validator
+from pydantic.dataclasses import dataclass
+
+_CONFIG = ConfigDict(strict=True, extra="forbid")
 
 
-class Fact(BaseModel):
+@dataclass(frozen=True, kw_only=True, config=_CONFIG)
+class Fact:
     """Immutable input with stable identity within a single household."""
 
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     key: str = Field(pattern=r"^[a-z][a-z0-9._-]+$")
 
 
+@dataclass(frozen=True, kw_only=True, config=_CONFIG)
 class Account(Fact):
     """Opening balance in kopecks."""
 
@@ -27,6 +31,7 @@ class Account(Fact):
     archived: bool = False
 
 
+@dataclass(frozen=True, kw_only=True, config=_CONFIG)
 class Category(Fact):
     """Monthly plan; None means no budget cell."""
 
@@ -36,6 +41,7 @@ class Category(Fact):
     plan: int | None = Field(default=None, gt=0)
 
 
+@dataclass(frozen=True, kw_only=True, config=_CONFIG)
 class Entry(Fact):
     """Signed movement; linked rows refer to semantic keys, never database IDs."""
 
@@ -51,24 +57,24 @@ class Entry(Fact):
     parts: tuple[tuple[str, int], ...] = ()
 
 
-def _require(condition: object, key: str, reason: str) -> None:
-    if not condition:
+def _require(key: str, reason: str, *, valid: bool) -> None:
+    if not valid:
         message = f"{key}: {reason}"
         raise ValueError(message)
 
 
 def _check_entry(row: Entry, accounts: set[str], categories: set[str]) -> None:
-    _require(row.account in accounts, row.key, "unknown account")
-    _require(row.category is None or row.category in categories, row.key, "unknown category")
-    _require(row.amount != 0, row.key, "zero movement")
+    _require(row.key, "unknown account", valid=row.account in accounts)
+    _require(row.key, "unknown category", valid=row.category is None or row.category in categories)
+    _require(row.key, "zero movement", valid=row.amount != 0)
     if row.parts:
-        _require(len(row.parts) > 1 and row.category is None, row.key, "invalid split parent")
+        _require(row.key, "invalid split parent", valid=len(row.parts) > 1 and row.category is None)
         _require(
-            all(c in categories and n * row.amount > 0 for c, n in row.parts),
             row.key,
             "invalid split part",
+            valid=all(c in categories and n * row.amount > 0 for c, n in row.parts),
         )
-        _require(sum(n for _, n in row.parts) == row.amount, row.key, "split total")
+        _require(row.key, "split total", valid=sum(n for _, n in row.parts) == row.amount)
 
 
 def _check_links(entries: tuple[Entry, ...]) -> None:
@@ -79,37 +85,39 @@ def _check_links(entries: tuple[Entry, ...]) -> None:
         target = row.incoming_from or row.refund_of
         if target is None:
             continue
-        _require(target in by_key, row.key, "missing original")
+        _require(row.key, "missing original", valid=target in by_key)
         original = by_key[target]
         _require(
-            original.amount < 0 < row.amount and original.day <= row.day,
             row.key,
             "invalid direction",
+            valid=original.amount < 0 < row.amount and original.day <= row.day,
         )
         _require(
-            not (row.hidden or original.hidden or row.parts or original.parts),
             row.key,
             "hidden or split link",
+            valid=not (row.hidden or original.hidden or row.parts or original.parts),
         )
         if row.incoming_from:
-            _require(row.refund_of is None and target not in transferred, row.key, "duplicate link")
             _require(
-                original.account != row.account and original.amount == -row.amount,
+                row.key, "duplicate link", valid=row.refund_of is None and target not in transferred
+            )
+            _require(
                 row.key,
                 "unbalanced transfer",
+                valid=original.account != row.account and original.amount == -row.amount,
             )
             transferred.add(target)
         else:
             refunded[target] = refunded.get(target, 0) + row.amount
-            _require(refunded[target] <= -original.amount, row.key, "excess refund")
+            _require(row.key, "excess refund", valid=refunded[target] <= -original.amount)
     for key in transferred:
-        _require(key not in refunded, key, "refunded transfer")
+        _require(key, "refunded transfer", valid=key not in refunded)
 
 
-class Story(BaseModel):
+@dataclass(frozen=True, kw_only=True, config=_CONFIG)
+class Story:
     """One tenant's ordered business facts, before storage-specific mapping."""
 
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     version: Literal[1] = 1
     seed: int
     as_of: date
@@ -122,16 +130,16 @@ class Story(BaseModel):
         """Reject ambiguous identities, invalid references and broken conservation."""
         seen: set[str] = set()
         for fact in (*self.accounts, *self.categories, *self.entries):
-            _require(fact.key not in seen, fact.key, "duplicate key")
+            _require(fact.key, "duplicate key", valid=fact.key not in seen)
             seen.add(fact.key)
         accounts = {a.key for a in self.accounts}
         categories = {c.key for c in self.categories}
         previous = (date.min, "")
         for row in self.entries:
             _require(
-                previous < (row.day, row.key) and row.day <= self.as_of,
                 row.key,
                 "out of order or future",
+                valid=previous < (row.day, row.key) and row.day <= self.as_of,
             )
             previous = (row.day, row.key)
             _check_entry(row, accounts, categories)
@@ -141,11 +149,15 @@ class Story(BaseModel):
     def fingerprint(self) -> str:
         """Hash canonical UTF-8 JSON, including generation inputs."""
         data = json.dumps(
-            self.model_dump(mode="json"), sort_keys=True, ensure_ascii=False, separators=(",", ":")
+            STORY.dump_python(self, mode="json"),
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
         )
         return hashlib.sha256(data.encode()).hexdigest()
 
 
+STORY = TypeAdapter(Story)
 ACCOUNTS = (
     Account(key="account.main", name="Everyday card", kind="card", opening=4500000),
     Account(key="account.cash", name="Wallet", kind="cash"),
