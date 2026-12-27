@@ -99,7 +99,7 @@ export function createLoadingActions({
                 ]);
                 if (request !== loadGeneration || !isDemo()) return null;
                 restartPaging();
-                const snapshot = createDemoView(import.meta.env.MODE);
+                const snapshot = createDemoView();
                 epochs.snapshotReplacement = {};
                 set({
                     snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },

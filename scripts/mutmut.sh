@@ -37,10 +37,11 @@ cp -R performance "$workspace/performance"
 cp -R deploy "$workspace/deploy"
 cp -R tools/frontend-perf "$workspace/tools/frontend-perf"
 cp -R .github "$workspace/.github"
+cp -R .quality-graph "$workspace/.quality-graph"
 cp -R scripts "$workspace/scripts"
 cp qg.yaml "$workspace/qg.yaml"
 cp Makefile "$workspace/Makefile"
-cp pyproject.toml "$workspace/pyproject.toml"
+cp pyproject.toml uv.lock "$workspace/"
 
 if [ -d mutants ]; then
   cp -R mutants "$workspace/mutants"

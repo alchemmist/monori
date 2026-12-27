@@ -37,7 +37,10 @@ jobs:
             cancel-in-progress: true
         needs: source
         if: needs.source.outputs.sha != ''
+        outputs:
+            browser_base: ${{ steps.browser.outputs.digest }}
         permissions:
+            packages: read
             contents: read
         runs-on: ubuntu-latest
         timeout-minutes: 45
@@ -49,11 +52,41 @@ jobs:
               with:
                   ref: ${{ needs.source.outputs.sha }}
                   persist-credentials: false
-            - name: Build and verify PostgreSQL preview
+            - name: Fetch immutable browser base without exposing credentials to the build
+              id: browser
+              if: vars.MONORI_BETA_BROWSER_FAST_PATH == '1' && hashFiles('deploy/beta/build.hcl') != ''
+              env:
+                  GH_TOKEN: ${{ github.token }}
               run: |
-                  docker build -f deploy/Dockerfile.front -t preview-front .
-                  docker build --build-arg BROWSER_DIR=/opt/browsers -f deploy/Dockerfile.sync -t preview-sync .
-                  docker build -f deploy/beta/Dockerfile --build-arg SOURCE_SHA="$HEAD_SHA" -t "beta:$HEAD_SHA" .
+                  umask 077
+                  auth="$RUNNER_TEMP/base-auth.json"
+                  trap 'rm -f "$auth"' EXIT
+                  printf '%s' "$GH_TOKEN" | skopeo login --authfile "$auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+                  repo="ghcr.io/$GITHUB_REPOSITORY-beta-browsers"
+                  tag=$(sha256sum deploy/beta/Dockerfile.browsers | cut -d' ' -f1)
+                  skopeo inspect --authfile "$auth" --raw "docker://$repo:$tag" > "$RUNNER_TEMP/base-manifest.json"
+                  digest=sha256:$(sha256sum "$RUNNER_TEMP/base-manifest.json" | cut -d' ' -f1)
+                  skopeo copy --authfile "$auth" --preserve-digests "docker://$repo@$digest" "oci:$RUNNER_TEMP/browser-base:base"
+                  echo "digest=$digest" >> "$GITHUB_OUTPUT"
+            - name: Build and verify PostgreSQL preview
+              env:
+                  BASE_DIGEST: ${{ steps.browser.outputs.digest }}
+              run: |
+                  if [[ -n "$BASE_DIGEST" ]]; then
+                      docker buildx create --use --driver docker-container
+                      export BASE_LAYOUT="oci-layout://$RUNNER_TEMP/browser-base@$BASE_DIGEST" SOURCE_SHA="$HEAD_SHA"
+                      docker buildx bake --allow="fs.read=$RUNNER_TEMP/browser-base" --allow="fs.write=$RUNNER_TEMP/beta.tar" -f deploy/beta/build.hcl --set "beta.output=type=oci,dest=$RUNNER_TEMP/beta.tar" beta
+                      skopeo inspect --raw "oci-archive:$RUNNER_TEMP/beta.tar" > "$RUNNER_TEMP/final-manifest.json"
+                      jq -en --slurpfile b "$RUNNER_TEMP/base-manifest.json" --slurpfile f "$RUNNER_TEMP/final-manifest.json" '
+                        ($b[0].layers | map(.digest)) as $base | ($base|length) > 0 and
+                        ($f[0].layers | map(.digest))[:($base|length)] == $base'
+                      skopeo copy "oci-archive:$RUNNER_TEMP/beta.tar" "docker-daemon:beta:$HEAD_SHA"
+                  else
+                      docker build -f deploy/Dockerfile.front -t preview-front .
+                      docker build --build-arg BROWSER_DIR=/opt/browsers -f deploy/Dockerfile.sync -t preview-sync .
+                      docker build -f deploy/beta/Dockerfile --build-arg SOURCE_SHA="$HEAD_SHA" -t "beta:$HEAD_SHA" .
+                      docker save "beta:$HEAD_SHA" -o "$RUNNER_TEMP/beta.tar"
+                  fi
                   docker network create --internal preview
                   trap 'docker rm -f beta db >/dev/null 2>&1 || true; docker network rm preview >/dev/null' EXIT
                   docker run -d --name db --network preview -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-bookworm
@@ -68,10 +101,12 @@ jobs:
                   test "$(docker exec beta .venv/bin/python -c 'from urllib.request import urlopen; print(urlopen("http://localhost:8000/beta-revision.txt").read().decode().strip())')" = "$HEAD_SHA"
                   docker exec beta .venv/bin/python -c 'from urllib.request import urlopen; assert b"<title>monori</title>" in urlopen("http://localhost:8000/").read()'
                   docker exec beta .venv/bin/python -c 'import json, os; from urllib.request import urlopen; assert json.load(urlopen(os.environ["MONORI_SYNC_URL"] + "/v2/capabilities"))["protocol"] == 2'
+                  if [[ -n "$BASE_DIGEST" ]]; then
+                      docker exec beta .venv/bin/python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); p.chromium.launch().close(); p.firefox.launch().close(); p.stop()'
+                  fi
                   docker exec beta .venv/bin/python prepare.py
                   test "$(docker exec db psql -U kosm_test -Atc "SELECT count(*) FROM accounts WHERE name='Synthetic cash'")" = 1
                   test "$(docker exec db psql -U kosm_test -Atc "SELECT type, transaction_sign, is_goal FROM category_group_types ORDER BY type")" = $'expense|-1|0\ngoal|-1|1\nincome|1|0'
-                  docker save "beta:$HEAD_SHA" -o "$RUNNER_TEMP/beta.tar"
             - uses: actions/upload-artifact@v4
               with:
                   name: beta-image-${{ needs.source.outputs.sha }}
@@ -89,11 +124,17 @@ jobs:
             candidate: ${{ steps.candidate.outputs.artifact-id }}
         timeout-minutes: 40
         permissions:
+            contents: read
             pull-requests: read
         env:
             PR: ${{ needs.source.outputs.pr }}
             SHA: ${{ needs.source.outputs.sha }}
         steps:
+            - uses: actions/checkout@v4
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  sparse-checkout: scripts/preview
             - uses: actions/download-artifact@v4
               with:
                   name: beta-image-${{ needs.source.outputs.sha }}
@@ -103,6 +144,7 @@ jobs:
             - name: Publish verified archive in bounded chunks
               env:
                   GH_TOKEN: ${{ github.token }}
+                  BASE_DIGEST: ${{ needs.build.outputs.browser_base }}
                   USERNAME: ${{ secrets.BETA_HARBOR_USER }}
                   PASSWORD: ${{ secrets.BETA_HARBOR_PASSWORD }}
               run: |
@@ -118,9 +160,17 @@ jobs:
                   ctl="$RUNNER_TEMP/regctl"
                   "$ctl" registry set "$host" --skip-check --blob-chunk 4194304 --blob-max 4194304
                   printf '%s' "$PASSWORD" | "$ctl" registry login "$host" --skip-check -u "$USERNAME" --pass-stdin
+                  if [[ -n "${BASE_DIGEST:-}" ]]; then
+                      [[ "$BASE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+                      "$ctl" manifest get "$host/monori-beta/browser-base@$BASE_DIGEST" --format raw-body |
+                        python3 scripts/preview/mount_browser_base.py
+                      echo "Mounted browser base $BASE_DIGEST at $(date -u +%FT%TZ)"
+                  fi
                   for delay in 10 30 60; do
                       check_head
-                      if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" && digest=$("$ctl" manifest digest "$target"); then
+                      echo "Registry import: attempt at $(date -u +%FT%TZ), PR $PR, revision $SHA"
+                      if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" \
+                          --user-agent "monori-beta/run-${GITHUB_RUN_ID:-local}.${GITHUB_RUN_ATTEMPT:-1}" && digest=$("$ctl" manifest digest "$target"); then
                           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
                           check_head
                           jq -n --argjson pr "$PR" --arg sha "$SHA" --arg digest "$digest" \
@@ -151,6 +201,8 @@ jobs:
         timeout-minutes: 40
         permissions:
             pull-requests: write
+            contents: read
+            deployments: write
         env:
             PR: ${{ needs.source.outputs.pr }}
             URL: https://monori-pr-${{ needs.source.outputs.pr }}.kosm.socrat.alchemmist.xyz/
@@ -164,6 +216,17 @@ jobs:
                     sleep 12
                   done
                   exit 1
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  sparse-checkout: scripts/release
+            - name: Report preview availability independently of the browser result
+              uses: actions/github-script@v7
+              with:
+                  script: |
+                      const preview = require('./scripts/release/preview-deployment.cjs');
+                      await preview({github, context}, 'publish', Number(process.env.PR), process.env.SHA);
             - name: Publish the verified link once
               uses: actions/github-script@v7
               with:
@@ -239,13 +302,10 @@ jobs:
                       "$RUNNER_TEMP/expected/candidate.json" "$RUNNER_TEMP/before.json" --admit >> "$GITHUB_ENV"
             - name: Exercise the deployed application with isolated synthetic users
               id: browser
-              working-directory: ${{ runner.temp }}/browser
               env:
                   SHARD: ${{ matrix.shard }}
-                  E2E_NAMESPACE: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
-              run: |
-                  test "${E2E_BASE_URL:?missing admitted origin}" = "https://monori-pr-$PR.kosm.socrat.alchemmist.xyz"
-                  node_modules/.bin/playwright test --shard="$SHARD/2" --workers=2 --reporter=list --trace=off
+                  E2E_TARGET: pr-beta
+              run: bash scripts/run-e2e-shard.sh
             - name: Require a new observer sample after Chromium exits
               if: ${{ !cancelled() && steps.browser.outcome != 'skipped' }}
               run: |

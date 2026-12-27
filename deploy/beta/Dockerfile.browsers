@@ -1,0 +1,6 @@
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+RUN apt-get update && apt-get install -y --no-install-recommends "libatomic1=$(dpkg-query -W -f='${Version}' libgcc-s1)" && \
+    pip install --no-cache-dir --target=/tmp/browser-installer playwright==1.66.0 && \
+    PYTHONPATH=/tmp/browser-installer python -m playwright install --with-deps chromium firefox && \
+    rm -rf /tmp/browser-installer /var/lib/apt/lists/*

@@ -203,9 +203,18 @@ def test_socrat_runner_routing() -> None:
         "&& github.ref == 'refs/heads/main' && github.ref_protected"
     )
     portable = "${{ " + guard + " && " + route + " }}"
-    hosted = {
-        "qg-admit": "ubuntu-latest",
-        "qg-admission-result": "ubuntu-latest",
+    admission = push["qg-admit"]["if"]
+    assert "github.ref_protected" in admission
+    assert (
+        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+        in admission
+    )
+    assert "github.workflow_sha == github.sha" in admission
+    assert push["qg-admission-result"]["needs"] == ["qg-admit"]
+    protected_pool = "${{ " + route + " }}"
+    overrides = {
+        "qg-admit": protected_pool,
+        "qg-admission-result": protected_pool,
         "qg-verified": "ubuntu-latest",
         "image": "ubuntu-latest",
         "docs-links": "ubuntu-latest",
@@ -214,9 +223,9 @@ def test_socrat_runner_routing() -> None:
         "frontend-performance": "ubuntu-latest",
         "visual-regression": "ubuntu-24.04-arm",
     }
-    assert hosted.keys() <= push.keys()
+    assert overrides.keys() <= push.keys()
     for key, job in push.items():
-        assert job["runs-on"] == hosted.get(key, portable), key
+        assert job["runs-on"] == overrides.get(key, portable), key
     for job in review.values():
         if "monori-main" in job["runs-on"]:
             assert job["runs-on"] == portable
@@ -242,7 +251,15 @@ def test_socrat_runner_routing() -> None:
 
 def test_superseded_train_never_downloads_code_or_claims_a_lease(tmp_path: Path) -> None:
     jobs = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())["jobs"]
-    resolve, upload, lease = jobs["qg-admit"]["steps"]
+    prepare, resolve, upload, lease = jobs["qg-admit"]["steps"]
+    assert prepare["if"] == "runner.environment == 'self-hosted'"
+    assert "uses" not in prepare
+    setup = prepare["run"]
+    assert 'cd "$RUNNER_TEMP"' in setup
+    assert "github.com/cli/cli/releases/download/" in setup
+    assert setup.index("sha256sum -c -") < setup.index("tar -xzf")
+    assert "GITHUB_WORKSPACE" not in setup
+    assert "git checkout" not in setup
     assert upload["if"] == "steps.resolve.outputs.reason != 'superseded'"
     assert lease["if"] == "steps.resolve.outputs.reason == 'admitted'"
     stub = """
