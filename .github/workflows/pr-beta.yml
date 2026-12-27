@@ -54,7 +54,7 @@ jobs:
                   persist-credentials: false
             - name: Fetch immutable browser base without exposing credentials to the build
               id: browser
-              if: hashFiles('deploy/beta/build.hcl') != ''
+              if: vars.MONORI_BETA_BROWSER_FAST_PATH == '1' && hashFiles('deploy/beta/build.hcl') != ''
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |
