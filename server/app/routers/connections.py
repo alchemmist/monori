@@ -21,7 +21,7 @@ import os
 import secrets
 import threading
 from contextlib import ExitStack, closing
-from typing import Annotated
+from typing import Annotated, NoReturn
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -37,11 +37,10 @@ from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
     ConnectorError,
     ConnectorInfo,
-    PublicConnectorError,
     SmsRequiredError,
     SyncResult,
 )
-from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
+from monori.server.app.connectors.periods import SyncCapabilities
 from monori.server.app.connectors.preview import PREVIEW_HEADERS, preview_cipher, preview_key
 from monori.server.app.db_records import (
     db_int,
@@ -51,22 +50,19 @@ from monori.server.app.db_records import (
 )
 from monori.server.app.deps import conn
 from monori.server.app.domain_types import ConnectionStatus
-from monori.server.app.fns import (
-    FNS_CONFIRMATION_REQUIRED,
-    FNS_PROCESSING_FAILED,
-    FNS_SIGN_IN_EXPIRED,
-)
-from monori.server.app.routers import fns_receipts, manual_sync, sync_progress
+from monori.server.app.routers import manual_sync, sync_progress
 from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
 from monori.server.app.routers.connection_delivery import (
+    SMS_SENT,
     _aggregate,
     _fail,
     _finish_account,
     _mark_connected,
-    _mark_error,
+    _resume_legacy,
     _sync_accounts,
 )
+from monori.server.app.routers.connection_fns import _creds, _fns_plan, _fns_source, _sync_fns
 from monori.server.app.routers.connections_models import (
     AccountSyncSummary,
     ConnectionBody,
@@ -89,10 +85,6 @@ from monori.server.app.sync_runner import NoPendingLoginError
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/connections", tags=["connections"])
-
-
-SMS_SENT = "A confirmation code was sent to your phone."
-CODE_REJECTED = "The bank rejected the code — check it and try again."
 
 
 def _serialize_connection(row: ConnectionRow) -> ConnectionResponse:
@@ -340,7 +332,7 @@ def _freeze_sources(
     """Allocate generations under the write lock, then release it before browser I/O."""
     c, uid, cid = context.connection, context.user_id, context.row.id
     dbmod.begin_write(c)
-    current = _load(c, cid, uid)
+    current = runtime.load(c, cid, uid)
     if (
         current.credentials_encrypted != context.row.credentials_encrypted
         or current.bank != context.row.bank
@@ -530,7 +522,7 @@ def _progress(run: runtime.ManualRun, receipt: _Receipt | None = None) -> sync_p
 
     sources = {item.account_id for item in run.deliveries}
     remaining = {item.account_id for item in run.deliveries[len(periods) :]}
-    state = _progress_stage(run, periods)
+    state = runtime.progress_stage(run, periods)
     return sync_progress.Counters(
         stage=state,
         windows=sync_progress.WindowProgress(
@@ -785,18 +777,18 @@ def _manual_sync(
     *,
     background: bool,
 ) -> ManualResponse | ManualQuestion | sync_progress.Progress:
-    if background and not _slots.acquire(blocking=False):
+    if background and not runtime.slots.acquire(blocking=False):
         raise HTTPException(503, "background sync capacity exhausted")
     dispatched = False
     try:
         run = _claim_manual(context, accounts, choice)
         if isinstance(run, ManualQuestion):
-            response.headers[RUN_HEADER] = str(run.cancel_run_id)
+            response.headers[runtime.RUN_HEADER] = str(run.cancel_run_id)
             return run
         if not background or len(run.periods) == len(run.deliveries):
             result = _execute_manual(context, accounts, choice, run)
             if isinstance(result, ManualQuestion):
-                response.headers[RUN_HEADER] = str(result.cancel_run_id)
+                response.headers[runtime.RUN_HEADER] = str(result.cancel_run_id)
             return result
         progress = _dispatch_sync(context, accounts, choice, run)
         dispatched = True
@@ -804,7 +796,7 @@ def _manual_sync(
         return progress
     finally:
         if background and not dispatched:
-            _slots.release()
+            runtime.slots.release()
 
 
 def _execute_manual(
@@ -849,7 +841,7 @@ def _execute_manual(
     except ConnectorError as error:
         _manual_failure(context, run, error)
     finally:
-        _release_run(context, run, parked=parked)
+        runtime.release_run(context, run, parked=parked)
 
 
 def _preview_owner(uid: int, cid: int) -> UUID:
@@ -885,12 +877,12 @@ def browser_image(
     """
     if not preview_key():
         raise HTTPException(404)
-    started = monotonic()
+    started = runtime.monotonic()
     with runtime.manual_lock:
         owner = _preview_request(user.id, cid, request)
-    dispatched = monotonic()
+    dispatched = runtime.monotonic()
     image = runtime.get_runner().preview(cid)
-    captured = monotonic()
+    captured = runtime.monotonic()
     if not image or _preview_owner(user.id, cid) != owner:
         raise HTTPException(409, "Browser preview unavailable")
     try:
@@ -903,7 +895,7 @@ def browser_image(
         "bank_preview stage=served owner_ms=%d worker_ms=%d finish_ms=%d",
         (dispatched - started) * 1000,
         (captured - dispatched) * 1000,
-        (monotonic() - captured) * 1000,
+        (runtime.monotonic() - captured) * 1000,
     )
     return Response(image, media_type="image/png", headers=PREVIEW_HEADERS)
 
@@ -1010,11 +1002,13 @@ def sync_connection(
     _require_crypto()
     uid = user.id
     with closing(conn()) as c, ExitStack() as dispatch:
-        row = _load(c, cid, uid)
+        row = runtime.load(c, cid, uid)
         if row.bank == "fns":
             with runtime.manual_lock:
                 plan = _fns_plan(c, uid, row, body, background=background) if body else None
-                dispatch.enter_context(runtime.legacy_dispatch(c, (uid, cid), response, answer=False))
+                dispatch.enter_context(
+                    runtime.legacy_dispatch(c, (uid, cid), response, answer=False)
+                )
             return _sync_fns(c, uid, row, manual=plan)
         accounts = _sync_targets(c, cid, uid)
         _require_account_refs(row, _selected_accounts(row, accounts, body))
@@ -1069,7 +1063,7 @@ def submit_sms(
     _require_crypto()
     uid = user.id
     with closing(conn()) as c, ExitStack() as dispatch:
-        row = _load(c, cid, uid)
+        row = runtime.load(c, cid, uid)
         if row.bank == "fns":
             dispatch.enter_context(runtime.legacy_dispatch(c, (uid, cid), response, answer=True))
             return _sync_fns(c, uid, row, manual=body)
@@ -1084,171 +1078,7 @@ def submit_sms(
             )
         dispatch.enter_context(runtime.legacy_dispatch(c, (uid, cid), response, answer=True))
 
-        return _resume_legacy(c, uid, row, body, accounts)
-
-
-def _creds(row: ConnectionRow) -> JsonObject:
-    creds = crypto.decrypt(row.credentials_encrypted)
-    if not creds:
-        raise HTTPException(400, "connection has no credentials")
-    return creds
-
-
-def _fns_source(uid: int, row: ConnectionRow) -> manual_sync.Sources:
-    """Bind scheduled consent to the same encrypted login, not to a ledger account."""
-    binding = hashlib.sha256(row.credentials_encrypted or b"").hexdigest()
-    return manual_sync.Sources(uid, row.id, [], binding)
-
-
-def _fns_plan(
-    c: dbmod.DatabaseConnection,
-    uid: int,
-    row: ConnectionRow,
-    body: manual_sync.ManualBody,
-    *,
-    background: bool,
-) -> PullPlan:
-    if (
-        background
-        or body.account_id is not None
-        or not isinstance(body.period, (manual_sync.Custom, manual_sync.Preset))
-    ):
-        raise HTTPException(422, "FNS requires a foreground date range without an account")
-    caps = manual_sync.capabilities(body, row.bank, row.kind, 0)
-    dbmod.begin_write(c)
-    return manual_sync.resolve(c, _fns_source(uid, row), body, caps).plan
-
-
-def _claim_fns(c: dbmod.DatabaseConnection, uid: int, row: ConnectionRow, slot: UUID | None) -> str:
-    dbmod.begin_write(c)
-    if runtime.load(c, row.id, uid) != row:
-        raise HTTPException(409, "connection changed; restart sync")
-    if slot is not None:
-        if not row.session_encrypted or row.status != ConnectionStatus.CONNECTED:
-            raise HTTPException(409, "confirmation required")
-        sync_schedule.reserve(c, _fns_source(uid, row), slot, "Europe/Moscow")
-    token = sync_lease.claim(c, row.id)
-    c.commit()
-    return token
-
-
-def _pull_fns(context: SyncContext, manual: SmsBody | PullPlan | None) -> tuple[SyncResult, bool]:
-    """Return the worker result and whether to advance the incremental cursor."""
-    row = context.row
-    if isinstance(manual, SmsBody):
-        result = runtime.get_runner().resume(row.id, manual.code)
-        return result, not result.manual_receipts
-    request = SyncRequest(
-        row.id,
-        row.bank,
-        row.kind,
-        {} if context.scheduled else context.credentials,
-        context.session,
-        None if manual else row.last_sync,
-        receipt_plan=manual,
-    )
-    return runtime.get_runner().start(request), manual is None
-
-
-def _stage_fns_result(context: SyncContext, token: str, result: SyncResult) -> SyncResponse:
-    """Keep a rotated session on matching conflicts without committing any receipt changes."""
-    if result.rows or result.receipts is None or not result.session:
-        log.warning("bank=fns stage=validate_result error=invalid_result")
-        raise PublicConnectorError(FNS_PROCESSING_FAILED)
-    c, cid, uid = context.connection, context.row.id, context.user_id
-    encrypted = crypto.encrypt(result.session)
-
-    def save_session() -> None:
-        dbmod.begin_write(c)
-        sync_lease.renew(c, cid, token)
-        c.execute(
-            "UPDATE bank_connections SET session_encrypted=? WHERE id=? AND user_id=?",
-            (encrypted, cid, uid),
-        )
-
-    try:
-        report = fns_receipts.match_receipts(
-            c, uid, result.receipts, auto_link=context.credentials.get("auto_link") == "yes"
-        )
-    except HTTPException as error:
-        log.warning("bank=fns stage=match_receipts status=%s", error.status_code)
-        c.rollback()
-        save_session()
-        c.commit()
-        raise
-    save_session()
-    return SyncResponse(
-        status=ConnectionStatus.CONNECTED,
-        inserted=report.new,
-        skipped=len(result.receipts) - report.new,
-        accounts=[],
-        date_from=None,
-        date_to=None,
-        unmapped_tails=[],
-        receipts=report,
-    )
-
-
-def _sync_fns(
-    c: dbmod.DatabaseConnection,
-    uid: int,
-    row: ConnectionRow,
-    *,
-    manual: SmsBody | PullPlan | None = None,
-    slot: UUID | None = None,
-) -> SyncResponse | SyncStatusResponse:
-    """Fence one account-independent pull. Never hold a database lock during FNS I/O."""
-    cid = row.id
-    _validate_fns_login(row, manual)
-    context = SyncContext(
-        c, row, _creds(row), crypto.decrypt(row.session_encrypted), uid, scheduled=slot is not None
-    )
-    token = _claim_fns(c, uid, row, slot)
-    outcome = "failed"
-    try:
-        with sync_lease.heartbeat(cid, token):
-            result, advance = _pull_fns(context, manual)
-            response = _stage_fns_result(context, token, result)
-            if slot is not None:
-                sync_schedule.finish(c, slot, "completed", claimed=True)
-                slot = None
-            _mark_connected(c, cid, advance=advance)
-            return response
-    except NoPendingLoginError as error:
-        _expired_login(c, cid, token, error)
-    except SmsRequiredError as challenge:
-        dbmod.begin_write(c)
-        sync_lease.renew(c, cid, token)
-        runtime.stage_checkpoint(c, row, challenge)
-        if slot is not None:
-            outcome = "confirmation_required"
-            _mark_error(c, cid, FNS_CONFIRMATION_REQUIRED)
-            runtime.get_runner().cancel(cid)
-            raise HTTPException(409, "confirmation required") from challenge
-        c.execute(
-            "UPDATE bank_connections SET status='awaiting_sms',last_error=NULL,updated_at=?"
-            " WHERE id=?",
-            (_now(), cid),
-        )
-        c.commit()
-        return SyncStatusResponse(
-            status=ConnectionStatus.AWAITING_SMS,
-            challenge=challenge.challenge,
-            message=challenge.challenge.prompt,
-        )
-    except ConnectorError as error:
-        dbmod.begin_write(c)
-        sync_lease.renew(c, cid, token)
-        if _confirmation_required(error):
-            outcome = "confirmation_required"
-        _fail(c, row, error)
-    finally:
-        c.rollback()
-        dbmod.begin_write(c)
-        if slot is not None:
-            sync_schedule.finish(c, slot, outcome, claimed=True)
-        sync_lease.release(c, cid, token)
-        c.commit()
+        return _resume_legacy(c, (uid, row), body, accounts, _creds)
 
 
 def _require_schedule(row: ConnectionRow) -> None:
@@ -1291,7 +1121,7 @@ def set_schedule(
     uid = user.id
     with closing(conn()) as c:
         dbmod.begin_write(c)
-        row = _load(c, cid, uid)
+        row = runtime.load(c, cid, uid)
         if row.bank == "fns":
             return _save_fns_schedule(c, uid, row, interval)
         accounts = runtime.linked_accounts(c, cid, uid)
@@ -1406,14 +1236,6 @@ def _reserve_choice(
         raise HTTPException(409, "scheduled retry pending")
 
 
-def _progress_stage(run: runtime.ManualRun, periods: list[manual_sync.SourceResult]) -> str:
-    state = "running"
-    if len(periods) == len(run.deliveries):
-        state = "partial" if any(item.outcome == "partial" for item in periods) else "completed"
-
-    return state
-
-
 def _dispatch_sync(
     context: SyncContext,
     accounts: list[LinkedAccount],
@@ -1432,7 +1254,7 @@ def _dispatch_sync(
     except Exception:
         with runtime.manual_lock:
             if runtime.manual_runs.get((uid, cid)) is run:
-                _forget(uid, cid)
+                runtime.forget(uid, cid)
             sync_lease.release(c, cid, run.token)
             c.commit()
         raise
@@ -1440,7 +1262,9 @@ def _dispatch_sync(
     return progress
 
 
-def _manual_failure(context: SyncContext, run: runtime.ManualRun, error: ConnectorError) -> NoReturn:
+def _manual_failure(
+    context: SyncContext, run: runtime.ManualRun, error: ConnectorError
+) -> NoReturn:
     c, row = context.connection, context.row
     with runtime.manual_lock:
         dbmod.begin_write(c)
@@ -1460,28 +1284,14 @@ def _manual_failure(context: SyncContext, run: runtime.ManualRun, error: Connect
         _fail(c, row, error)
 
 
-def _release_run(context: SyncContext, run: runtime.ManualRun, *, parked: bool) -> None:
-    c, uid, cid = context.connection, context.user_id, context.row.id
-    with runtime.manual_lock:
-        abandoned = None if parked else run.live_stream
-        if not parked:
-            if runtime.manual_runs.get((uid, cid)) is run:
-                _forget(uid, cid)
-            c.rollback()
-            sync_lease.release(c, cid, run.token)
-            c.commit()
-    if abandoned is not None:
-        runtime.get_runner().close_stream(cid, StreamClose(stream_id=abandoned))
-
-
 def _preview_request(uid: int, cid: int, request: Request) -> UUID:
 
     owner = _preview_owner(uid, cid)
-    supplied = request.headers.get(RUN_HEADER)
+    supplied = request.headers.get(runtime.RUN_HEADER)
     if supplied != str(owner):
         identity = (uid, cid)
         run = runtime.manual_runs.get(identity)
-        key = run.intent.key if run else _legacy_previews.get(identity)
+        key = run.intent.key if run else runtime.legacy_previews.get(identity)
         if not key or supplied != f"request:{key}":
             raise HTTPException(409, "Browser run changed")
 
@@ -1504,93 +1314,11 @@ def _start_credentials(
         )
         if updated.rowcount != 1:
             raise HTTPException(409, "credentials changed; restart sync")
-        row = _load(c, cid, uid)
+        row = runtime.load(c, cid, uid)
         c.commit()
     session = crypto.decrypt(row.session_encrypted)
 
     return row, creds, session
-
-
-def _pending_id(row: ConnectionRow, accounts: list[LinkedAccount]) -> int:
-
-    pending_id = (
-        row.pending_account_id
-        if row.pending_account_id is not None
-        else (accounts[0].id if accounts else None)
-    )
-    if pending_id is None:
-        raise HTTPException(400, "no accounts are linked to this connection")
-
-    return pending_id
-
-
-def _resume_legacy(
-    c: dbmod.DatabaseConnection,
-    uid: int,
-    row: ConnectionRow,
-    body: SmsBody,
-    accounts: list[LinkedAccount],
-) -> SyncResponse | SyncStatusResponse:
-    cid = row.id
-    pending_id = _pending_id(row, accounts)
-    try:
-        result = runtime.get_runner().resume(cid, body.code)
-        context = SyncContext(c, row, {}, None, uid)
-        results, unmapped = _finish_account(context, pending_id, result)
-    except NoPendingLoginError as e:
-        raise HTTPException(409, "no login awaiting a code") from e
-    except SmsRequiredError as error:
-        runtime.stage_checkpoint(c, row, error)
-        c.commit()
-        return SyncStatusResponse(
-            status=ConnectionStatus.AWAITING_SMS,
-            message=CODE_REJECTED,
-            challenge=error.challenge,
-        )
-    except ConnectorError as e:
-        c.rollback()
-        _fail(c, row, e)
-    c.commit()
-    session = result.session or crypto.decrypt(row.session_encrypted)
-    ids = [a.id for a in accounts]
-    after = ids.index(pending_id) + 1 if pending_id in ids else len(ids)
-    remaining = accounts[after:]
-    try:
-        more, missed = _sync_accounts(
-            SyncContext(c, row, _creds(row), session, uid),
-            remaining,
-        )
-    except SmsRequiredError as error:
-        runtime.stage_checkpoint(c, row, error)
-        c.commit()
-        return SyncStatusResponse(
-            status=ConnectionStatus.AWAITING_SMS,
-            message=SMS_SENT,
-            challenge=error.challenge,
-        )
-    except ConnectorError as e:
-        _fail(c, row, e)
-    results.extend(more)
-    for t, n in missed.items():
-        unmapped[t] = unmapped.get(t, 0) + n
-    _mark_connected(c, cid)
-    return _aggregate(results, unmapped)
-
-
-def _expired_login(
-    c: dbmod.DatabaseConnection, cid: int, token: str, error: NoPendingLoginError
-) -> NoReturn:
-
-    log.warning("bank=fns stage=resume error=no_pending_login")
-    dbmod.begin_write(c)
-    sync_lease.renew(c, cid, token)
-    _mark_error(c, cid, FNS_SIGN_IN_EXPIRED)
-    raise HTTPException(409, FNS_SIGN_IN_EXPIRED) from error
-
-
-def _confirmation_required(error: ConnectorError) -> bool:
-
-    return isinstance(error, PublicConnectorError) and str(error) == FNS_CONFIRMATION_REQUIRED
 
 
 def _save_fns_schedule(
@@ -1607,14 +1335,6 @@ def _save_fns_schedule(
     sync_schedule.save(c, _fns_source(uid, row), "Europe/Moscow", interval.hours)
     c.commit()
     return sync_schedule.read(c, uid, cid)
-
-
-def _validate_fns_login(row: ConnectionRow, manual: SmsBody | PullPlan | None) -> None:
-    if isinstance(manual, SmsBody) and (
-        manual.challenge_id is not None or row.status != ConnectionStatus.AWAITING_SMS
-    ):
-        log.warning("bank=fns stage=resume error=no_pending_login")
-        raise HTTPException(409, FNS_SIGN_IN_EXPIRED)
 
 
 def _sync_targets(c: dbmod.DatabaseConnection, cid: int, uid: int) -> list[LinkedAccount]:

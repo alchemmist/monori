@@ -2,15 +2,18 @@
 """Route discovered accounts and commit their batches, checkpoints and errors."""
 
 import logging
+from collections.abc import Callable
 from typing import NoReturn
 
 import httpx
 from fastapi import HTTPException
 
+from monori.common import JsonObject
 from monori.server.app import crypto
 from monori.server.app import db as dbmod
 from monori.server.app.card_routing import CardRoutes, card_digits, card_routes
 from monori.server.app.connectors.base import (
+    ConnectorError,
     PublicConnectorError,
     SmsRequiredError,
     SyncResult,
@@ -31,15 +34,20 @@ from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
 from monori.server.app.routers.connections_models import (
     AccountSyncSummary,
+    SmsBody,
     SyncResponse,
+    SyncStatusResponse,
     UnmappedTail,
 )
 from monori.server.app.sync_protocol import (
     PeriodResult,
 )
 from monori.server.app.sync_request import SyncRequest
+from monori.server.app.sync_runner import NoPendingLoginError
 from monori.server.app.transfer_service import detect
 
+SMS_SENT = "A confirmation code was sent to your phone."
+CODE_REJECTED = "The bank rejected the code — check it and try again."
 log = logging.getLogger("monori.server.app.routers.connections")
 SYNC_FAILED = "The bank sync could not be completed. Check the connection and try again."
 
@@ -301,3 +309,70 @@ def _date_limits(results: list[AccountSyncSummary]) -> tuple[str | None, str | N
     dates_to = [r.date_to for r in results if r.date_to is not None]
 
     return min(dates_from, default=None), max(dates_to, default=None)
+
+
+def _pending_id(row: ConnectionRow, accounts: list[LinkedAccount]) -> int:
+
+    pending_id = (
+        row.pending_account_id
+        if row.pending_account_id is not None
+        else (accounts[0].id if accounts else None)
+    )
+    if pending_id is None:
+        raise HTTPException(400, "no accounts are linked to this connection")
+
+    return pending_id
+
+
+def _resume_legacy(
+    c: dbmod.DatabaseConnection,
+    owner: tuple[int, ConnectionRow],
+    body: SmsBody,
+    creds: Callable[[ConnectionRow], JsonObject],
+    accounts: list[LinkedAccount],
+) -> SyncResponse | SyncStatusResponse:
+    uid, row = owner
+    cid = row.id
+    pending_id = _pending_id(row, accounts)
+    try:
+        result = runtime.get_runner().resume(cid, body.code)
+        context = SyncContext(c, row, {}, None, uid)
+        results, unmapped = _finish_account(context, pending_id, result)
+    except NoPendingLoginError as e:
+        raise HTTPException(409, "no login awaiting a code") from e
+    except SmsRequiredError as error:
+        runtime.stage_checkpoint(c, row, error)
+        c.commit()
+        return SyncStatusResponse(
+            status=ConnectionStatus.AWAITING_SMS,
+            message=CODE_REJECTED,
+            challenge=error.challenge,
+        )
+    except ConnectorError as e:
+        c.rollback()
+        _fail(c, row, e)
+    c.commit()
+    session = result.session or crypto.decrypt(row.session_encrypted)
+    ids = [a.id for a in accounts]
+    after = ids.index(pending_id) + 1 if pending_id in ids else len(ids)
+    remaining = accounts[after:]
+    try:
+        more, missed = _sync_accounts(
+            SyncContext(c, row, creds(row), session, uid),
+            remaining,
+        )
+    except SmsRequiredError as error:
+        runtime.stage_checkpoint(c, row, error)
+        c.commit()
+        return SyncStatusResponse(
+            status=ConnectionStatus.AWAITING_SMS,
+            message=SMS_SENT,
+            challenge=error.challenge,
+        )
+    except ConnectorError as e:
+        _fail(c, row, e)
+    results.extend(more)
+    for t, n in missed.items():
+        unmapped[t] = unmapped.get(t, 0) + n
+    _mark_connected(c, cid)
+    return _aggregate(results, unmapped)
