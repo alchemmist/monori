@@ -2387,10 +2387,15 @@ dags:
             condition:
                 changed:
                     - qg.yaml
+                    - Makefile
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
                     - scripts/maintainability*.py
-                    - server/app/**
-                    - web/src/**
-                    - kernel/src/**
+                    - server/app/**/*.py
+                    - web/src/**/*.ts
+                    - web/src/**/*.tsx
+                    - kernel/src/**/*.rs
         maintainability:
             needs: [maintainability-changed.true]
     production:
