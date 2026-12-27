@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-test("Integrity gates reject regressions but allow moves and stronger floors", (t) => {
+test("Integrity gates reject regressions but allow test moves and stronger floors", (t) => {
     const cwd = mkdtempSync(join(tmpdir(), "integrity-"));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
     const git = (...args) => execFileSync("git", args, { cwd });
