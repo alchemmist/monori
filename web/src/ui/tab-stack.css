@@ -30,16 +30,16 @@
     border-right: none;
     border-radius: var(--tab-radius) 0 0 var(--tab-radius);
     box-shadow:
-        -4px 0 14px rgb(0 0 0 / 4%),
-        -16px 0 40px rgb(0 0 0 / 5%);
+        -4px 0 14px color-mix(in srgb, var(--mantine-color-black) 4%, transparent),
+        -16px 0 40px color-mix(in srgb, var(--mantine-color-black) 5%, transparent);
 }
 
 /* tabs use the same dark canvas token as the document body */
 .theme-dark .ui-tab__face {
     background: var(--m-canvas);
     box-shadow:
-        -4px 0 14px rgb(0 0 0 / 12%),
-        -16px 0 40px rgb(0 0 0 / 16%);
+        -4px 0 14px color-mix(in srgb, var(--mantine-color-black) 12%, transparent),
+        -16px 0 40px color-mix(in srgb, var(--mantine-color-black) 16%, transparent);
 }
 
 @keyframes ui-tab-in {

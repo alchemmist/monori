@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT_COLOR } from "../components/accountIcons.js";
 import { api } from "../api.js";
 import type { ActionContext } from "./context.js";
 import { z } from "zod";
@@ -43,7 +44,7 @@ export function createAccountActions({
                     type: body.type ?? "other",
                     offBudget: body.offBudget ?? false,
                     icon: body.icon ?? "wallet",
-                    color: body.color ?? "#5b6472",
+                    color: body.color ?? DEFAULT_ACCOUNT_COLOR,
                     iconImage:
                         body.iconImage == null || body.iconImage === "" ? null : body.iconImage,
                     currency: body.currency ?? "RUB",
