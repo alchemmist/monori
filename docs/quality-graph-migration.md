@@ -247,23 +247,13 @@ independent. Promotion and maintenance share the serialized `monori-release` lan
    rebuild or new release tag is performed. The train remains on hold after rollback.
    Review the fix on main before using `reconcile` on the restored SHA to resume.
 
-## Maintainability (advisory)
+## Advisory PR checks
 
-The review graph compares the PR head with its merge base for Python in
-`server/app`, Rust in `kernel/src` and TS/TSX in `web/src`. Run the
-`maintainability` operation from `qg.yaml` locally with `BASE=origin/main`.
-The script reads committed Git archives, not working tree changes.
+Both compare the PR head with its merge base in `server/app`, `web/src` and
+`kernel/src`. Run `python3 scripts/maintainability.py TOOL origin/main HEAD`:
 
-- A function starts at one point. Branches, loops, handlers and short-circuit
-  operators add points; nested functions have separate scores. Warnings require
-  an increase above ten. Debt sums excess points over ten per function.
-  Functions match by path, enclosing scopes, name and occurrence. Git file
-  renames carry the baseline; renamed functions can appear new.
-- Clone detection compares counts of identical 70-token windows, ignoring
-  comments and formatting but retaining identifiers. Consecutive matches
-  spanning at least ten lines generate a warning. A move without an increase
-  in multiplicity is not a new clone.
-
-Use the job summary for totals and annotations for locations. Scores are
-heuristics: Tree-sitter recovery is logged, and anonymous functions can shift
-when siblings change. Calibrate on real reviews before making this blocking.
+- `jscpd` (via npm) reports new clone fingerprints at 70 tokens and 10 lines.
+- `rust-code-analysis` (install `rust-code-analysis-cli` 0.0.25) reports growth
+  above 10 cyclomatic points. Debt sums excess points per function, excluding
+  nested scores. Matching uses renamed paths, scopes, names and occurrence;
+  renamed functions and reordered anonymous callbacks can appear new.

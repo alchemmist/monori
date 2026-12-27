@@ -239,7 +239,7 @@ def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFuncti
     assert browser | {"flaky-tests", "type-casts"} <= selected(
         "server/tests/unit/test_api.py", "web/src/page.tsx"
     )
-    assert {"type-casts", "maintainability"} <= selected("web/src/page.tsx")
+    assert {"type-casts", "jscpd", "rust-code-analysis"} <= selected("web/src/page.tsx")
     web_only = selected("web/README.md")
     assert {"docs-links", "lint-md"} <= web_only
     assert {"build", "bundle-size"}.isdisjoint(web_only)
@@ -269,7 +269,7 @@ def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFuncti
     [
         (
             "server/app/api.py",
-            "python-mutation python-coverage postgres-finance test-slow maintainability",
+            "python-mutation python-coverage postgres-finance test-slow jscpd rust-code-analysis",
             "lint-sql-general lint-sql-postgres lint-docs audit-deps-py",
         ),
         (
@@ -314,7 +314,7 @@ def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFuncti
         (
             "kernel/src/lib.rs",
             (
-                "maintainability rust-clippy rust-cargo-replay mfk-parity mfk-compare "
+                "jscpd rust-code-analysis rust-clippy rust-cargo-replay mfk-parity mfk-compare "
                 "python-pytest-integration web-vitest-components test-slow"
             ),
             "python-mutation web-mutation",

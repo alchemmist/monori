@@ -207,22 +207,26 @@ profiles:
     release:
         runner: ubuntu-latest
 operations:
-    maintainability:
-        title: Duplication and complexity regression (advisory)
-        profile: python
+    jscpd:
+        title: jscpd
+        profile: node
+        policy:
+            blocking: false
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/maintainability.py jscpd "$BASE" "${{ github.event.pull_request.head.sha }}"
+    rust-code-analysis:
+        title: rust-code-analysis
+        profile: minimal
         policy:
             blocking: false
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-            analyze() {
-              uv run --no-project --python 3.13 \
-              --with tree-sitter==0.25.2 --with tree-sitter-python==0.25.0 \
-              --with tree-sitter-typescript==0.23.2 --with tree-sitter-rust==0.24.0 \
-              python "$@"
-            }
-            analyze scripts/maintainability_test.py
-            analyze scripts/maintainability.py "${QG_BASE_SHA:-$BASE}"
+            curl -fsSL https://github.com/mozilla/rust-code-analysis/releases/download/v0.0.25/rust-code-analysis-linux-cli-x86_64.tar.gz -o "$RUNNER_TEMP/rca.tar.gz"
+            echo "9ec2a217b8ff191e02dab5d5f2eee6158b63fd975c532b2c5d67c2e6c7249894  $RUNNER_TEMP/rca.tar.gz" | sha256sum -c -
+            tar xzf "$RUNNER_TEMP/rca.tar.gz" -C "$RUNNER_TEMP"
+            PATH="$RUNNER_TEMP:$PATH" python3 scripts/maintainability.py rust-code-analysis "$BASE" "${{ github.event.pull_request.head.sha }}"
     workflow-graph:
         title: Workflow graph validation
         run: |
@@ -2404,11 +2408,15 @@ dags:
                     - uv.lock
                     - scripts/setup-*.sh
                     - scripts/maintainability*.py
+                    - .quality-graph/**
+                    - scripts/check_quality_paths.py
                     - server/app/**/*.py
                     - web/src/**/*.ts
                     - web/src/**/*.tsx
                     - kernel/src/**/*.rs
-        maintainability:
+        jscpd:
+            needs: [maintainability-changed.true]
+        rust-code-analysis:
             needs: [maintainability-changed.true]
     production:
         workflow-graph: {}
