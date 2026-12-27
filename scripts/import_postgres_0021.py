@@ -32,8 +32,6 @@ def fingerprints(rows):
                 tag, data = b"N", b""
             elif isinstance(value, bytes):
                 tag, data = b"B", value
-            elif isinstance(value, float):
-                tag, data = b"F", value.hex().encode()
             elif isinstance(value, int):
                 tag, data = b"I", str(value).encode()
             elif isinstance(value, (str, UUID)):

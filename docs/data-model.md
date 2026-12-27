@@ -120,12 +120,6 @@ erDiagram
         TEXT import_hash
         TEXT uid "required"
     }
-    exchange_rates {
-        TEXT day PK
-        TEXT code PK
-        REAL rub_per_unit "required"
-        TEXT source "required"
-    }
     splits {
         INTEGER id PK
         INTEGER transaction_id FK "-> transactions.id, required"
@@ -171,8 +165,8 @@ erDiagram
         TEXT last_login
         INTEGER default_account_id FK "-> accounts.id"
         INTEGER ledger_revision "required"
-        TEXT base_currency "required"
         TEXT uid "required"
+        TEXT base_currency "required"
     }
     activity_events {
         INTEGER id PK
@@ -314,6 +308,13 @@ erDiagram
         INTEGER transaction_id FK "-> transactions.id"
         INTEGER manual "required"
     }
+    exchange_rates {
+        TEXT day PK
+        TEXT code PK
+        INTEGER numerator "required"
+        INTEGER denominator "required"
+        TEXT source "required"
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -392,19 +393,34 @@ ledger.
 
 ### `exchange_rates`
 
-Revision 0047 adds storage only. Quotes are shared across users. The application
-neither populates them nor uses them to value transactions or budgets. The
-floating-point value represents a ratio, not a monetary amount.
+Revision 0047 adds storage only. It enables no provider refresh, manual editing
+or conversion. **RUB is the permanent storage pivot**, independent of each
+user's reporting preference (`users.base_currency`). A quote is the exact
+number of rubles per **one** unit of `code`: `numerator / denominator`.
 
 | Column | Type | Notes |
 | -------- | ------ | ------- |
-| `day` | TEXT | Publication day (`YYYY-MM-DD`) |
-| `code` | TEXT | Currency code |
-| `rub_per_unit` | REAL | Rubles per unit of `code`; `DOUBLE PRECISION` on PostgreSQL |
+| `day` | TEXT | Valid calendar day, exactly `YYYY-MM-DD` (years 0001–9999) |
+| `code` | TEXT | Three uppercase ASCII letters; the currency registry determines support |
+| `numerator` | INTEGER | Positive signed 64-bit integer (`BIGINT` on PostgreSQL) |
+| `denominator` | INTEGER | Positive signed 64-bit integer (`BIGINT` on PostgreSQL) |
 | `source` | TEXT | Quote origin, default `cbr` |
 
-The primary key is `(day, code)`. `idx_rates_code` indexes `(code, day)` for
-looking up a currency by date.
+Parse the provider decimal exactly and divide by its nominal unit count before
+storage. For example, `123.45` RUB per 100 units gives `12345 / 10000`, or
+`2469 / 2000` after reduction. Reject a quote if either reduced component
+exceeds `9223372036854775807`; never round or pass through a float. The backend
+will handle provider I/O, persistence and dated lookup using `idx_rates_code`
+on `(code, day)`. It will pass the selected exact rates to MFK for conversion,
+cross rates, rounding and valuation via the native Python and WASM bindings.
+
+The primary key `(day, code)` identifies one instance-wide quote for all users.
+Only an instance administrator may set a `manual` override. It replaces the
+official quote for everyone, and automatic refresh must leave it untouched.
+To restore the official quote, the administrator must explicitly fetch and
+validate the CBR quote for that day and code, then replace both components and
+set `source` to `cbr` in one update. If no valid quote is available, retain the
+override. There are no personal overrides or separate copies of the old rate.
 
 ### `category_groups`
 

@@ -1,9 +1,5 @@
--- Canonical monori schema: the full, current shape of the database.
--- Fresh databases are created from this file and stamped at the latest
--- alembic revision; existing databases reach the same shape by running
--- the migration chain in server/migrations/versions/.
--- All money amounts are integer kopecks.
-
+-- Fresh databases use this canonical schema and are stamped at the latest Alembic revision.
+-- Existing databases follow server/migrations/versions/. Amounts are integer kopecks.
 PRAGMA journal_mode = WAL;
 
 CREATE TABLE IF NOT EXISTS category_group_types (
@@ -118,15 +114,6 @@ CREATE INDEX IF NOT EXISTS idx_tx_hash ON transactions (hash);
 CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions (category_id);
 CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions (account_id);
 
-CREATE TABLE IF NOT EXISTS exchange_rates (
-  day TEXT NOT NULL,
-  code TEXT NOT NULL,
-  rub_per_unit REAL NOT NULL,
-  source TEXT NOT NULL DEFAULT 'cbr',
-  PRIMARY KEY (day, code)
-);
-CREATE INDEX IF NOT EXISTS idx_rates_code ON exchange_rates (code, day);
-
 CREATE TABLE IF NOT EXISTS splits (
   id INTEGER PRIMARY KEY,
   transaction_id INTEGER NOT NULL REFERENCES transactions (id) ON DELETE CASCADE,
@@ -192,8 +179,7 @@ CREATE TABLE IF NOT EXISTS users (
   -- where an import lands rows whose account cannot be told from the file
   -- (no card number anywhere); empty means the user assigns them by hand
   default_account_id INTEGER REFERENCES accounts (id),
-  ledger_revision INTEGER NOT NULL DEFAULT 0,
-  base_currency TEXT NOT NULL DEFAULT 'RUB'
+  ledger_revision INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_canonical ON users (email_canonical);
 
@@ -205,7 +191,6 @@ BEFORE INSERT ON users WHEN new.email_canonical = ''
 BEGIN
 SELECT RAISE(ABORT, 'email_canonical must not be blank');
 END;
-
 CREATE TRIGGER IF NOT EXISTS users_email_canonical_not_blank_upd
 BEFORE UPDATE ON users WHEN new.email_canonical = ''
 BEGIN
@@ -394,7 +379,6 @@ END
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS transactions_sign_update
 BEFORE UPDATE OF category_id, amount ON transactions
 WHEN (new.category_id IS NOT old.category_id OR new.amount <> old.amount)
@@ -417,7 +401,6 @@ END
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS splits_sign_insert
 BEFORE INSERT ON splits
 WHEN new.amount <> 0 AND (
@@ -430,7 +413,6 @@ WHEN new.amount <> 0 AND (
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS splits_sign_update
 BEFORE UPDATE OF category_id, amount ON splits
 WHEN (new.category_id IS NOT old.category_id OR new.amount <> old.amount)
@@ -444,7 +426,6 @@ AND new.amount <> 0 AND (
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS categories_sign
 BEFORE UPDATE OF group_id ON categories
 WHEN (
@@ -470,7 +451,6 @@ AND (
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS groups_sign
 BEFORE UPDATE OF type_id ON category_groups
 WHEN (
@@ -500,14 +480,12 @@ AND EXISTS (
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS types_sign
 BEFORE UPDATE OF transaction_sign ON category_group_types
 WHEN new.transaction_sign <> old.transaction_sign
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS inherit_refund_insert
 AFTER INSERT ON refund_links
 BEGIN
@@ -518,7 +496,6 @@ UPDATE transactions SET
   )
 WHERE id = new.refund_tx_id;
 END;
-
 CREATE TRIGGER IF NOT EXISTS inherit_refund_update
 AFTER UPDATE ON refund_links
 BEGIN
@@ -531,7 +508,6 @@ UPDATE transactions SET
   )
 WHERE id = new.refund_tx_id;
 END;
-
 CREATE TRIGGER IF NOT EXISTS clear_refund_category
 AFTER DELETE ON refund_links
 BEGIN
@@ -760,7 +736,6 @@ CREATE TABLE IF NOT EXISTS fns_receipts (
   PRIMARY KEY (user_id, receipt_id),
   UNIQUE (user_id, transaction_id)
 );
-
 CREATE TRIGGER IF NOT EXISTS ledger_accounts_insert
 AFTER INSERT ON accounts
 BEGIN
@@ -960,3 +935,18 @@ BEGIN
     JOIN accounts a ON a.id = t.account_id
     WHERE t.id = OLD.refund_tx_id);
 END;
+
+ALTER TABLE users ADD COLUMN base_currency TEXT NOT NULL DEFAULT 'RUB';
+CREATE TABLE IF NOT EXISTS exchange_rates (
+  day TEXT NOT NULL CHECK (
+    day BETWEEN '0001-01-01' AND '9999-12-31' AND day IS date(day, '+0 days')
+  ),
+  code TEXT NOT NULL CHECK (
+    typeof(code) = 'text' AND code GLOB '[A-Z][A-Z][A-Z]' AND instr(code, char(0)) = 0
+  ),
+  numerator INTEGER NOT NULL CHECK (typeof(numerator) = 'integer' AND numerator > 0),
+  denominator INTEGER NOT NULL CHECK (typeof(denominator) = 'integer' AND denominator > 0),
+  source TEXT NOT NULL DEFAULT 'cbr',
+  PRIMARY KEY (day, code)
+);
+CREATE INDEX IF NOT EXISTS idx_rates_code ON exchange_rates (code, day);
