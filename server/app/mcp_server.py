@@ -21,6 +21,7 @@ from monori.server.app import live
 from monori.server.app.auth import AuthenticatedUser, current_user, oauth2_scheme
 from monori.server.app.mcp_sql import filter_transactions_sql
 from monori.server.app.routers.mcp_access import authenticate
+from monori.server.app.rules import MAX_DEPTH
 
 principal = ContextVar[AuthenticatedUser]("mcp_principal")
 finance = FastAPI()
@@ -51,15 +52,17 @@ class Operation:
     query_keys: tuple[str, ...]
 
 
-def _expand(value: JsonValue, definitions: JsonObject) -> JsonValue:
+def _expand(value: JsonValue, definitions: JsonObject, trail: tuple[str, ...] = ()) -> JsonValue:
     if isinstance(value, list):
-        return [_expand(item, definitions) for item in value]
+        return [_expand(item, definitions, trail) for item in value]
     if not isinstance(value, dict):
         return value
     ref = value.get("$ref")
     if isinstance(ref, str):
-        return _expand(definitions[ref.split("/")[-1]], definitions)
-    return {key: _expand(item, definitions) for key, item in value.items()}
+        if trail.count(ref) >= MAX_DEPTH:
+            return False
+        return _expand(definitions[ref.split("/")[-1]], definitions, (*trail, ref))
+    return {key: _expand(item, definitions, trail) for key, item in value.items()}
 
 
 @cache
@@ -90,7 +93,7 @@ def catalogue() -> dict[str, Operation]:
                     "additionalProperties": False,
                 },
                 annotations=types.ToolAnnotations(
-                    readOnlyHint=method == "get", openWorldHint=False
+                    readOnlyHint=method == "get" or name == "preview_rules", openWorldHint=False
                 ),
             )
             operations[name] = Operation(
@@ -136,7 +139,7 @@ async def call_tool(name: str, arguments: JsonObject) -> types.CallToolResult:
         result = await client.request(
             op.method.upper(), op.path.format(**ids), params=query, json=arguments.get("body")
         )
-    if result.is_success and op.method.lower() != "get":
+    if result.is_success and op.tool.annotations and not op.tool.annotations.readOnlyHint:
         live.publish(principal.get().id)
     return types.CallToolResult(
         isError=not result.is_success,
