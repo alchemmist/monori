@@ -6,6 +6,7 @@ import os
 import secrets
 import sqlite3
 import struct
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -97,6 +98,19 @@ def test_login_and_budget(pg_target: str, password: str) -> None:
     assert cell in client.get("/api/snapshot").json()["budgets"]
 
 
+@pytest.fixture
+def repeatable_read(pg_target: str) -> Iterator[None]:
+    with psycopg.connect(pg_target, autocommit=True) as db:
+        db.execute(
+            "ALTER DATABASE monori_test SET default_transaction_isolation = 'repeatable read'"
+        )
+        try:
+            yield
+        finally:
+            db.execute("ALTER DATABASE monori_test RESET default_transaction_isolation")
+
+
+@pytest.mark.usefixtures("repeatable_read")
 def test_concurrent_startup_and_isolation(pg_target: str, password: str) -> None:
     story = generate()
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -158,6 +172,16 @@ def test_legacy_marker_and_version_change(pg_target: str, password: str) -> None
         seed(generate(), password)
 
 
+def test_unreviewed_schema(pg_target: str, password: str) -> None:
+    with psycopg.connect(pg_target) as db:
+        db.execute("UPDATE alembic_version SET version_num='9999'")
+    with pytest.raises(RefusedError, match="Unsupported PostgreSQL revision"):
+        seed(generate(), password)
+    with psycopg.connect(pg_target) as db:
+        assert db.execute("SELECT to_regclass('public.fixture_copies')").fetchone() == (None,)
+        assert db.execute("SELECT count(*) FROM users").fetchone() == (0,)
+
+
 def test_atomic_failure(pg_target: str, password: str) -> None:
     with psycopg.connect(pg_target) as db:
         db.execute("ALTER TABLE splits ADD CONSTRAINT reject_picnic CHECK (amount <> -60001)")
@@ -182,7 +206,7 @@ def test_refusal_precedes_writes(
         with pytest.raises(RefusedError, match="Explicit"):
             seed(story, password)
     with monkeypatch.context() as env:
-        env.setenv("MONORI_ADMIN_EMAILS", "demo+admin@example.invalid")
+        env.setenv("MONORI_ADMIN_EMAILS", "Demo+Admin@Example.INVALID")
         with pytest.raises(RefusedError, match="non-admin"):
             seed(story, password)
     marker = Path(os.environ["MONORI_TEST_CLUSTER"]) / "fixture-cluster"
@@ -211,13 +235,14 @@ def test_cli(
 ) -> None:
     monkeypatch.setenv("MONORI_FIXTURE_PASSWORD", password)
     monkeypatch.setattr("sys.argv", ["postgres", "--name", "worker-1", "--seed", "21"])
+    expected = generate(seed=21)
     for created in (True, False):
         main()
         report = json.loads(capsys.readouterr().out)
         assert report == {
             "version": 1,
-            "as_of": "2026-06-15",
+            "as_of": expected.as_of.isoformat(),
             "seed": 21,
-            "fingerprint": generate(seed=21).fingerprint(),
+            "fingerprint": expected.fingerprint(),
             "created": created,
         }

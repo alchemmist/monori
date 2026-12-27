@@ -63,6 +63,7 @@ def _cluster() -> Path:
 
 
 def _verify(db: Connection, root: Path) -> None:
+    db.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
     row = db.execute(
         "SELECT current_setting('data_directory'), current_database(),"
         " inet_server_addr() IS NULL, current_setting('listen_addresses'),"
@@ -237,7 +238,7 @@ def _create(db: Connection, story: Story, email: str, password: str) -> Copy:
 def seed(story: Story, password: str, *, name: str = "demo") -> Copy:
     """Initialize once, never reset an existing ledger or accept an arbitrary DSN."""
     root = _cluster()
-    email = f"{name}@example.invalid"
+    email = canonical_email(f"{name}@example.invalid")
     if (
         not re.fullmatch("[a-z][a-z0-9-]{0,40}", name)
         or len(password) < MIN_PASSWORD_LEN
