@@ -5,7 +5,6 @@ import json
 import os
 import re
 import subprocess
-import urllib.request
 
 ROOT = "repos/alchemmist/monori/"
 TRAIN = "quality-graph-train.yml"
@@ -58,45 +57,38 @@ def save(state):
     api("issues/" + str(int(os.environ["JOURNAL"])), "PATCH", body=json.dumps(state))
 
 
-def event(state, phase):
-    payload = dict(state, phase=phase)
-    request = urllib.request.Request(
-        os.environ["WATCH_URL"],
-        json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "X-Release-Key": os.environ["WATCH_KEY"]},
-    )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        if json.load(response).get("accepted") is not True:
-            raise RuntimeError("Unconfirmed webhook; inspect before retry")
-
-
 def incident(state):
-    if state["phase"] == "pending":
-        state["phase"] = "sending"
-        save(state)
-        event(state, "fix")
-        state["phase"] = "authoring"
-        save(state)
-    if state["phase"] == "sending":
-        raise RuntimeError("Ambiguous delivery; inspect n8n and repair the journal")
+    """Only the Socrat consumer may acknowledge a queued delivery."""
+    if state["phase"] in {"fix", "review", "link"}:
+        return
+    branch = f"release-fix-{int(state['run'])}"
     if state["phase"] == "authoring":
-        branch = f"release-fix-{int(state['run'])}"
         prs = api("pulls?state=all&base=main&head=alchemmist:" + branch)
         if not prs:
             return
         [pr] = prs
-        state.update(pr=pr["number"], phase="sending")
-        save(state)
-        event(state, "review" if pr["state"] == "open" else "link")
-        state["phase"] = "reviewing"
-        save(state)
+        if pr["head"]["repo"]["full_name"] != "alchemmist/monori":
+            raise RuntimeError("Wrong repair repository")
+        save(dict(state, pr=pr["number"], phase="review" if pr["state"] == "open" else "link"))
+        return
     if state["phase"] != "reviewing":
         raise RuntimeError("Invalid incident phase")
     pr = api("pulls/" + str(int(state["pr"])))
-    if pr["merged"] and pr["base"]["ref"] == "main":
+    if pr["merged"] and pr["base"]["ref"] == "main" and pr["head"]["ref"] == branch:
         save({"resolved": state["run"]})
     elif pr["state"] == "closed":
         raise RuntimeError("Repair closed unmerged; operator intervention required")
+
+
+def failed_jobs(run):
+    page = 1
+    while True:
+        result = api(f"actions/runs/{run['id']}/jobs?per_page=100&page={page}")
+        if any(j["conclusion"] in FAILED for j in result["jobs"]):
+            return True
+        if page * 100 >= result["total_count"]:
+            return False
+        page += 1
 
 
 def journal():
@@ -118,14 +110,13 @@ def main():
     action, run = decision(trains, releases, head, deployment["sha"])
     print(f"Candidate {head}: {action}; integrated repair: {integrated}", flush=True)
     if action == "inspect" and integrated:
-        jobs = api(f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
-        if any(j["conclusion"] in FAILED for j in jobs):
+        if failed_jobs(run):
             action = "failure"
     if action == "failure" and not integrated:
         print(f"::warning::Release held after failed run {run['id']}; repair integration offline")
         return
     if action == "failure" and run["id"] != state.get("resolved"):
-        return incident({"run": run["id"], "phase": "pending", "started": run["created_at"]})
+        return save({"run": run["id"], "phase": "fix", "started": run["created_at"]})
     if action == "dispatch" or (action == "failure" and run["status"] == "completed"):
         statuses = api(f"deployments/{deployment['id']}/statuses?per_page=1")
         if (
