@@ -79,6 +79,9 @@ jobs:
                   retention-days: 1
 
     publish:
+        concurrency:
+            group: monori-beta-publish-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}
+            cancel-in-progress: false
         needs: [source, build]
         runs-on: ubuntu-latest
         environment: socrat-beta
@@ -101,7 +104,10 @@ jobs:
                   USERNAME: ${{ secrets.BETA_HARBOR_USER }}
                   PASSWORD: ${{ secrets.BETA_HARBOR_PASSWORD }}
               run: |
-                  test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not)) | .head.sha')" = "$SHA"
+                  check_head() {
+                      test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not)) | .head.sha')" = "$SHA"
+                  }
+                  check_head
                   umask 077
                   export REGCTL_CONFIG="$RUNNER_TEMP/registry.json"
                   trap 'rm -f "$REGCTL_CONFIG"' EXIT
@@ -111,10 +117,25 @@ jobs:
                   "$ctl" registry set "$host" --skip-check --blob-chunk 4194304 --blob-max 4194304
                   printf '%s' "$PASSWORD" | "$ctl" registry login "$host" --skip-check -u "$USERNAME" --pass-stdin
                   for delay in 10 30 60; do
-                      if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" && "$ctl" manifest digest "$target"; then exit 0; fi
+                      check_head
+                      if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" && digest=$("$ctl" manifest digest "$target"); then
+                          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+                          check_head
+                          jq -n --argjson pr "$PR" --arg sha "$SHA" --arg digest "$digest" \
+                              '{target:"pr-beta", pr:$pr, revision:$sha, images:{front:$digest, back:$digest, sync:$digest}}' \
+                              > "$RUNNER_TEMP/candidate.json"
+                          exit 0
+                      fi
                       sleep "$delay"
                   done
                   exit 1
+            - name: Record published preview candidate
+              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: beta-candidate-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/candidate.json
+                  if-no-files-found: error
+                  retention-days: 7
 
     rollout:
         name: Wait for Argo, Kosm and public HTTPS

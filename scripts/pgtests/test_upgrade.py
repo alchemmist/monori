@@ -2,6 +2,7 @@
 
 import sqlite3
 from contextlib import closing
+from fractions import Fraction
 from pathlib import Path
 
 import psycopg
@@ -13,10 +14,17 @@ from monori.server.app.db import _alembic_config
 from monori.server.app.deps import conn, snapshot
 from monori.server.app.routers.transactions import RefundBody, link_refund
 from monori.server.app.workbook.export import build_workbook
+from monori.server.tests.exchange_rates import INVALID_QUOTES
 from monori.server.tests.refund_history import add_part_link, seed_refund_history
 
 
-@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046"])
+QUOTES = [
+    ("2026-01-02", "USD", 8_012_345_678_901_234_567, 100_000_000_000_000_000, "cbr"),
+    ("2026-01-03", "EUR", 185, 2, "manual"),
+]
+
+
+@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046", "0047"])
 def pg_source(tmp_path, request):
     path = tmp_path / "history.sqlite"
     target = seed_refund_history(path)
@@ -30,6 +38,16 @@ def pg_source(tmp_path, request):
             db.commit()
     if request.param >= "0039":
         command.upgrade(_alembic_config(path), request.param)
+    if request.param >= "0047":
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("UPDATE users SET base_currency='EUR' WHERE id=1")
+            per_unit = Fraction("8012.345678901234567") / 100
+            db.execute(
+                "INSERT INTO exchange_rates (day,code,numerator,denominator) VALUES ('2026-01-02','USD',?,?)",
+                (per_unit.numerator, per_unit.denominator),
+            )
+            db.execute("INSERT INTO exchange_rates VALUES (?,?,?,?,?)", QUOTES[1])
+            assert db.execute("SELECT * FROM exchange_rates ORDER BY day").fetchall() == QUOTES
     return path
 
 
@@ -68,19 +86,57 @@ def test_refund_upgrade(pg_target, pg_source):
                 VALUES ('legacy',1,5,6,2,'2026-01-03');
             """)
             db.execute((migrations / "0046_uncategorized_transfers.sql").read_text())
+        rates_sql = (migrations / "0047_exchange_rates.sql").read_text()
+        if version == "0046":
+            for marker in (None, "0045"):
+                with pytest.raises(psycopg.errors.RaiseException, match="requires revision 0046"), db.transaction():
+                    db.execute("DELETE FROM alembic_version")
+                    if marker:
+                        db.execute("INSERT INTO alembic_version VALUES (%s)", (marker,))
+                    db.execute(rates_sql)
+                assert db.execute("SELECT to_regclass('public.exchange_rates')").fetchone() == (None,)
+        if version < "0047":
+            db.execute(rates_sql)
+        if version == "0047":
+            with pytest.raises(psycopg.errors.RaiseException, match="requires revision 0046"), db.transaction():
+                db.execute(rates_sql)
+        if version < "0046":
             assert db.execute(
                 "SELECT t.category_id,x.out_category_id FROM transactions t"
                 " JOIN transfers x ON x.out_tx_id=t.id WHERE t.id=5"
             ).fetchone() == (None, 2)
+        assert db.execute("SELECT base_currency FROM users WHERE id=1").fetchone() == (
+            "EUR" if version >= "0047" else "RUB",
+        )
+        assert db.execute(
+            "SELECT day,code,numerator,denominator,source FROM exchange_rates ORDER BY day"
+        ).fetchall() == (QUOTES if version >= "0047" else [])
+        if version == "0047":
+            insert = "INSERT INTO exchange_rates (day,code,numerator,denominator) VALUES (%s,%s,%s,%s)"
+            db.execute(insert, ("2024-02-29", "XYZ", 2**63 - 1, 2**63 - 1))
+            invalid_quote = (psycopg.errors.CheckViolation, psycopg.errors.DatetimeFieldOverflow)
+            for quote in INVALID_QUOTES:
+                with pytest.raises(invalid_quote), db.transaction():
+                    db.execute(insert, quote)
+            for ratio in ((2**63, 1), (1, 2**63)):
+                with pytest.raises(psycopg.errors.NumericValueOutOfRange), db.transaction():
+                    db.execute(insert, ("2026-01-01", "USD", *ratio))
         db.execute((migrations / "grants/0044.sql").read_text())
+        db.execute((migrations / "grants/0047.sql").read_text())
         for privilege in ("SELECT", "INSERT", "UPDATE"):
             assert db.execute(
                 "SELECT has_table_privilege('monori_app', 'public.fns_receipts', %s)", (privilege,)
             ).fetchone() == (True,)
+            assert db.execute(
+                "SELECT has_table_privilege('monori_app', 'public.exchange_rates', %s)", (privilege,)
+            ).fetchone() == (True,)
+        assert db.execute(
+            "SELECT has_table_privilege('monori_app', 'public.exchange_rates', 'DELETE')"
+        ).fetchone() == (False,)
         db.commit()
         if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0046",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0047",)
         metadata = db.execute("SELECT currency,card FROM transactions WHERE id=3").fetchone()
         assert metadata == (("RUB", "1234") if version >= "0038" else ("", ""))
         assert db.execute(

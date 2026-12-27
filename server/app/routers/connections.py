@@ -20,7 +20,6 @@ import logging
 import os
 import secrets
 import threading
-from collections import Counter
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
@@ -70,18 +69,14 @@ from monori.server.app.fns import (
     FNS_SYNC_FAILED,
     FNS_TIMEOUT,
 )
-from monori.server.app.importer import tx_hash
 from monori.server.app.ingest import (
-    DeliveryScope,
     PeriodDelta,
     commit_rows,
-    drop_already_present,
-    fill_missing_details,
-    historical_day_counts,
     period_deltas,
-    reserve_exact_rows,
 )
+from monori.server.app.legacy_delivery import DeliverySource, reconcile
 from monori.server.app.routers import fns_receipts, manual_sync, sync_progress
+from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
 from monori.server.app.sync_protocol import (
     AnswerKey,
     BatchAck,
@@ -90,7 +85,8 @@ from monori.server.app.sync_protocol import (
     Scope,
     StreamClose,
 )
-from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest, get_runner
+from monori.server.app.sync_request import SyncRequest
+from monori.server.app.sync_runner import NoPendingLoginError, get_runner
 from monori.server.app.transfer_service import detect
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
@@ -123,44 +119,6 @@ class SmsBody:
 
     code: str
     challenge_id: UUID | None = Field(default=None, alias="challengeId")
-
-
-@dataclass(slots=True)
-class ConnectionRow:
-    """Represent ConnectionRow."""
-
-    id: int
-    bank: str
-    kind: str
-    credentials_encrypted: bytes | memoryview | None
-    session_encrypted: bytes | memoryview | None
-    last_sync: str | None
-    pending_account_id: int | None
-    status: ConnectionStatus
-    last_error: str | None
-    created_at: str
-    updated_at: str
-
-
-@dataclass(slots=True)
-class LinkedAccount:
-    """Represent LinkedAccount."""
-
-    id: int
-    name: str
-    bank_ref: str | None
-
-
-@dataclass(slots=True)
-class SyncContext:
-    """Represent shared state for a connection sync."""
-
-    connection: dbmod.DatabaseConnection
-    row: ConnectionRow
-    credentials: JsonObject
-    session: JsonObject | None
-    user_id: int
-    scheduled: bool = False
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
@@ -422,64 +380,14 @@ def _route_rows(
     return routed, unmapped if ambiguous or len(seen_tails) > 1 else {}
 
 
-def _legacy_delivery(
-    c: dbmod.DatabaseConnection,
-    uid: int,
-    pending: list[tuple[int, SyncRow]],
-    other_product: str | None,
-    *,
-    mirrored: bool,
-) -> tuple[dict[int, list[SyncRow]], int]:
-    """Keep the original routing decisions through both occurrence checks."""
-    hashes = [tx_hash(target, item.date, item.amount, item.description) for target, item in pending]
-    matched, reserved = reserve_exact_rows(c, uid, hashes, exclude_bank=other_product)
-    remaining: dict[int, list[SyncRow]] = {}
-    for i, (target, item) in enumerate(pending):
-        if i not in matched:
-            remaining.setdefault(target, []).append(item)
-    redelivered = len(matched)
-    routed: dict[int, list[SyncRow]] = {}
-    for target, items in remaining.items():
-        counts = historical_day_counts(
-            c,
-            uid,
-            exclude_bank=other_product,
-            scope=DeliveryScope(target, reserved, mirrored),
-        )
-        kept, dropped = drop_already_present(items, counts)
-        if kept:
-            routed[target] = kept
-        redelivered += dropped
-    return routed, redelivered
-
-
-def _finish_account(
-    context: SyncContext, account_id: int, result: SyncResult, *, scoped: bool = False
-) -> tuple[list[AccountSyncSummary], dict[str, int]]:
-    """
-    Stage the source batch and session. A scoped bank statement never follows card routes.
-    """
-    c, row, uid = context.connection, context.row, context.user_id
-
-    if result.receipts is not None:
-        raise HTTPException(502, "Unexpected receipt data for a bank account")
-    dbmod.begin_write(c)
-    rows, redelivered = result.rows, 0
-    manual = isinstance(result, PeriodResult)
-    routed, unmapped = _route_rows(c, uid, account_id, rows, scoped=scoped)
-    if not manual:
-        pending = [(target, item) for target, items in routed.items() for item in items]
-        if any(item.bank_operation for item in rows):
-            fill_missing_details(c, pending, set(), source=(uid, row.id, account_id))
-        other_product = {"split": "yandex_pay", "yandex_pay": "split"}.get(row.bank)
-        routed, redelivered = _legacy_delivery(
-            c, uid, pending, other_product, mirrored=len(routed) == 1 and not scoped
-        )
-        tails = Counter(card_digits(item.card)[-4:] for items in routed.values() for item in items)
-        tails.pop("", None)
-        unmapped = {tail: n for tail, n in tails.items() if tail in unmapped}
-    routed.setdefault(account_id, [])
-    deltas = period_deltas(c, routed, uid=uid, cid=row.id, source_id=account_id) if manual else {}
+def _commit_batches(
+    context: SyncContext,
+    account_id: int,
+    routed: dict[int, list[SyncRow]],
+    deltas: dict[int, PeriodDelta] | None,
+    redelivered: int,
+) -> list[AccountSyncSummary]:
+    c, row = context.connection, context.row
     summaries: list[AccountSyncSummary] = []
     for target_id, rows in sorted(routed.items(), key=lambda kv: kv[0] != account_id):
         cur = c.execute(
@@ -488,7 +396,7 @@ def _finish_account(
             (
                 target_id,
                 row.id,
-                "manual_period" if manual else "sync",
+                "manual_period" if deltas is not None else "sync",
                 _now(),
             ),
         )
@@ -496,7 +404,7 @@ def _finish_account(
         inserted, skipped = commit_rows(
             c,
             target_id,
-            deltas[target_id] if manual else PeriodDelta(rows, 0),
+            deltas[target_id] if deltas is not None else PeriodDelta(rows, 0),
             source=TransactionSource.SYNC,
             batch_id=batch_id,
         )
@@ -517,6 +425,30 @@ def _finish_account(
                 date_to=dates[-1] if dates else None,
             ),
         )
+    return summaries
+
+
+def _finish_account(
+    context: SyncContext, account_id: int, result: SyncResult, *, scoped: bool = False
+) -> tuple[list[AccountSyncSummary], dict[str, int]]:
+    """
+    Stage the source batch and session. A scoped bank statement never follows card routes.
+    """
+    c, row, uid = context.connection, context.row, context.user_id
+
+    if result.receipts is not None:
+        raise HTTPException(502, "Unexpected receipt data for a bank account")
+    dbmod.begin_write(c)
+    rows, redelivered = result.rows, 0
+    manual = isinstance(result, PeriodResult)
+    routed, unmapped = _route_rows(c, uid, account_id, rows, scoped=scoped)
+    if not manual:
+        routed, unmapped, redelivered = reconcile(
+            c, DeliverySource(uid, row.id, row.bank, account_id), routed, unmapped, scoped=scoped
+        )
+    routed.setdefault(account_id, [])
+    deltas = period_deltas(c, routed, uid=uid, cid=row.id, source_id=account_id) if manual else None
+    summaries = _commit_batches(context, account_id, routed, deltas, redelivered)
     session = getattr(result, "session", None)
     if session:
         c.execute(
@@ -986,20 +918,67 @@ def _recover_request(context: SyncContext, run: _ManualRun) -> None:
         _record_receipt(run, receipt)
 
 
+def _expire_questions(context: SyncContext) -> None:
+    owner = (context.user_id, context.row.id)
+    c, cid = context.connection, context.row.id
+    now = monotonic()
+    for identity, old in list(_manual_runs.items()):
+        expired = old.deadline is not None and old.deadline <= now
+        if expired or (identity == owner and sync_lease.owner(c, cid) != old.token):
+            del _manual_runs[identity]
+            if old.deadline is not None and old.key is not None:
+                get_runner().discard_question(identity[1], old.key)
+
+
+def _mapping_changed(
+    context: SyncContext, accounts: list[LinkedAccount], current: _ManualRun
+) -> bool:
+    return (
+        current.bindings != _bindings(accounts)
+        or current.generations != _generations(context)
+        or current.cards != card_routes(context.connection, context.user_id).bindings
+        or context.row.pending_account_id != current.deliveries[len(current.periods)].account_id
+        or context.row.status != ConnectionStatus.AWAITING_SMS
+    )
+
+
+def _resume_question(
+    context: SyncContext, accounts: list[LinkedAccount], choice: SmsBody
+) -> _ManualRun:
+    owner = (context.user_id, context.row.id)
+    c, cid = context.connection, context.row.id
+    manual_sync.require_enabled()
+    current = _manual_runs.get(owner)
+    if (
+        current is None
+        or current.key is None
+        or current.deadline is None
+        or current.key.challenge_id != choice.challenge_id
+    ):
+        raise HTTPException(409, "no matching challenge")
+    current.require_enabled()
+    if _mapping_changed(context, accounts, current):
+        del _manual_runs[owner]
+        sync_lease.release(c, cid, current.token)
+        c.commit()
+        get_runner().discard_question(cid, current.key)
+        raise HTTPException(409, "account mapping changed; restart sync")
+    dbmod.begin_write(c)
+    sync_lease.renew(c, cid, current.token)
+    sync_progress.stage(c, current.token, "running")
+    c.commit()
+    current.question = None
+    current.deadline = None
+    return current
+
+
 def _claim_manual(
     context: SyncContext, accounts: list[LinkedAccount], choice: manual_sync.ManualBody | SmsBody
 ) -> _ManualRun | ManualQuestion:
     owner = (context.user_id, context.row.id)
     with _manual_lock:
-        c, cid = context.connection, context.row.id
         _require_legacy_idle(owner, scheduled=context.scheduled)
-        now = monotonic()
-        for identity, old in list(_manual_runs.items()):
-            expired = old.deadline is not None and old.deadline <= now
-            if expired or (identity == owner and sync_lease.owner(c, cid) != old.token):
-                del _manual_runs[identity]
-                if old.deadline is not None and old.key is not None:
-                    get_runner().discard_question(identity[1], old.key)
+        _expire_questions(context)
         active = _manual_runs.get(owner)
         if isinstance(choice, manual_sync.ManualBody):
             caps = manual_sync.capabilities(
@@ -1021,35 +1000,7 @@ def _claim_manual(
             _legacy_previews.pop(owner, None)
             _manual_runs[owner] = run
             return run
-        manual_sync.require_enabled()
-        current = _manual_runs.get(owner)
-        if (
-            current is None
-            or current.key is None
-            or current.deadline is None
-            or current.key.challenge_id != choice.challenge_id
-        ):
-            raise HTTPException(409, "no matching challenge")
-        current.require_enabled()
-        if (
-            current.bindings != _bindings(accounts)
-            or current.generations != _generations(context)
-            or current.cards != card_routes(context.connection, context.user_id).bindings
-            or context.row.pending_account_id != current.deliveries[len(current.periods)].account_id
-            or context.row.status != ConnectionStatus.AWAITING_SMS
-        ):
-            del _manual_runs[owner]
-            sync_lease.release(c, cid, current.token)
-            c.commit()
-            get_runner().discard_question(cid, current.key)
-            raise HTTPException(409, "account mapping changed; restart sync")
-        dbmod.begin_write(c)
-        sync_lease.renew(c, cid, current.token)
-        sync_progress.stage(c, current.token, "running")
-        c.commit()
-        current.question = None
-        current.deadline = None
-        return current
+        return _resume_question(context, accounts, choice)
 
 
 def _manual_pull(
