@@ -333,4 +333,3 @@ class YandexLogin(YandexIdentity):
         }.get(self.journey.last or "", LOGIN_FAILED)
         self.journey.mark("login_exhausted")
         raise PublicConnectorError(reason)
-
