@@ -14,13 +14,17 @@ pub fn convert_minor(
             .filter(|n| n.to_string() == text)
             .ok_or_else(|| "invalid integer".to_owned())
     }
-    mfk::valuation::convert_minor(
-        integer(amount)?,
-        (integer(src_num)?, integer(src_den)?),
-        (integer(dst_num)?, integer(dst_den)?),
-    )
-    .map(|amount| amount.to_string())
-    .map_err(|error| format!("{error:?}"))
+    use mfk::conversion::{self, ConversionError, Rate};
+    let map_error = |error| match error {
+        ConversionError::InvalidRate => "InvalidRate".to_owned(),
+        ConversionError::Overflow => "Overflow".to_owned(),
+    };
+    let amount = integer(amount)?;
+    let source = Rate::new(integer(src_num)?, integer(src_den)?).map_err(map_error)?;
+    let destination = Rate::new(integer(dst_num)?, integer(dst_den)?).map_err(map_error)?;
+    conversion::convert_minor(amount, source, destination)
+        .map(|amount| amount.to_string())
+        .map_err(map_error)
 }
 
 #[wasm_bindgen]

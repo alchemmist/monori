@@ -22,15 +22,20 @@ const conversions = [
     [[max, max, max, max, max], max],
     [[max, "2", "1", "1", "1"], "Overflow"],
     [["0", "0", "1", "1", "1"], "InvalidRate"],
+    [["0", "1", "1", "1", "-1"], "InvalidRate"],
 ];
 const native = execFileSync(
     "target/mfk-env/bin/python",
     [
         "-c",
         `import json, sys, monori_mfk
+from fractions import Fraction
 for args, _ in json.load(sys.stdin):
+    amount, sn, sd, dn, dd = map(int, args)
     try:
-        print(monori_mfk.convert_minor(*map(int, args)))
+        result = monori_mfk.convert_minor(amount, sn, sd, dn, dd)
+        assert result == round(Fraction(amount * sn * dd, sd * dn))
+        print(result)
     except OverflowError:
         print("Overflow")
     except ValueError:
