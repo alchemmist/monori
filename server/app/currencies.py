@@ -8,11 +8,11 @@ minor units. That second property is what lets the whole codebase keep storing
 money as an integer count of minor units ("kopecks") and treat the currency as a
 label on top — no per-currency scaling anywhere.
 
-``web/src/currencies.ts`` is the same list on the frontend; the two are kept in
-step by ``tests/unit/test_currencies.py``.
+The account picker reads this registry from ``GET /api/currencies``.
 """
 
 from fastapi import HTTPException
+from typing_extensions import TypedDict
 
 MINOR_UNITS = 2
 
@@ -74,11 +74,27 @@ def symbol(code: str | None) -> str:
     return entry[1] if entry else normalize(code, "")
 
 
-def catalog() -> list[dict[str, str | int]]:
+class CurrencyEntry(TypedDict):
+    """Catalog metadata and eligibility for the account picker."""
+
+    code: str
+    name: str
+    symbol: str
+    minorUnits: int
+    accountPicker: bool
+
+
+def catalog() -> list[CurrencyEntry]:
     """
     Return the registry as the API serves it.
     """
     return [
-        {"code": code, "name": name, "symbol": sym, "minorUnits": MINOR_UNITS}
+        {
+            "code": code,
+            "name": name,
+            "symbol": sym,
+            "minorUnits": MINOR_UNITS,
+            "accountPicker": code != "CHF",
+        }
         for code, (name, sym) in CURRENCIES.items()
     ]
