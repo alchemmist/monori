@@ -172,6 +172,7 @@ def test_css_selects_tests_and_delivery_without_code_gates(selected: StringSetFu
     expected = {
         "workflow-graph",
         "file-size",
+        "pr-size",
         "audit-secrets",
         "prettier",
         "spell",

@@ -1,0 +1,152 @@
+/* Mono skin for Mantine components. Colors come from the live g/m tokens
+   (theme.css + the retained gravity stylesheet), so light and dark stay in
+   sync with the body theme class automatically. Metrics mirror the gravity
+   widgets these replaced: m=28px, s=24px, dialog buttons l=36px. */
+
+/* Mantine's preflight forces border-box on every element; the whole legacy
+   layout was built against UA defaults and shifts under it. Revert to the UA
+   value globally and re-apply border-box only inside Mantine markup. */
+*,
+*::before,
+*::after {
+    box-sizing: content-box;
+}
+
+input,
+select,
+button,
+textarea,
+progress,
+meter {
+    box-sizing: border-box;
+}
+
+[class^="m_"],
+[class*=" m_"],
+[class*="mantine-"],
+.mi-input,
+.tag,
+[class^="m_"] *,
+[class*=" m_"] *,
+[class*="mantine-"] *,
+[class^="m_"] *::before,
+[class^="m_"] *::after {
+    box-sizing: border-box;
+}
+
+/* ---- Button ---- */
+
+/* gravity size names (s/m/l): Mantine resolves size="m" to
+   var(--button-height-m) etc inline, so supply those variables */
+.mantine-Button-root {
+    font-weight: 400;
+    border: none;
+    --button-radius: 6px;
+    --button-height-s: 24px;
+    --button-padding-x-s: 8px;
+    --button-height-m: 28px;
+    --button-padding-x-m: 12px;
+    --button-height-l: 36px;
+    --button-padding-x-l: 20px;
+    --mantine-font-size-s: 13px;
+    --mantine-font-size-m: 13px;
+    --mantine-font-size-l: 13px;
+}
+
+.mantine-Button-root[data-size="l"] {
+    --button-radius: 8px;
+}
+
+.mantine-Button-section[data-position="left"] {
+    margin-inline-end: 8px;
+}
+
+/* Mantine renders its default variant without a data-variant attribute, so the
+   brand fill has to match that case too — otherwise a plain <Button> falls back
+   to Mantine's own blue. */
+.mantine-Button-root[data-variant="filled"],
+.mantine-Button-root:not([data-variant]) {
+    background: var(--g-color-base-brand);
+    color: var(--g-color-text-brand-contrast);
+}
+
+.mantine-Button-root[data-variant="filled"]:hover,
+.mantine-Button-root:not([data-variant]):hover {
+    background: var(--g-color-base-brand-hover);
+}
+
+.mantine-Button-root[data-variant="default"] {
+    background: transparent;
+    border: 1px solid var(--g-color-line-generic);
+    color: var(--m-text);
+}
+
+.mantine-Button-root[data-variant="default"]:hover {
+    background: var(--g-color-base-simple-hover);
+}
+
+.mantine-Button-root[data-variant="light"] {
+    background: var(--g-color-base-generic);
+    color: var(--m-text);
+}
+
+.mantine-Button-root[data-variant="light"]:hover {
+    background: var(--g-color-base-generic-hover);
+}
+
+.mantine-Button-root[data-variant="subtle"] {
+    background: transparent;
+    color: var(--m-text);
+}
+
+.mantine-Button-root[data-variant="subtle"]:hover {
+    background: var(--g-color-base-simple-hover);
+}
+
+.mantine-Button-root[data-variant="subtle"][data-tone="secondary"] {
+    color: var(--m-text-dim);
+}
+
+.mantine-Button-root[data-variant="outline"]:not([data-tone="danger"]) {
+    background: transparent;
+    border: 1px solid var(--g-color-line-generic);
+    color: var(--m-text);
+}
+
+.mantine-Button-root[data-variant="subtle"][data-tone="danger"],
+.mantine-Button-root[data-variant="outline"][data-tone="danger"] {
+    color: var(--g-color-text-danger);
+}
+
+.mantine-Button-root[data-variant="outline"][data-tone="danger"] {
+    background: transparent;
+    border: 1px solid var(--g-color-line-danger);
+}
+
+.mantine-Button-root[data-variant="outline"][data-tone="danger"]:hover {
+    background: var(--g-color-base-danger-light);
+}
+
+.mantine-Button-root:disabled,
+.mantine-Button-root[data-disabled] {
+    background: var(--g-color-base-generic-accent-disabled);
+    border: none;
+    color: var(--g-color-text-hint);
+}
+
+.mantine-Button-root[data-loading] .mantine-Button-loader {
+    color: currentcolor;
+}
+
+/* ---- ActionIcon (icon-only flat buttons: row menus, close, pickers) ---- */
+.mantine-ActionIcon-root {
+    --ai-radius: 5px;
+    background: transparent;
+    border: none;
+    color: var(--m-text);
+}
+
+.mantine-ActionIcon-root:hover {
+    background: var(--g-color-base-simple-hover);
+    color: var(--m-text);
+}

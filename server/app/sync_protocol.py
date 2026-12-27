@@ -172,6 +172,13 @@ class PeriodReply:
 
 MAX_BATCH_ROWS = 10_000
 MAX_BATCH_BYTES = 8 * 1024 * 1024
+RECEIPT_PLAN = TypeAdapter(PullPlan)
+
+
+class NoPendingLoginError(Exception):
+    """The login or batch is no longer parked for this connection."""
+
+
 BATCH = TypeAdapter(SyncBatch)
 REPLY = TypeAdapter(PeriodReply)
 SCOPE = TypeAdapter(Scope)
