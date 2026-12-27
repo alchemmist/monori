@@ -25,7 +25,11 @@ from monori.server.app.fns import (
 )
 from monori.server.app.routers import fns_receipts, manual_sync
 from monori.server.app.routers import sync_runtime as runtime
-from monori.server.app.routers.connection_context import ConnectionRow, SyncContext
+from monori.server.app.routers.connection_context import (
+    ConnectionRow,
+    SyncContext,
+    decrypt_connection,
+)
 from monori.server.app.routers.connection_delivery import (
     _fail,
     _mark_connected,
@@ -43,7 +47,7 @@ log = logging.getLogger("monori.server.app.routers.connections")
 
 
 def _creds(row: ConnectionRow) -> JsonObject:
-    creds = crypto.decrypt(row.credentials_encrypted)
+    creds = decrypt_connection(row.credentials_encrypted)
     if not creds:
         raise HTTPException(400, "connection has no credentials")
     return creds
@@ -160,7 +164,12 @@ def _sync_fns(
         log.warning("bank=fns stage=resume error=no_pending_login")
         raise HTTPException(409, FNS_SIGN_IN_EXPIRED)
     context = SyncContext(
-        c, row, _creds(row), crypto.decrypt(row.session_encrypted), uid, scheduled=slot is not None
+        c,
+        row,
+        _creds(row),
+        decrypt_connection(row.session_encrypted),
+        uid,
+        scheduled=slot is not None,
     )
     token = _claim_fns(c, uid, row, slot)
     outcome = "failed"

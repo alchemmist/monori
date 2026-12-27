@@ -3,7 +3,11 @@
 
 from dataclasses import dataclass
 
+from cryptography.fernet import InvalidToken
+from fastapi import HTTPException
+
 from monori.common import JsonObject
+from monori.server.app import crypto
 from monori.server.app import db as dbmod
 from monori.server.app.domain_types import ConnectionStatus
 
@@ -44,3 +48,13 @@ class SyncContext:
     session: JsonObject | None
     user_id: int
     scheduled: bool = False
+
+
+def decrypt_connection(blob: bytes | memoryview | None) -> JsonObject | None:
+    """Keep unreadable saved secrets intact until the owner replaces them."""
+    try:
+        return crypto.decrypt(blob)
+    except InvalidToken:
+        raise HTTPException(
+            409, "Saved connection data cannot be decrypted. Re-enter your credentials and retry."
+        ) from None
