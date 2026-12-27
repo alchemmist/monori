@@ -1,11 +1,16 @@
 # Copyright (c) 2026
+import sqlite3
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from monori.server.app import db
+from monori.server.app.importer import tx_hash
+from monori.server.app.pg_runtime import Record, record_factory
 from monori.server.app.routers import recurring
 from monori.server.app.routers.recurring import _now
 from monori.server.tests.conftest import Api, login_as
@@ -31,6 +36,19 @@ def rent_schedule(api: Api) -> dict[str, str | int | bool]:
 
 @pytest.fixture(autouse=True)
 def enable_recurring(monkeypatch: pytest.MonkeyPatch) -> None:
+    def record(
+        cursor: sqlite3.Cursor, values: tuple[int | float | str | bytes | None, ...]
+    ) -> Record:
+        columns = [SimpleNamespace(name=column[0].lower()) for column in cursor.description]
+        return record_factory(Mock(description=columns))(values)
+
+    def strict_connection() -> db.DatabaseConnection:
+        c = db.connect()
+        if isinstance(c, sqlite3.Connection):
+            c.row_factory = record
+        return c
+
+    monkeypatch.setattr(recurring, "conn", strict_connection)
     monkeypatch.setenv("MONORI_RECURRING", "1")
     monkeypatch.setattr(recurring, "_now", lambda: NOW)
 
@@ -95,6 +113,7 @@ def test_schedule_guards_category_direction_before_first_payment(
 
 def test_materialize_once(api: Api, client: TestClient) -> None:
     body = rent_schedule(api)
+    body["endDate"] = body["startDate"]
     assert client.post(PATH, json=body).status_code == 200
     first = client.post(PROCESS).json()
     assert client.post(PROCESS).json()["createdTransactionIds"] == []
@@ -106,6 +125,10 @@ def test_materialize_once(api: Api, client: TestClient) -> None:
     assert tx.comment == "Apartment rent"
     assert tx.source == "recurring"
     assert tx.date == f"{body['startDate']}T12:00:00"
+    with closing(db.connect()) as c:
+        row = c.execute("SELECT hash FROM transactions WHERE id=?", (tx_id,)).fetchone()
+        assert row is not None
+        assert row["hash"] == tx_hash(int(body["accountId"]), tx.date, tx.amount, tx.description)
 
 
 @pytest.mark.parametrize(
@@ -186,7 +209,9 @@ def test_zero_amount_rejected_on_create_and_edit(
 ) -> None:
     body = {**rent_schedule(api), "categoryId": None, "autoCreate": auto_create}
     zero = {**body, "amount": 0}
-    assert client.post(PATH, json=zero).status_code == 422
+    rejected = client.post(PATH, json=zero)
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"] == "amount must not be zero"
     rid = client.post(PATH, json=body).json()["id"]
     assert client.put(f"{PATH}/{rid}", json=zero).status_code == 422
     assert [row["amount"] for row in client.get(PATH).json()["rows"]] == [body["amount"]]
