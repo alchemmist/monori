@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Account and reporting currency lookups and dated valuation."""
 
+import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
@@ -16,6 +17,7 @@ from monori.server.app.money import (
     resolve_currency,
     to_base,
 )
+from monori.server.app.pg_runtime import Record
 from monori.server.app.rates import RateUnavailableError, store_rates
 
 
@@ -40,6 +42,23 @@ def test_reads_the_currency_of_the_account_and_its_owner(ledger: DatabaseConnect
     assert base_currency(ledger, 2) == "EUR"
     assert base_currency_of_account(ledger, 12) == "EUR"
     assert base_currency_of_account(ledger, 11) == "RUB"
+
+
+def test_account_valuation_with_case_sensitive_postgres_columns(ledger: DatabaseConnection) -> None:
+    def postgres_row(cursor: sqlite3.Cursor, values: tuple[str | int, ...]) -> Record:
+        class Projection(Record):
+            _fields = tuple(column[0] for column in cursor.description)
+
+        return Projection(values)
+
+    assert isinstance(ledger, sqlite3.Connection)
+    ledger.row_factory = postgres_row
+    day = "2020-07-01"
+    store_rates(ledger, day, {"GEL": (30, 1), "EUR": (90, 1)})
+    currency = account_currency(ledger, 12)
+    base = base_currency_of_account(ledger, 12)
+    assert base == base_currency(ledger, 2)
+    assert to_base(ledger, 300, currency, base, day) == 100
 
 
 def test_missing_rows_fall_back_to_rubles(ledger: DatabaseConnection) -> None:
