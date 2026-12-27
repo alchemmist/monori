@@ -603,7 +603,7 @@ operations:
         profile: security
         run: make audit-secrets
     ci-unit:
-        title: CI tests and coverage
+        title: Python pytest - workflows and quality gates (with coverage)
         profile: backend
         run: |
             PYTEST_ADDOPTS="--cov=ci --cov-report= --cov-fail-under=0" make t-ci-unit

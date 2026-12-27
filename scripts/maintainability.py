@@ -20,42 +20,16 @@ PARSERS = {
     ".ts": Parser(Language(ts.language_typescript())),
     ".tsx": Parser(Language(ts.language_tsx())),
 }
-FUNCTIONS = {
-    "function_definition",
-    "function_declaration",
-    "method_definition",
-    "function_item",
-    "arrow_function",
-    "function_expression",
-    "closure_expression",
-    "lambda",
-    "generator_function_declaration",
-}
-BRANCHES = {
-    "if_statement",
-    "if_expression",
-    "elif_clause",
-    "for_statement",
-    "for_expression",
-    "while_statement",
-    "while_expression",
-    "loop_expression",
-    "do_statement",
-    "for_in_statement",
-    "conditional_expression",
-    "ternary_expression",
-    "except_clause",
-    "catch_clause",
-    "switch_case",
-    "case_clause",
-    "match_arm",
-    "for_in_clause",
-    "if_clause",
-    "&&",
-    "||",
-    "and",
-    "or",
-}
+FUNCTIONS = frozenset(
+    "function_definition function_declaration method_definition function_item "
+    "arrow_function function_expression closure_expression lambda generator_function_declaration".split()
+)
+BRANCHES = frozenset(
+    "if_statement if_expression elif_clause conditional_expression ternary_expression "
+    "for_statement for_expression while_statement while_expression loop_expression "
+    "do_statement for_in_statement for_in_clause if_clause except_clause catch_clause "
+    "switch_case case_clause match_arm && || and or".split()
+)
 WINDOW = 70
 
 
