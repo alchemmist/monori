@@ -11,6 +11,10 @@ serde_json.workspace = true
 time = { version = "0.3", default-features = false, features = ["macros"] }
 
 [[test]]
+name = "conversion"
+path = "conversion.rs"
+
+[[test]]
 name = "invariants"
 path = "invariants.rs"
 
