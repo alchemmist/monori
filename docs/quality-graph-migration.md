@@ -262,3 +262,22 @@ improvements elsewhere cannot offset a regression in another function.
   functions above 10 and increases that end above 10. Debt sums excess points per function, excluding
   nested scores. Matching uses renamed paths, scopes, names and occurrence;
   renamed functions and reordered anonymous callbacks can appear new.
+
+### Integrity gates
+
+Six independent blocking operations run on matching PR paths and on the release train.
+Run `node ci/quality_graph/checks/<operation>.mjs origin/main` on committed changes.
+
+- `test-count` and `assertion-count` reject a net loss of recognized test declarations
+  or assertion statements across changed Python, JavaScript, TypeScript and Rust files.
+  A move is allowed. A sample location is not necessarily the removed statement.
+- `test-disabled` rejects new skip, focus and expected-failure markers.
+- `assertion-stubs` rejects common literal-true assertions.
+- `lint-disabled` rejects new explicit off entries in web lint configuration.
+- `quality-floors` protects numeric mutation and coverage floors in the Makefile,
+  graph commands and Vitest configuration.
+
+These checks compare line patterns, not program semantics. Parameterized cases count
+as one declaration. Reformatting or consolidating tests can affect counts, and new
+assertions can offset deleted ones. Inspect the base and head when a check fails.
+Run `node --test ci/tests/integrity.test.mjs` for regression fixtures.

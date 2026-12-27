@@ -227,7 +227,7 @@ def test_invalid_saved_profile_is_ignored_before_decoding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     decode = Mock(side_effect=AssertionError)
-    monkeypatch.setattr(playwright_module.base64, "b64decode", decode)
+    monkeypatch.setattr(base64, "b64decode", decode)
     PlaywrightConnector({}, session={"profile": 42}).restore_profile(str(tmp_path))
     decode.assert_not_called()
 

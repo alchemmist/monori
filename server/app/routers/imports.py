@@ -51,12 +51,8 @@ from monori.server.app.workbook.models import (
     WorkbookParseError,
     WorkbookTransaction,
 )
-from monori.server.app.workbook.parser import (
-    DEFAULT_CURRENCY,
-    WorkbookError,
-    account_slot,
-    parse_workbook,
-)
+from monori.server.app.workbook.parser import account_slot, parse_workbook
+from monori.server.app.workbook.sheet_values import DEFAULT_CURRENCY, WorkbookError
 
 router = APIRouter(prefix="/api/import", tags=["import"])
 

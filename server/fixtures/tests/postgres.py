@@ -53,6 +53,9 @@ def _check_budget(client: TestClient, ids: dict[str, int]) -> None:
     for key, balance in [("goal.home", 126000000), ("goal.bike", 320000)]:
         start = june + 4 * words[3 : 3 + categories].index(ids[key])
         assert words[start + 2] == balance
+    may_food = june - width + 4 * words[3 : 3 + categories].index(ids["food"])
+    market = 477034 + 433321 + 475547 + 470046
+    assert words[may_food + 1] == -(market + 40000 + 10000 + 20000)
     for category, plan, outflow in [
         ("coffee", 50000, -188000),
         ("rent", 6500000, -6500000),
@@ -70,7 +73,7 @@ def test_login_and_budget(pg_target: str, password: str) -> None:
     assert copy.created
     client = sign_in("demo", password)
     data = client.get("/api/snapshot").json()
-    assert len(data["transactions"]) == 958
+    assert len(data["transactions"]) == 960
     assert len(data["transfers"]) == 72
     assert len(data["budgets"]) == 259
     assert not data["connections"]
@@ -83,8 +86,9 @@ def test_login_and_budget(pg_target: str, password: str) -> None:
     _check_budget(client, copy.ids)
     with psycopg.connect(pg_target) as db:
         assert db.execute(
-            "SELECT is_admin,ledger_revision>0 FROM users WHERE id=%s", (copy.user_id,)
-        ).fetchone() == (0, True)
+            "SELECT is_admin,ledger_revision>0,base_currency FROM users WHERE id=%s",
+            (copy.user_id,),
+        ).fetchone() == (0, True, "RUB")
     cell = {"year": 2026, "month": 6, "amount": 77700, "categoryId": copy.ids["coffee"]}
     assert client.put("/api/budgets", json=cell).status_code == 200
     with psycopg.connect(pg_target) as db:
@@ -128,7 +132,7 @@ def test_concurrent_startup_and_isolation(pg_target: str, password: str) -> None
     assert reviewer.user_id != a.user_id
     assert reviewer.ids.keys() == a.ids.keys()
     with psycopg.connect(pg_target) as db:
-        assert db.execute("SELECT count(*) FROM transactions").fetchone() == (1918,)
+        assert db.execute("SELECT count(*) FROM transactions").fetchone() == (1922,)
         assert db.execute("SELECT count(*) FROM transfers").fetchone() == (144,)
         assert db.execute(
             "SELECT count(*) FROM transactions t JOIN accounts a ON t.account_id=a.id "
@@ -172,7 +176,7 @@ def test_legacy_marker_and_version_change(pg_target: str, password: str) -> None
             (copy.user_id,),
         ).fetchall() == [("disabled", "Synthetic cash")]
         assert db.execute("SELECT count(*) FROM fixture_copies").fetchone() == (1,)
-        db.execute("UPDATE fixture_copies SET version=1 WHERE user_id=%s", (copy.user_id,))
+        db.execute("UPDATE fixture_copies SET version=2 WHERE user_id=%s", (copy.user_id,))
     with pytest.raises(RefusedError, match="version"):
         seed(generate(), password)
 
@@ -249,7 +253,7 @@ def test_cli(
         main()
         report = json.loads(capsys.readouterr().out)
         assert report == {
-            "version": 2,
+            "version": 3,
             "as_of": expected.as_of.isoformat(),
             "seed": 21,
             "fingerprint": expected.fingerprint(),
