@@ -1,6 +1,29 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn convert_minor(
+    amount: &str,
+    src_num: &str,
+    src_den: &str,
+    dst_num: &str,
+    dst_den: &str,
+) -> Result<String, String> {
+    fn integer(text: &str) -> Result<i64, String> {
+        text.parse::<i64>()
+            .ok()
+            .filter(|n| n.to_string() == text)
+            .ok_or_else(|| "invalid integer".to_owned())
+    }
+    mfk::valuation::convert_minor(
+        integer(amount)?,
+        (integer(src_num)?, integer(src_den)?),
+        (integer(dst_num)?, integer(dst_den)?),
+    )
+    .map(|amount| amount.to_string())
+    .map_err(|error| format!("{error:?}"))
+}
+
+#[wasm_bindgen]
 pub fn calculate(input: &str) -> String {
     mfk::calculate(input)
 }
