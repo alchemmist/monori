@@ -1,3 +1,4 @@
+import { reportDate } from "../demo/reportDate.js";
 import { reportBudget } from "../loadTrace.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store.js";
@@ -12,6 +13,13 @@ type BudgetDialog =
     | { type: "edit"; category: Partial<Category> & Pick<Category, "groupId"> }
     | { type: "delete" | "distribute"; category: Category };
 type SelectedBudgetCell = Omit<BudgetCellModel, "amount">;
+export function useBudgetYear() {
+    const snapshot = useStore((s) => s.snapshot);
+    const [year, setYear] = useState(() => reportDate(snapshot?.demoAsOf).getFullYear());
+    if (!snapshot) throw new Error("budget page requires a loaded snapshot");
+    return { snapshot, year, setYear };
+}
+
 export function useBudgetEditor(
     snapshot: Snapshot,
     range: Map<number, BudgetYearResult>,
@@ -26,7 +34,7 @@ export function useBudgetEditor(
     const archiveGoal = useStore((s) => s.archiveGoal);
     const patchCategory = useStore((s) => s.patchCategory);
     const notify = useStore((s) => s.notify);
-    const now = new Date();
+    const now = reportDate(snapshot.demoAsOf);
     const todayYear = now.getFullYear();
     const todayMonth = now.getMonth() + 1;
     const [month, setMonth] = useState(now.getMonth()); // 0-based

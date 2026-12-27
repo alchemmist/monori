@@ -148,6 +148,7 @@ also_copy = [
   "monori/server/tests",
   "monori/ci/tests",
   ".github",
+  ".quality-graph",
   "scripts",
   "Makefile",
   "server/tests",

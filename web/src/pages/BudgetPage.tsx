@@ -1,11 +1,10 @@
-import { useBudgetEditor } from "./useBudgetEditor.js";
+import { useBudgetEditor, useBudgetYear } from "./useBudgetEditor.js";
 import { GoalUrgency, DistributeGoalDialog } from "./BudgetGoals.js";
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, type CSSProperties } from "react";
 import { ActionIcon, Button, SegmentedControl } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import RowMenu from "../ui/RowMenu.jsx";
 import { ArrowRightToLine, Plus, ChevronDown, EllipsisVertical } from "@gravity-ui/icons";
-import { useStore } from "../store.js";
 import { MONTHS_SHORT, MONTHS, rub } from "../format.js";
 import BudgetCell from "../components/BudgetCell.jsx";
 import { Money, BalancePill } from "../components/Money.jsx";
@@ -30,9 +29,7 @@ export default function BudgetPage({
     firstYear: number;
     lastYear: number;
 }) {
-    const snapshot = useStore((s) => s.snapshot);
-    const [year, setYear] = useState(new Date().getFullYear());
-    if (!snapshot) throw new Error("budget page requires a loaded snapshot");
+    const { snapshot, year, setYear } = useBudgetYear();
     const range = useMemo(() => {
         try {
             return results.has(year) && (year === firstYear || results.has(year - 1))

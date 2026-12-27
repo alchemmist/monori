@@ -297,11 +297,9 @@ operations:
     file-size:
         title: Source file line limit
         profile: node
-        env:
-            BASE: ${{ github.event.pull_request.base.sha }}
         run: |
             node --test ci/tests/file-size.test.mjs
-            node ci/quality_graph/checks/file-size.mjs "${QG_BASE_SHA:-$BASE}"
+            node ci/quality_graph/checks/file-size.mjs
     triple-quotes:
         title: Triple-quoted string style
         run: uv run --locked --group quality-graph qg-python-triple-quotes --base "${QG_BASE_SHA:-$BASE}"
@@ -1090,6 +1088,7 @@ dags:
                     - scripts/mutmut*
                     - scripts/coverage-tree.*
                     - scripts/verify_migration.py
+                    - scripts/migration_ledger.py
         web-changed:
             type: decision
             needs:
@@ -1161,6 +1160,7 @@ dags:
                     - scripts/mutation-*
                     - scripts/flaky-*
                     - scripts/gen_schema_diagram.py
+                    - server/app/sqlite_schema.py
                     - common/**
                     - .github/workflows/**
                     - scripts/install-ci-linters.sh
@@ -1533,6 +1533,7 @@ dags:
                     - scripts/import_postgres_0021.py
                     - scripts/pg_ledger_receipt.py
                     - scripts/verify_migration.py
+                    - scripts/migration_ledger.py
         sqlite-changed:
             type: decision
             needs:
@@ -1590,6 +1591,7 @@ dags:
                     - ci/quality_graph/**
                     - docs/data-model.md
                     - scripts/gen_schema_diagram.py
+                    - server/app/sqlite_schema.py
         lint-docs:
             needs:
                 - sqlite-changed.true
@@ -1612,6 +1614,7 @@ dags:
                     - ci/quality_graph/**
                     - server/migrations/**
                     - scripts/verify_migration.py
+                    - scripts/migration_ledger.py
         postgres-changed:
             type: decision
             needs:
@@ -2091,6 +2094,7 @@ dags:
                     - scripts/mutmut*
                     - scripts/coverage-tree.*
                     - scripts/verify_migration.py
+                    - scripts/migration_ledger.py
         python-pytest-unit:
             needs:
                 - backend-suite-changed.true

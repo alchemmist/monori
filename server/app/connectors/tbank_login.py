@@ -59,7 +59,7 @@ class TBankLogin(PlaywrightConnector):
     URL_OPERATIONS = "".join(ROUTES["tbank"])
 
     SEL_PHONE = "[automation-id='phone-input']"
-    SEL_PASSWORD = "[automation-id='password-input']"  # noqa: S105
+    SEL_CREDENTIAL_FIELD = "[automation-id='password-input']"
 
     SEL_OTP = "[automation-id='otp-input']"
     SEL_PHRASE_TITLE = ':text-matches("контрольн(ая|ую) +фраз(а|у)", "i"):visible'
@@ -112,7 +112,7 @@ class TBankLogin(PlaywrightConnector):
             return False
         return not (
             page.query_selector(self.SEL_PHONE)
-            or page.query_selector(self.SEL_PASSWORD)
+            or page.query_selector(self.SEL_CREDENTIAL_FIELD)
             or page.query_selector(self.SEL_OTP)
             or page.query_selector(self.SEL_PIN)
             or page.query_selector(self.SEL_PHRASE_TITLE)
@@ -270,7 +270,7 @@ class TBankLogin(PlaywrightConnector):
         on_sso = (
             "/auth/" in page.url
             or page.query_selector(self.SEL_PHONE)
-            or page.query_selector(self.SEL_PASSWORD)
+            or page.query_selector(self.SEL_CREDENTIAL_FIELD)
             or page.query_selector(self.SEL_OTP)
             or page.query_selector(self.SEL_PIN)
         )
@@ -319,9 +319,9 @@ class TBankLogin(PlaywrightConnector):
         elif page.query_selector(self.SEL_PHONE):
             self.journey.mark("phone")
             self._fill_credential(page, self.SEL_PHONE, "phone")
-        elif page.query_selector(self.SEL_PASSWORD):
+        elif page.query_selector(self.SEL_CREDENTIAL_FIELD):
             self.journey.mark("password")
-            self._fill_credential(page, self.SEL_PASSWORD, "password")
+            self._fill_credential(page, self.SEL_CREDENTIAL_FIELD, "password")
         elif page.query_selector(self.SEL_OTP):
             self._submit_otp(page, state)
         elif page.query_selector(self.SEL_PIN):

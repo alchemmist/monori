@@ -3,7 +3,8 @@
 
 import sqlite3
 
-from monori.server.app.routers.connections import LinkedAccount, _linked_accounts
+from monori.server.app.routers.connection_context import LinkedAccount
+from monori.server.app.routers.sync_runtime import linked_accounts as _linked_accounts
 
 
 def test_linked_accounts_filters_by_connection_and_user() -> None:

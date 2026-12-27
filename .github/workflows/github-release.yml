@@ -132,8 +132,25 @@ jobs:
                       ${{ runner.temp }}/images/images.json
                       ${{ runner.temp }}/images/release.json
                   if-no-files-found: error
-    promote:
+    dev:
         needs: [candidate, publish]
+        if: vars.MONORI_DEV_GATE == 'enabled'
+        uses: ./.github/workflows/release-dev.yml
+        permissions:
+            contents: read
+            actions: read
+        with:
+            manifest: ${{ needs.publish.outputs.manifest }}
+            attempt: ${{ needs.publish.outputs.attempt }}
+            base: ${{ needs.candidate.outputs.base }}
+            archive: ${{ needs.candidate.outputs.artifact }}
+            digest: ${{ needs.candidate.outputs.digest }}
+    promote:
+        needs: [candidate, publish, dev]
+        if: >-
+            !cancelled() && needs.candidate.result == 'success' && needs.publish.result == 'success' &&
+            ((vars.MONORI_DEV_GATE == 'enabled' && needs.dev.result == 'success') ||
+            (vars.MONORI_DEV_GATE == '' && needs.dev.result == 'skipped'))
         environment:
             name: production-auto
             deployment: false
