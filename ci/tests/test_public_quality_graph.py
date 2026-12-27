@@ -239,6 +239,7 @@ def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFuncti
     assert browser | {"flaky-tests", "type-casts"} <= selected(
         "server/tests/unit/test_api.py", "web/src/page.tsx"
     )
+    assert {"ci-unit", "jscpd", "rust-code-analysis"} <= selected("scripts/maintainability.py")
     assert {"type-casts", "jscpd", "rust-code-analysis"} <= selected("web/src/page.tsx")
     web_only = selected("web/README.md")
     assert {"docs-links", "lint-md"} <= web_only

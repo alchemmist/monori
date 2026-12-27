@@ -943,6 +943,7 @@
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
               "ci/**",
+              "scripts/maintainability.py",
               "scripts/release/**",
               "scripts/coverage-*",
               "scripts/mutation-*",
@@ -3215,7 +3216,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "c85663c0cd33c97500a086a57521f892391ffa66a9f6c4fc850c3899a7284d94",
+  "graphDigest": "14412fcfc34f40250350e71728038d03ef211126a39521b2d16865db62abeb0d",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -4552,7 +4553,7 @@
         "env": {
           "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "curl -fsSL https://github.com/mozilla/rust-code-analysis/releases/download/v0.0.25/rust-code-analysis-linux-cli-x86_64.tar.gz -o \"$RUNNER_TEMP/rca.tar.gz\"\necho \"9ec2a217b8ff191e02dab5d5f2eee6158b63fd975c532b2c5d67c2e6c7249894  $RUNNER_TEMP/rca.tar.gz\" | sha256sum -c -\ntar xzf \"$RUNNER_TEMP/rca.tar.gz\" -C \"$RUNNER_TEMP\"\nPATH=\"$RUNNER_TEMP:$PATH\" python3 scripts/maintainability.py rust-code-analysis \"$BASE\" \"${{ github.event.pull_request.head.sha }}\"\n"
+        "run": "curl -fsSL https://github.com/mozilla/rust-code-analysis/releases/download/v0.0.25/rust-code-analysis-linux-cli-x86_64.tar.gz -o \"$RUNNER_TEMP/rca.tar.gz\"\necho \"9ec2a217b8ff191e02dab5d5f2eee6158b63fd975c532b2c5d67c2e6c7249894  $RUNNER_TEMP/rca.tar.gz\" | sha256sum -c -\ntar xzf \"$RUNNER_TEMP/rca.tar.gz\" -C \"$RUNNER_TEMP\" rust-code-analysis-cli\ntest -x \"$RUNNER_TEMP/rust-code-analysis-cli\"\nPATH=\"$RUNNER_TEMP:$PATH\" python3 scripts/maintainability.py rust-code-analysis \"$BASE\" \"${{ github.event.pull_request.head.sha }}\"\n"
       },
       "title": "rust-code-analysis"
     },
