@@ -1,9 +1,5 @@
--- Canonical monori schema: the full, current shape of the database.
--- Fresh databases are created from this file and stamped at the latest
--- alembic revision; existing databases reach the same shape by running
--- the migration chain in server/migrations/versions/.
--- All money amounts are integer kopecks.
-
+-- Fresh databases use this canonical schema and are stamped at the latest Alembic revision.
+-- Existing databases follow server/migrations/versions/. Amounts are integer kopecks.
 PRAGMA journal_mode = WAL;
 
 CREATE TABLE IF NOT EXISTS category_group_types (
@@ -118,35 +114,6 @@ CREATE INDEX IF NOT EXISTS idx_tx_hash ON transactions (hash);
 CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions (category_id);
 CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions (account_id);
 
-CREATE TABLE IF NOT EXISTS recurring_transactions (
-  id INTEGER PRIMARY KEY,
-  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-  account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
-  category_id INTEGER REFERENCES categories (id) ON DELETE SET NULL,
-  payee TEXT NOT NULL DEFAULT '',
-  description TEXT NOT NULL DEFAULT '',
-  amount INTEGER NOT NULL,
-  frequency TEXT NOT NULL CHECK (frequency IN ('daily', 'weekly', 'monthly', 'yearly')),
-  interval INTEGER NOT NULL DEFAULT 1 CHECK (interval > 0),
-  start_date TEXT NOT NULL,
-  next_date TEXT NOT NULL,
-  end_date TEXT,
-  auto_create INTEGER NOT NULL DEFAULT 1,
-  active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_recurring_user
-ON recurring_transactions (user_id, active, next_date);
-
-CREATE TABLE IF NOT EXISTS recurring_occurrences (
-  recurring_id INTEGER NOT NULL REFERENCES recurring_transactions (id) ON DELETE CASCADE,
-  due_date TEXT NOT NULL,
-  transaction_id INTEGER REFERENCES transactions (id) ON DELETE SET NULL,
-  reminder_pending INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (recurring_id, due_date),
-  UNIQUE (transaction_id)
-);
-
 CREATE TABLE IF NOT EXISTS splits (
   id INTEGER PRIMARY KEY,
   transaction_id INTEGER NOT NULL REFERENCES transactions (id) ON DELETE CASCADE,
@@ -224,7 +191,6 @@ BEFORE INSERT ON users WHEN new.email_canonical = ''
 BEGIN
 SELECT RAISE(ABORT, 'email_canonical must not be blank');
 END;
-
 CREATE TRIGGER IF NOT EXISTS users_email_canonical_not_blank_upd
 BEFORE UPDATE ON users WHEN new.email_canonical = ''
 BEGIN
@@ -413,7 +379,6 @@ END
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS transactions_sign_update
 BEFORE UPDATE OF category_id, amount ON transactions
 WHEN (new.category_id IS NOT old.category_id OR new.amount <> old.amount)
@@ -436,7 +401,6 @@ END
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS splits_sign_insert
 BEFORE INSERT ON splits
 WHEN new.amount <> 0 AND (
@@ -449,7 +413,6 @@ WHEN new.amount <> 0 AND (
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS splits_sign_update
 BEFORE UPDATE OF category_id, amount ON splits
 WHEN (new.category_id IS NOT old.category_id OR new.amount <> old.amount)
@@ -463,7 +426,6 @@ AND new.amount <> 0 AND (
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS categories_sign
 BEFORE UPDATE OF group_id ON categories
 WHEN (
@@ -489,7 +451,6 @@ AND (
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS groups_sign
 BEFORE UPDATE OF type_id ON category_groups
 WHEN (
@@ -519,38 +480,12 @@ AND EXISTS (
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
-CREATE TRIGGER IF NOT EXISTS recurring_category_sign
-BEFORE UPDATE OF group_id ON categories
-WHEN EXISTS (
-  SELECT 1 FROM recurring_transactions AS r
-  INNER JOIN category_groups AS g ON g.id = new.group_id
-  INNER JOIN category_group_types AS t ON g.type_id = t.id
-  WHERE r.category_id = old.id AND (r.amount < 0) <> (t.transaction_sign < 0)
-)
-BEGIN
-SELECT RAISE(ABORT, 'category sign mismatch');
-END;
-
-CREATE TRIGGER IF NOT EXISTS recurring_group_sign
-BEFORE UPDATE OF type_id ON category_groups
-WHEN EXISTS (
-  SELECT 1 FROM recurring_transactions AS r
-  INNER JOIN categories AS c ON r.category_id = c.id
-  INNER JOIN category_group_types AS t ON t.id = new.type_id
-  WHERE c.group_id = old.id AND (r.amount < 0) <> (t.transaction_sign < 0)
-)
-BEGIN
-SELECT RAISE(ABORT, 'category sign mismatch');
-END;
-
 CREATE TRIGGER IF NOT EXISTS types_sign
 BEFORE UPDATE OF transaction_sign ON category_group_types
 WHEN new.transaction_sign <> old.transaction_sign
 BEGIN
 SELECT RAISE(ABORT, 'category sign mismatch');
 END;
-
 CREATE TRIGGER IF NOT EXISTS inherit_refund_insert
 AFTER INSERT ON refund_links
 BEGIN
@@ -561,7 +496,6 @@ UPDATE transactions SET
   )
 WHERE id = new.refund_tx_id;
 END;
-
 CREATE TRIGGER IF NOT EXISTS inherit_refund_update
 AFTER UPDATE ON refund_links
 BEGIN
@@ -574,7 +508,6 @@ UPDATE transactions SET
   )
 WHERE id = new.refund_tx_id;
 END;
-
 CREATE TRIGGER IF NOT EXISTS clear_refund_category
 AFTER DELETE ON refund_links
 BEGIN
@@ -603,11 +536,6 @@ WHEN NEW.uid = '' BEGIN
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
 ALTER TABLE category_groups ADD COLUMN uid TEXT NOT NULL DEFAULT '';
-UPDATE category_groups SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
-    CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
-    CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
-    substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
-    substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_category_groups_uid ON category_groups(uid);
 CREATE TRIGGER category_groups_assign_uid AFTER INSERT ON category_groups
 WHEN NEW.uid = '' BEGIN
@@ -618,11 +546,6 @@ WHEN NEW.uid = '' BEGIN
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
 ALTER TABLE categories ADD COLUMN uid TEXT NOT NULL DEFAULT '';
-UPDATE categories SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
-    CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
-    CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
-    substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
-    substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_categories_uid ON categories(uid);
 CREATE TRIGGER categories_assign_uid AFTER INSERT ON categories
 WHEN NEW.uid = '' BEGIN
@@ -633,11 +556,6 @@ WHEN NEW.uid = '' BEGIN
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
 ALTER TABLE accounts ADD COLUMN uid TEXT NOT NULL DEFAULT '';
-UPDATE accounts SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
-    CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
-    CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
-    substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
-    substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_accounts_uid ON accounts(uid);
 CREATE TRIGGER accounts_assign_uid AFTER INSERT ON accounts
 WHEN NEW.uid = '' BEGIN
@@ -648,11 +566,6 @@ WHEN NEW.uid = '' BEGIN
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
 ALTER TABLE bank_connections ADD COLUMN uid TEXT NOT NULL DEFAULT '';
-UPDATE bank_connections SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
-    CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
-    CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
-    substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
-    substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_bank_connections_uid ON bank_connections(uid);
 CREATE TRIGGER bank_connections_assign_uid AFTER INSERT ON bank_connections
 WHEN NEW.uid = '' BEGIN
@@ -663,11 +576,6 @@ WHEN NEW.uid = '' BEGIN
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
 ALTER TABLE import_batches ADD COLUMN uid TEXT NOT NULL DEFAULT '';
-UPDATE import_batches SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
-    CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
-    CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
-    substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
-    substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_import_batches_uid ON import_batches(uid);
 CREATE TRIGGER import_batches_assign_uid AFTER INSERT ON import_batches
 WHEN NEW.uid = '' BEGIN
@@ -678,11 +586,6 @@ WHEN NEW.uid = '' BEGIN
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
 ALTER TABLE transactions ADD COLUMN uid TEXT NOT NULL DEFAULT '';
-UPDATE transactions SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
-    CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
-    CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
-    substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
-    substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_transactions_uid ON transactions(uid);
 CREATE TRIGGER transactions_assign_uid AFTER INSERT ON transactions
 WHEN NEW.uid = '' BEGIN
@@ -803,7 +706,6 @@ CREATE TABLE IF NOT EXISTS fns_receipts (
   PRIMARY KEY (user_id, receipt_id),
   UNIQUE (user_id, transaction_id)
 );
-
 CREATE TRIGGER IF NOT EXISTS ledger_accounts_insert
 AFTER INSERT ON accounts
 BEGIN
@@ -1003,3 +905,47 @@ BEGIN
     JOIN accounts a ON a.id = t.account_id
     WHERE t.id = OLD.refund_tx_id);
 END;
+
+ALTER TABLE users ADD COLUMN base_currency TEXT NOT NULL DEFAULT 'RUB';
+CREATE TABLE IF NOT EXISTS exchange_rates (
+  day TEXT NOT NULL CHECK (
+    day BETWEEN '0001-01-01' AND '9999-12-31' AND day IS date(day, '+0 days')
+  ),
+  code TEXT NOT NULL CHECK (
+    typeof(code) = 'text' AND code GLOB '[A-Z][A-Z][A-Z]' AND instr(code, char(0)) = 0
+  ),
+  numerator INTEGER NOT NULL CHECK (typeof(numerator) = 'integer' AND numerator > 0),
+  denominator INTEGER NOT NULL CHECK (typeof(denominator) = 'integer' AND denominator > 0),
+  source TEXT NOT NULL DEFAULT 'cbr',
+  PRIMARY KEY (day, code)
+);
+CREATE INDEX IF NOT EXISTS idx_rates_code ON exchange_rates (code, day);
+
+ALTER TABLE users ADD COLUMN time_zone TEXT NOT NULL DEFAULT 'UTC';
+CREATE TABLE IF NOT EXISTS recurring_transactions (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  category_id INTEGER REFERENCES categories (id) ON DELETE SET NULL,
+  payee TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL,
+  frequency TEXT NOT NULL CHECK (frequency IN ('daily', 'weekly', 'monthly', 'yearly')),
+  interval INTEGER NOT NULL DEFAULT 1 CHECK (interval > 0),
+  start_date TEXT NOT NULL,
+  next_date TEXT NOT NULL,
+  end_date TEXT,
+  auto_create INTEGER NOT NULL DEFAULT 1,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_recurring_user
+ON recurring_transactions (user_id, active, next_date);
+CREATE TABLE IF NOT EXISTS recurring_occurrences (
+  recurring_id INTEGER NOT NULL REFERENCES recurring_transactions (id) ON DELETE CASCADE,
+  due_date TEXT NOT NULL,
+  transaction_id INTEGER UNIQUE REFERENCES transactions (id) ON DELETE SET NULL,
+  reminder_pending INTEGER NOT NULL DEFAULT 0,
+  reminder_snapshot TEXT,
+  PRIMARY KEY (recurring_id, due_date)
+);

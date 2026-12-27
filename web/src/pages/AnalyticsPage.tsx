@@ -1,7 +1,8 @@
+import { Kpi, WidgetGrid } from "./WidgetGrid.jsx";
 import { useReportFilter } from "./useReportFilter.js";
 import { scopedReport } from "../engine/ledger.js";
-import { fitNumber, widgetCard } from "./widgetCard.js";
-import { Fragment, useMemo, useState } from "react";
+import { widgetCard } from "./widgetCard.js";
+import { useMemo, useState } from "react";
 import { Tooltip } from "@mantine/core";
 import { BarChart, LineChart } from "@mantine/charts";
 import { Rectangle, type BarShapeProps } from "recharts";
@@ -1082,16 +1083,7 @@ export function StaticAnalytics({ cards }: { cards: ReturnType<typeof useAnalyti
     return (
         <div className="fade-in dash-section">
             {heading}
-            <div className="kpi-row">
-                {Object.entries(metrics).map(([id, { node }]) => (
-                    <Fragment key={id}>{node}</Fragment>
-                ))}
-            </div>
-            <div className="charts-grid">
-                {Object.entries(charts).map(([id, { node }]) => (
-                    <Fragment key={id}>{node}</Fragment>
-                ))}
-            </div>
+            <WidgetGrid metrics={metrics} charts={charts} />
         </div>
     );
 }
@@ -1190,31 +1182,4 @@ function discTitle(category: DisciplineCategory, cell: DisciplineCell, label: st
             ? ` · budgeted ${rub(cell.budgeted)} + carry-over`
             : "";
     return `${category.name} · ${label}: ${rub(cell.spent)} / ${rub(cell.available)} ₽ (${pct})${carried}`;
-}
-
-function Kpi({
-    label,
-    value,
-    sub,
-    color,
-}: {
-    label: string;
-    value: string;
-    sub: string;
-    color?: string;
-}) {
-    return (
-        <div className="card kpi">
-            <div className="kpi__label">{label}</div>
-            <div
-                className="kpi__value"
-                style={color == null || color === "" ? undefined : { color }}
-            >
-                <span className="widget-number" ref={fitNumber}>
-                    {value}
-                </span>
-            </div>
-            {sub !== "" && <div className="kpi__sub">{sub}</div>}
-        </div>
-    );
 }

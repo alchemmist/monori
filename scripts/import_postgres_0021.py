@@ -1,5 +1,5 @@
 """
-Transfer Monori revisions 0021 through 0047 into an empty PostgreSQL database atomically.
+Transfer Monori revisions 0021 through 0048 into an empty PostgreSQL database atomically.
 
 Usage: DATABASE_URL (from secret) python scripts/import_postgres_0021.py /path/to/monori.db
 The source is opened read-only. Use a cold source for the final switch.
@@ -77,7 +77,8 @@ def transfer(src, dst):
         "0044_fns_receipts.sql",
         "0045_import_identity.sql",
         "0046_uncategorized_transfers.sql",
-        "0047_recurring_transactions.sql",
+        "0047_exchange_rates.sql",
+        "0048_recurring_transactions.sql",
     )
     supported = {name[:4] for name in (SCHEMA.name, *migrations, after_copy)}
     if len(versions) != 1 or versions[0][0] not in supported:
@@ -89,7 +90,12 @@ def transfer(src, dst):
     dst.execute(SCHEMA.read_text())
     for migration in migrations:
         if migration[:4] <= versions[0][0]:
+            if migration == "0047_exchange_rates.sql":
+                # The actual version row is copied with the source tables below.
+                dst.execute("INSERT INTO alembic_version VALUES ('0046')")
             dst.execute(SCHEMA.with_name(migration).read_text())
+    if versions[0][0] >= "0047":
+        dst.execute("DELETE FROM alembic_version WHERE version_num = %s", versions[0])
     dst.execute("SET CONSTRAINTS ALL DEFERRED")
     src_tables = {
         r[0]

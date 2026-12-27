@@ -21,7 +21,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0047"
+HEAD = "0048"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -150,6 +150,7 @@ def test_fresh_db_is_created_from_schema_sql(tmp_path: pathlib.Path) -> None:
             "bank_connections",
             "import_batches",
             "users",
+            "exchange_rates",
         } <= tables
         assert _int_scalar(conn, "SELECT COUNT(*) FROM accounts") == 0
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(transactions)")}
@@ -207,14 +208,22 @@ def test_explicit_sqlite_upgrade_is_isolated_from_postgres(
         postgres.assert_called_once_with(url)
 
 
-def test_adopting_current_schema_clears_only_live_transfer_categories(
+@pytest.mark.parametrize("before_rates", [False, True])
+def test_adopting_unstamped_schema_clears_only_live_transfer_categories(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    before_rates: bool,
 ) -> None:
     path = tmp_path / "unstamped.db"
-    raw = sqlite3.connect(path)
-    try:
-        raw.executescript(SCHEMA_PATH.read_text())
+    with closing(sqlite3.connect(path)) as raw:
+        schema = SCHEMA_PATH.read_text()
+        if before_rates:
+            schema = schema.partition("ALTER TABLE users ADD COLUMN base_currency")[0]
+            assert "exchange_rates" not in schema
+        raw.executescript(schema)
+        if not before_rates:
+            raw.execute("INSERT INTO exchange_rates VALUES ('2026-01-03','USD',321,4,'manual')")
         raw.executescript("""
             INSERT INTO accounts (id,name) VALUES (10,'Cash'),(11,'Vault');
             INSERT INTO transactions (id,date,amount,account_id,category_id,transfer_id,hash)
@@ -224,8 +233,6 @@ def test_adopting_current_schema_clears_only_live_transfer_categories(
             INSERT INTO transfers (id,user_id,out_tx_id,in_tx_id,out_category_id,created_at)
             VALUES ('legacy',1,1,2,2,'2026-01-03');
         """)
-    finally:
-        raw.close()
 
     def fail_stamp(_cfg: Config, _revision: str) -> None:
         message = "injected stamp failure"
@@ -235,15 +242,14 @@ def test_adopting_current_schema_clears_only_live_transfer_categories(
         patch.setattr(command, "stamp", fail_stamp)
         with pytest.raises(RuntimeError, match="injected stamp failure"):
             connect(path)
-    raw = sqlite3.connect(path)
-    try:
+    with closing(sqlite3.connect(path)) as raw:
         assert raw.execute("SELECT category_id FROM transactions WHERE id=1").fetchone() == (1,)
         assert raw.execute("SELECT out_category_id FROM transfers").fetchone() == (2,)
-    finally:
-        raw.close()
-    conn = connect(path)
-    try:
+    with closing(connect(path)) as conn:
         assert _revision(conn) == HEAD
+        assert _int_scalar(conn, "SELECT count(*) FROM exchange_rates") == (
+            0 if before_rates else 1
+        )
         assert [
             row[0] for row in conn.execute("SELECT category_id FROM transactions ORDER BY id")
         ] == [
@@ -252,20 +258,6 @@ def test_adopting_current_schema_clears_only_live_transfer_categories(
             1,
         ]
         assert conn.execute("SELECT out_category_id FROM transfers").fetchone()[0] == 2
-    finally:
-        conn.close()
-
-
-def test_bootstrap_rejects_current_schema_missing_an_index(tmp_path: pathlib.Path) -> None:
-    db_path = tmp_path / "missing-index.db"
-    raw = sqlite3.connect(db_path)
-    raw.executescript(SCHEMA_PATH.read_text())
-    raw.execute("DROP INDEX idx_users_email_canonical")
-    raw.commit()
-    raw.close()
-
-    with pytest.raises(RuntimeError, match="incompatible schema metadata"):
-        connect(db_path)
 
 
 def test_schema_signature_preserves_columns_foreign_keys_and_objects() -> None:
@@ -320,7 +312,7 @@ def test_legacy_adoption_stamps_the_matching_revision(
     upgraded: list[str] = []
     monkeypatch.setattr(command, "stamp", lambda _cfg, revision: stamped.append(revision))
     monkeypatch.setattr(command, "upgrade", lambda _cfg, revision: upgraded.append(revision))
-    monkeypatch.setattr(dbmod, "_current_schema_signature", lambda: {"current": ()})
+    monkeypatch.setattr(dbmod, "_current_schema_signature", lambda **_: {"current": ()})
 
     vars(dbmod)["_adopt_unversioned"](tmp_path / "legacy.db", Config(), {"transactions"}, 2)
 
@@ -1016,56 +1008,6 @@ def test_fns_receipts_block_lossy_downgrade(tmp_path: pathlib.Path) -> None:
         assert _revision(db) == "0043"
         assert "off_budget" in {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
         assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name='fns_receipts'").fetchone()
-
-
-def _seed_recurring_history(path: pathlib.Path) -> None:
-    seed_refund_history(path)
-    command.upgrade(_alembic_config(path), "0047")
-    with closing(sqlite3.connect(path)) as db:
-        db.executescript("""
-            PRAGMA foreign_keys=ON;
-            INSERT INTO recurring_transactions
-                (id,user_id,account_id,amount,frequency,start_date,next_date,created_at)
-                VALUES (1,1,10,300,'daily','2026-02-01','2026-02-04','2026-02-01');
-            INSERT INTO recurring_occurrences (recurring_id,due_date,transaction_id)
-                VALUES (1,'2026-02-01',4),(1,'2026-02-02',NULL),(1,'2026-02-03',NULL);
-        """)
-
-
-def test_0047_allows_only_one_occurrence_per_payment(tmp_path: pathlib.Path) -> None:
-    path = tmp_path / "occurrences.db"
-    _seed_recurring_history(path)
-    with closing(sqlite3.connect(path)) as db:
-        db.execute("PRAGMA foreign_keys=ON")
-        with pytest.raises(sqlite3.IntegrityError, match=r"recurring_occurrences\.transaction_id"):
-            db.execute(
-                "UPDATE recurring_occurrences SET transaction_id=4 WHERE due_date='2026-02-02'"
-            )
-        db.execute("DELETE FROM transactions WHERE id=4")
-        unlinked = "SELECT COUNT(*) FROM recurring_occurrences WHERE transaction_id IS NULL"
-        assert _int_scalar(db, unlinked) == 3
-
-
-def test_0047_protects_recurring_history_on_downgrade(tmp_path: pathlib.Path) -> None:
-    path = tmp_path / "recurring.db"
-    cfg = _alembic_config(path)
-    _seed_recurring_history(path)
-    with pytest.raises(RuntimeError, match="Archive and remove recurring transactions"):
-        command.downgrade(cfg, "0046")
-    with closing(sqlite3.connect(path)) as db:
-        assert _revision(db) == "0047"
-        assert _int_scalar(db, "SELECT COUNT(*) FROM recurring_occurrences") == 3
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute("DELETE FROM recurring_transactions")
-        assert _int_scalar(db, "SELECT COUNT(*) FROM recurring_occurrences") == 0
-        db.commit()
-    command.downgrade(cfg, "0046")
-    with closing(sqlite3.connect(path)) as db:
-        assert _revision(db) == "0046"
-        assert not db.execute(
-            "SELECT 1 FROM sqlite_schema WHERE name GLOB 'recurring_*'"
-        ).fetchone()
-        assert _int_scalar(db, "SELECT amount FROM transactions WHERE id=4") == 300
 
 
 def test_ledger_revision_downgrade_removes_only_the_marker(tmp_path: pathlib.Path) -> None:

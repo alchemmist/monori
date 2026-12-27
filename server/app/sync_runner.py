@@ -21,13 +21,13 @@ from copy import deepcopy
 from dataclasses import dataclass
 from functools import lru_cache
 from time import monotonic
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
-from monori.common import JsonObject
 from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
     CONNECTOR_CHALLENGE_ADAPTER,
@@ -39,6 +39,7 @@ from monori.server.app.connectors.base import (
     SmsRequiredError,
     SyncResult,
 )
+from monori.server.app.connectors.periods import PullPlan
 from monori.server.app.connectors.playwright import PlaywrightConnector
 from monori.server.app.connectors.preview import (
     MAX_PREVIEW_BYTES,
@@ -61,32 +62,17 @@ from monori.server.app.sync_protocol import (
     StaleAckError,
     StreamClose,
 )
+from monori.server.app.sync_request import SyncRequest, start_connector
+
+if TYPE_CHECKING:
+    from monori.common import JsonObject
 
 HTTP_CONFLICT = 409
+RECEIPT_PLAN = TypeAdapter(PullPlan)
 
 
 class NoPendingLoginError(Exception):
     """The login or batch is no longer parked for this connection."""
-
-
-@dataclass(frozen=True, slots=True)
-class SyncRequest:
-    """Represent one account pull requested from a sync runner."""
-
-    connection_id: int
-    bank: str
-    kind: str
-    credentials: JsonObject
-    session: JsonObject | None
-    since: str | None
-    account_ref: str | None = None
-    scope: Scope | None = None
-
-    def __post_init__(self) -> None:
-        """Keep legacy and typed selection mutually exclusive."""
-        if self.scope is not None and self.since is not None:
-            msg = "Cannot combine since and a period"
-            raise ValueError(msg)
 
 
 @dataclass(slots=True)
@@ -158,7 +144,9 @@ class LocalRunner:
             self._pending[request.connection_id] = run
         if old is not None:
             old.close()
-        return self._advance(request.connection_id, run, since=request.since)
+        return self._advance(
+            request.connection_id, run, since=request.since, receipt_plan=request.receipt_plan
+        )
 
     def resume(self, cid: int, code: str, key: AnswerKey | None = None) -> SyncResult:
         """Claim the parked challenge exactly once."""
@@ -204,7 +192,13 @@ class LocalRunner:
         run.close()
 
     def _advance(
-        self, cid: int, run: _LocalRun, *, since: str | None = None, code: str | None = None
+        self,
+        cid: int,
+        run: _LocalRun,
+        *,
+        since: str | None = None,
+        code: str | None = None,
+        receipt_plan: PullPlan | None = None,
     ) -> SyncResult:
         parked = False
         streaming = (
@@ -218,7 +212,7 @@ class LocalRunner:
                     parked = True
                 return result
             if code is None:
-                return run.connector.sync(since)
+                return start_connector(run.connector, since, receipt_plan)
             return run.connector.resume_sync(code)
         except SmsRequiredError:
             parked = True
@@ -338,6 +332,7 @@ class RemoteRunner:
                     "rows": payload.get("rows") or [],
                     "session": payload.get("session"),
                     "receipts": payload.get("receipts"),
+                    "manual_receipts": payload.get("manual_receipts", False),
                 },
             )
         error: ConnectorError | SmsRequiredError
@@ -419,6 +414,10 @@ class RemoteRunner:
             "since": request.since,
             "accountRef": request.account_ref,
         }
+        if request.receipt_plan is not None:
+            body["receipt_plan"] = JSON_OBJECT_ADAPTER.validate_json(
+                RECEIPT_PLAN.dump_json(request.receipt_plan)
+            )
         path = f"/runs/{request.connection_id}"
         try:
             if request.scope is not None:
