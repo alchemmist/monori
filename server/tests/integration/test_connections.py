@@ -23,7 +23,7 @@ from monori.server.app.connectors.base import (
 from monori.server.app.connectors.yandex_pay import YandexPayConnector
 from monori.server.app.routers import connections
 from monori.server.app.routers import sync_runtime as runtime
-from monori.server.app.routers.connections import ConnectionResponse
+from monori.server.app.routers.connections_models import ConnectionResponse
 from monori.server.app.sync_runner import SyncRequest
 from monori.server.tests.conftest import AccountOptions, Api
 
