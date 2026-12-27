@@ -1,6 +1,7 @@
 import { useTransactionControls } from "./transactions/useTransactionControls.js";
 import { useTransactionQuery } from "./transactions/useTransactionQuery.js";
 import { useBulkSelection } from "./transactions/useBulkSelection.js";
+import { transactionActions } from "./transactions/transactionActions.jsx";
 import { transactionAmount, transactionMoney } from "./ledgerControls.js";
 import {
     rowTransactionId,
@@ -8,13 +9,11 @@ import {
     selectAllShortcut,
     needsExpansion,
 } from "./ledgerControls.js";
-import { TransactionDock, DockAction, RowAction } from "./TransactionDock.jsx";
+import { TransactionDock, DockAction } from "./TransactionDock.jsx";
 import TransactionCount from "../components/TransactionCount.jsx";
 import { localTables } from "../engine/localTable.js";
 import { allColumns, allLabels, selectionWidth } from "../components/transactionColumns.js";
-import { SlidersVertical } from "@gravity-ui/icons";
 import ReceiptDialog from "../components/ReceiptDialog.jsx";
-import BankOperationLink from "../components/BankOperationLink.jsx";
 import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
 import {
@@ -46,21 +45,12 @@ import {
     ChevronRight,
     FileArrowDown,
     ArrowsRotateRight,
-    Receipt,
     ArrowRightArrowLeft,
-    ArrowUturnCcwLeft,
-    Shuffle,
     Link,
     Binoculars,
-    LinkSlash,
-    Scissors,
-    TrashBin,
     Check,
     Database,
-    CodeFork,
-    CodeMerge,
     ArrowUpToLine,
-    Eye,
     EyeSlash,
     Gear,
     Magnifier,
@@ -131,9 +121,7 @@ function TransactionList({ createRule }: TransactionsProps) {
         hiddenTx,
         loadHiddenTx,
         splitTransfer,
-        unlinkRefund,
         openTab,
-        openSplitTabs,
         notify,
         link,
         query,
@@ -144,7 +132,6 @@ function TransactionList({ createRule }: TransactionsProps) {
         setCatFilter,
         linkedRows,
         linkFailed,
-        copied,
         focusId,
         setFocusId,
         clearFocusLater,
@@ -233,19 +220,10 @@ function TransactionList({ createRule }: TransactionsProps) {
         transferIds,
         bulkSelection,
         nativeSelection,
-        chosen,
         outgoing,
         incoming,
-        single,
-        canConvert,
         canMerge,
-        canSplit,
         runBulk,
-        restore,
-        mixedVisibility,
-        hasHidden,
-        changeVisibility,
-        copyLink,
         hasSelection,
     } = bulk;
     const [menuId, setMenuId] = useState<Id | string | null>(null);
@@ -849,181 +827,13 @@ function TransactionList({ createRule }: TransactionsProps) {
             fn(value);
         };
 
-    function selectionActions(menu: boolean) {
-        const Action = menu ? RowAction : DockAction;
-        const ruleActions = () => (
-            <>
-                {createRule &&
-                    !isDemo() &&
-                    chosen.length === selected.size &&
-                    chosen.length <= 32 &&
-                    chosen.every(
-                        (t) => t.description.trim().length > 0 && t.description.length <= 256,
-                    ) && (
-                        <Action
-                            label="Create rule"
-                            icon={SlidersVertical}
-                            onClick={() => {
-                                if (hasHidden) {
-                                    notify({
-                                        title: "Unhide or deselect hidden transactions before creating a rule",
-                                    });
-                                    return;
-                                }
-                                createRule(chosen.map((t) => t.id));
-                            }}
-                        />
-                    )}
-                {selected.size === 1 &&
-                    summaryRows.map((tx) => (
-                        <BankOperationLink
-                            key={tx.id}
-                            menu={menu}
-                            url={tx.bankUrl}
-                            account={tx.transferId != null ? acctName.get(tx.accountId) : undefined}
-                        />
-                    ))}
-            </>
-        );
-        const linkActions = () => (
-            <>
-                {!isDemo() && selected.size === 1 && chosen.length === 1 && (
-                    <Action
-                        label="FNS receipt"
-                        icon={Receipt}
-                        onClick={() => setReceiptTx(chosen[0] ?? null)}
-                    />
-                )}
-                {!isDemo() && (
-                    <Action
-                        label={copied ? "Transaction link copied" : "Copy transaction link"}
-                        icon={copied ? Check : Link}
-                        onClick={() => void copyLink()}
-                    />
-                )}
-            </>
-        );
-        const visibilityAction = () =>
-            transferIds.length === 0 &&
-            !mixedVisibility && (
-                <Action
-                    label={`${restore ? "Unhide" : "Hide"} transaction${selected.size === 1 ? "" : "s"}`}
-                    icon={restore ? Eye : EyeSlash}
-                    onClick={changeVisibility}
-                />
-            );
-        const splitActions = () => (
-            <>
-                {canSplit && (
-                    <Action
-                        label={
-                            single
-                                ? (single.splits?.length ?? 0) > 0
-                                    ? "Edit split"
-                                    : "Split transaction"
-                                : "Split transactions"
-                        }
-                        tooltip={single ? undefined : "Open a split tab for each transaction"}
-                        icon={Scissors}
-                        onClick={() => {
-                            if (openSplitTabs(bulkSelection?.ids ?? chosen.map((t) => t.id)))
-                                setSelected(new Set());
-                        }}
-                    />
-                )}
-                {canConvert && single && (
-                    <Action
-                        label="Convert to transfer"
-                        tooltip="Create a matching transfer entry"
-                        icon={Shuffle}
-                        onClick={() => setConverting(single)}
-                    />
-                )}
-            </>
-        );
-        const refundActions = () =>
-            single &&
-            (!isDemo() || (single.splits?.length ?? 0) === 0) &&
-            single.amount > 0 && (
-                <>
-                    <Action
-                        label={single.refundOfId != null ? "Change refund link" : "Mark as refund"}
-                        icon={ArrowUturnCcwLeft}
-                        onClick={() => setRefunding(single)}
-                    />
-                    {single.refundOfId != null && (
-                        <Action
-                            label="Unlink refund"
-                            icon={LinkSlash}
-                            onClick={() =>
-                                void unlinkRefund(single.id).catch((error: unknown) =>
-                                    notify({
-                                        title: "Failed to unlink refund",
-                                        theme: "danger",
-                                        content: String(error),
-                                    }),
-                                )
-                            }
-                        />
-                    )}
-                </>
-            );
-        const transferActions = () => (
-            <>
-                {transferIds.length === selected.size && (
-                    <Action
-                        label="Unmerge"
-                        tooltip="Separate transfers into individual transactions"
-                        icon={CodeFork}
-                        onClick={() => void unmerge()}
-                    />
-                )}
-                {canMerge && (
-                    <Action
-                        label="Merge as transfer"
-                        icon={CodeMerge}
-                        onClick={() => setMerging(true)}
-                    />
-                )}
-                <Action
-                    label={
-                        transferIds.length === 1 && selected.size === 1
-                            ? "Delete both transactions"
-                            : selected.size === 1
-                              ? "Delete transaction"
-                              : "Delete transactions"
-                    }
-                    icon={TrashBin}
-                    danger
-                    onClick={() => {
-                        const legs =
-                            nativeSelection?.filter((t) => t.transferId != null) ??
-                            items.flatMap((item) =>
-                                item.kind === "transfer" && selected.has(item.transferId)
-                                    ? [item.out, item.in]
-                                    : [],
-                            );
-                        setDeleting(bulkSelection?.read() ?? [...chosen, ...legs]);
-                    }}
-                />
-            </>
-        );
-
-        return (
-            <>
-                {ruleActions()}
-                {linkActions()}
-                {!partialTransfer && (
-                    <>
-                        {visibilityAction()}
-                        {splitActions()}
-                        {refundActions()}
-                        {transferActions()}
-                    </>
-                )}
-            </>
-        );
-    }
+    const selectionActions = (menu: boolean) =>
+        transactionActions(
+            { createRule, unmerge, summaryRows, partialTransfer },
+            controls,
+            queryResult,
+            bulk,
+        )(menu);
 
     // Fixed-position overlays must not live under .fade-in: its transform
     // animation reparents their containing block for 250ms and snaps them to
