@@ -23,6 +23,14 @@
         },
         {
           "checkpoint": {},
+          "id": "file-size",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "file-size"
+        },
+        {
+          "checkpoint": {},
           "id": "audit-secrets",
           "needs": [
             "workflow-graph"
@@ -534,6 +542,7 @@
           "needs": [
             "coverage-full",
             "workflow-graph",
+            "file-size",
             "audit-secrets",
             "prettier",
             "lint-md",
@@ -3158,7 +3167,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "4612f2842b98994fd6978f5f51281acf23ae158e0c5b004c64402072741ef000",
+  "graphDigest": "420aecc93127003c822b4e0015c3ddce9ca57e38370d20f055a46598fe617f48",
   "graphVersion": 0,
   "labels": {
     "enabled": true,

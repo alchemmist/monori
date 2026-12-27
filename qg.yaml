@@ -2377,6 +2377,8 @@ dags:
                 - audit-perf-changed.true
     production:
         workflow-graph: {}
+        file-size:
+            needs: [workflow-graph]
         audit-secrets:
             needs: [workflow-graph]
         prettier:
