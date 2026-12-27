@@ -13,14 +13,15 @@ mod monori_mfk {
         dst_num: i64,
         dst_den: i64,
     ) -> PyResult<i64> {
-        use mfk::valuation::ConversionError;
+        use mfk::conversion::{self, ConversionError, Rate};
         use pyo3::exceptions::{PyOverflowError, PyValueError};
-        mfk::valuation::convert_minor(amount, (src_num, src_den), (dst_num, dst_den)).map_err(
-            |error| match error {
-                ConversionError::InvalidRate => PyValueError::new_err("invalid rate"),
-                ConversionError::Overflow => PyOverflowError::new_err("conversion overflow"),
-            },
-        )
+        let map_error = |error| match error {
+            ConversionError::InvalidRate => PyValueError::new_err("invalid rate"),
+            ConversionError::Overflow => PyOverflowError::new_err("conversion overflow"),
+        };
+        let source = Rate::new(src_num, src_den).map_err(map_error)?;
+        let destination = Rate::new(dst_num, dst_den).map_err(map_error)?;
+        conversion::convert_minor(amount, source, destination).map_err(map_error)
     }
 
     fn split(row: Bound<'_, PyAny>) -> PyResult<Split> {
