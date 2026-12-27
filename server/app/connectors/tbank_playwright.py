@@ -69,7 +69,7 @@ from monori.server.app.connectors.tbank_feed import (
     scope_issue,
 )
 from monori.server.app.connectors.tbank_feed import check_location as _check_location
-from monori.server.app.connectors.tbank_statements import (
+from monori.server.app.connectors.tbank_statement import (
     STATEMENT_EMPTY,
     STATEMENT_INVALID,
     _attach_statement_links,
