@@ -21,9 +21,6 @@ from monori.ci.quality_graph.checks.frontend_measurement import (
     classify_ttfb,
     compare_measurements,
     config_parts,
-    format_delta,
-    format_delta_cell,
-    format_value,
     load_lighthouse,
     load_measurements,
     load_navigation,
@@ -31,14 +28,19 @@ from monori.ci.quality_graph.checks.frontend_measurement import (
     median,
     parse_args,
     render_report,
-    render_standards,
-    report_sections,
-    sorted_regressions,
     threshold,
     worst_tier,
     write_error,
     write_json,
     write_outputs,
+)
+from monori.ci.quality_graph.checks.performance_report import (
+    format_delta,
+    format_delta_cell,
+    format_value,
+    render_standards,
+    report_sections,
+    sorted_regressions,
 )
 from monori.common import JsonValue, object_value
 
