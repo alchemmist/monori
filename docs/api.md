@@ -110,14 +110,14 @@ canonical order.
 ## Accounts
 
 Where transactions live: cards, cash, savings. `type` is one of `card`, `cash`,
-`savings`, `other`. `currency` is a label only (monori is single-currency for
-now). An account's balance is `openingBalance` plus the sum of its transactions.
+`savings`, `other`. Set `currency` at creation (default `RUB`); it is immutable.
+An account's balance is `openingBalance` plus the sum of its transactions.
 
 | Method | Path | Body | Notes |
 | -------- | ------ | ------ | ------- |
 | GET | `/api/accounts` | — | List, ordered by `sort`. |
 | POST | `/api/accounts` | `{name, type?, icon?, color?, iconImage?, currency?, openingBalance?, openingDate?}` | `409` duplicate name, `400` bad type/color/image. `color` is `#rrggbb`; `iconImage` is an image data URL (size-capped) that overrides the glyph. |
-| PATCH | `/api/accounts/{id}` | `{name?, type?, icon?, color?, iconImage?, currency?, openingBalance?, openingDate?, archived?}` | Partial update. `iconImage: ""` clears the custom image back to the glyph. |
+| PATCH | `/api/accounts/{id}` | `{name?, type?, icon?, color?, iconImage?, currency?, openingBalance?, openingDate?, archived?}` | Omit `currency`, send `null` or repeat the exact stored label, including legacy values. A different label rejects the entire update with `409`. `iconImage: ""` clears the custom image back to the glyph. |
 | DELETE | `/api/accounts/{id}` | — | Query `?reassignTo=<id>` moves its transactions first. A non-empty account without a target, or the last account, gives `400`. |
 | POST | `/api/accounts/reorder` | `{ids: [...]}` | Must list every account exactly once. |
 | POST | `/api/accounts/{id}/reconcile` | `{actualBalance}` | Posts an `adjustment` transaction for `actualBalance − computed balance`. Records a receipt even for an exact match. Returns `{delta}`. |

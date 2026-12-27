@@ -73,13 +73,11 @@ class AccountPatch(_AccountTypeValidation):
     off_budget: bool | None = Field(default=None, alias="offBudget")
     icon: str | None = None
     color: str | None = None
-
     icon_image: str | None = Field(default=None, alias="iconImage")
     currency: str | None = None
     opening_balance: Money | None = Field(default=None, alias="openingBalance")
     opening_date: TransactionDate | None = Field(default=None, alias="openingDate")
     archived: bool | None = None
-
     connection_id: int | None = Field(default=None, alias="connectionId")
     bank_ref: str | None = Field(default=None, alias="bankRef")
     card_tails: list[str] | None = Field(default=None, alias="cardTails")
@@ -239,7 +237,9 @@ def patch_account(
     c = conn()
     try:
         begin_write(c)
-        _require_account(c, account_id, uid)
+        currency = _require_account(c, account_id, uid)
+        if patch.currency is not None and patch.currency != currency:
+            raise HTTPException(409, "account currency cannot be changed")
         _validate_account_patch(patch)
         _update_account_fields(c, account_id, uid, patch)
         if (
@@ -264,12 +264,13 @@ def patch_account(
         c.close()
 
 
-def _require_account(c: DatabaseConnection, account_id: int, uid: int) -> None:
-    if not c.execute(
-        "SELECT id FROM accounts WHERE id=? AND user_id=?",
-        (account_id, uid),
-    ).fetchone():
+def _require_account(c: DatabaseConnection, account_id: int, uid: int) -> str:
+    row = c.execute(
+        "SELECT currency FROM accounts WHERE id=? AND user_id=?", (account_id, uid)
+    ).fetchone()
+    if row is None:
         raise HTTPException(404, "account not found")
+    return row_str(row, "currency")
 
 
 def _validate_account_patch(patch: AccountPatch) -> None:
@@ -295,7 +296,6 @@ def _update_account_fields(
         ),
         ("UPDATE accounts SET icon=? WHERE id=?", patch.icon),
         ("UPDATE accounts SET color=? WHERE id=?", patch.color),
-        ("UPDATE accounts SET currency=? WHERE id=?", patch.currency),
         ("UPDATE accounts SET opening_balance=? WHERE id=?", patch.opening_balance),
         ("UPDATE accounts SET opening_date=? WHERE id=?", patch.opening_date),
         (

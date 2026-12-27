@@ -198,7 +198,7 @@ def test_linking_a_connection_detaches_only_on_an_explicit_zero(tmp_path: Path) 
     assert _stored(connection)["connection_id"] is None
 
 
-def test_every_present_patch_field_reaches_its_own_column(tmp_path: Path) -> None:
+def test_every_mutable_patch_field_reaches_its_own_column(tmp_path: Path) -> None:
     connection = _db(tmp_path)
     _account(connection, "Old")
     account_id = _account_id(connection)
@@ -227,7 +227,7 @@ def test_every_present_patch_field_reaches_its_own_column(tmp_path: Path) -> Non
     assert row["type"] == "card"
     assert row["icon"] == "ruble"
     assert row["color"] == "#ff00aa"
-    assert row["currency"] == "EUR"
+    assert row["currency"] == "RUB"
     assert row["opening_balance"] == -2500
     assert row["opening_date"] == "2026-01-31"
     assert row["archived"] == 1

@@ -57,8 +57,14 @@ export function createAccountActions({
             return id;
         },
 
-        async patchAccount(id, patch) {
+        async patchAccount(id, { currency, ...patch }) {
             const snapshot = requireSnapshot(get().snapshot);
+            if (
+                currency != null &&
+                snapshot.accounts.find((a) => a.id === id)?.currency !== currency
+            ) {
+                throw new Error("Account currency cannot be changed");
+            }
             if (!isDemo()) await api.patchAccount(id, patch);
             else if (
                 patch.offBudget !== undefined &&
