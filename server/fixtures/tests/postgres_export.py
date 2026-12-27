@@ -17,6 +17,7 @@ from monori.server.fixtures.tests.postgres import sign_in
 
 
 def test_published_snapshot_matches_authenticated_ledger(password: str) -> None:
+    """Independently verify budget cells, splits and refunds against the private ledger."""
     story = generate()
     copy = seed(story, password)
     client = sign_in("demo", password)
@@ -45,7 +46,6 @@ def test_published_snapshot_matches_authenticated_ledger(password: str) -> None:
     assert data["connections"] == []
     assert data["transactionsTotal"] == 960
     assert copy.ids["hidden.verification"] not in {t["id"] for t in data["transactions"]}
-    # Compare independently of the exporter, including all budget cells and split/refund values.
     links = {}
     for transfer in private["transfers"]:
         old = transfer["id"]
