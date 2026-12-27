@@ -1,3 +1,4 @@
+import { StageNotice } from "./StageNotice.jsx";
 import AuthPending from "./components/AuthPending.jsx";
 import { SsoCallback } from "./components/SsoButton.jsx";
 import { Suspense, lazy, useEffect, useLayoutEffect, useState } from "react";
@@ -89,6 +90,7 @@ function ThemedSite() {
 
     return (
         <MantineProvider theme={mantineTheme} forceColorScheme={theme}>
+            <StageNotice host={window.location.hostname} demo={demo} />
             <WorkspaceNotifications demo={demo} />
             <Suspense fallback={<PageLoader />}>
                 <Routes>

@@ -7,15 +7,20 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from monori.server.app import crypto, sync_lease, sync_schedule
 from monori.server.app import db as dbmod
+from monori.server.app import sync_lease, sync_schedule
 from monori.server.app.card_routing import card_routes
 from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.periods import SyncCapabilities
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.routers import manual_sync, sync_progress
 from monori.server.app.routers import sync_runtime as runtime
-from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
+from monori.server.app.routers.connection_context import (
+    ConnectionRow,
+    LinkedAccount,
+    SyncContext,
+    decrypt_connection,
+)
 from monori.server.app.routers.connections_models import (
     ManualQuestion,
     SmsBody,
@@ -65,7 +70,7 @@ def _freeze_sources(
     ):
         raise HTTPException(409, "connection changed; restart sync")
     token = sync_lease.claim(c, cid)
-    context.session = crypto.decrypt(current.session_encrypted)
+    context.session = decrypt_connection(current.session_encrypted)
     generations = runtime.generations(context)
     selected = _selected_accounts(current, accounts, choice)
     for account in selected:

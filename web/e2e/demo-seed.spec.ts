@@ -9,7 +9,9 @@ import { demoSnapshot } from "../src/demo/demoData.js";
 // dataset lands, so any future drift shows up as a red test instead of an empty
 // ledger nobody notices.
 test("Add demo data seeds the whole demo dataset through the API", async ({ page, user }) => {
-    test.setTimeout(60_000);
+    const remote = test.info().project.use.baseURL?.startsWith("https://") === true;
+    const seedTimeout = remote ? 300_000 : 15_000;
+    test.setTimeout(remote ? 360_000 : 60_000);
     const before = await user.api.snapshot();
     expect(before.transactions.length, "user starts empty").toBe(0);
 
@@ -18,7 +20,7 @@ test("Add demo data seeds the whole demo dataset through the API", async ({ page
     await page.getByRole("button", { name: "Add demo data" }).click();
 
     // The full seed makes sequential API calls that can exceed 5s under parallel load.
-    await expect(page.getByText("Demo data added")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Demo data added")).toBeVisible({ timeout: seedTimeout });
     await expect(page.getByText("Could not add demo data")).toHaveCount(0);
 
     const after = await user.api.snapshot();
@@ -49,7 +51,9 @@ test("Add demo data seeds the whole demo dataset through the API", async ({ page
     expect(after.categories.find((c) => c.name === "Campus move")?.archived).toBe(true);
     expect(after.accounts.find((a) => a.name === "House deposit")?.offBudget).toBe(true);
     await page.getByRole("button", { name: "Add demo data" }).click();
-    await expect(page.getByText("Demo data is already loaded")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Demo data is already loaded")).toBeVisible({
+        timeout: seedTimeout,
+    });
     const replay = await user.api.snapshot();
     expect(replay.transactions).toEqual(after.transactions);
     expect(replay.budgets).toEqual(after.budgets);
