@@ -2,6 +2,7 @@
 """Gate the bank's own archive responses in ``_bank_json`` before any rows are parsed."""
 
 from collections import Counter
+from datetime import UTC, datetime
 from unittest.mock import Mock, patch
 
 from monori.server.app.connectors import tbank_archive as archive
@@ -143,7 +144,11 @@ def test_archive_requires_independent_confirmation_of_alternate_ids() -> None:
     scan = _Scan()
     for key in ("1", "2", "3"):
         _, ref = _identity(
-            {"operationTime": 1709164800000, "id": key, "operationId": "invalid"},
+            {
+                "operationTime": int(datetime(2024, 2, 29, tzinfo=UTC).timestamp() * 1000),
+                "id": key,
+                "operationId": "invalid",
+            },
             scan.stats,
             scan.alternate,
         )

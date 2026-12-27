@@ -248,7 +248,10 @@ def _validate_relation(
         or node.get("relpersistence") != "p"
     ):
         raise ValueError(RELATION_OUT_OF_SCOPE)
-    _allow_relation(node, rel, scratch, ctes, creating=creating)
+    schema = node.get("schemaname")
+    if schema is not None and not isinstance(schema, str):
+        raise TypeError(INVALID_SYNTAX_TREE)
+    _allow_relation(schema, rel, scratch, ctes, creating=creating)
 
 
 def _validate_function(node: dict[str, object]) -> None:
@@ -291,7 +294,10 @@ def _validate_create(node: dict[str, object]) -> None:
 def _validate_node(
     node: dict[str, object], kind: str, root: dict[str, object], scratch: set[str], ctes: set[str]
 ) -> None:
-    tag = _validated_tag(node, root)
+    tag = node.get("@")
+    if not isinstance(tag, str):
+        raise TypeError(INVALID_SYNTAX_TREE)
+    _validate_tag(tag, is_root=node is root)
     if tag == "RangeVar":
         _validate_relation(node, kind, root, scratch, ctes)
     elif tag == "FuncCall":
@@ -442,9 +448,8 @@ def run(
 
 
 def _allow_relation(
-    node: dict[str, object], rel: str, scratch: set[str], ctes: set[str], *, creating: bool
+    schema: str | None, rel: str, scratch: set[str], ctes: set[str], *, creating: bool
 ) -> None:
-    schema = node.get("schemaname")
     if creating:
         if schema not in (None, "console_scratch") or rel in TABLES:
             raise ValueError(CREATE_ONLY_SCRATCH)
@@ -456,15 +461,9 @@ def _allow_relation(
         raise ValueError("Unknown console table: " + rel)
 
 
-def _validated_tag(node: dict[str, object], root: dict[str, object]) -> str:
-
-    tag = node.get("@")
-    if not isinstance(tag, str):
-        raise TypeError(INVALID_SYNTAX_TREE)
-    if tag not in NODES or (tag.endswith("Stmt") and node is not root and tag != "SelectStmt"):
+def _validate_tag(tag: str, *, is_root: bool) -> None:
+    if tag not in NODES or (tag.endswith("Stmt") and not is_root and tag != "SelectStmt"):
         raise ValueError(UNSUPPORTED_OPERATION)
-
-    return tag
 
 
 def _console_url(statement: str, runtime: ConsoleRuntime) -> str:
