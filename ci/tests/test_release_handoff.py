@@ -49,10 +49,10 @@ def test_train_admits_full_graph_before_building_images() -> None:
     assert release_flow["nodes"]["accept"]["after-required"] is True
     checks = {name for name, job in review.items() if "QG_OPERATION_ID" in job.get("env", {})}
     assert review.keys() - checks == {"qg_paths"}
-    mutations = {"python-mutation", "web-mutation"}
-    assert mutations <= checks
-    assert mutations.isdisjoint(jobs)
-    checks -= mutations
+    review_only = {"python-mutation", "web-mutation", "jscpd", "rust-code-analysis"}
+    assert review_only <= checks
+    assert review_only.isdisjoint(jobs)
+    checks -= review_only
     assert "browser-changed" in review["qg_paths"]["outputs"]
     assert jobs["qg-admit"]["concurrency"]["cancel-in-progress"] is False
     assert jobs["qg-admit"]["permissions"] == {

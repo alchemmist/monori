@@ -1,3 +1,4 @@
+import { Sidebar, PAGE_PATHS, type Page } from "./Sidebar.jsx";
 import AuthPending from "./components/AuthPending.jsx";
 import { NewYear } from "./components/NewYear.jsx";
 import { localTables } from "./engine/localTable.js";
@@ -15,26 +16,9 @@ import {
     useRef,
     useState,
 } from "react";
-import { Navigate, NavLink, useNavigate, useLocation } from "react-router-dom";
+import { Navigate, useNavigate, useLocation } from "react-router-dom";
 import PageLoader from "./components/PageLoader.jsx";
-import {
-    ChartColumn,
-    ListUl,
-    Tags,
-    LayoutHeaderCellsLarge,
-    ChevronLeft,
-    ChevronRight,
-    Gear,
-    Wallet,
-    ChartLine,
-    Receipt,
-    ChartPie,
-    ClockArrowRotateLeft,
-    SlidersVertical,
-    Book,
-    Bug,
-    PersonGear,
-} from "@gravity-ui/icons";
+
 import { watchChanges } from "./live.js";
 import { useStore, isDemo, refreshLive, invalidateWarmedLedger } from "./store.js";
 import { showToast } from "./ui/notify.js";
@@ -45,9 +29,6 @@ import BudgetBootstrap from "./components/BudgetBootstrap.js";
 
 // the whole d3/charts stack is only used here — keep it out of the entry chunk
 const loadDashboard = () => import("./pages/DashboardLayout.jsx");
-function warmDashboard() {
-    void loadDashboard().catch(() => undefined);
-}
 const ColdDashboardPage = memo(lazy(loadDashboard));
 type DashboardRoute =
     Awaited<ReturnType<typeof loadDashboard>> | { default: typeof ColdDashboardPage } | null;
@@ -62,55 +43,10 @@ import TabHost from "./components/TabHost.jsx";
 import NotFound from "./components/NotFound.jsx";
 import type { Snapshot, ThemePreference } from "./types.js";
 
-type Page =
-    | "budget"
-    | "dashboard"
-    | "transactions"
-    | "accounts"
-    | "categories"
-    | "rules"
-    | "settings"
-    | "admin";
-type MainPage = Exclude<Page, "settings" | "admin">;
-
-const NAV: Array<{ id: MainPage; title: string; icon: typeof LayoutHeaderCellsLarge }> = [
-    { id: "budget", title: "Budget", icon: LayoutHeaderCellsLarge },
-    { id: "dashboard", title: "Dashboard", icon: ChartColumn },
-    { id: "transactions", title: "Transactions", icon: ListUl },
-    { id: "accounts", title: "Accounts", icon: Wallet },
-    { id: "rules", title: "Rules", icon: SlidersVertical },
-    { id: "categories", title: "Categories", icon: Tags },
-];
-
-// planned destinations from the roadmap — shown disabled until their issue ships
-const SOON = [
-    { title: "Net worth", icon: ChartLine, issue: 19 },
-    { title: "Debts & loans", icon: Receipt, issue: 20 },
-    { title: "Reports", icon: ChartPie, issue: 18 },
-    { title: "Import history", icon: ClockArrowRotateLeft, issue: 22 },
-];
-
-// the sidebar's bug button opens a pre-labelled GitHub issue carrying the
-// skeleton a usable report needs, so the reporter is not staring at an empty box
-const REPORT_BUG_URL = `https://github.com/alchemmist/monori/issues/new?labels=bug&body=${encodeURIComponent(
-    "**What happened**\n\n\n**What I expected**\n\n\n**Steps to reproduce**\n\n1. \n",
-)}`;
-
 // where the budget chain starts for an account with nothing in it yet; with data,
 // budgetYears reads the real one off the snapshot
 
 const DEFAULT_FIRST_YEAR = 2020;
-
-const PAGE_PATHS: Record<Page, string> = {
-    budget: "/budget",
-    dashboard: "/dashboard",
-    transactions: "/transactions",
-    accounts: "/accounts",
-    categories: "/categories",
-    rules: "/rules",
-    settings: "/settings",
-    admin: "/admin",
-};
 
 const PAGE_ENTRIES: Array<[Page, string]> = [
     ["budget", PAGE_PATHS.budget],
@@ -131,6 +67,9 @@ function pageFromPath(pathname: string): Page | null {
     return entry?.[0] ?? null;
 }
 
+function isStandaloneRules(page: Page | null, demo: boolean, hasLedgerTabs: boolean) {
+    return page === "rules" && !demo && !hasLedgerTabs;
+}
 export default function App({
     theme,
     onThemeChange,
@@ -155,7 +94,7 @@ export default function App({
     const kernelPending = useStore((s) => s.kernelPending);
     const page = pageFromPath(location.pathname);
     const hasLedgerTabs = useStore((s) => s.tabs.length !== 0);
-    const rulesOnly = page === "rules" && !demo && !hasLedgerTabs;
+    const rulesOnly = isStandaloneRules(page, demo, hasLedgerTabs);
     useEffect(() => {
         if (!rulesOnly && !demo && user && cursor != null) return watchChanges(cursor, refreshLive);
         return undefined;
@@ -203,12 +142,16 @@ export default function App({
     }, [checkAuth]);
 
     const [ruleTabsOpen, setRuleTabsOpen] = useState(false);
-    const compactRoute =
-        page === "budget" ||
-        location.pathname === "/" ||
-        page === "settings" ||
-        page === "categories" ||
-        page === "admin";
+    const isCompactRoute = () => {
+        const compactRoute =
+            page === "budget" ||
+            location.pathname === "/" ||
+            page === "settings" ||
+            page === "categories" ||
+            page === "admin";
+        return { compactRoute };
+    };
+    const { compactRoute } = isCompactRoute();
     const initialLoad = useEffectEvent((entering = false) =>
         load(
             compactRoute && !hasLedgerTabs
@@ -251,27 +194,39 @@ export default function App({
 
     // A complete budget basis is not a ledger. Never mount other consumers against it.
     const view = snapshot?.budgetView;
-    const needsLedger = view != null && (!compactRoute || hasLedgerTabs);
-    const invalidView =
-        snapshot != null &&
-        view != null &&
-        (firstYear !== view.start ||
-            view.original.categories !== snapshot.categories ||
-            view.original.groups !== snapshot.groups ||
-            view.original.accounts !== snapshot.accounts ||
-            view.original.transactions !== snapshot.transactions ||
-            view.original.transfers !== snapshot.transfers);
-    const resume = snapshot && localTables.get(snapshot);
-    const needsHistory = page === "budget" || page === "dashboard" || page === "accounts";
-    // Category usage counts and editor tabs need history. Settings and its
-    // session controls must stay reachable even when a tab cannot hydrate.
-    const leaveWindow =
-        !rulesOnly && !!resume && (needsHistory || page === "categories" || hasLedgerTabs);
-    const blockPage = leaveWindow && page !== "settings" && page !== "admin";
+    const needsLedger = Boolean(view && (!compactRoute || hasLedgerTabs));
+    const checkBasis = () => {
+        const invalidView =
+            snapshot != null &&
+            view != null &&
+            (firstYear !== view.start ||
+                view.original.categories !== snapshot.categories ||
+                view.original.groups !== snapshot.groups ||
+                view.original.accounts !== snapshot.accounts ||
+                view.original.transactions !== snapshot.transactions ||
+                view.original.transfers !== snapshot.transfers);
+        return { invalidView };
+    };
+    const { invalidView } = checkBasis();
+    const ledgerWindow = () => {
+        const resume = snapshot && localTables.get(snapshot);
+        const needsHistory = page === "budget" || page === "dashboard" || page === "accounts";
+        // Category usage counts and editor tabs need history. Settings and its
+        // session controls must stay reachable even when a tab cannot hydrate.
+        const leaveWindow =
+            !rulesOnly && !!resume && (needsHistory || page === "categories" || hasLedgerTabs);
+        const blockPage = leaveWindow && page !== "settings" && page !== "admin";
+        return { resume, needsHistory, leaveWindow, blockPage };
+    };
+    const { resume, needsHistory, leaveWindow, blockPage } = ledgerWindow();
     useEffect(() => {
-        if (leaveWindow && !resume.failed) void resume.resume();
+        if (leaveWindow && resume && !resume.failed) void resume.resume();
     }, [resume, leaveWindow]);
-    const reloadView = !rulesOnly && (needsLedger || invalidView);
+    const reloadPolicy = () => {
+        const reloadView = !rulesOnly && (needsLedger || invalidView);
+        return { reloadView };
+    };
+    const { reloadView } = reloadPolicy();
     useEffect(() => {
         if (rulesOnly || !user) return;
         if (deferredLoad.current || (reloadView && error == null)) {
@@ -279,49 +234,68 @@ export default function App({
             void initialLoad();
         }
     }, [rulesOnly, reloadView, needsLedger, user, load, error]);
-    const incomplete =
-        !rulesOnly && snapshot != null && (reloadView || (!view && historyIncomplete(snapshot)));
-    const TransactionsPage =
-        transactionsRoute && "default" in transactionsRoute ? transactionsRoute.default : null;
+    const pageState = () => {
+        const incomplete =
+            !rulesOnly &&
+            snapshot != null &&
+            (reloadView || (!view && historyIncomplete(snapshot)));
+        const TransactionsPage =
+            transactionsRoute && "default" in transactionsRoute ? transactionsRoute.default : null;
+        return { incomplete, TransactionsPage };
+    };
+    const { incomplete, TransactionsPage } = pageState();
 
-    if (!isDemo() && !authChecked) {
-        return <AuthPending />;
-    }
-    if (!demo && !user) {
-        if (location.pathname === "/") return <Navigate to="/welcome" replace />;
-        return <Navigate to="/login" state={{ from: location }} replace />;
-    }
-    if (location.pathname === "/" || location.pathname === "/demo") {
-        return (
-            <>
-                <PageLoader />
-                <Navigate to={`${basePath}/budget`} replace />
-            </>
-        );
-    }
+    const redirect = () => {
+        if (!isDemo() && !authChecked) {
+            return <AuthPending />;
+        }
+        if (!demo && !user) {
+            if (location.pathname === "/") return <Navigate to="/welcome" replace />;
+            return <Navigate to="/login" state={{ from: location }} replace />;
+        }
+        if (location.pathname === "/" || location.pathname === "/demo") {
+            return (
+                <>
+                    <PageLoader />
+                    <Navigate to={`${basePath}/budget`} replace />
+                </>
+            );
+        }
+        return null;
+    };
+    const gate = redirect();
+    if (gate) return gate;
     if (page == null) return <NotFound />;
-    if (page === "admin" && user?.isAdmin !== true) return <NotFound />;
-    if (!rulesOnly && loading && page !== "transactions") {
-        return <PageLoader />;
-    }
-    if (!rulesOnly && error != null && error !== "") {
-        return (
-            <div
-                style={{
-                    display: "grid",
-                    placeItems: "center",
-                    height: "100vh",
-                    color: "var(--m-expense)",
-                }}
-            >
-                Failed to load data: {error}
-            </div>
-        );
-    }
+    const loadFailure = () => {
+        if (page === "admin" && user?.isAdmin !== true) return <NotFound />;
+        if (!rulesOnly && loading && page !== "transactions") {
+            return <PageLoader />;
+        }
+        if (!rulesOnly && error != null && error !== "") {
+            return (
+                <div
+                    style={{
+                        display: "grid",
+                        placeItems: "center",
+                        height: "100vh",
+                        color: "var(--m-expense)",
+                    }}
+                >
+                    Failed to load data: {error}
+                </div>
+            );
+        }
 
-    if (page === "transactions" && transactionsRoute && "error" in transactionsRoute)
-        throw transactionsRoute.error;
-    const waiting =
+        return null;
+    };
+    const failure = loadFailure();
+    if (failure) return failure;
+    const transactionError = () => {
+        if (page === "transactions" && transactionsRoute && "error" in transactionsRoute)
+            throw transactionsRoute.error;
+    };
+    transactionError();
+    const waitingPage = () =>
         page === "transactions" ? (
             <div className="tx-ledger" aria-busy="true">
                 <div className="budget-toolbar tx-toolbar">
@@ -333,6 +307,103 @@ export default function App({
         ) : (
             <PageLoader />
         );
+    const waiting = waitingPage();
+    const renderPage = () => {
+        if (page === "rules") return null;
+        if (blockPage && resume?.failed === true)
+            return <button onClick={() => void resume.resume()}>Retry loading history</button>;
+        if (loading || reloadView || blockPage || !snapshot) return waiting;
+        if (kernelPending) {
+            const bootstrap = () =>
+                page === "budget" && view?.initial ? (
+                    <BudgetBootstrap snapshot={snapshot} initial={view.initial} />
+                ) : (
+                    waiting
+                );
+            return bootstrap();
+        }
+        return (
+            <Suspense fallback={waiting}>
+                {renderHistoryStatus()}
+                {renderDashboard()}
+                {renderLedger()}
+                {renderSettings()}
+            </Suspense>
+        );
+    };
+    const renderHistoryStatus = () => (
+        <>
+            {txProgress?.start && (page !== "transactions" || TransactionsPage) && (
+                <BeginPaging start={txProgress.start} />
+            )}
+            {needsHistory && page !== "accounts" && txProgress && <PageLoader />}
+            {needsHistory && incomplete && !txProgress && (
+                <p role="alert">Transaction history is incomplete. Reload to calculate balances.</p>
+            )}
+        </>
+    );
+    const renderDashboard = () =>
+        snapshot &&
+        !txProgress &&
+        !incomplete &&
+        (page === "budget" || page === "dashboard") && (
+            <Projection
+                dashboardRoute={dashboardRoute}
+                snapshot={snapshot}
+                page={page}
+                owner={demo ? "demo" : String(user?.id)}
+                firstYear={firstYear}
+                lastYear={lastYear}
+            />
+        );
+    const renderLedger = () => (
+        <>
+            {page === "transactions" &&
+                (TransactionsPage ? (
+                    <TransactionsPage
+                        key={location.key}
+                        createRule={(ids) => void navigate("/rules", { state: { ruleIds: ids } })}
+                    />
+                ) : (
+                    waiting
+                ))}
+            {page === "accounts" && (!incomplete || txProgress) && <AccountsPage key={user?.id} />}
+        </>
+    );
+    const renderSettings = () => (
+        <>
+            {page === "categories" && <CategoriesPage />}
+            {page === "admin" && user?.isAdmin === true && <AdminPage />}
+            {page === "settings" && (
+                <SettingsPage
+                    theme={theme}
+                    onThemeChange={onThemeChange}
+                    onMigrate={() => openTab("migrate", {}, "migrate")}
+                />
+            )}
+        </>
+    );
+    const renderRules = () =>
+        (page === "rules" || ruleTabsOpen) &&
+        !demo && (
+            <Suspense fallback={waiting}>
+                <RulesPage
+                    key={user?.id}
+                    snapshot={snapshot}
+                    active={page === "rules"}
+                    onTabsChange={setRuleTabsOpen}
+                    onLedgerChange={() => {
+                        if (useStore.getState().user?.id !== user?.id) return;
+                        invalidateWarmedLedger();
+                        if (deferRulesRefresh.current) deferredLoad.current = true;
+                        else void load({ preserveView: true });
+                    }}
+                />
+            </Suspense>
+        );
+    const renderDialogs = () =>
+        !loading && !kernelPending && !reloadView && !leaveWindow && <TabHost />;
+
     return (
         <div className="layout">
             <NewYear />
@@ -359,83 +430,11 @@ export default function App({
                         </a>
                     </div>
                 )}
-                {page === "rules" ? null : blockPage && resume.failed ? (
-                    <button onClick={() => void resume.resume()}>Retry loading history</button>
-                ) : loading || reloadView || blockPage || !snapshot ? (
-                    waiting
-                ) : kernelPending ? (
-                    page === "budget" && view?.initial ? (
-                        <BudgetBootstrap snapshot={snapshot} initial={view.initial} />
-                    ) : (
-                        waiting
-                    )
-                ) : (
-                    <Suspense fallback={waiting}>
-                        {txProgress?.start && (page !== "transactions" || TransactionsPage) && (
-                            <BeginPaging start={txProgress.start} />
-                        )}
-                        {needsHistory && page !== "accounts" && txProgress && <PageLoader />}
-                        {needsHistory && incomplete && !txProgress && (
-                            <p role="alert">
-                                Transaction history is incomplete. Reload to calculate balances.
-                            </p>
-                        )}
-                        {!txProgress &&
-                            !incomplete &&
-                            (page === "budget" || page === "dashboard") && (
-                                <Projection
-                                    dashboardRoute={dashboardRoute}
-                                    snapshot={snapshot}
-                                    page={page}
-                                    owner={demo ? "demo" : String(user?.id)}
-                                    firstYear={firstYear}
-                                    lastYear={lastYear}
-                                />
-                            )}
-                        {page === "transactions" &&
-                            (TransactionsPage ? (
-                                <TransactionsPage
-                                    key={location.key}
-                                    createRule={(ids) =>
-                                        void navigate("/rules", { state: { ruleIds: ids } })
-                                    }
-                                />
-                            ) : (
-                                waiting
-                            ))}
-                        {page === "accounts" && (!incomplete || txProgress) && (
-                            <AccountsPage key={user?.id} />
-                        )}
-                        {page === "categories" && <CategoriesPage />}
-                        {page === "admin" && user?.isAdmin === true && <AdminPage />}
-                        {page === "settings" && (
-                            <SettingsPage
-                                theme={theme}
-                                onThemeChange={onThemeChange}
-                                onMigrate={() => openTab("migrate", {}, "migrate")}
-                            />
-                        )}
-                    </Suspense>
-                )}
+                {renderPage()}
                 {/* Route chunks may suspend; keep open rule editors outside that boundary. */}
-                {(page === "rules" || ruleTabsOpen) && !demo && (
-                    <Suspense fallback={waiting}>
-                        <RulesPage
-                            key={user?.id}
-                            snapshot={snapshot}
-                            active={page === "rules"}
-                            onTabsChange={setRuleTabsOpen}
-                            onLedgerChange={() => {
-                                if (useStore.getState().user?.id !== user?.id) return;
-                                invalidateWarmedLedger();
-                                if (deferRulesRefresh.current) deferredLoad.current = true;
-                                else void load({ preserveView: true });
-                            }}
-                        />
-                    </Suspense>
-                )}
+                {renderRules()}
             </main>
-            {!loading && !kernelPending && !reloadView && !leaveWindow && <TabHost />}
+            {renderDialogs()}
         </div>
     );
 }
@@ -484,156 +483,4 @@ function Projection({
 function BeginPaging({ start }: { start: () => void }) {
     useEffect(start, [start]);
     return null;
-}
-
-function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
-    const user = useStore((s) => s.user);
-    const [collapsed, setCollapsed] = useState(
-        () => localStorage.getItem("sidebar_collapsed") === "1",
-    );
-    const navRef = useRef<HTMLElement>(null);
-    const startWidth = useRef(0);
-    const [railLayout, setRailLayout] = useState(collapsed);
-    const toggleSidebar = () => {
-        startWidth.current = navRef.current!.getBoundingClientRect().width;
-        localStorage.setItem("sidebar_collapsed", collapsed ? "0" : "1");
-        setCollapsed(!collapsed);
-    };
-
-    // Keep chart containers at their previous width until the slide finishes.
-    useLayoutEffect(() => {
-        const from = startWidth.current;
-        startWidth.current = 0;
-        if (!from) return;
-        const nav = navRef.current!;
-        const content = nav.nextElementSibling!;
-        const to = nav.getBoundingClientRect().width;
-        const origin = content.getBoundingClientRect().left - nav.getBoundingClientRect().left;
-        if (from === to || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-            setRailLayout(collapsed);
-            return;
-        }
-        const timing = {
-            duration: 200,
-            easing: "cubic-bezier(.22,.61,.36,1)",
-            fill: "both" as const,
-        };
-        const rail = nav.animate([{ width: `${from}px` }, { width: `${to}px` }], timing);
-        const pageMotion = content.animate(
-            [from, to].map((width) => ({ transform: `translateX(${width - origin}px)` })),
-            timing,
-        );
-        const stop = () => {
-            rail.onfinish = null;
-            rail.cancel();
-            pageMotion.cancel();
-        };
-        rail.onfinish = () => {
-            setRailLayout(collapsed);
-            if (railLayout === collapsed) stop();
-        };
-        return stop;
-    }, [collapsed, railLayout]);
-
-    return (
-        <nav
-            ref={navRef}
-            data-rail={railLayout}
-            className={`sidebar ${collapsed ? "sidebar_collapsed" : ""}`}
-        >
-            <div className="sidebar__head">
-                <div className="sidebar__logo" title="monori">
-                    <span className="sidebar__logo-mark">も</span>
-                    <span className="sidebar__logo-tail">
-                        の<span>り</span>
-                    </span>
-                </div>
-            </div>
-            {NAV.filter((item) => item.id !== "rules" || !basePath).map(
-                ({ id, title, icon: Icon }) => (
-                    <NavLink
-                        key={id}
-                        to={`${basePath}${PAGE_PATHS[id]}`}
-                        onPointerEnter={id === "dashboard" ? warmDashboard : undefined}
-                        onFocus={id === "dashboard" ? warmDashboard : undefined}
-                        className={({ isActive }) =>
-                            `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
-                        }
-                        title={collapsed ? title : undefined}
-                    >
-                        <Icon width={16} height={16} />
-                        <span className="sidebar__label">{title}</span>
-                    </NavLink>
-                ),
-            )}
-
-            <div className="sidebar__gap" />
-            {SOON.map(({ title, icon: Icon }) => (
-                <div
-                    key={title}
-                    className="sidebar__item sidebar__item_soon"
-                    aria-disabled="true"
-                    title={collapsed ? `${title} — in development` : "In development"}
-                >
-                    <Icon width={16} height={16} />
-                    <span className="sidebar__label">{title}</span>
-                </div>
-            ))}
-
-            <div className="sidebar__bottom">
-                {user?.isAdmin === true && (
-                    <NavLink
-                        className={`sidebar__item ${page === "admin" ? "sidebar__item_active" : ""}`}
-                        to={`${basePath}${PAGE_PATHS.admin}`}
-                        title={collapsed ? "Admin" : undefined}
-                    >
-                        <PersonGear width={16} height={16} />
-                        <span className="sidebar__label">Admin</span>
-                    </NavLink>
-                )}
-                <a
-                    className="sidebar__item"
-                    href="/docs"
-                    target="_blank"
-                    rel="noreferrer"
-                    title={collapsed ? "Docs" : undefined}
-                >
-                    <Book width={16} height={16} />
-                    <span className="sidebar__label">Docs</span>
-                </a>
-                <a
-                    className="sidebar__item"
-                    href={REPORT_BUG_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    title="Report a bug on GitHub"
-                >
-                    <Bug width={16} height={16} />
-                    <span className="sidebar__label">Report a bug</span>
-                </a>
-                <NavLink
-                    to={`${basePath}${PAGE_PATHS.settings}`}
-                    className={({ isActive }) =>
-                        `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
-                    }
-                    title={collapsed ? "Settings" : user?.email}
-                >
-                    <Gear width={16} height={16} />
-                    <span className="sidebar__label">Settings</span>
-                </NavLink>
-                <button
-                    className="sidebar__collapse"
-                    onClick={toggleSidebar}
-                    title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                    aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                >
-                    {collapsed ? (
-                        <ChevronRight width={16} height={16} />
-                    ) : (
-                        <ChevronLeft width={16} height={16} />
-                    )}
-                </button>
-            </div>
-        </nav>
-    );
 }

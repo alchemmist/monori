@@ -102,3 +102,48 @@ Require a durable veto if cancellation cannot prevent retry. Confirm plan
 support, runner capacity, isolated network access, Kosm retention and cleanup,
 Argo applications, DNS/TLS and host-specific auth with infrastructure owners.
 No timer shortcut or stop procedure is operational yet.
+
+## Remote E2E evidence contract (not yet enforced)
+
+Only `candidate.json` is produced by the preview workflow. No job yet collects
+`before.json` or `after.json`, runs the check or gates a browser result on it.
+The observation fields below specify what the future observer must provide.
+
+The shared [target check](../ci/quality_graph/checks/e2e_target.py) consumes two
+independent sources. Run it from trusted code, never a PR checkout. It checks
+consistency, not authenticity. Neither metadata nor the executable may come
+from the browser job. Do not send DB credentials or arbitrary URLs to it.
+
+- `candidate.json`: `target` (`pr-beta` or `dev`), positive integer `pr` for
+  previews only, `revision` (full lowercase candidate commit) and `images`
+  (`front`, `back`, `sync` mapped to immutable `sha256:` digests). Use the
+  published Kosm digest for all three roles in the single-container preview.
+  Find this file in `beta-candidate-<pr>-<sha>-<attempt>` on the trusted
+  [PR beta delivery](../.github/workflows/pr-beta.yml) run for seven days.
+  Select the exact publisher run and attempt, not the newest artifact by PR.
+  The publisher checks the ready head before each import and after resolving
+  the Harbor digest. The artifact records publication only: it can outlive a
+  failed rollout or a subsequent push. Recheck the PR head at admission and
+  acceptance. Never use the artifact as proof of which image is serving.
+- `before.json` and `after.json`: `origin` (HTTPS origin without trailing slash),
+  observed `revision` and `images` in the same format, boolean `ready`, positive
+  integer `sample` increasing per observation, and `generation` (opaque string
+  changing on every rollout, including replacement with the same commit).
+  A trusted observer must check all serving replicas, route ownership and
+  uncached public revision, and refuse mixed versions. A preview title and
+  `beta-revision.txt` alone cannot establish this. Do not copy expected fields
+  into observations or substitute the listener SHA for the candidate SHA.
+
+```sh
+uv run --locked --group ci python -m monori.ci.quality_graph.checks.e2e_target \
+    candidate.json before.json --admit
+# After all browser shards, with a new independent observation:
+uv run --locked --group ci python -m monori.ci.quality_graph.checks.e2e_target \
+    candidate.json before.json --accept after.json
+```
+
+Only admission emits `E2E_BASE_URL`. On failure stop, never default to Compose.
+Keep the original candidate and first observation immutable across jobs. Require
+both successful shards and acceptance. The observer, isolated provisioning,
+network restrictions and graph wiring are still prerequisites for remote runs.
+Local `make t-e2e` remains independent.

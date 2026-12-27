@@ -2,7 +2,7 @@
 # Requires local PG binaries on PATH. Never connects to a network database.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-unset DATABASE_URL MONORI_DATABASE_URL PGHOST PGPORT PGSERVICE PGOPTIONS
+unset DATABASE_URL MONORI_DATABASE_URL PGHOST PGHOSTADDR PGPORT PGSERVICE PGOPTIONS
 export MONORI_TEST_CLUSTER
 MONORI_TEST_CLUSTER=$(mktemp -d /tmp/monori-pgtests.XXXXXXXX)
 cleanup() {
@@ -15,4 +15,8 @@ pg_ctl -D "$MONORI_TEST_CLUSTER/db" -l "$MONORI_TEST_CLUSTER/log" -o "-h '' -k $
 createdb -h "$MONORI_TEST_CLUSTER" -p 55442 monori_test
 createuser -h "$MONORI_TEST_CLUSTER" -p 55442 monori_console
 createuser -h "$MONORI_TEST_CLUSTER" -p 55442 monori_app
-PYTHONPATH="$PWD/scripts/pgtests${PYTHONPATH:+:$PYTHONPATH}" uv run --group test pytest -p monori_pg_testplugin -q scripts/pgtests/test_upgrade.py server/tests/integration "$@"
+psql -XAt -h "$MONORI_TEST_CLUSTER" -p 55442 -d monori_test -c 'SELECT system_identifier FROM pg_control_system()' >"$MONORI_TEST_CLUSTER/fixture-cluster"
+export PYTHONPATH="$PWD/scripts/pgtests${PYTHONPATH:+:$PYTHONPATH}"
+uv run --locked --group test pytest -p monori_pg_testplugin -q server/fixtures/tests/postgres*.py
+if [[ ${1:-} == --fixtures-only ]]; then exit 0; fi
+uv run --group test pytest -p monori_pg_testplugin -q scripts/pgtests/test_upgrade.py server/tests/integration "$@"

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-const limit = 500;
+const limit = 499;
 const base = process.argv[2];
 if (!base) throw new Error("Expected a base revision, e.g. origin/main");
 
@@ -11,6 +11,9 @@ function git(...args) {
 function source(path) {
     return (
         /\.(pyi?|rs|[cm]?[jt]sx?|css|html|sh|sql)$/.test(path) &&
+        !/^(docs|web\/prototypes)\//.test(path) &&
+        !/(^|\/)(tests?|__tests__|e2e|fixtures|pgtests)\//.test(path) &&
+        !/(^|\/)(test_|conftest\.py$)|[._](test|spec)\.[^.]+$/.test(path) &&
         !/^server\/(migrations|postgres)\//.test(path) &&
         !/(^|\/)(generated|__snapshots__)\/|\.generated\./.test(path)
     );
