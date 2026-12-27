@@ -76,7 +76,7 @@ class SyncCapabilities:
 
     @model_validator(mode="after")
     def compatible(self) -> Self:
-        """Do not split a feed that cannot seek to a date."""
+        "Do not split a feed that cannot seek to a date."
         self._validate_planning()
         if self.stream_days and (self.selection != "newest_first" or self.resume != "replay"):
             msg = "Streaming requires a replayable newest-first source"

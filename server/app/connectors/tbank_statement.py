@@ -1,5 +1,5 @@
 # Copyright (c) 2026
-"""Decode and validate complete T-Bank CSV exports."""
+"Decode and validate complete T-Bank CSV exports."
 
 import csv
 import io
