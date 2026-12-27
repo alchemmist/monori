@@ -17,6 +17,7 @@ export default tseslint.config(
         plugins: { "react-hooks": reactHooks },
         rules: {
             "@typescript-eslint/array-type": "off",
+            "no-undef": "off",
             "@typescript-eslint/consistent-generic-constructors": "off",
             "@typescript-eslint/consistent-type-definitions": "off",
             "@typescript-eslint/no-confusing-void-expression": "off",
