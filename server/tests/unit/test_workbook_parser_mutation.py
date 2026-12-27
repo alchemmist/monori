@@ -19,7 +19,8 @@ from openpyxl.worksheet.worksheet import Worksheet
 from monori.server.app.workbook import spec
 from monori.server.app.workbook.models import WorkbookGroup as WorkbookGroupRow
 from monori.server.app.workbook.models import WorkbookParseError as WorkbookParseErrorRow
-from monori.server.app.workbook.parser import _synthetic, parse_workbook
+from monori.server.app.workbook.parser import parse_workbook
+from monori.server.app.workbook.reconciliation import _synthetic
 from monori.server.app.workbook.sheet_values import TX_ALIASES, WorkbookError
 from monori.server.app.workbook.transaction_sheet import (
     _category_col,
