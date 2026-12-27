@@ -186,3 +186,5 @@ Do not change the flag during a release. The wider release mutex remains
 until the separate downstream lock, veto and migration contract are proven.
 `Rehearse release queue` uses a separate, secret-free, 60-minute rehearsal
 environment and never writes to the actual deployment applications.
+
+For a reversible production incident, see the [hotfix runbook](hotfix.md).

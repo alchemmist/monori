@@ -53,57 +53,43 @@ const pickFilter = async (page: Page, current: string, option: string) => {
 
 test("search, category, date range and account each narrow the ledger on their own", async ({
     page,
-    user,
 }) => {
-    await seed(user);
-    await openApp(page, user);
-    await gotoSection(page, "Transactions");
-    await expect(rowCount(page)).toHaveCount(5);
-
-    // search matches the description...
+    await page.goto("/demo/transactions");
+    const count = page.locator(".tx-count");
+    await expect(count).toContainText("816 transactions");
     const search = page.getByLabel("Search description or comment");
-    await search.fill("coffee");
+    await search.fill("Lenta");
     await expect(rowCount(page)).toHaveCount(1);
-    await expect(row(page, "COFFEE POINT")).toBeVisible();
-    // ...and the comment, which is not the description
-    await search.fill("kazan");
+    await expect(row(page, "Lenta")).toBeVisible();
+    await search.fill("Mum");
     await expect(rowCount(page)).toHaveCount(1);
-    await expect(row(page, "AIRLINE TICKET")).toBeVisible();
+    await expect(row(page, "Sasha's corner")).toBeVisible();
     await search.fill("");
-    await expect(rowCount(page)).toHaveCount(5);
-
-    // one category
     await pickFilter(page, "All categories", "Coffee");
-    await expect(rowCount(page)).toHaveCount(1);
-    await expect(row(page, "COFFEE POINT")).toBeVisible();
-
-    // everything without one
+    await expect(count).toContainText("552 transactions");
+    await expect(row(page, "Café «Север»").first()).toBeVisible();
     await pickFilter(page, "Coffee", "Uncategorized");
-    await expect(rowCount(page)).toHaveCount(4);
+    await expect(count).toContainText("553 transactions");
     await pickFilter(page, "Coffee +1", "Coffee");
-    await expect(rowCount(page)).toHaveCount(3);
-    await expect(row(page, "RENT JUNE")).toHaveCount(0);
+    await expect(rowCount(page)).toHaveCount(1);
+    await expect(row(page, "Sasha's corner")).toBeVisible();
     await pickFilter(page, "Uncategorized", "All categories");
-
     await addFilter(page, "Date");
-    await page.getByLabel("From date").fill(`${YEAR - 1}-11-20`);
-    await page.getByLabel("To date").fill(`${YEAR - 1}-11-20`);
+    await page.getByLabel("From date").fill("2024-02-29");
+    await page.getByLabel("To date").fill("2024-02-29");
     await page.getByRole("button", { name: "Apply dates" }).click();
     await expect(rowCount(page)).toHaveCount(1);
-    await expect(row(page, "OLD PURCHASE")).toBeVisible();
-    await page.getByRole("button", { name: `20.11.${YEAR - 1} – 20.11.${YEAR - 1}` }).click();
+    await expect(row(page, "Café «Север»")).toBeVisible();
+    await page.getByRole("button", { name: "29.02.2024 – 29.02.2024" }).click();
     await page.getByRole("button", { name: "Reset dates" }).click();
-
-    // the second account, which owns exactly one row
-    await pickFilter(page, "All accounts", "Travel Card");
-    await expect(rowCount(page)).toHaveCount(1);
-    await expect(row(page, "AIRLINE TICKET")).toBeVisible();
+    await pickFilter(page, "All accounts", "Everyday card");
+    await expect(count).toContainText("815 transactions");
+    await expect(row(page, "Green Market").first()).toBeVisible();
     await expect(page).toHaveURL(/[?&]account=\d+/);
     await page.reload();
-    await expect(rowCount(page)).toHaveCount(1);
-    await expect(row(page, "AIRLINE TICKET")).toBeVisible();
-    await pickFilter(page, "Travel Card", "All accounts");
-    await expect(rowCount(page)).toHaveCount(5);
+    await expect(count).toContainText("815 transactions");
+    await pickFilter(page, "Everyday card", "All accounts");
+    await expect(count).toContainText("816 transactions");
 });
 
 test("the amount range covers both signs and rescales as other filters narrow", async ({

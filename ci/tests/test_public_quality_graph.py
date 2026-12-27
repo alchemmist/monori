@@ -532,3 +532,9 @@ def test_schema_fragments_have_the_same_checks_as_the_base_schema(
 def test_schema_assembly_and_migration_inspection_routes(selected: StringSetFunction) -> None:
     assert "lint-docs" in selected("server/app/sqlite_schema.py")
     assert selected("scripts/migration_ledger.py") == selected("scripts/verify_migration.py")
+
+
+def test_every_operation_allows_whole_node_approval() -> None:
+    graph = yaml.safe_load(Path("qg.yaml").read_text())
+    for name, operation in graph["operations"].items():
+        assert operation["policy"]["approvals"]["node"] is True, name

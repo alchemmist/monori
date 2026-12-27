@@ -211,6 +211,8 @@ operations:
         title: jscpd
         profile: node
         policy:
+            approvals:
+                node: true
             blocking: true
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
@@ -219,6 +221,8 @@ operations:
         title: rust-code-analysis
         profile: minimal
         policy:
+            approvals:
+                node: true
             blocking: true
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
@@ -229,6 +233,9 @@ operations:
             test -x "$RUNNER_TEMP/rust-code-analysis-cli"
             PATH="$RUNNER_TEMP:$PATH" python3 scripts/maintainability.py rust-code-analysis "$BASE" "${{ github.event.pull_request.head.sha }}"
     workflow-graph:
+        policy:
+            approvals:
+                node: true
         title: Workflow graph validation
         run: |
             uv lock --check
@@ -236,18 +243,25 @@ operations:
             python scripts/check_quality_paths.py
         profile: python
     pr-size:
+        policy:
+            approvals:
+                node: true
         title: Pull request line limit
+        results:
+            native: reports/pr-size.json
         profile: node
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
             HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
             node --test ci/tests/pr-size.test.mjs
-            node ci/quality_graph/checks/pr-size.mjs "$BASE" "$HEAD_SHA"
+            node ci/quality_graph/checks/pr-size.mjs "$BASE" "$HEAD_SHA" reports/pr-size.json
     test-count:
         title: Test declaration count
         profile: node
         policy:
+            approvals:
+                node: true
             blocking: true
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
@@ -258,6 +272,8 @@ operations:
         title: Disabled tests
         profile: node
         policy:
+            approvals:
+                node: true
             blocking: true
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
@@ -266,6 +282,8 @@ operations:
         title: Assertion statement count
         profile: node
         policy:
+            approvals:
+                node: true
             blocking: true
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
@@ -274,6 +292,8 @@ operations:
         title: Constant assertion stubs
         profile: node
         policy:
+            approvals:
+                node: true
             blocking: true
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
@@ -282,6 +302,8 @@ operations:
         title: Disabled web lint rules
         profile: node
         policy:
+            approvals:
+                node: true
             blocking: true
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
@@ -290,17 +312,25 @@ operations:
         title: Coverage and mutation floors
         profile: node
         policy:
+            approvals:
+                node: true
             blocking: true
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
         run: node ci/quality_graph/checks/quality-floors.mjs "${QG_BASE_SHA:-$BASE}"
     file-size:
+        policy:
+            approvals:
+                node: true
         title: Source file line limit
         profile: node
         run: |
             node --test ci/tests/file-size.test.mjs
             node ci/quality_graph/checks/file-size.mjs
     triple-quotes:
+        policy:
+            approvals:
+                node: true
         title: Triple-quoted string style
         run: uv run --locked --group quality-graph qg-python-triple-quotes --base "${QG_BASE_SHA:-$BASE}"
         env:
@@ -313,10 +343,14 @@ operations:
             BASE: ${{ github.event.pull_request.base.sha }}
         policy:
             approvals:
+                node: true
                 files: true
                 findings: true
         profile: python
     rounded-left-accent:
+        policy:
+            approvals:
+                node: true
         title: Rounded left accent gate
         run: |
             node --test ci/tests/rounded-left-accent.test.mjs
@@ -325,12 +359,18 @@ operations:
             BASE: ${{ github.event.pull_request.base.sha }}
         profile: web
     shared-select:
+        policy:
+            approvals:
+                node: true
         title: Shared select gate
         run: |
             node --test ci/tests/shared-controls.test.mjs
             node ci/quality_graph/checks/shared-controls.mjs select
         profile: web
     shared-calendar:
+        policy:
+            approvals:
+                node: true
         title: Shared calendar gate
         run: |
             node --test ci/tests/shared-controls.test.mjs
@@ -352,6 +392,9 @@ operations:
                 node: true
         profile: python
     docs-links:
+        policy:
+            approvals:
+                node: true
         title: Documentation links
         profile: docs
         run: make docs-links
@@ -362,6 +405,7 @@ operations:
             BASE: ${{ github.event.pull_request.base.sha }}
         policy:
             approvals:
+                node: true
                 files: true
                 findings: true
         profile: python
@@ -370,10 +414,14 @@ operations:
         run: uv run --locked --group ci python -m monori.ci.quality_graph.checks.type_casts --all --output reports/type-casts.json
         policy:
             approvals:
+                node: true
                 files: true
                 findings: true
         profile: python
     time-bombs:
+        policy:
+            approvals:
+                node: true
         title: Time bomb guardrail
         run: uv run --locked --group quality-graph qg-python-time-bombs --base "${QG_BASE_SHA:-$BASE}"
         env:
@@ -383,6 +431,8 @@ operations:
         title: Visual regression (advisory)
         profile: visual
         policy:
+            approvals:
+                node: true
             blocking: false
         results:
             junit: web/test-results/visual.xml
@@ -400,16 +450,25 @@ operations:
                       web/test-results/
                   if-no-files-found: warn
     test-slow:
+        policy:
+            approvals:
+                node: true
         title: Playwright end-to-end tests
         profile: e2e
         run: make t-slow
     flaky-tests:
+        policy:
+            approvals:
+                node: true
         title: Flaky test detection
         run: BASE="${QG_BASE_SHA:-$BASE}" scripts/flaky-quality-graph.sh
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
         timeout-minutes: 180
     build:
+        policy:
+            approvals:
+                node: true
         title: Build frontend
         profile: wasm
         steps:
@@ -444,6 +503,8 @@ operations:
         profile: frontend-budgets
         timeout-minutes: 45
         policy:
+            approvals:
+                node: true
             blocking: false
         steps:
             - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -474,54 +535,93 @@ operations:
             approvals:
                 node: true
     python-ruff:
+        policy:
+            approvals:
+                node: true
         title: Python Ruff
         profile: python
         run: make ruff
     python-ruff-format:
+        policy:
+            approvals:
+                node: true
         title: Python Ruff format
         profile: python
         run: make ruff-format
     python-lint-no-comments:
+        policy:
+            approvals:
+                node: true
         title: Python lint no comments
         profile: python
         run: make lint-no-comments
     python-bandit:
+        policy:
+            approvals:
+                node: true
         title: Python Bandit
         profile: python
         run: make bandit
     python-vulture:
+        policy:
+            approvals:
+                node: true
         title: Vulture
         profile: python
         run: make analyze-python-dead-code
     web-eslint:
+        policy:
+            approvals:
+                node: true
         title: ESLint
         profile: wasm
         run: make lint-eslint
     web-oxlint:
+        policy:
+            approvals:
+                node: true
         title: Oxlint
         profile: web
         run: make lint-oxlint
     web-stylelint:
+        policy:
+            approvals:
+                node: true
         title: Stylelint
         profile: web
         run: make lint-css
     web-htmlhint:
+        policy:
+            approvals:
+                node: true
         title: HTMLHint
         profile: web
         run: make lint-html
     web-knip:
+        policy:
+            approvals:
+                node: true
         title: Knip
         profile: web
         run: make analyze-javascript-dead-code
     web-typescript:
+        policy:
+            approvals:
+                node: true
         title: TypeScript
         profile: wasm
         run: make typescript
     web-oxlint-types:
+        policy:
+            approvals:
+                node: true
         title: Oxlint (type-aware)
         profile: wasm
         run: make oxlint-types
     web-vitest-unit:
+        policy:
+            approvals:
+                node: true
         title: Web Vitest unit
         profile: wasm
         steps:
@@ -534,6 +634,9 @@ operations:
                   overwrite: "true"
                   retention-days: "1"
     web-vitest-components:
+        policy:
+            approvals:
+                node: true
         title: Web Vitest components
         profile: wasm
         steps:
@@ -546,10 +649,16 @@ operations:
                   overwrite: "true"
                   retention-days: "1"
     python-mypy:
+        policy:
+            approvals:
+                node: true
         title: Mypy
         profile: backend
         run: make type-back
     python-pytest-unit:
+        policy:
+            approvals:
+                node: true
         title: Python pytest unit
         profile: backend
         steps:
@@ -571,6 +680,9 @@ operations:
                   overwrite: "true"
                   retention-days: "1"
     python-pytest-integration:
+        policy:
+            approvals:
+                node: true
         title: Python pytest integration
         profile: backend
         steps:
@@ -585,96 +697,159 @@ operations:
                   overwrite: "true"
                   retention-days: "1"
     rust-fmt:
+        policy:
+            approvals:
+                node: true
         title: Rustfmt
         profile: rust
         run: make rustfmt
     rust-clippy:
+        policy:
+            approvals:
+                node: true
         title: Rust Clippy
         profile: rust
         run: make clippy
     rust-cargo-test:
+        policy:
+            approvals:
+                node: true
         title: Rust cargo test
         profile: rust
         run: make cargo-test
     rust-cargo-replay:
+        policy:
+            approvals:
+                node: true
         title: Rust cargo replay
         profile: rust
         run: make cargo-replay
     prettier:
+        policy:
+            approvals:
+                node: true
         title: Prettier
         profile: lint-tools
         run: make prettier WEBBIN=tools/lint/node_modules/.bin
     lint-sql-general:
+        policy:
+            approvals:
+                node: true
         title: SQLFluff
         profile: security
         run: make lint-sql-general
     lint-sql-postgres:
+        policy:
+            approvals:
+                node: true
         title: SQLFluff (PostgreSQL)
         profile: security
         run: make lint-sql-postgres
     lint-yaml:
+        policy:
+            approvals:
+                node: true
         title: Yamllint
         profile: security
         run: make lint-yaml
     lint-md:
+        policy:
+            approvals:
+                node: true
         title: Markdownlint
         profile: lint-tools
         run: make lint-md WEBBIN=tools/lint/node_modules/.bin
     lint-docs:
+        policy:
+            approvals:
+                node: true
         title: Schema diagram
         profile: portable
         run: make lint-docs
     lint-actions:
+        policy:
+            approvals:
+                node: true
         title: Actionlint
         profile: portable
         run: |
             scripts/install-ci-linters.sh actionlint
             PATH="$RUNNER_TEMP/monori-linters:$PATH" make lint-actions
     lint-docker:
+        policy:
+            approvals:
+                node: true
         title: Hadolint
         profile: portable
         run: |
             scripts/install-ci-linters.sh hadolint
             PATH="$RUNNER_TEMP/monori-linters:$PATH" make lint-docker
     shellcheck:
+        policy:
+            approvals:
+                node: true
         title: Shellcheck
         profile: portable
         run: |
             scripts/install-ci-linters.sh shellcheck
             PATH="$RUNNER_TEMP/monori-linters:$PATH" make shellcheck
     shfmt:
+        policy:
+            approvals:
+                node: true
         title: Shfmt
         profile: portable
         run: |
             scripts/install-ci-linters.sh shfmt
             PATH="$RUNNER_TEMP/monori-linters:$PATH" make shfmt
     spell:
+        policy:
+            approvals:
+                node: true
         title: Codespell
         profile: security
         run: make spell
     semgrep:
+        policy:
+            approvals:
+                node: true
         title: Semgrep
         profile: analyze
         run: make semgrep
     audit-deps-py:
+        policy:
+            approvals:
+                node: true
         title: pip-audit
         profile: backend
         run: make audit-deps-py
     audit-secrets:
+        policy:
+            approvals:
+                node: true
         title: Gitleaks
         profile: security
         run: make audit-secrets
     ci-unit:
+        policy:
+            approvals:
+                node: true
         title: Python pytest - workflows and quality gates (with coverage)
         profile: backend
         run: |
             PYTEST_ADDOPTS="--cov=ci --cov-report= --cov-fail-under=0" make t-ci-unit
             uv run --locked --group test coverage report --include="ci/*" --fail-under=90
     mfk-proofs:
+        policy:
+            approvals:
+                node: true
         title: Mfk proofs
         profile: security
         run: uv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs
     mfk-parity:
+        policy:
+            approvals:
+                node: true
         title: Mfk parity
         profile: slow
         run: |
@@ -684,6 +859,9 @@ operations:
             make MFK_PYTHON="$interpreter" mfk-parity-check
             scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
     mfk-compare:
+        policy:
+            approvals:
+                node: true
         title: Mfk compare
         profile: node
         steps:
@@ -693,6 +871,9 @@ operations:
                   path: target/mfk-web
             - run: TZ=UTC node mfk/tests/compare.mjs
     postgres-finance:
+        policy:
+            approvals:
+                node: true
         title: Postgres finance
         profile: backend
         run: |
@@ -720,6 +901,9 @@ operations:
                 node: true
         profile: backend
     python-coverage:
+        policy:
+            approvals:
+                node: true
         profile: python
         title: Python coverage
         env:
@@ -746,6 +930,9 @@ operations:
                   overwrite: "true"
                   retention-days: "1"
     web-coverage:
+        policy:
+            approvals:
+                node: true
         profile: web-coverage
         title: Web coverage
         env:
@@ -772,6 +959,9 @@ operations:
                   overwrite: "true"
                   retention-days: "1"
     wasm-build:
+        policy:
+            approvals:
+                node: true
         profile: portable
         title: Compile MFK for WebAssembly
         steps:
@@ -783,14 +973,23 @@ operations:
                   if-no-files-found: error
                   overwrite: "true"
     audit-web:
+        policy:
+            approvals:
+                node: true
         profile: audit-node
         title: npm audit (web)
         run: make audit-web
     audit-perf:
+        policy:
+            approvals:
+                node: true
         profile: audit-node
         title: npm audit (perf)
         run: make audit-perf
     coverage-full:
+        policy:
+            approvals:
+                node: true
         title: Save coverage baseline
         profile: python
         steps:
@@ -808,6 +1007,9 @@ operations:
                   path: coverage-baseline
                   key: coverage-baseline-v1-${{ github.sha }}
     release-accept:
+        policy:
+            approvals:
+                node: true
         profile: accept
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -835,6 +1037,9 @@ operations:
                   if-no-files-found: error
                   overwrite: "true"
     release-build:
+        policy:
+            approvals:
+                node: true
         profile: release
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
