@@ -39,7 +39,7 @@ _SCHEMA = TypeAdapter(SnapshotResponse)
 
 
 def _check_shape() -> None:
-    # New production fields require explicit public-data review, even optional ones.
+    """Require public-data review for every new production field, even optional ones."""
     for model, allowed in (
         (
             SnapshotResponse,

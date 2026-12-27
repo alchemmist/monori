@@ -10,7 +10,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
 from monori.server.app.workbook import spec
-from monori.server.app.workbook.parser import _month_range, _synthetic, parse_workbook
+from monori.server.app.workbook.parser import parse_workbook
+from monori.server.app.workbook.reconciliation import _month_range, _synthetic
 from monori.server.app.workbook.sheet_values import (
     MONTH_ABBREVS,
     TX_ALIASES,
