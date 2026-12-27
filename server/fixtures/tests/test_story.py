@@ -16,10 +16,10 @@ def test_manifest(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
     main()
     assert json.loads(capsys.readouterr().out) == {
         "as_of": "2026-06-15",
-        "version": 2,
+        "version": 3,
         "seed": 822,
-        "entries": 959,
-        "fingerprint": "23e35dda3ac66a7159801f8692b422cb4f36a15160cecefe336b6a3e622c7256",
+        "entries": 961,
+        "fingerprint": "fa758366e999d0daaa01b4eaa2ad3e4d2984da724e8d3ef0a1389802baea915a",
     }
     monkeypatch.setattr("sys.argv", ["fixtures", "--as-of", "2026-01-01", "--seed", "0", "--story"])
     main()
