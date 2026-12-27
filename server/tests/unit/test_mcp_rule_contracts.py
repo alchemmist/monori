@@ -4,12 +4,16 @@ Check MCP contracts independently of cached discovery and HTTP serialization.
 """
 
 import asyncio
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
+from unittest.mock import Mock, call
 
 import pytest
 from fastapi import HTTPException
 
+from monori.server.app.db_records import RowTypeError
 from monori.server.app.mcp_server import _expand, _read_only, call_tool
+from monori.server.app.routers import rules
 from monori.server.app.routers.rules import (
     Confirmation,
     Prediction,
@@ -67,3 +71,55 @@ def test_history_selection_is_exact_and_preserves_pending_order() -> None:
         with pytest.raises(HTTPException) as exc:
             _selected_updates(Confirmation(token, ids), preview)
         assert (exc.value.status_code, exc.value.detail) == (code, detail)
+
+
+def test_receipt_requires_a_locked_selection_and_valid_event_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Confirm the pending rows under lock and only fingerprint the post-write ledger.
+    """
+    db = Mock()
+    user = Mock(id=17)
+    engine = Mock()
+    tx = PreviewTransaction("Cafe", "2026-03-01", -1500, "RUB", 9, None)
+    row = Prediction(4, 12, ["coffee"], pending=True, comment="Lunch", tx=tx)
+    body = Confirmation("a" * 64, [4])
+    sequence = Mock()
+    sequence.predict.side_effect = [Preview([row], body.token), Preview([], "b" * 64)]
+    sequence.load_engine.return_value = engine
+    monkeypatch.setattr(rules, "conn", lambda: db)
+    monkeypatch.setattr(rules, "begin_write", sequence.begin_write)
+    monkeypatch.setattr(rules, "load_engine", sequence.load_engine)
+    monkeypatch.setattr(rules, "predict", sequence.predict)
+    db.execute.return_value.lastrowid = None
+    with pytest.raises(RowTypeError, match="SQL column 'event_id' must be an int"):
+        rules.apply_with_receipt(body, user)
+    assert sequence.mock_calls == [
+        call.begin_write(db),
+        call.load_engine(db, 17),
+        call.predict(db, 17, engine, scope="pending"),
+        call.predict(db, 17, engine, scope="token"),
+    ]
+    uid, kind, timestamp, _ = db.execute.call_args.args[1]
+    assert (uid, kind) == (17, "rules.applied")
+    assert datetime.fromisoformat(timestamp).tzinfo == UTC
+    db.commit.assert_not_called()
+    db.close.assert_called_once_with()
+
+
+def test_stale_confirmation_requires_a_new_preview(monkeypatch: pytest.MonkeyPatch) -> None:
+    db = Mock()
+    monkeypatch.setattr(rules, "conn", lambda: db)
+    monkeypatch.setattr(rules, "begin_write", Mock())
+    monkeypatch.setattr(rules, "load_engine", Mock())
+    monkeypatch.setattr(rules, "predict", Mock(return_value=Preview([], "b" * 64)))
+    with pytest.raises(HTTPException) as exc:
+        rules.apply_with_receipt(Confirmation("a" * 64, [4]), Mock(id=17))
+    assert (exc.value.status_code, exc.value.detail) == (
+        409,
+        "Ledger or rules changed. Preview again.",
+    )
+    db.executemany.assert_not_called()
+    db.commit.assert_not_called()
+    db.close.assert_called_once_with()
