@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCHEMA = ROOT / "server" / "schema.sql"
+sys.path.insert(0, str(ROOT))
+from server.app.sqlite_schema import schema_sql
 DOC = ROOT / "docs" / "data-model.md"
 START = "<!-- schema-diagram:start -->"
 END = "<!-- schema-diagram:end -->"
@@ -135,10 +136,7 @@ def diagram(tables: Mapping[str, TableInfo]) -> str:
 
 def render() -> str:
     """Render for this module."""
-    parts = SCHEMA.parent / "schema"
-    order = (parts / "order.txt").read_text().splitlines()
-    sql = SCHEMA.read_text() + "".join((parts / name).read_text() for name in order)
-    return f"{GENERATED_NOTE}\n\n{diagram(introspect(sql))}"
+    return f"{GENERATED_NOTE}\n\n{diagram(introspect(schema_sql()))}"
 
 
 def splice(doc: str, block: str) -> str:
