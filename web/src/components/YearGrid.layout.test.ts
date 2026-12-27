@@ -28,7 +28,7 @@ describe("year grid viewport", () => {
 
     it("keeps year-dependent toolbar actions in reserved desktop slots", () => {
         const style = document.createElement("style");
-        style.textContent = readFileSync(resolve(process.cwd(), "src/pages/budget.css"), "utf8");
+        style.textContent = readFileSync(resolve(process.cwd(), "src/pages/budget/toolbar.css"), "utf8");
         document.head.appendChild(style);
 
         try {
