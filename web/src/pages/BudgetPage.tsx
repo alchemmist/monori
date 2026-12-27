@@ -70,9 +70,8 @@ function BudgetContent({
     setYear: (year: number) => void;
     lastYear: number;
 }) {
+    const editor = useBudgetEditor(snapshot, range, year, lastYear);
     const {
-        setBudgets,
-        notify,
         now,
         todayYear,
         todayMonth,
@@ -84,6 +83,8 @@ function BudgetContent({
         setCollapsed,
         showUnused,
         setShowUnused,
+    } = editor;
+    const {
         dialog,
         setDialog,
         selectedBudgetCell,
@@ -91,24 +92,12 @@ function BudgetContent({
         fillingForward,
         completeMonth,
         creatingYear,
-        res,
-        groups,
-        catsByGroup,
-        unusedCount,
-        canCreateYear,
-        hasUnused,
-        txCountByCat,
-        available,
-        overspent,
-        income,
-        refunds,
-        budgetedTotal,
-        saveBudget,
-        catMenu,
         selectedCategory,
-        fillForward,
-        createNextYear,
-    } = useBudgetEditor(snapshot, range, year, lastYear);
+    } = editor;
+    const { res, groups, catsByGroup, unusedCount, canCreateYear, hasUnused, txCountByCat } =
+        editor;
+    const { available, overspent, income, refunds, budgetedTotal } = editor;
+    const { setBudgets, notify, saveBudget, catMenu, fillForward, createNextYear } = editor;
     function renderToolbar() {
         return (
             <div className="budget-toolbar">

@@ -62,13 +62,20 @@ def _expand(value: JsonValue, definitions: JsonObject) -> JsonValue:
     return {key: _expand(item, definitions) for key, item in value.items()}
 
 
+def _endpoints(paths: dict[str, dict[str, JsonObject]]) -> list[tuple[str, str, JsonObject]]:
+    return [
+        (path, method, operation)
+        for path, methods in paths.items()
+        for method, operation in methods.items()
+    ]
+
+
 @cache
 def catalogue() -> dict[str, Operation]:
     """Derive tool contracts from the same API schemas as the web app."""
     spec = finance.openapi()
     operations: dict[str, Operation] = {}
-    for path, method in _operations():
-        operation = spec["paths"][path][method]
+    for path, method, operation in _endpoints(spec["paths"]):
         params = operation.get("parameters", [])
         properties = {p["name"]: p["schema"] for p in params}
         required = [p["name"] for p in params if p.get("required")]
@@ -178,20 +185,13 @@ def _tool_path(name: str, arguments: JsonObject) -> tuple[Operation, dict[str, s
     return op, ids
 
 
-def _operations() -> list[tuple[str, str]]:
-
-    return [
-        (path, method) for path, methods in finance.openapi()["paths"].items() for method in methods
-    ]
-
-
 def _add_body(body: JsonObject | None, properties: JsonObject, required: list[str]) -> bool:
     if body is None:
         return True
     content = body["content"]
-    if not isinstance(content, dict) or not isinstance(content.get("application/json"), dict):
+    if not isinstance(content, dict):
         return False
-    item = content["application/json"]
+    item = content.get("application/json")
     if not isinstance(item, dict):
         return False
     properties["body"] = item["schema"]
