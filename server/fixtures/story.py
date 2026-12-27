@@ -63,51 +63,44 @@ def _require(key: str, reason: str, *, valid: bool) -> None:
         raise ValueError(message)
 
 
-def _check_entry(row: Entry, accounts: set[str], categories: set[str]) -> None:
-    _require(row.key, "unknown account", valid=row.account in accounts)
-    _require(row.key, "unknown category", valid=row.category is None or row.category in categories)
+def _check_entry(row: Entry, kinds: dict[str, str]) -> None:
     _require(row.key, "zero movement", valid=row.amount != 0)
+    expected = "income" if row.amount > 0 and row.refund_of is None else "expense"
+    if row.category is not None:
+        _require(row.key, "unknown category", valid=row.category in kinds)
+        _require(row.key, "category kind", valid=kinds[row.category] == expected)
     if row.parts:
         _require(row.key, "invalid split parent", valid=len(row.parts) > 1 and row.category is None)
-        _require(
-            row.key,
-            "invalid split part",
-            valid=all(c in categories and n * row.amount > 0 for c, n in row.parts),
-        )
+        for category, amount in row.parts:
+            _require(row.key, "split category kind", valid=kinds.get(category) == expected)
+            _require(row.key, "split sign", valid=amount * row.amount > 0)
         _require(row.key, "split total", valid=sum(n for _, n in row.parts) == row.amount)
 
 
-def _check_links(entries: tuple[Entry, ...]) -> None:
+def _check_links(entries: tuple[Entry, ...], off_budget: set[str]) -> None:
     by_key = {row.key: row for row in entries}
     transferred: set[str] = set()
     refunded: dict[str, int] = {}
     for row in entries:
-        target = row.incoming_from or row.refund_of
+        transfer = row.incoming_from is not None
+        target = row.incoming_from if transfer else row.refund_of
         if target is None:
             continue
         _require(row.key, "missing original", valid=target in by_key)
         original = by_key[target]
-        _require(
-            row.key,
-            "invalid direction",
-            valid=original.amount < 0 < row.amount and original.day <= row.day,
-        )
-        _require(
-            row.key,
-            "hidden or split link",
-            valid=not (row.hidden or original.hidden or row.parts or original.parts),
-        )
-        if row.incoming_from:
-            _require(
-                row.key, "duplicate link", valid=row.refund_of is None and target not in transferred
-            )
-            _require(
-                row.key,
-                "unbalanced transfer",
-                valid=original.account != row.account and original.amount == -row.amount,
-            )
+        forward = original.amount < 0 < row.amount and original.day <= row.day
+        _require(row.key, "invalid direction", valid=forward)
+        plain = not (row.hidden or original.hidden or row.parts or original.parts)
+        _require(row.key, "hidden or split link", valid=plain)
+        if transfer:
+            unique = row.refund_of is None and target not in transferred
+            _require(row.key, "duplicate link", valid=unique)
+            balanced = original.account != row.account and original.amount == -row.amount
+            _require(row.key, "unbalanced transfer", valid=balanced)
             transferred.add(target)
         else:
+            same_budget = (row.account in off_budget) == (original.account in off_budget)
+            _require(row.key, "cross-budget refund", valid=same_budget)
             refunded[target] = refunded.get(target, 0) + row.amount
             _require(row.key, "excess refund", valid=refunded[target] <= -original.amount)
     for key in transferred:
@@ -133,17 +126,15 @@ class Story:
             _require(fact.key, "duplicate key", valid=fact.key not in seen)
             seen.add(fact.key)
         accounts = {a.key for a in self.accounts}
-        categories = {c.key for c in self.categories}
+        kinds: dict[str, str] = {c.key: c.kind for c in self.categories}
         previous = (date.min, "")
         for row in self.entries:
-            _require(
-                row.key,
-                "out of order or future",
-                valid=previous < (row.day, row.key) and row.day <= self.as_of,
-            )
-            previous = (row.day, row.key)
-            _check_entry(row, accounts, categories)
-        _check_links(self.entries)
+            current = (row.day, row.key)
+            _require(row.key, "order or future", valid=previous < current and row.day <= self.as_of)
+            previous = current
+            _require(row.key, "unknown account", valid=row.account in accounts)
+            _check_entry(row, kinds)
+        _check_links(self.entries, {a.key for a in self.accounts if a.off_budget})
         return self
 
     def fingerprint(self) -> str:
@@ -189,25 +180,23 @@ def _month(start: date, seed: int) -> list[Entry]:
         _posting(f"salary.{period}", start, 14500000, "North Studio payroll", "salary"),
         _posting(f"rent.{period}", start, -6500000, "Birch Street flat", "rent"),
         _posting(f"music.{period}", start.replace(day=3), -29900, "Radio Club", "music"),
-        Entry(key=f"cash.out.{period}", day=start, amount=-100000, description="ATM"),
-        Entry(
-            key=f"cash.in.{period}",
-            day=start,
-            amount=100000,
-            description="ATM",
-            account="account.cash",
-            incoming_from=f"cash.out.{period}",
-        ),
-        Entry(key=f"save.out.{period}", day=start, amount=-3500000, description="House deposit"),
-        Entry(
-            key=f"save.in.{period}",
-            day=start,
-            amount=3500000,
-            description="House deposit",
-            account="account.reserve",
-            incoming_from=f"save.out.{period}",
-        ),
     ]
+    for key, account, label, amount in (
+        ("cash", "account.cash", "ATM", 100000),
+        ("save", "account.reserve", "House deposit", 3500000),
+    ):
+        out = f"{key}.out.{period}"
+        rows.append(Entry(key=out, day=start, amount=-amount, description=label))
+        rows.append(
+            Entry(
+                key=f"{key}.in.{period}",
+                day=start,
+                amount=amount,
+                description=label,
+                account=account,
+                incoming_from=out,
+            )
+        )
     for day in range(1, last + 1):
         when = start.replace(day=day)
         if day in (1, 8, 15, 22):

@@ -5,7 +5,7 @@ import json
 from datetime import date
 
 import pytest
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from monori.server.fixtures.__main__ import main
 from monori.server.fixtures.story import STORY, generate
@@ -50,9 +50,18 @@ def test_calendar() -> None:
     [
         ("purchase.coat", {"account": "other"}, "unknown account"),
         ("purchase.coat", {"category": "other"}, "unknown category"),
-        ("purchase.coat", {"amount": 1.2}, "valid integer"),
+        ("purchase.coat", {"amount": 1.2}, "int_type"),
+        ("salary.2026-06", {"category": "rent"}, "category kind"),
+        (
+            "purchase.picnic",
+            {"parts": [["salary", -60001], ["food", -40000]]},
+            "split category",
+        ),
+        ("refund.atlas", {"account": "account.reserve"}, "cross-budget refund"),
+        ("refund.atlas", {"category": "salary"}, "category kind"),
+        ("cash.in.2026-06", {"incoming_from": ""}, "missing original"),
         ("purchase.coat", {"key": "account.main"}, "duplicate key"),
-        ("purchase.coat", {"day": date(2027, 1, 1)}, "future"),
+        ("purchase.coat", {"day": "2027-01-01"}, "future"),
         ("purchase.picnic", {"amount": -1}, "split total"),
         ("refund.coat.second", {"amount": 800000}, "excess refund"),
         ("refund.coat.partial", {"refund_of": "missing"}, "missing original"),
@@ -60,8 +69,10 @@ def test_calendar() -> None:
         ("cash.in.2026-06", {"amount": 1}, "unbalanced transfer"),
     ],
 )
-def test_invalid_history(key: str, changes: dict[str, str | float | date], reason: str) -> None:
+def test_invalid_history(key: str, changes: dict[str, JsonValue], reason: str) -> None:
     data = STORY.dump_python(generate(), mode="json")
     next(e for e in data["entries"] if e["key"] == key).update(changes)
-    with pytest.raises(ValidationError, match=reason):
-        STORY.validate_json(json.dumps(data, default=str))
+    with pytest.raises(ValidationError) as caught:
+        STORY.validate_json(json.dumps(data))
+    error = caught.value.errors()[0]
+    assert reason == error["type"] or reason in error["msg"]
