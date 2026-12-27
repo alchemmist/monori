@@ -80,7 +80,7 @@ def _verify(db: Connection, root: Path) -> None:
         raise RefusedError(msg)
     db.execute("SET LOCAL search_path = pg_catalog, public")
     db.lock()
-    if db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0046",)]:
+    if db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0047",)]:
         msg = "Unsupported PostgreSQL revision; review the fixture mapping"
         raise RefusedError(msg)
 
