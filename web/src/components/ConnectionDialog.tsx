@@ -662,8 +662,7 @@ export default function ConnectionDialog({
                             }
                         />
                     ))}
-                {connector != null &&
-                    accountInputs(connector, accountFields, setAccountFields)}{" "}
+                {connector != null && accountInputs(connector, accountFields, setAccountFields)}
             </>
         );
     }
