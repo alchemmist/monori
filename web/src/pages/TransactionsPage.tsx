@@ -1388,19 +1388,8 @@ function TransactionList({ createRule }: TransactionsProps) {
         const renderCategory = () =>
             visible.includes("Category") && (
                 <td className="tx-cell" style={{ textAlign: "left" }}>
-                    {splitPart ? (
-                        <InlineSelect
-                            small
-                            borderless
-                            searchable
-                            placeholder={categoryLabel ?? "—"}
-                            value={t.categoryId != null ? String(t.categoryId) : null}
-                            onChange={(value) => {
-                                if (value !== "") void setSplitCategory(t, +value);
-                            }}
-                            data={catSectionsFor(t)}
-                        />
-                    ) : t.transferId != null || t.hidden === true || splits.length > 0 ? (
+                    {!splitPart &&
+                    (t.transferId != null || t.hidden === true || splits.length > 0) ? (
                         renderFixedCategory()
                     ) : (
                         <InlineSelect
@@ -1409,7 +1398,10 @@ function TransactionList({ createRule }: TransactionsProps) {
                             searchable
                             placeholder={categoryLabel ?? "—"}
                             value={t.categoryId != null ? String(t.categoryId) : null}
-                            onChange={(v) => setTxCategory(transactionId, v ? +v : null)}
+                            onChange={(v) => {
+                                if (!splitPart) return setTxCategory(transactionId, v ? +v : null);
+                                if (v !== "") void setSplitCategory(t, +v);
+                            }}
                             data={catSectionsFor(t)}
                         />
                     )}
