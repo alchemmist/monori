@@ -1,7 +1,8 @@
+import { Kpi, WidgetGrid } from "./WidgetGrid.jsx";
 import { useReportFilter } from "./useReportFilter.js";
 import { scopedReport } from "../engine/ledger.js";
 import { fitNumber, widgetCard } from "./widgetCard.js";
-import { Fragment, startTransition, useMemo, useState } from "react";
+import { startTransition, useMemo, useState } from "react";
 import {
     AreaChart,
     BarChart,
@@ -521,16 +522,7 @@ export function StaticDashboard({ cards }: { cards: ReturnType<typeof useDashboa
                 {filter}
             </div>
             {balances.length > 0 && <div className="balance-row">{balances}</div>}
-            <div className="kpi-row">
-                {Object.entries(metrics).map(([id, { node }]) => (
-                    <Fragment key={id}>{node}</Fragment>
-                ))}
-            </div>
-            <div className="charts-grid">
-                {Object.entries(charts).map(([id, { node }]) => (
-                    <Fragment key={id}>{node}</Fragment>
-                ))}
-            </div>
+            <WidgetGrid metrics={metrics} charts={charts} />
         </div>
     );
 }
@@ -592,33 +584,6 @@ function CategoryDonut({
 function fmtMonthKey(key: string | undefined) {
     if (key == null || key === "") return "";
     return `${MONTHS_SHORT[+key.slice(5, 7) - 1]} ${key.slice(0, 4)}`;
-}
-
-function Kpi({
-    label,
-    value,
-    sub,
-    color,
-}: {
-    label: string;
-    value: string;
-    sub: string;
-    color?: string;
-}) {
-    return (
-        <div className="card kpi">
-            <div className="kpi__label">{label}</div>
-            <div
-                className="kpi__value"
-                style={color == null || color === "" ? undefined : { color }}
-            >
-                <span className="widget-number" ref={fitNumber}>
-                    {value}
-                </span>
-            </div>
-            {sub !== "" && <div className="kpi__sub">{sub}</div>}
-        </div>
-    );
 }
 
 function TrendChart({

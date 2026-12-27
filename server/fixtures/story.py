@@ -10,6 +10,8 @@ from typing import Literal, Self
 from pydantic import ConfigDict, Field, TypeAdapter, model_validator
 from pydantic.dataclasses import dataclass
 
+from monori.server.fixtures.dashboard import Card, dashboard
+
 _CONFIG = ConfigDict(strict=True, extra="forbid")
 
 
@@ -39,6 +41,33 @@ class Category(Fact):
     group: str
     kind: Literal["income", "expense"] = "expense"
     plan: int | None = Field(default=None, gt=0)
+
+
+@dataclass(frozen=True, kw_only=True, config=_CONFIG)
+class Goal(Fact):
+    """Savings category funded monthly, including the first and last allocation."""
+
+    name: str
+    target: int = Field(gt=0)
+    status: Literal["active", "achieved", "archived"]
+    monthly: int = Field(gt=0)
+    start: date
+    end: date
+    deadline: date
+
+    def periods(self) -> tuple[date, ...]:
+        """Return allocation months, independently of transaction frequency."""
+        return tuple(_month_start(i) for i in range(_index(self.start), _index(self.end) + 1))
+
+
+@dataclass(frozen=True, kw_only=True, config=_CONFIG)
+class MerchantRule(Fact):
+    """Expense rule; the first matching description wins."""
+
+    name: str
+    contains: str = Field(min_length=1, max_length=256)
+    category: str
+    enabled: bool = True
 
 
 @dataclass(frozen=True, kw_only=True, config=_CONFIG)
@@ -107,26 +136,55 @@ def _check_links(entries: tuple[Entry, ...], off_budget: set[str]) -> None:
         _require(key, "refunded transfer", valid=key not in refunded)
 
 
+def _index(day: date) -> int:
+    return day.year * 12 + day.month - 1
+
+
+def _month_start(index: int) -> date:
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def _validate_goal(goal: Goal, as_of: date) -> None:
+    first = _month_start(_index(as_of) - 35)
+    _require(goal.key, "goal month", valid=goal.start.day == goal.end.day == 1)
+    _require(goal.key, "goal window", valid=first <= goal.start <= goal.end <= as_of)
+    _require(goal.key, "goal deadline", valid=goal.deadline >= goal.end)
+    funded = len(goal.periods()) * goal.monthly
+    if goal.status == "active":
+        _require(goal.key, "active goal funded", valid=funded < goal.target)
+    elif goal.status == "achieved":
+        _require(goal.key, "goal shortfall", valid=funded >= goal.target)
+
+
 @dataclass(frozen=True, kw_only=True, config=_CONFIG)
 class Story:
     """One tenant's ordered business facts, before storage-specific mapping."""
 
-    version: Literal[1] = 1
+    version: Literal[2] = 2
     seed: int
     as_of: date
     accounts: tuple[Account, ...]
     categories: tuple[Category, ...]
     entries: tuple[Entry, ...]
+    goals: tuple[Goal, ...]
+    rules: tuple[MerchantRule, ...]
+    cards: tuple[Card, ...]
 
     @model_validator(mode="after")
     def validate_history(self) -> Self:
         """Reject ambiguous identities, invalid references and broken conservation."""
         seen: set[str] = set()
-        for fact in (*self.accounts, *self.categories, *self.entries):
+        for fact in (*self.accounts, *self.categories, *self.entries, *self.goals, *self.rules):
             _require(fact.key, "duplicate key", valid=fact.key not in seen)
             seen.add(fact.key)
         accounts = {a.key for a in self.accounts}
         kinds: dict[str, str] = {c.key: c.kind for c in self.categories}
+        layout = dashboard(tuple(a.key for a in self.accounts))
+        _require("dashboard", "unexpected cards or geometry", valid=self.cards == layout)
+        for rule in self.rules:
+            _require(rule.key, "invalid rule category", valid=kinds.get(rule.category) == "expense")
+        for goal in self.goals:
+            _validate_goal(goal, self.as_of)
         previous = (date.min, "")
         for row in self.entries:
             current = (row.day, row.key)
@@ -165,8 +223,57 @@ CATEGORIES = (
     Category(key="coat", name="Clothing", group="Daily"),
     Category(key="music", name="Music", group="Daily", plan=29900),
     Category(key="travel", name="Holidays", group="Travel", plan=600000),
+    Category(key="gifts", name="Gifts", group="Daily"),
     Category(key="visa", name="Visa fees", group="Travel"),
 )
+
+
+RULES = (
+    MerchantRule(key="rule.flowers", name="Flowers for Mum", contains="flowers", category="gifts"),
+    MerchantRule(key="rule.corner", name="Corner shop", contains="Sasha's corner", category="food"),
+    MerchantRule(
+        key="rule.journals",
+        name="Travel journals",
+        contains="journals",
+        category="books",
+        enabled=False,
+    ),
+)
+
+
+def _goals(months: list[date]) -> tuple[Goal, ...]:
+    return (
+        Goal(
+            key="goal.home",
+            name="House deposit",
+            status="active",
+            monthly=3500000,
+            target=252000000,
+            start=months[0],
+            end=months[-1],
+            deadline=_month_start(_index(months[-1]) + 36),
+        ),
+        Goal(
+            key="goal.bike",
+            name="Bike payoff",
+            status="achieved",
+            monthly=80000,
+            target=320000,
+            start=months[-5],
+            end=months[-2],
+            deadline=months[-1],
+        ),
+        Goal(
+            key="goal.campus",
+            name="Campus move",
+            status="archived",
+            monthly=150000,
+            target=450000,
+            start=months[0],
+            end=months[2],
+            deadline=months[3],
+        ),
+    )
 
 
 def _posting(key: str, day: date, amount: int, description: str, category: str) -> Entry:
@@ -266,12 +373,19 @@ DEFAULT_SEED = 822
 
 def generate(as_of: date = REFERENCE_DATE, seed: int = DEFAULT_SEED) -> Story:
     """Include 35 full calendar months and the current month through as_of."""
-    current = as_of.year * 12 + as_of.month - 1
-    months = [date(i // 12, i % 12 + 1, 1) for i in range(current - 35, current + 1)]
+    current = _index(as_of)
+    months = [_month_start(i) for i in range(current - 35, current + 1)]
     entries = _milestones(months[0], months[-2])
     for start in months:
         entries.extend(row for row in _month(start, seed) if row.day <= as_of)
     entries.sort(key=lambda row: (row.day, row.key))
     return Story(
-        seed=seed, as_of=as_of, accounts=ACCOUNTS, categories=CATEGORIES, entries=tuple(entries)
+        seed=seed,
+        as_of=as_of,
+        accounts=ACCOUNTS,
+        categories=CATEGORIES,
+        entries=tuple(entries),
+        goals=_goals(months),
+        rules=RULES,
+        cards=dashboard(tuple(a.key for a in ACCOUNTS)),
     )

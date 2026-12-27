@@ -27,7 +27,7 @@ from fastapi.testclient import TestClient
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.main import app
 from monori.server.app.routers import oidc
-from monori.server.app.routers.oidc import _finish as flow_finish
+from monori.server.app.routers.oidc import _linked_user as flow_finish
 from monori.server.app.routers.oidc import _start as flow_start
 from monori.server.tests.conftest import login_as
 
