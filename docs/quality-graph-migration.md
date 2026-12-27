@@ -48,7 +48,7 @@ its own inputs. Mixed diffs activate the union of the relevant routes.
 | --- | --- |
 | `server/app/`, `common/` | Server tests, PostgreSQL, coverage and mutation, browser stacks. CI also imports `common`. |
 | `server/tests/` | Run both pytest commands: the `integration` marker does not follow directory boundaries. Test-only diffs do not mutate application code. |
-| `server/schema.sql` | SQLite SQLFluff, diagram consistency, migration-chain unit tests, server, PostgreSQL transfer and browser stacks. |
+| `server/schema.sql` and `server/schema/` | SQLite SQLFluff, diagram consistency, migration-chain unit tests, server, PostgreSQL transfer and browser stacks. |
 | `server/migrations/` | Python checks and database consumers; not SQL text lint. |
 | `server/postgres/` including grants | PostgreSQL dialect and disposable PostgreSQL cluster. The browser stack uses SQLite. |
 | `kernel/` and workspace Cargo inputs | Rust checks, CLI replay, Python and WASM consumers, comparison and parity. |

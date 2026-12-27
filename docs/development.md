@@ -24,7 +24,7 @@
 - FastAPI on Python 3.12, managed with [`uv`](https://docs.astral.sh/uv/).
 - `server/app/main.py` mounts the API routers in `server/app/routers/` and
   serves the built SPA from `server/static` when present.
-- SQLite via `sqlite3` (see `server/schema.sql` and `server/migrations/`) or
+- SQLite via `sqlite3` (see [schema assembly](data-model.md) and `server/migrations/`) or
   PostgreSQL via `server/app/pg_runtime.py` (see `server/postgres/`).
 - Lint/format with Ruff, type-check with mypy, security-scan with bandit +
   semgrep, test with pytest, mutation-test with mutmut.
@@ -67,7 +67,7 @@ one-to-one — there is no separate CI script to drift out of sync.
 | `make fmt-check`      | The same, check-only.                                                                                                                            |
 | `make triple-quotes`  | Reject changed multiline Python strings whose opening or closing delimiter shares a line with content.                                           |
 | `make lint`           | Everything: web (Oxlint), CSS, HTML, server (Ruff), YAML, Markdown, generated docs, GitHub Actions, Dockerfile, shell, and spelling.             |
-| `make schema-diagram` | Regenerates the ER diagram in [data-model.md](data-model.md) from `server/schema.sql`. `make lint` fails if it is stale.                         |
+| `make schema-diagram` | Regenerates the ER diagram in [data-model.md](data-model.md) from the assembled SQLite schema. `make lint` fails if it is stale.                         |
 | `make type`           | Strict mypy for all tracked Python plus TypeScript compiler and type-aware Oxlint checks.                                                        |
 | `make analyze`        | bandit + semgrep security scans, plus Vulture for Python and Knip for JavaScript/TypeScript dead code.                                           |
 | `make audit`          | Dependency + secret scanning (`audit-deps`, `audit-deps-py`, `audit-secrets`).                                                                   |
