@@ -351,6 +351,11 @@ t-front:
 t-back:
 	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests
 
+.PHONY: t-household
+t-household: mfk-web
+	cd web && ./node_modules/.bin/vite build
+	bash scripts/pgtests/run.sh --browser
+
 t-e2e:
 	COMPOSE="$(COMPOSE)" bash scripts/e2e.sh
 

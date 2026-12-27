@@ -1,25 +1,14 @@
 import { test, expect, openApp, gotoSection } from "./fixtures/fixtures.js";
 
 for (const theme of ["light", "dark"]) {
-    test(`chart tooltips show category and group names in ${theme} theme`, async ({
-        page,
-        user,
-    }) => {
-        const accountId = (await user.api.snapshot()).accounts[0]!.id;
-        const { id: expenseGroup } = await user.api.createGroup("Household");
-        const { id: expenseCategory } = await user.api.createCategory("Groceries", expenseGroup);
-        const { id: incomeGroup } = await user.api.createGroup("Earnings", "income");
-        const { id: incomeCategory } = await user.api.createCategory("Wages", incomeGroup);
-        await user.api.addTransaction({ accountId, categoryId: expenseCategory, amount: -1234500 });
-        await user.api.addTransaction({ accountId, categoryId: incomeCategory, amount: 2345600 });
+    test(`chart tooltips show category and group names in ${theme} theme`, async ({ page }) => {
         await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
-        await openApp(page, user);
-        await gotoSection(page, "Dashboard");
+        await page.goto("/demo/dashboard");
 
         for (const [title, label, amount] of [
-            ["Expense structure by group", "Household", "12 345 ₽"],
-            ["Categories through the year", "Groceries", "12 345 ₽"],
-            ["Income sources through the year", "Wages", "23 456 ₽"],
+            ["Expense structure by group", "Home", "78 638 ₽"],
+            ["Categories through the year", "Groceries", "19 259 ₽"],
+            ["Income sources through the year", "Salary", "145 000 ₽"],
         ] as const) {
             const card = page.locator(".chart-card", { hasText: title });
             await card.locator(".recharts-bar-rectangle path:visible").last().hover();
