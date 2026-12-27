@@ -25,6 +25,8 @@ if TYPE_CHECKING:
     from monori.common import JsonValue
     from monori.server.app.connectors.diagnostics import Stage
 
+MIN_TITLES = 2
+NO_TRANSACTIONS = "Yandex Pay returned no transactions"
 MONTHS = {
     "января": 1,
     "февраля": 2,
@@ -50,7 +52,9 @@ MONTHS = {
     "нояб.": 11,
     "дек.": 12,
 }
-EN_MONTHS = {
+EN_MIN_TITLES = 2
+NO_TRANSACTIONS = "Yandex Pay returned no transactions"
+MONTHS = {
     "january": 1,
     "february": 2,
     "march": 3,
@@ -490,10 +494,6 @@ def _history_rows(parser: _HistoryHtmlParser, today: date) -> list[SyncRow]:
         raise PublicConnectorError(NO_TRANSACTIONS)
 
     return rows
-
-
-MIN_TITLES = 2
-NO_TRANSACTIONS = "Yandex Pay returned no transactions"
 
 
 def _in_feed_order(day: date, today: date, items: list[_Payment]) -> bool:
