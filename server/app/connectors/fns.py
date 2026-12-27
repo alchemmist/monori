@@ -25,6 +25,7 @@ from monori.server.app.connectors.base import (
     register,
 )
 from monori.server.app.connectors.diagnostics import log
+from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     USER_AGENT,
     PlaywrightConnector,
@@ -45,7 +46,6 @@ if TYPE_CHECKING:
     from playwright import sync_api
 
     from monori.server.app.connectors.diagnostics import Stage
-    from monori.server.app.connectors.periods import PullPlan
 
 _ORIGIN = "https://lkdr.nalog.ru"
 _LOGIN = _ORIGIN + "/login"
@@ -226,6 +226,9 @@ class FnsConnector(PlaywrightConnector):
     kind = "playwright"
     label = "FNS My Receipts"
     scheduled_session = True
+    capabilities = SyncCapabilities(
+        timezone=ZoneInfo("Europe/Moscow"), selection="range", history="unknown", resume="replay"
+    )
     connection_params: ClassVar[list[ConnectorParam]] = [
         ConnectorParam(name="phone", label="Phone", required=True),
         ConnectorParam(name="consent", label="Consent to FNS data processing", required=True),
@@ -400,18 +403,43 @@ class FnsConnector(PlaywrightConnector):
             raise _FnsResponseError(response.status_code, FNS_CONFIRMATION_REQUIRED)
         return _json(response)
 
-    def _receipts(self, client: httpx.Client, since: str | None) -> list[Receipt]:
-        """Import 30 days initially; overlap the previous sync by a week for late receipts."""
-        today = datetime.now(ZoneInfo("Europe/Moscow")).date()
+    def sync_receipts(self, plan: PullPlan) -> SyncResult:
+        """Keep the frozen receipt range on the worker across login challenges."""
+        if plan.capabilities != self.capabilities:
+            msg = (
+                "FNS sync settings differ between the API and worker. "
+                "Update both to the same version."
+            )
+            raise PublicConnectorError(msg)
+        return self._start(plan)
+
+    def _dates(self, request: str | PullPlan | None) -> tuple[str, str]:
+        """Import 30 days initially; overlap incremental syncs by a week for late receipts."""
+        if isinstance(request, PullPlan):
+            if request.period.start is None:
+                raise ConnectorError(FNS_SYNC_FAILED)
+            return request.period.start.isoformat(), request.period.end.isoformat()
+        end = datetime.now(self.capabilities.timezone).date()
         start = (
-            datetime.fromisoformat(since).date() - timedelta(days=7)
-            if since
-            else today - timedelta(days=29)
+            datetime.fromisoformat(request).date() - timedelta(days=7)
+            if request
+            else end - timedelta(days=29)
         )
+        return start.isoformat(), end.isoformat()
+
+    def _receipt(self, client: httpx.Client, key: str, row: JsonObject) -> Receipt:
+        data = self._post(client, "receipt/fiscal_data", {"key": key})
+        for name in ("fiscalDriveNumber", "fiscalDocumentNumber"):
+            if name in row and str(row[name]) != str(data[name]):
+                raise PublicConnectorError(FNS_PROCESSING_FAILED)
+        return receipt_from_fiscal(data)
+
+    def _receipts(self, client: httpx.Client, request: str | PullPlan | None) -> list[Receipt]:
+        start, end = self._dates(request)
         query: JsonObject = {
             "limit": 1000,
-            "dateFrom": start.isoformat(),
-            "dateTo": today.isoformat(),
+            "dateFrom": start,
+            "dateTo": end,
             "orderBy": "CREATED_DATE:ASC",
             "inn": None,
             "kktOwner": None,
@@ -431,11 +459,11 @@ class FnsConnector(PlaywrightConnector):
                 if key in seen:
                     continue
                 seen.add(key)
-                data = self._post(client, "receipt/fiscal_data", {"key": key})
-                receipt = receipt_from_fiscal(data)
-                for name in ("fiscalDriveNumber", "fiscalDocumentNumber"):
-                    if name in row and str(row[name]) != str(data[name]):
-                        raise PublicConnectorError(FNS_PROCESSING_FAILED)
+                receipt = self._receipt(client, key, row)
+                if isinstance(request, PullPlan) and not request.period.contains(
+                    datetime.fromisoformat(receipt.issued).date()
+                ):
+                    continue
                 if receipts.setdefault(receipt.key, receipt) != receipt:
                     raise PublicConnectorError(FNS_PROCESSING_FAILED)
             if page["hasMore"] is False:
@@ -446,9 +474,6 @@ class FnsConnector(PlaywrightConnector):
 
     @override
     def _browse(self, request: str | PullPlan | None) -> None:
-        if request is not None and not isinstance(request, str):
-            self.from_worker.put(("public_error", FNS_SYNC_FAILED))
-            return
         try:
             if self.credentials:
                 _phone(self.credentials)
@@ -458,7 +483,12 @@ class FnsConnector(PlaywrightConnector):
                 timeout=30,
             ) as client:
                 receipts = self._receipts(client, request)
-            result = SyncResult(rows=[], session=self.session, receipts=receipts)
+            result = SyncResult(
+                rows=[],
+                session=self.session,
+                receipts=receipts,
+                manual_receipts=isinstance(request, PullPlan),
+            )
             self.journey.mark("finished")
             self.from_worker.put(("result", result))
         except (

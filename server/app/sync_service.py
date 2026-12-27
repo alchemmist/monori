@@ -31,7 +31,7 @@ from monori.server.app.connectors.base import (
     SmsRequiredError,
     SyncResult,
 )
-from monori.server.app.connectors.periods import UnsupportedPeriodError
+from monori.server.app.connectors.periods import PullPlan, UnsupportedPeriodError
 from monori.server.app.connectors.preview import PREVIEW_HEADERS, authorized_preview, preview_cipher
 from monori.server.app.fns import Receipt
 from monori.server.app.sync_protocol import (
@@ -44,7 +44,7 @@ from monori.server.app.sync_protocol import (
     StaleAckError,
     StreamClose,
 )
-from monori.server.app.sync_runner import browser_preview
+from monori.server.app.sync_runner import RECEIPT_PLAN, browser_preview, start_connector
 
 
 @asynccontextmanager
@@ -102,6 +102,7 @@ class RunDoneResponse:
     rows: list[connectors.SyncRow]
     session: JsonObject | None
     receipts: list[Receipt] | None = Field(default=None, exclude_if=lambda value: value is None)
+    manual_receipts: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 def _error(cid: int, error: Exception) -> RunStatusResponse:
@@ -123,6 +124,7 @@ class RunBody:
     credentials: JsonObject
     session: JsonObject | None = None
     since: str | None = None
+    receipt_plan: JsonObject | None = None
     account_ref: str | None = Field(default=None, alias="accountRef")
 
 
@@ -196,7 +198,11 @@ def shutdown() -> None:
 
 def _done(result: SyncResult) -> RunDoneResponse:
     return RunDoneResponse(
-        status="done", rows=result.rows, session=result.session, receipts=result.receipts
+        status="done",
+        rows=result.rows,
+        session=result.session,
+        receipts=result.receipts,
+        manual_receipts=result.manual_receipts,
     )
 
 
@@ -206,6 +212,15 @@ def health() -> dict[str, bool]:
     return {"ok": True}
 
 
+def _receipt_plan(payload: JsonObject | None) -> PullPlan | None:
+    if payload is None:
+        return None
+    try:
+        return RECEIPT_PLAN.validate_json(connectors.JSON_OBJECT_ADAPTER.dump_json(payload))
+    except (ValueError, UnsupportedPeriodError):
+        raise HTTPException(422, "invalid receipt plan") from None
+
+
 @app.post("/runs/{cid}")
 def start_run(cid: int, body: RunBody) -> RunDoneResponse | RunStatusResponse:
     """Handle start run."""
@@ -213,6 +228,7 @@ def start_run(cid: int, body: RunBody) -> RunDoneResponse | RunStatusResponse:
         cls = connectors.get_connector_class(body.bank, body.kind)
     except ConnectorError as e:
         return _error(cid, e)
+    plan = _receipt_plan(body.receipt_plan)
     connector = cls(body.credentials, body.session, account_ref=body.account_ref)
     try:
         with PENDING_LOCK:
@@ -223,7 +239,7 @@ def start_run(cid: int, body: RunBody) -> RunDoneResponse | RunStatusResponse:
     for old in stale:
         _close_connector(old)
     try:
-        result = _done(connector.sync(body.since))
+        result = _done(start_connector(connector, body.since, plan))
     except SmsRequiredError as error:
         with PENDING_LOCK:
             parked = _park_if_owned(cid, token, connector)
@@ -394,7 +410,7 @@ def _advance_period(
 @app.post("/v2/runs/{cid}")
 def start_period(cid: int, body: PeriodBody) -> PeriodReply:
     """Reserve one typed run using the legacy worker's capacity and ownership lock."""
-    if body.since is not None:
+    if body.since is not None or body.receipt_plan is not None:
         raise HTTPException(422, "ambiguous period")
     try:
         scope = SCOPE.validate_json(connectors.JSON_OBJECT_ADAPTER.dump_json(body.scope))
