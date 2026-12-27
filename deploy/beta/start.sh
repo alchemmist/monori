@@ -5,7 +5,7 @@ umask 077
 mkdir -p /tmp/monori
 .venv/bin/python prepare.py
 if [[ -z "${MONORI_ENCRYPTION_KEY:-}" ]]; then
-    MONORI_ENCRYPTION_KEY=$(.venv/bin/python -c 'from monori.server.fixtures.preview import connection_key; print(connection_key())')
+  MONORI_ENCRYPTION_KEY=$(.venv/bin/python -c 'from monori.server.fixtures.preview import connection_key; print(connection_key())')
 fi
 export MONORI_ENCRYPTION_KEY="${MONORI_ENCRYPTION_KEY:?Missing preview connection key}"
 unset KOSM_POSTGRES_DSN
