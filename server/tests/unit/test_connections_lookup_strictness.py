@@ -39,8 +39,8 @@ from monori.server.app.connectors.base import (
 from monori.server.app.db_records import RowValueError
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.routers import sync_runtime as runtime
+from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
 from monori.server.app.routers.connection_delivery import _fail, _route_rows, _sync_accounts
-from monori.server.app.routers.connections import ConnectionRow, LinkedAccount, SyncContext
 from monori.server.app.rules import load_engine
 from monori.server.app.sync_runner import SyncRequest
 

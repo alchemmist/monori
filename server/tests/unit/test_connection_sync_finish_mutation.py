@@ -45,6 +45,7 @@ from monori.server.app.connectors.base import (
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.routers import connection_delivery as delivery
 from monori.server.app.routers import sync_runtime as runtime
+from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
 from monori.server.app.routers.connection_delivery import (
     _account_since,
     _fail,
@@ -52,7 +53,6 @@ from monori.server.app.routers.connection_delivery import (
     _route_rows,
     _sync_accounts,
 )
-from monori.server.app.routers.connections import ConnectionRow, LinkedAccount, SyncContext
 from monori.server.app.rules import Engine, Facts
 from monori.server.app.sync_runner import SyncRequest
 from monori.server.app.transfer_service import MergedTransfer, TransferCandidate

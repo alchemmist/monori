@@ -28,8 +28,8 @@ from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.pg_runtime import Record
 from monori.server.app.routers import connections
 from monori.server.app.routers import sync_runtime as runtime
+from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount
 from monori.server.app.routers.connection_delivery import _mark_connected, _mark_error
-from monori.server.app.routers.connections import ConnectionRow, LinkedAccount
 from monori.server.app.routers.sync_runtime import linked_accounts as _linked_accounts
 from monori.server.app.routers.sync_runtime import load as _load
 from monori.server.app.routers.sync_runtime import optional_blob as _optional_blob
