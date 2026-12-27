@@ -4,9 +4,13 @@ export MONORI_DATABASE_URL="${KOSM_POSTGRES_DSN:?Missing preview database}"
 umask 077
 mkdir -p /tmp/monori
 .venv/bin/python prepare.py
+if [[ -z "${MONORI_ENCRYPTION_KEY:-}" ]]; then
+    MONORI_ENCRYPTION_KEY=$(.venv/bin/python -c 'from monori.server.fixtures.preview import connection_key; print(connection_key())')
+fi
+export MONORI_ENCRYPTION_KEY="${MONORI_ENCRYPTION_KEY:?Missing preview connection key}"
 unset KOSM_POSTGRES_DSN
 export MONORI_REVIEWER_EMAIL=reviewer@example.invalid
-env -u MONORI_DATABASE_URL .venv/bin/uvicorn monori.server.app.sync_service:app --host 127.0.0.1 --port 8010 &
+env -u MONORI_ENCRYPTION_KEY -u MONORI_DATABASE_URL .venv/bin/uvicorn monori.server.app.sync_service:app --host 127.0.0.1 --port 8010 &
 worker=$!
 api=''
 trap '
