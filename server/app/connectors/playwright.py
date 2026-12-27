@@ -12,16 +12,14 @@ import logging
 import os
 import pathlib
 import queue
-import re
 import shutil
 import tarfile
 import tempfile
 import threading
 from time import monotonic
-from types import TracebackType
-from typing import Literal, Protocol, Self, override, runtime_checkable
+from typing import Literal, override
 
-from monori.common import JsonObject, JsonValue
+from monori.common import JsonObject
 from monori.server.app.connectors.base import (
     Connector,
     ConnectorChallenge,
@@ -31,10 +29,34 @@ from monori.server.app.connectors.base import (
     SyncResult,
     SyncRow,
 )
+from monori.server.app.connectors.browser_protocols import (
+    BrowserContext,
+    Element,
+    FrameLocator,
+    Locator,
+    Page,
+    SyncPlaywrightFactory,
+    _Page,
+    _Playwright,
+)
 from monori.server.app.connectors.diagnostics import Journey
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncPeriod
 from monori.server.app.connectors.preview import Preview, preview_key
 from monori.server.app.sync_protocol import PeriodResult
+
+__all__ = [
+    "USER_AGENT",
+    "Element",
+    "FrameLocator",
+    "FromWorkerMessage",
+    "Locator",
+    "Page",
+    "PlaywrightConnector",
+    "PlaywrightError",
+    "PlaywrightTimeoutError",
+    "ToWorkerMessage",
+    "load_sync_playwright",
+]
 
 
 class MissingPlaywrightError(Exception):
@@ -60,241 +82,7 @@ except ImportError:
     PlaywrightTimeoutError = MissingPlaywrightTimeoutError
 
 
-class _Locator(Protocol):
-    """
-    Locator operations used by browser connectors.
-    """
-
-    @property
-    def first(self) -> Self: ...
-
-    def nth(self, index: int) -> Self: ...
-
-    def and_(self, other: Self) -> Self: ...
-
-    def all_inner_texts(self) -> list[str]: ...
-
-    def press_sequentially(self, text: str, *, delay: float, timeout: float) -> None: ...
-
-    def filter(self, *, has_text: re.Pattern[str]) -> Self: ...
-
-    def wait_for(self, *, state: Literal["visible"], timeout: int) -> None: ...
-
-    def click(self, *, timeout: int | None = None) -> None: ...
-
-    def count(self) -> int: ...
-
-    def element_handle(self, *, timeout: int) -> "_Element": ...
-
-    def fill(self, value: str, *, timeout: int | None = None) -> None: ...
-
-    @property
-    def content_frame(self) -> "_FrameLocator": ...
-
-
-class _FrameLocator(Protocol):
-    """
-    Frame operations used by browser connectors.
-    """
-
-    def get_by_role(self, role: str, *, name: re.Pattern[str]) -> _Locator: ...
-
-    def locator(self, selector: str) -> _Locator: ...
-
-
-class _Keyboard(Protocol):
-    """
-    Keyboard operations used by browser connectors.
-    """
-
-    def type(self, text: str) -> None: ...
-
-    def press(self, key: str) -> None: ...
-
-
-class _Element(Protocol):
-    """
-    Element operations used by browser connectors.
-    """
-
-    def inner_text(self) -> str: ...
-
-    def get_attribute(self, name: str) -> str | None: ...
-
-    def is_visible(self) -> bool: ...
-
-    def click(self, *, timeout: int) -> None: ...
-
-    def fill(self, value: str, *, timeout: int) -> None: ...
-
-    def type(self, text: str, *, delay: float, timeout: float) -> None: ...
-
-    def dispose(self) -> None: ...
-
-
-class _Download(Protocol):
-    """
-    Downloaded file exposed by Playwright.
-    """
-
-    def save_as(self, path: str) -> None: ...
-
-
-class _DownloadExpectation(Protocol):
-    """
-    Context manager exposing a completed download.
-    """
-
-    def __enter__(self) -> Self: ...
-
-    def __exit__(
-        self,
-        _exc_type: type[BaseException] | None,
-        _exc_value: BaseException | None,
-        _traceback: TracebackType | None,
-    ) -> bool | None: ...
-
-    @property
-    def value(self) -> _Download: ...
-
-
-class _Page(Protocol):
-    """
-    Browser page interface shared by bank adapters.
-    """
-
-    @property
-    def url(self) -> str: ...
-
-    @property
-    def keyboard(self) -> _Keyboard: ...
-
-    def set_default_navigation_timeout(self, timeout: int) -> None: ...
-
-    def set_default_timeout(self, timeout: int) -> None: ...
-
-    def goto(
-        self,
-        url: str,
-        *,
-        wait_until: Literal["commit", "domcontentloaded", "load", "networkidle"] | None = None,
-    ) -> None: ...
-
-    def wait_for_timeout(self, timeout: int) -> None: ...
-
-    def wait_for_load_state(
-        self,
-        state: Literal["domcontentloaded", "load", "networkidle"],
-        *,
-        timeout: int | None = None,
-    ) -> None: ...
-
-    def fill(self, selector: str, value: str) -> None: ...
-
-    def query_selector(self, selector: str) -> _Element | None: ...
-
-    def get_by_text(self, text: str, *, exact: bool = False) -> _Locator: ...
-
-    def get_by_role(self, role: str, *, name: re.Pattern[str]) -> _Locator: ...
-
-    def locator(self, selector: str) -> _Locator: ...
-
-    def expect_download(self, *, timeout: int | None = None) -> _DownloadExpectation: ...
-
-    @property
-    def frames(self) -> list[_FrameLocator]: ...
-
-    def screenshot(
-        self,
-        *,
-        path: str | None = None,
-        full_page: bool = False,
-        mask: list[_Locator] | None = None,
-        style: str | None = None,
-        timeout: int = 0,
-    ) -> bytes: ...
-
-    def content(self) -> str: ...
-
-    def evaluate(self, expression: str, arg: str | None = None) -> JsonValue: ...
-
-
-class _BrowserContext(Protocol):
-    """
-    Persistent browser context used by the lifecycle.
-    """
-
-    @property
-    def pages(self) -> list[_Page]: ...
-
-    def cookies(self) -> list[JsonObject]: ...
-
-    def add_cookies(self, cookies: list[JsonObject]) -> None: ...
-
-    def new_page(self) -> _Page: ...
-
-    def close(self) -> None: ...
-
-
-class _Chromium(Protocol):
-    """
-    Chromium launcher used by the lifecycle.
-    """
-
-    def launch_persistent_context(
-        self,
-        user_data_dir: str,
-        *,
-        headless: bool,
-        user_agent: str,
-        accept_downloads: bool,
-        args: list[str],
-    ) -> _BrowserContext: ...
-
-
-class _Playwright(Protocol):
-    """
-    Playwright entry point used by the lifecycle.
-    """
-
-    @property
-    def chromium(self) -> _Chromium: ...
-
-    @property
-    def firefox(self) -> _Chromium: ...
-
-
-class _PlaywrightContextManager(Protocol):
-    """
-    Context manager returned by sync_playwright.
-    """
-
-    def __enter__(self) -> _Playwright: ...
-
-    def __exit__(
-        self,
-        _exc_type: type[BaseException] | None,
-        _exc_value: BaseException | None,
-        _traceback: TracebackType | None,
-    ) -> bool | None: ...
-
-
-@runtime_checkable
-class _SyncPlaywright(Protocol):
-    """
-    Factory interface returned by the optional Playwright package.
-    """
-
-    def __call__(self) -> _PlaywrightContextManager: ...
-
-
-type Element = _Element
-type Page = _Page
-type FrameLocator = _FrameLocator
-type Locator = _Locator
-
-
-def load_sync_playwright() -> _SyncPlaywright:
+def load_sync_playwright() -> SyncPlaywrightFactory:
     """
     Load Playwright lazily so non-browser installations can import connectors.
     """
@@ -307,7 +95,7 @@ def load_sync_playwright() -> _SyncPlaywright:
         )
         raise ConnectorError(msg) from error
     factory = getattr(module, "sync_playwright", None)
-    if not isinstance(factory, _SyncPlaywright):
+    if not isinstance(factory, SyncPlaywrightFactory):
         msg = "playwright.sync_api does not provide sync_playwright"
         raise ConnectorError(msg)
     return factory
@@ -346,7 +134,7 @@ class PlaywrightConnector(Connector):
             os.environ.get("MONORI_TBANK_FIREFOX_CERT_DB") if self.bank == "tbank" else None
         )
         self._profile_key = "firefox_profile" if self._tbank_trust else "profile"
-        self._context: _BrowserContext | None = None
+        self._context: BrowserContext | None = None
         self.preview = Preview(PlaywrightError) if preview_key() else None
         self._page: Page | None = None
         self._checkpoint: JsonObject | None = None
@@ -523,7 +311,7 @@ class PlaywrightConnector(Connector):
                 self.journey.mark("checkpoint")
                 self._checkpoint = {**(self.session or {}), "cookies": [*cookies]}
 
-    def _restore_cookies(self, context: _BrowserContext) -> None:
+    def _restore_cookies(self, context: BrowserContext) -> None:
         cookies = self.session.get("cookies") if self.session and self.checkpoint_login else None
         if isinstance(cookies, list):
             self.journey.mark("restore")
@@ -537,7 +325,7 @@ class PlaywrightConnector(Connector):
         finally:
             self.journey.end()
 
-    def _launch_browser(self, runtime: _Playwright, work_dir: str) -> _BrowserContext:
+    def _launch_browser(self, runtime: _Playwright, work_dir: str) -> BrowserContext:
         args = ["--disk-cache-size=1"]
         if getattr(os, "geteuid", lambda: -1)() == 0:
             args.append("--no-sandbox")
