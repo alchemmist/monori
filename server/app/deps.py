@@ -519,7 +519,7 @@ def snapshot(c: DatabaseConnection, user_id: int, tx_limit: int | None = None) -
         categories=catalog.categories,
         transactions=transactions,
         transactions_total=transactions_total,
-        transfers=list_transfers(c, user_id),
+        transfers=list_transfers(c, user_id, visible_only=True),
         budgets=[
             serialize_budget(BudgetRecord.from_row(r))
             for r in cur.execute(
