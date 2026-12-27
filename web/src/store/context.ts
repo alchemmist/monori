@@ -16,3 +16,7 @@ export interface ActionContext {
 }
 
 export class SessionChangedError extends Error {}
+
+export interface BudgetContext extends ActionContext {
+    chainedBudgetOperation: <T>(stamp: SessionStamp, operation: () => Promise<T>) => Promise<T>;
+}

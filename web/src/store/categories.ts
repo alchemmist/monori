@@ -1,8 +1,8 @@
 import { api } from "../api.js";
-import type { ActionContext } from "./context.js";
+import type { BudgetContext } from "./context.js";
 import { mergeCategories } from "../mergeCategories.js";
 import type { CategoryCreate, CategoryPatch, Id, Snapshot } from "../types.js";
-import { SessionChangedError, type SessionStamp } from "./context.js";
+import { SessionChangedError } from "./context.js";
 export interface CategoryActions {
     createCategory: (body: CategoryCreate) => Promise<Id>;
     patchCategory: (id: Id, patch: CategoryPatch) => Promise<void>;
@@ -37,9 +37,7 @@ export function createCategoryActions({
     sessionStamp,
     assertCurrentSession,
     chainedBudgetOperation,
-}: ActionContext & {
-    chainedBudgetOperation: <T>(stamp: SessionStamp, operation: () => Promise<T>) => Promise<T>;
-}): CategoryActions {
+}: BudgetContext): CategoryActions {
     return {
         async createCategory(body) {
             const stamp = sessionStamp();
