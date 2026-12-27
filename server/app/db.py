@@ -21,20 +21,11 @@ from alembic.config import Config
 
 from monori.server.app.db_types import DatabaseConnection as DbApiConnection
 from monori.server.app.pg_runtime import Connection
+from monori.server.app.sqlite_schema import schema_sql
 
 PACKAGE_DIR = pathlib.Path(__file__).resolve().parents[1]
-DB_PATH = os.environ.get("MONORI_DB", str(pathlib.Path.cwd() / "server" / "data" / "monori.db"))
-SCHEMA_PATH = PACKAGE_DIR / "schema.sql"
 MIGRATIONS_PATH = PACKAGE_DIR / "migrations"
-
-
-def schema_sql() -> str:
-    """Assemble the entire fresh schema before executing any statements."""
-    parts = SCHEMA_PATH.parent / "schema"
-    order = (parts / "order.txt").read_text().splitlines()
-    return SCHEMA_PATH.read_text() + "".join((parts / name).read_text() for name in order)
-
-
+DB_PATH = os.environ.get("MONORI_DB", str(pathlib.Path.cwd() / "server" / "data" / "monori.db"))
 LEGACY_REVISIONS = ["0001", "0002", "0003", "0004", "0005", "0006"]
 JOURNAL_MODES = {"DELETE", "WAL"}
 TABLE_INFO_SQL = "SELECT * FROM pragma_table_info(?)"
