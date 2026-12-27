@@ -12,7 +12,7 @@ import tarfile
 import pytest
 
 from monori.common import JsonObject
-from monori.server.app.connectors import tbank_playwright as tbmod
+from monori.server.app.connectors import tbank_login as tbmod
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
     ConnectorError,

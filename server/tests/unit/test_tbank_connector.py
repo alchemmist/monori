@@ -28,7 +28,7 @@ import pytest
 
 from monori.common import JsonObject
 from monori.server.app.connectors import playwright as playwright_mod
-from monori.server.app.connectors import tbank_feed
+from monori.server.app.connectors import tbank_feed, tbank_login
 from monori.server.app.connectors import tbank_playwright as tbank_mod
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
@@ -576,7 +576,7 @@ def test_submit_skips_missing_button_timeout(monkeypatch: pytest.MonkeyPatch) ->
     class FakeTimeoutError(Exception):
         pass
 
-    monkeypatch.setattr(tbank_mod, "PlaywrightTimeoutError", FakeTimeoutError)
+    monkeypatch.setattr(tbank_login, "PlaywrightTimeoutError", FakeTimeoutError)
 
     _connector().submit(_SubmitClickPage(FakeTimeoutError("no submit button")))
 
@@ -585,7 +585,7 @@ def test_submit_propagates_real_click_error(monkeypatch: pytest.MonkeyPatch) -> 
     class FakeTimeoutError(Exception):
         pass
 
-    monkeypatch.setattr(tbank_mod, "PlaywrightTimeoutError", FakeTimeoutError)
+    monkeypatch.setattr(tbank_login, "PlaywrightTimeoutError", FakeTimeoutError)
 
     with pytest.raises(RuntimeError, match="click intercepted"):
         _connector().submit(_SubmitClickPage(RuntimeError("click intercepted")))

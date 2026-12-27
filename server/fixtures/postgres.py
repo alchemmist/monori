@@ -67,7 +67,7 @@ def _cluster() -> Path:
     return root.resolve()
 
 
-def _verify(db: Connection, root: Path) -> None:
+def _verify_target(db: Connection, root: Path) -> None:
     db.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
     row = db.execute(
         "SELECT current_setting('data_directory'), current_database(),"
@@ -85,6 +85,9 @@ def _verify(db: Connection, root: Path) -> None:
         raise RefusedError(msg)
     db.execute("SET LOCAL search_path = pg_catalog, public")
     db.lock()
+
+
+def _verify_schema(db: Connection) -> None:
     if db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0047",)]:
         msg = "Unsupported PostgreSQL revision; review the fixture mapping"
         raise RefusedError(msg)
@@ -330,7 +333,8 @@ def seed(story: Story, password: str, *, name: str = "demo") -> Copy:
         raise RefusedError(msg)
     url = make_conninfo(host=str(root), port=55442, dbname="monori_test")
     with closing(Connection(url)) as db, db:
-        _verify(db, root)
+        _verify_target(db, root)
+        _verify_schema(db)
         return _existing(db, email, password, story) or _create(db, story, email, password)
 
 

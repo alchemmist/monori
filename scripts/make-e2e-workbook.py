@@ -37,7 +37,8 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 
 def _load_workbook_modules() -> tuple[_SpecModule, dict[str, tuple[str, ...]], ParseWorkbook]:
     from monori.server.app.workbook import spec
-    from monori.server.app.workbook.parser import TX_ALIASES, parse_workbook
+    from monori.server.app.workbook.parser import parse_workbook
+    from monori.server.app.workbook.sheet_values import TX_ALIASES
 
     return spec, TX_ALIASES, parse_workbook
 

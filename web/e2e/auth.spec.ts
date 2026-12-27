@@ -1,16 +1,23 @@
-import { test, expect, expectPath, gotoSection, openApp } from "./fixtures/fixtures.js";
+import {
+    disposableCredentials,
+    test,
+    expect,
+    expectPath,
+    gotoSection,
+    openApp,
+} from "./fixtures/fixtures.js";
 
 // The one spec that drives the real auth UI; every other spec logs in
 // programmatically via the token (see openApp) and stays focused on its
 // feature.
 
 test("registering through the login page lands in the authed app", async ({ page }) => {
-    const email = `e2e-ui-register-${Date.now()}@example.com`;
+    const { email, password } = disposableCredentials("ui");
     await page.goto("/login");
     await expectPath(page, "/login");
     await page.locator(".login__switch button", { hasText: "Register" }).click();
     await page.getByPlaceholder("Email").fill(email);
-    await page.getByPlaceholder("Password (min 8 characters)").fill("e2e-password-123");
+    await page.getByPlaceholder("Password (min 8 characters)").fill(password);
     await page.locator(".login__submit").click();
     await expectPath(page, "/budget");
     await expect(page.locator(".sidebar")).toBeVisible();
