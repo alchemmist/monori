@@ -1,3 +1,4 @@
+import { reportDate } from "../demo/reportDate.js";
 import { useReportFilter } from "./useReportFilter.js";
 import { scopedReport } from "../engine/ledger.js";
 import { useMemo, useState } from "react";
@@ -114,7 +115,7 @@ export function useAnalyticsReport({
 }) {
     const ledger = useStore((s) => s.snapshot);
     if (!ledger) throw new Error("Analytics requires a loaded snapshot");
-    const now = useMemo(() => new Date(), []);
+    const now = useMemo(() => reportDate(ledger.demoAsOf), [ledger.demoAsOf]);
     const [year, setYear] = useReportFilter(String(now.getFullYear()));
     const fullHistory = year === ALL_TIME;
     // Align all history queries with the final month included in the budget.

@@ -300,7 +300,7 @@ def test_is_logged_in_requires_every_prompt_absent() -> None:
     """
     c = _connector()
     home = C.URL_HOME
-    for sel in (C.SEL_PHONE, C.SEL_PASSWORD, C.SEL_OTP, C.SEL_PIN):
+    for sel in (C.SEL_PHONE, C.SEL_CREDENTIAL_FIELD, C.SEL_OTP, C.SEL_PIN):
         page = _StubPage(frozenset({sel}), home)
         assert c.is_logged_in(page) is False, sel
     assert c.is_logged_in(_StubPage(frozenset(), home)) is True

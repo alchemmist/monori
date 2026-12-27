@@ -17,7 +17,6 @@ import type { ThemePreference } from "../types.js";
 import { FSelect } from "../ui/fields.jsx";
 
 import { api } from "../api.js";
-import { seedDemoData } from "../demo/seedDemo.js";
 import { isDemo, useStore } from "../store.js";
 import { fmtDate } from "../format.js";
 import "./settings.css";
@@ -184,6 +183,7 @@ export default function SettingsPage({
         if (!snapshot) return;
         setSeedingDemo(true);
         try {
+            const { seedDemoData } = await import("../demo/seedDemo.js");
             const { imported, skipped, transfers } = await seedDemoData();
             await load();
             const added = imported + transfers;

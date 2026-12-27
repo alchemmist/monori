@@ -63,7 +63,8 @@ class YandexPinSession(PlaywrightConnector):
         Classify the visible keypad in one DOM snapshot, returning no bank text or field values.
         """
         action = page.evaluate(
-            r"""() => {
+            r"""
+            () => {
                 const visible = el => el.getClientRects().length &&
                     getComputedStyle(el).visibility === 'visible' && !el.closest('[inert]');
                 const inputs = document.querySelectorAll('input[inputmode="none"]');
@@ -116,7 +117,8 @@ class YandexPinSession(PlaywrightConnector):
                     (repeat || actions.has('confirm')))
                     return 'confirm';
                 return actions.size === 1 ? [...actions][0] : null;
-            }"""
+            }
+            """
         )
         if action == "enter":
             return PIN_ENTER

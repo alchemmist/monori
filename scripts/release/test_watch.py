@@ -21,6 +21,20 @@ class WatchTest(unittest.TestCase):
         ]:
             self.assertEqual(watch.decision(trains, releases, head, "old")[0], expected)
 
+    def test_intervening_push_does_not_hide_enrolled_failure(self):
+        run = {
+            "status": "completed",
+            "head_sha": "first",
+            "conclusion": "failure",
+            "created_at": "2026-12-27T20:01:00Z",
+        }
+        self.assertEqual(
+            watch.decision([run], [], "second", "old", "2026-12-27T20:00:00Z"), ("failure", run)
+        )
+        self.assertEqual(
+            watch.decision([run], [], "second", "old", "2026-12-27T20:02:00Z"), ("dispatch", None)
+        )
+
     @patch("watch.save")
     @patch("watch.api")
     def test_wait_for_ack_and_merge(self, api, save):

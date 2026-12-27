@@ -48,7 +48,7 @@ its own inputs. Mixed diffs activate the union of the relevant routes.
 | --- | --- |
 | `server/app/`, `common/` | Server tests, PostgreSQL, coverage and mutation, browser stacks. CI also imports `common`. |
 | `server/tests/` | Run both pytest commands: the `integration` marker does not follow directory boundaries. Test-only diffs do not mutate application code. |
-| `server/schema.sql` | SQLite SQLFluff, diagram consistency, migration-chain unit tests, server, PostgreSQL transfer and browser stacks. |
+| `server/schema.sql` and `server/schema/` | SQLite SQLFluff, diagram consistency, migration-chain unit tests, server, PostgreSQL transfer and browser stacks. |
 | `server/migrations/` | Python checks and database consumers; not SQL text lint. |
 | `server/postgres/` including grants | PostgreSQL dialect and disposable PostgreSQL cluster. The browser stack uses SQLite. |
 | `kernel/` and workspace Cargo inputs | Rust checks, CLI replay, Python and WASM consumers, comparison and parity. |
@@ -126,9 +126,13 @@ Both Quality Graph workflows remain read-only.
 
 ### Production release train
 
-A push no longer starts production verification. Every hour at :07, :22, :37 and :52 UTC
-(or `gh workflow run quality-graph-train.yml --ref main`), the hosted `qg-admit` job checks
-protected main and pins the event SHA. GitHub may delay ticks. New pushes do not cancel
+Socrat checks the release journal every five minutes. A heartbeat edit on #853,
+a push to main, a completed train or release and the GitHub fallback schedule
+wake the serialized watchdog. While `RELEASE_WATCH=true`, issue #852 holds
+pending repair work and a release cannot restart before human merge. The native
+train schedule yields to this coordinator. The protected admission job pins the
+event SHA and runs on the ephemeral Socrat pool unless `SOCRAT_PAUSED=true`.
+New pushes do not cancel
 admitted checks. Restrict the `qg-admission` environment to the `main` branch only.
 
 `Admission: admitted` means checks can start, not that they passed. Only `qg-verified`

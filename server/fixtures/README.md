@@ -9,8 +9,7 @@ python -m pytest server/fixtures/tests
 ```
 
 The CLI prints a manifest. `--story` adds **internal** inputs including hidden activity.
-Neither command writes to PostgreSQL or changes the demo. Public export and
-browser integration follow in [#822](https://github.com/alchemmist/monori/issues/822).
+Neither command writes to PostgreSQL or changes the demo. For the staged browser rollout see in [#822](https://github.com/alchemmist/monori/issues/822).
 
 Sasha closes a campus card, earns a North Studio salary, pays rent and saves for a house.
 Use signed RUB kopecks and Gregorian dates (browser-local at reference noon, no UTC or system clock).
@@ -97,7 +96,14 @@ Only `snapshot` contains financial data. It uses the wire format of `/api/snapsh
 (including snake-case transfer fields); use the normal snapshot decoder. The
 fingerprint identifies the source story, not the file bytes. Choose a civil
 reference date explicitly for a refreshed release. The default stays pinned for
-reproducibility. The web consumer is a separate rollout step.
+reproducibility. After reviewing the diff, copy the output to `web/src/demo/household.json`.
+The normal PostgreSQL harness compares this file byte for byte with the fresh export.
+`/demo` loads it lazily, without contacting the account API, and uses the reference
+day for initial report periods. Reloading creates a new copy. In Settings, **Add demo
+data** is a separate explicit action: the signed-in user gets marked accounts, dedicated
+`Demo ·` groups and ordinary imported rows, with remapped split, refund and transfer
+links. This is not a restore of private rules, dashboard settings or receipt metadata.
+A completed copy is not replayed; a different dataset fingerprint is refused.
 
 Unlike `--story`, this path never accepts a stored ledger, account name, DSN or
 input JSON. It verifies private cluster ownership and refuses a non-empty schema
