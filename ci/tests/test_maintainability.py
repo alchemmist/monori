@@ -63,3 +63,25 @@ def test_workflow_annotations(
         == "::warning file=web/src/é [id]%2Cx%3A%25.tsx,line=3::<test>%0A::error::\n"
     )
     assert "&lt;test&gt;" in summary.read_text()
+
+
+def test_copy_is_new_and_existing_function_is_not(capsys: pytest.CaptureFixture[str]) -> None:
+    old = {("original.ts", ("fn", 1)): (11, 4)}
+    new = {**old, ("copy.ts", ("fn", 1)): (11, 4)}
+    assert adapter["complexity"](old, new) == "Cyclomatic regressions: 1; debt: 1 -> 2"
+    assert capsys.readouterr().out == "::warning file=copy.ts,line=4::fn complexity: 0 -> 11\n"
+
+
+def test_invalid_report_is_not_a_clean_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "metrics"
+
+    def invalid_report(_args: list[str], *, cwd: Path, check: bool) -> None:
+        assert cwd == tmp_path
+        assert check
+        (out / "broken.json").write_text("{")
+
+    monkeypatch.setattr("subprocess.run", invalid_report)
+    with pytest.raises(ValueError, match=r"Invalid metrics report: .*broken\.json"):
+        adapter["metrics"](tmp_path, out, {})
