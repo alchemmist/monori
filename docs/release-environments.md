@@ -108,15 +108,19 @@ No timer shortcut or stop procedure is operational yet.
 After link publication, **Verify preview workload (advisory)** downloads the
 publisher's exact artifact by ID. It compares a fresh [Kosm observation](https://github.com/alchemmist/homelab/pull/1125)
 with the public HTTPS revision and the published candidate, then rechecks the
-ready PR head. A successful check archives `before.json` in
+ready PR head. The shared `web/e2e/public-preview.spec.ts` verifies the anonymous
+snapshot API returns 401 and the public dashboard and budget render in Chromium.
+The browser gets no credentials or DB access. After Chromium exits the job waits
+for an observation collected after completion, rejects replica or digest changes,
+and checks the PR head again. Only success archives `before.json` and `after.json` in
 `beta-observation-<pr>-<sha>-<attempt>` for seven days. The job checks out the
 trusted listener SHA for tooling only. It never executes the PR checkout.
 
-This is not a browser result or a required merge check. A visible preview link
+This smoke test is advisory, not a required merge check. A visible preview link
 or a successful parent workflow does not imply that the observation passed.
 On warning inspect the advisory job, check Argo health and the observer's
 `workload` field, then confirm the current head before retrying. Do not reuse
-an old observation for a later suite. No job yet collects `after.json`.
+an old observation for a later suite. Authenticated tests still require isolated users.
 
 The shared [target check](../ci/quality_graph/checks/e2e_target.py) consumes two
 independent sources. Run it from trusted code, never a PR checkout. It checks
