@@ -191,7 +191,7 @@ jobs:
         needs: [source, publish, rollout]
         if: needs.source.outputs.sha != '' && needs.source.outputs.pr != ''
         runs-on: ubuntu-latest
-        timeout-minutes: 6
+        timeout-minutes: 12
         continue-on-error: true
         permissions:
             contents: read
@@ -217,12 +217,37 @@ jobs:
                   artifact-ids: ${{ needs.publish.outputs.candidate }}
                   merge-multiple: true
                   path: ${{ runner.temp }}/expected
-            - name: Compare live replicas and public HTTPS revision to the published image
+            - name: Prepare trusted read-only browser scenario
               run: |
                   uv sync --locked --only-group ci
+                  browser="$RUNNER_TEMP/browser"
+                  mkdir -p "$browser/e2e"
+                  cp web/playwright.config.ts "$browser/"
+                  cp web/e2e/public-preview.spec.ts "$browser/e2e/"
+                  version=$(jq -er '.devDependencies["@playwright/test"]' web/package.json)
+                  npm install --prefix "$browser" --ignore-scripts --no-audit --no-fund "@playwright/test@$version"
+                  "$browser/node_modules/.bin/playwright" install --only-shell chromium
+            - name: Check ready head before admission
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not) and .head.repo.full_name == .base.repo.full_name) | .head.sha')" = "$SHA"
+            - name: Compare live replicas and public HTTPS revision to the published image
+              run: |
                   bash scripts/observe-preview.sh > "$RUNNER_TEMP/before.json"
                   .venv/bin/python -m monori.ci.quality_graph.checks.e2e_target \
-                      "$RUNNER_TEMP/expected/candidate.json" "$RUNNER_TEMP/before.json" --admit
+                      "$RUNNER_TEMP/expected/candidate.json" "$RUNNER_TEMP/before.json" --admit >> "$GITHUB_ENV"
+            - name: Exercise anonymous API, public dashboard and budget in Chromium
+              working-directory: ${{ runner.temp }}/browser
+              run: |
+                  : "${E2E_BASE_URL:?missing admitted origin}"
+                  node_modules/.bin/playwright test e2e/public-preview.spec.ts --retries=0 --reporter=list
+            - name: Require a new observer sample after Chromium exits
+              run: |
+                  finished=$(date +%s%3N)
+                  bash scripts/observe-preview.sh "$finished" > "$RUNNER_TEMP/after.json"
+                  .venv/bin/python -m monori.ci.quality_graph.checks.e2e_target \
+                      "$RUNNER_TEMP/expected/candidate.json" "$RUNNER_TEMP/before.json" --accept "$RUNNER_TEMP/after.json"
             - name: Reject closed, draft or superseded heads
               env:
                   GH_TOKEN: ${{ github.token }}
@@ -231,7 +256,9 @@ jobs:
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
               with:
                   name: beta-observation-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}-${{ github.run_attempt }}
-                  path: ${{ runner.temp }}/before.json
+                  path: |
+                      ${{ runner.temp }}/before.json
+                      ${{ runner.temp }}/after.json
                   if-no-files-found: error
                   retention-days: 7
             - name: Report missing evidence

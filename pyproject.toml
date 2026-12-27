@@ -157,6 +157,7 @@ also_copy = [
   "deploy",
   "tools/frontend-perf",
   "monori/server/schema.sql",
+  "monori/server/schema",
   "monori/server/migrations",
   "qg.yaml",
 ]

@@ -5,10 +5,12 @@ Everything monori knows lives in one SQLite file (`MONORI_DB`, default
 WAL mode with foreign keys enabled. A handful of tables hold the whole budget —
 the diagram below is generated from the schema itself.
 
-The schema has a single canonical definition in `server/schema.sql`; its
+The canonical SQLite schema starts with `server/schema.sql` and appends the SQL files
+in `server/schema/order.txt` order. Run `schema_sql()` from `monori.server.app.db`
+to read the complete schema. Its
 history lives as [Alembic](https://alembic.sqlalchemy.org/) revisions in
 `server/migrations/versions/`. A fresh database is created straight from
-`schema.sql` and stamped at the latest revision; an existing database is
+the complete schema and stamped at the latest revision; an existing database is
 upgraded through the migration chain on first connection. Databases created
 before the Alembic switch (which tracked migrations with SQLite's
 `PRAGMA user_version`) are adopted automatically: they are stamped at the
@@ -16,7 +18,7 @@ matching revision and upgraded from there (see the accounts migration below).
 
 ## Schema diagram
 
-The diagram below is generated from `server/schema.sql` — it is the real shape
+The diagram below is generated from the complete SQLite schema — it is the real shape
 of the database, read back through `PRAGMA` after executing the schema, not a
 drawing kept in sync by hand. Regenerate it with `make schema-diagram`; CI fails
 if the schema changed and the diagram did not.
