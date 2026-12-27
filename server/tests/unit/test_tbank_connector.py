@@ -2080,3 +2080,20 @@ def test_archive_samples_anonymous_detail_routes(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(tbank_feed, "_detail_ref", detail)
     assert tbank_feed.sample_detail_refs(page, page.url) == {ref}
+
+
+def test_retry_login_requires_a_verified_account_page(
+    monkeypatch: pytest.MonkeyPatch, pilot: SyncCapabilities
+) -> None:
+    class Interrupted(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            self.url = "chrome-error://chromewebdata/"
+            msg = "interrupted navigation"
+            raise tbank_mod.PlaywrightError(msg)
+
+    connector = TBankConnector(CREDS, account_ref="test")
+    monkeypatch.setattr(connector, "_skipped_sign_in", True)
+    monkeypatch.setattr(connector, "_login", lambda _page: None)
+    with pytest.raises(PublicConnectorError, match="did not reach the account page"):
+        connector.download_period(Interrupted(), PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
