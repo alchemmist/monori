@@ -11,6 +11,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.playwright import (
     Element,
+    Locator,
     Page,
     PlaywrightConnector,
     PlaywrightError,
