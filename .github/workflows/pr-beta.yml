@@ -79,6 +79,9 @@ jobs:
                   retention-days: 1
 
     publish:
+        concurrency:
+            group: monori-beta-publish-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}
+            cancel-in-progress: false
         needs: [source, build]
         runs-on: ubuntu-latest
         environment: socrat-beta
