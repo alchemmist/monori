@@ -1,7 +1,10 @@
 # Copyright (c) 2026
+import json
 from pathlib import Path
 
 import yaml
+
+from monori.ci.lib.flaky_tests import SubprocessExecutor
 
 ROOT = Path(".github/workflows")
 
@@ -222,3 +225,36 @@ def test_socrat_runner_routing() -> None:
         assert job["runs-on"] == "${{ " + route + " }}"
         name = "production-auto" if key == "promote" else "socrat-main"
         assert job["environment"] == {"name": name, "deployment": False}
+
+
+def test_superseded_train_never_downloads_code_or_claims_a_lease(tmp_path: Path) -> None:
+    jobs = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())["jobs"]
+    resolve, upload, lease = jobs["qg-admit"]["steps"]
+    assert upload["if"] == "steps.resolve.outputs.reason != 'superseded'"
+    assert lease["if"] == "steps.resolve.outputs.reason == 'admitted'"
+    stub = """
+export GITHUB_REPOSITORY=alchemmist/monori GITHUB_REF_NAME=main GITHUB_SHA=$1
+export GITHUB_OUTPUT=outputs GITHUB_STEP_SUMMARY=summary
+branch_response=$2
+gh() {
+  if [[ $2 == */branches/main ]]; then echo "$branch_response"; else touch fetched; return 42; fi
+}
+"""
+    head = "a" * 40
+    for protected, sha, code in (
+        (False, head, 1),
+        (True, "bad", 1),
+        (True, "b" * 40, 0),
+        (True, head, 42),
+    ):
+        response = json.dumps({"protected": protected, "commit": {"sha": sha}})
+        result = SubprocessExecutor().run(
+            ("bash", "-c", stub + resolve["run"], "admission", head, response), str(tmp_path), 10
+        )
+        assert result.returncode == code, result.output
+        assert (tmp_path / "fetched").exists() == (code == 42)
+        output = tmp_path / "outputs"
+        if code == 0:
+            assert output.read_text() == "reason=superseded\n"
+            output.unlink()
+        assert not output.exists()
