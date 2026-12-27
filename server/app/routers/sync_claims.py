@@ -218,3 +218,16 @@ def _reserve_choice(
         is not None
     ):
         raise HTTPException(409, "scheduled retry pending")
+
+
+def _require_account_refs(row: ConnectionRow, accounts: list[LinkedAccount]) -> None:
+    """Prevent a missing account reference from routing the default feed to another account."""
+    try:
+        cls = connectors.get_connector_class(row.bank, row.kind)
+    except connectors.ConnectorError:
+        return
+    if not any(p.required for p in getattr(cls, "account_params", [])):
+        return
+    unset = [a.name for a in accounts if not (a.bank_ref or "").strip()]
+    if unset:
+        raise HTTPException(400, f"these accounts need a bank account id before syncing: {unset}")
