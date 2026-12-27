@@ -27,15 +27,17 @@ group the table omits, and the live-before-archive ordering.
 from openpyxl import Workbook
 
 from monori.server.app.workbook import spec
-from monori.server.app.workbook.parser import (
-    INCOME_CATEGORY,
-    INCOME_GROUP,
-    YearSection,
-    YearSheetRow,
+from monori.server.app.workbook.catalog import (
     _add_grid_categories,
     _add_stated_categories,
     _CategoryCatalog,
     _SheetData,
+)
+from monori.server.app.workbook.sheet_values import (
+    INCOME_CATEGORY,
+    INCOME_GROUP,
+    YearSection,
+    YearSheetRow,
 )
 
 

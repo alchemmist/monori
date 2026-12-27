@@ -305,7 +305,7 @@ a {
     font-weight: 700;
     letter-spacing: 0.5px;
     text-transform: uppercase;
-    color: #fff;
+    color: var(--mantine-color-white);
     background: var(--m-accent);
     padding: 2px 8px;
     border-radius: var(--m-radius-sm);

@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from pydantic import TypeAdapter
 
 from monori.server.app import transfer_service as service
+from monori.server.app.db import schema_sql
 from monori.server.app.routers.categories import CategoryPatch, _move_category, _owned_category
 from monori.server.app.routers.transactions import (
     TxPatch,
@@ -26,8 +27,7 @@ def ledger() -> Iterator[sqlite3.Connection]:
     c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
-    schema = Path(service.__file__).resolve().parent.parent / "schema.sql"
-    c.executescript(schema.read_text())
+    c.executescript(schema_sql())
     c.executemany(
         "INSERT INTO users (id, email, email_canonical, password_hash, created_at)"
         " VALUES (?, ?, ?, 'hash', '2026-01-01')",

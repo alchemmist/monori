@@ -10,28 +10,31 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
 from monori.server.app.workbook import spec
-from monori.server.app.workbook.parser import (
+from monori.server.app.workbook.parser import parse_workbook
+from monori.server.app.workbook.reconciliation import _month_range, _synthetic
+from monori.server.app.workbook.sheet_values import (
     MONTH_ABBREVS,
     TX_ALIASES,
     LayoutRow,
     WorkbookError,
-    _find_layout,
     _kop,
-    _label_col,
     _last_day,
     _month_num,
-    _month_range,
+    _s,
+    _stamp,
+)
+from monori.server.app.workbook.transaction_sheet import (
     _parse_dt,
     _parse_keywords,
     _parse_transactions,
-    _parse_year_sheet,
-    _s,
-    _sheet_sections,
-    _stamp,
-    _summary_value,
-    _synthetic,
     _tx_header_index,
-    parse_workbook,
+)
+from monori.server.app.workbook.year_grid import (
+    _find_layout,
+    _label_col,
+    _parse_year_sheet,
+    _sheet_sections,
+    _summary_value,
 )
 
 if TYPE_CHECKING:
@@ -379,7 +382,7 @@ def test_sheet_sections_glyph_groups_and_gap_rule() -> None:
     assert daily.kind == "expense"
     assert [name for _, name in daily.rows] == ["Groceries", "Cafes"]
     gap_group = sections[1]
-    assert gap_group.name == "Rent"
+    assert (gap_group.name, gap_group.kind) == ("Rent", "expense")
     assert gap_group.rows == []
     inflow = sections[2]
     assert inflow.name == "Inflow"
