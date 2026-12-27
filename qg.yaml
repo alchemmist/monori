@@ -1515,6 +1515,7 @@ dags:
                     - scripts/check_quality_paths.py
                     - ci/quality_graph/**
                     - server/tests/**
+                    - server/fixtures/**
                     - scripts/mutmut*
                     - scripts/coverage-tree.*
         postgres-tests-changed:
@@ -1925,6 +1926,7 @@ dags:
                     - server/pyproject.toml
                     - common/**
                     - server/tests/**
+                    - server/fixtures/**
                     - server/schema.sql
                     - server/migrations/**
                     - kernel/**
