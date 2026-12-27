@@ -151,6 +151,8 @@ jobs:
         timeout-minutes: 40
         permissions:
             pull-requests: write
+            contents: read
+            deployments: write
         env:
             PR: ${{ needs.source.outputs.pr }}
             URL: https://monori-pr-${{ needs.source.outputs.pr }}.kosm.socrat.alchemmist.xyz/
@@ -164,6 +166,17 @@ jobs:
                     sleep 12
                   done
                   exit 1
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  sparse-checkout: scripts/release
+            - name: Report preview availability independently of the browser result
+              uses: actions/github-script@v7
+              with:
+                  script: |
+                      const preview = require('./scripts/release/preview-deployment.cjs');
+                      await preview({github, context}, 'publish', Number(process.env.PR), process.env.SHA);
             - name: Publish the verified link once
               uses: actions/github-script@v7
               with:
