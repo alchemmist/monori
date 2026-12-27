@@ -21,9 +21,9 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.periods import PullPlan, SyncPeriod
 from monori.server.app.connectors.tbank_feed import read_feed
+from monori.server.app.connectors.tbank_login import _LoginState
 from monori.server.app.connectors.tbank_playwright import (
     TBankPlaywrightConnector,
-    _LoginState,
     range_pilot_capabilities,
 )
 from monori.server.app.routers import connections
