@@ -8,13 +8,27 @@ import os
 import re
 import sys
 from http import HTTPStatus
+from typing import TypedDict
 from urllib.parse import urlencode
 
 HOST = "harbor.socrat.alchemmist.xyz"
 SOURCE = "monori-beta/browser-base"
 
 
-def mount(pr: str, manifest: dict) -> None:
+class Layer(TypedDict):
+    """Required OCI layer metadata."""
+
+    digest: str
+    size: int
+
+
+class Manifest(TypedDict):
+    """Browser-layer inventory consumed during publication."""
+
+    layers: list[Layer]
+
+
+def mount(pr: str, manifest: Manifest) -> None:
     """Require existing blobs or a server-side mount; never stream a fallback upload."""
     if not re.fullmatch(r"[1-9][0-9]*", pr):
         msg = "Invalid preview number"
