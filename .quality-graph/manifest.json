@@ -1803,6 +1803,7 @@
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
               "server/schema.sql",
+              "server/schema/**",
               "server/postgres/**",
               "server/migrations/**",
               ".sqlfluff*",
@@ -1834,7 +1835,8 @@
               "scripts/setup-*.sh",
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
-              "server/schema.sql"
+              "server/schema.sql",
+              "server/schema/**"
             ]
           },
           "id": "sqlite-changed",
@@ -2702,6 +2704,7 @@
               "server/tests/**",
               "server/fixtures/**",
               "server/schema.sql",
+              "server/schema/**",
               "server/migrations/**",
               "kernel/**",
               "Cargo.*",
@@ -3012,6 +3015,7 @@
               "common/**",
               "server/migrations/**",
               "server/schema.sql",
+              "server/schema/**",
               "kernel/**",
               "Cargo.*",
               "mfk/src/**",
@@ -3191,6 +3195,7 @@
               "common/**",
               "server/migrations/**",
               "server/schema.sql",
+              "server/schema/**",
               "kernel/**",
               "Cargo.*",
               "mfk/src/**",
@@ -3422,7 +3427,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "0e7144cd028b879160d1def3aa23143c61f9f5ab036f0c8491a7ef1185d6dd8d",
+  "graphDigest": "f2e8a085430d8fc0a16dc61d093f6b92f845b0517e01ed1d17dc32454e51d19f",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
