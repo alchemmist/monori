@@ -95,53 +95,69 @@ export function useCategoryBoard() {
         animsRef.current.clear();
         const cards = [...board.querySelectorAll<HTMLElement>(".kb-card[data-id]")];
         const cols = [...board.querySelectorAll<HTMLElement>(".kb-col[data-gid]")];
-        const nextTops = new Map<string, number>();
-        for (const el of cards) {
-            const id = el.dataset["id"];
-            if (id != null && id !== "") nextTops.set(id, el.getBoundingClientRect().top);
+        function measureBoard() {
+            const nextTops = new Map<string, number>();
+            for (const el of cards) {
+                const id = el.dataset["id"];
+                if (id != null && id !== "") nextTops.set(id, el.getBoundingClientRect().top);
+            }
+            const nextLefts = new Map<string, number>();
+            for (const el of cols) {
+                const id = el.dataset["gid"];
+                if (id != null && id !== "") nextLefts.set(id, el.getBoundingClientRect().left);
+            }
+
+            return { nextTops, nextLefts };
         }
-        const nextLefts = new Map<string, number>();
-        for (const el of cols) {
-            const id = el.dataset["gid"];
-            if (id != null && id !== "") nextLefts.set(id, el.getBoundingClientRect().left);
-        }
+
+        const { nextTops, nextLefts } = measureBoard();
         const winY = window.scrollY;
         const boardX = board.scrollLeft;
         const scrollDy = winY - scrollRef.current.winY;
         const scrollDx = boardX - scrollRef.current.boardX;
-        if (drag?.type === "card") {
-            for (const el of cards) {
-                const id = el.dataset["id"];
-                if (id == null || id === "") continue;
-                const prev = cardTopsRef.current.get(id);
-                const top = nextTops.get(id);
-                if (prev == null || top == null || el.classList.contains("kb-card_ghost")) continue;
-                const dy = prev - top - scrollDy;
-                if (dy === 0) continue;
-                const anim = el.animate(
-                    [{ transform: `translateY(${dy}px)` }, { transform: "translateY(0)" }],
-                    { duration: 150, easing: "ease" },
-                );
-                animsRef.current.set(`c${id}`, anim);
-                anim.onfinish = () => animsRef.current.delete(`c${id}`);
+        function animateRows() {
+            if (drag?.type === "card") {
+                for (const el of cards) {
+                    const id = el.dataset["id"];
+                    if (id == null || id === "") continue;
+                    const prev = cardTopsRef.current.get(id);
+                    const top = nextTops.get(id);
+                    if (prev == null || top == null || el.classList.contains("kb-card_ghost"))
+                        continue;
+                    const dy = prev - top - scrollDy;
+                    if (dy === 0) continue;
+                    const anim = el.animate(
+                        [{ transform: `translateY(${dy}px)` }, { transform: "translateY(0)" }],
+                        { duration: 150, easing: "ease" },
+                    );
+                    animsRef.current.set(`c${id}`, anim);
+                    anim.onfinish = () => animsRef.current.delete(`c${id}`);
+                }
             }
         }
+
+        animateRows();
         if (drag?.type === "col") {
-            for (const el of cols) {
-                const gid = el.dataset["gid"];
-                if (gid == null || gid === "") continue;
-                const prev = colLeftsRef.current.get(gid);
-                const left = nextLefts.get(gid);
-                if (prev == null || left == null || el.classList.contains("kb-col_ghost")) continue;
-                const dx = prev - left - scrollDx;
-                if (dx === 0) continue;
-                const anim = el.animate(
-                    [{ transform: `translateX(${dx}px)` }, { transform: "translateX(0)" }],
-                    { duration: 170, easing: "ease" },
-                );
-                animsRef.current.set(`g${gid}`, anim);
-                anim.onfinish = () => animsRef.current.delete(`g${gid}`);
+            function animateColumns() {
+                for (const el of cols) {
+                    const gid = el.dataset["gid"];
+                    if (gid == null || gid === "") continue;
+                    const prev = colLeftsRef.current.get(gid);
+                    const left = nextLefts.get(gid);
+                    if (prev == null || left == null || el.classList.contains("kb-col_ghost"))
+                        continue;
+                    const dx = prev - left - scrollDx;
+                    if (dx === 0) continue;
+                    const anim = el.animate(
+                        [{ transform: `translateX(${dx}px)` }, { transform: "translateX(0)" }],
+                        { duration: 170, easing: "ease" },
+                    );
+                    animsRef.current.set(`g${gid}`, anim);
+                    anim.onfinish = () => animsRef.current.delete(`g${gid}`);
+                }
             }
+
+            animateColumns();
         }
         cardTopsRef.current = nextTops;
         colLeftsRef.current = nextLefts;
@@ -215,45 +231,58 @@ export function useCategoryBoard() {
         const cols = [...board.querySelectorAll<HTMLElement>(".kb-col[data-gid]")];
         if (!cols.length) return;
         if (d.type === "card") {
-            let target: HTMLElement | null = null;
-            let best = Infinity;
-            for (const el of cols) {
-                const r = el.getBoundingClientRect();
-                const dist = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
-                if (dist < best) {
-                    best = dist;
-                    target = el;
+            function nearestColumn() {
+                let target: HTMLElement | null = null;
+                let best = Infinity;
+                for (const el of cols) {
+                    const r = el.getBoundingClientRect();
+                    const dist = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+                    if (dist < best) {
+                        best = dist;
+                        target = el;
+                    }
                 }
+
+                return target;
             }
+
+            const target = nearestColumn();
             if (!target) return;
             const cards = target.querySelector<HTMLElement>(".kb-cards");
             if (!cards) return;
             const groupId = +String(target.dataset["gid"]);
             const index = cardDropIndex(cards, y);
-            const current = overRef.current;
-            if (
-                !current ||
-                !("groupId" in current) ||
-                current.groupId !== groupId ||
-                current.index !== index
-            ) {
-                overRef.current = { groupId, index };
-                setOver(overRef.current);
-            }
-        } else {
-            const others = cols.filter((el) => +String(el.dataset["gid"]) !== d.id);
-            let index = others.length;
-            for (let i = 0; i < others.length; i++) {
-                const r = others[i]!.getBoundingClientRect();
-                if (x < r.left + r.width / 2) {
-                    index = i;
-                    break;
+            function setCardTarget() {
+                const current = overRef.current;
+                if (
+                    !current ||
+                    !("groupId" in current) ||
+                    current.groupId !== groupId ||
+                    current.index !== index
+                ) {
+                    overRef.current = { groupId, index };
+                    setOver(overRef.current);
                 }
             }
-            if (overRef.current?.index !== index) {
-                overRef.current = { index };
-                setOver({ index });
-            }
+            setCardTarget();
+        } else {
+            const moveGroup = () => {
+                const others = cols.filter((el) => +String(el.dataset["gid"]) !== d.id);
+                let index = others.length;
+                for (let i = 0; i < others.length; i++) {
+                    const r = others[i]!.getBoundingClientRect();
+                    if (x < r.left + r.width / 2) {
+                        index = i;
+                        break;
+                    }
+                }
+                if (overRef.current?.index !== index) {
+                    overRef.current = { index };
+                    setOver({ index });
+                }
+            };
+
+            moveGroup();
         }
     };
 

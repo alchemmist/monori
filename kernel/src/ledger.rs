@@ -206,6 +206,12 @@ impl Filter {
         Some(id)
     }
     fn matches(&self, row: &Row) -> bool {
+        self.matches_scope(row)
+            && self.matches_currency(row)
+            && self.matches_category(row)
+            && self.matches_text(row)
+    }
+    fn matches_scope(&self, row: &Row) -> bool {
         if self.ids.as_ref().is_some_and(|ids| !ids.contains(&row.id)) {
             return false;
         }
@@ -221,6 +227,9 @@ impl Filter {
         if !self.cards.is_empty() && !self.cards.contains(&row.card) {
             return false;
         }
+        true
+    }
+    fn matches_currency(&self, row: &Row) -> bool {
         if !self.currencies.is_empty() {
             let currency = if row.currency.is_empty() {
                 self.account_currencies
@@ -234,6 +243,9 @@ impl Filter {
                 return false;
             }
         }
+        true
+    }
+    fn matches_category(&self, row: &Row) -> bool {
         if self.uncategorized || !self.categories.is_empty() {
             let unallocated = row.category_id.is_none() && row.splits.is_empty();
             if !(self.uncategorized && unallocated)
@@ -248,6 +260,9 @@ impl Filter {
                 return false;
             }
         }
+        true
+    }
+    fn matches_text(&self, row: &Row) -> bool {
         let contains = |s: &str| s.to_lowercase().contains(&self.query);
         self.query.is_empty()
             || contains(&row.description)
@@ -331,12 +346,7 @@ impl Page {
         Ok(bytes)
     }
     pub fn apply(base: &[u8], delta: &[u8]) -> Result<Vec<u8>, String> {
-        let body = delta.strip_prefix(PATCH).ok_or("unsupported_delta")?;
-        let (patch, rest) =
-            postcard::take_from_bytes::<Delta>(body).map_err(|_| "invalid_delta")?;
-        if !rest.is_empty() || patch.changes.len() > MAX_ROWS {
-            return Err("invalid_delta".into());
-        }
+        let patch = Delta::decode(delta)?;
         let mut old: Vec<_> = Self::load(base)?.rows.into_iter().map(Some).collect();
         let mut rows = Vec::new();
         for change in patch.changes {
@@ -463,122 +473,6 @@ impl Ledger {
         }
         result
     }
-    pub fn table(&self, mut query: TableQuery) -> Table {
-        // A private collection is an exact selection, unlike an ordinary
-        // filter where a transfer may show its other leg for context.
-        let collection = query.filter.ids.is_some();
-        let mut legs = BTreeMap::<&str, Vec<&Row>>::new();
-        if query.transfers && !collection {
-            for row in &self.rows {
-                if let Some(id) = row.transfer_id.as_deref() {
-                    legs.entry(id).or_default().push(row);
-                }
-            }
-        }
-        let mut groups = Vec::new();
-        let mut seen = std::collections::BTreeSet::new();
-        let mut table = Table {
-            count: 0,
-            total: 0,
-            amount_bounds: None,
-            transfer_count: 0,
-            hidden_count: 0,
-            amount: String::new(),
-            selectable: 0,
-            keys: Vec::new(),
-            pairs: BTreeMap::new(),
-        };
-        let mut sum = 0i128;
-        let id = query.filter.normalize();
-        let visible_rows = self.positions(&query.filter, id);
-        let mut rows = visible_rows
-            .iter()
-            .map(|pos| &self.rows[self.rows.len() - 1 - *pos as usize])
-            .collect::<Vec<_>>();
-        if !query.hidden.is_empty() {
-            rows.extend(query.hidden.iter().filter(|row| {
-                row.hidden
-                    && !self.by_id.contains_key(&row.id)
-                    && id.is_none_or(|target| target == row.id)
-                    && query.filter.matches(row)
-            }));
-            rows.sort_by(|a, b| (&b.date, b.id).cmp(&(&a.date, a.id)));
-        }
-        rows.retain(|&row| {
-            let visible = (!row.hidden || query.show_hidden)
-                && (query.transfers || row.transfer_id.is_none());
-            if visible {
-                table.total += 1;
-                let bounds = table.amount_bounds.get_or_insert([row.amount; 2]);
-                bounds[0] = bounds[0].min(row.amount);
-                bounds[1] = bounds[1].max(row.amount);
-            }
-            if query.range[0].is_some_and(|min| row.amount < min)
-                || query.range[1].is_some_and(|max| row.amount > max)
-            {
-                return false;
-            }
-            table.hidden_count += usize::from(row.hidden);
-            if let Some(id) = row.transfer_id.as_deref() {
-                seen.insert(id);
-                if collection && visible {
-                    legs.entry(id).or_default().push(row);
-                }
-            }
-            visible
-        });
-        table.count = rows.len();
-        table.transfer_count = seen.len();
-        for row in rows {
-            sum += i128::from(row.amount);
-            if let Some(id) = row.transfer_id.as_deref()
-                && let Some([a, b]) = legs.get(id).map(Vec::as_slice)
-            {
-                let (out, incoming) = if a.amount < 0 { (*a, *b) } else { (*b, *a) };
-                if out.amount < 0 && incoming.amount > 0 {
-                    if seen.remove(id) {
-                        groups.push((out, Some(incoming)));
-                    }
-                    continue;
-                }
-            }
-            groups.push((row, None));
-        }
-        table.amount = sum.to_string();
-        if let Some(sort) = query.sort {
-            groups.sort_by(|(a, ai), (b, bi)| {
-                let order = match sort.column {
-                    Column::Date => a.date.cmp(&b.date),
-                    Column::Amount => ai.unwrap_or(a).amount.cmp(&bi.unwrap_or(b).amount),
-                };
-                match sort.direction {
-                    Direction::Ascending => order,
-                    Direction::Descending => order.reverse(),
-                }
-            });
-        }
-        for (row, partner) in groups {
-            if let Some(incoming) = partner {
-                let id = row.transfer_id.as_ref().unwrap();
-                table.selectable += 1;
-                table.pairs.insert(row.id.to_string(), id.clone());
-                table.keys.extend([row.id, incoming.id]);
-                if query.expanded.contains(id) {
-                    table.keys.extend([-row.id, 0, -incoming.id, 0]);
-                }
-            } else {
-                let selectable = row.transfer_id.is_none() || collection;
-                table.selectable += usize::from(selectable);
-                table.keys.extend([row.id, if selectable { 0 } else { -1 }]);
-                if !row.splits.is_empty() && query.expanded.contains(&format!("s{}", row.id)) {
-                    for i in 1..=row.splits.len() {
-                        table.keys.extend([-row.id, i as i64]);
-                    }
-                }
-            }
-        }
-        table
-    }
 }
 
 #[derive(Serialize)]
@@ -605,3 +499,15 @@ impl Ledger {
         })
     }
 }
+impl Delta {
+    fn decode(delta: &[u8]) -> Result<Self, String> {
+        let body = delta.strip_prefix(PATCH).ok_or("unsupported_delta")?;
+        let (patch, rest) =
+            postcard::take_from_bytes::<Delta>(body).map_err(|_| "invalid_delta")?;
+        if !rest.is_empty() || patch.changes.len() > MAX_ROWS {
+            return Err("invalid_delta".into());
+        }
+        Ok(patch)
+    }
+}
+mod table;

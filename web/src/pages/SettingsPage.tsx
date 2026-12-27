@@ -206,36 +206,42 @@ export default function SettingsPage({
         }
     };
 
+    function renderProfile() {
+        return (
+            !isDemo() &&
+            user && (
+                <Section title="Account">
+                    <div className="settings__identity">
+                        <div className="settings__avatar" aria-hidden="true">
+                            {user.email.slice(0, 1)}
+                        </div>
+                        <div>
+                            <div className="settings__email">{user.email}</div>
+                            <div className="settings__meta">
+                                {user.createdAt != null && user.createdAt !== "" && (
+                                    <span>Joined {fmtDate(user.createdAt)}</span>
+                                )}
+                                {user.isAdmin === true && (
+                                    <span className="settings__badge">Admin</span>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                    <SsoButton link />
+                    <Row label="Session" hint="End this session on this device">
+                        <Button variant="outline" data-tone="danger" onClick={endSession}>
+                            Log out
+                        </Button>
+                    </Row>
+                </Section>
+            )
+        );
+    }
     return (
         <div className="fade-in">
             <h1 className="page-title">Settings</h1>
             <div className="settings">
-                {!isDemo() && user && (
-                    <Section title="Account">
-                        <div className="settings__identity">
-                            <div className="settings__avatar" aria-hidden="true">
-                                {user.email.slice(0, 1)}
-                            </div>
-                            <div>
-                                <div className="settings__email">{user.email}</div>
-                                <div className="settings__meta">
-                                    {user.createdAt != null && user.createdAt !== "" && (
-                                        <span>Joined {fmtDate(user.createdAt)}</span>
-                                    )}
-                                    {user.isAdmin === true && (
-                                        <span className="settings__badge">Admin</span>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                        <SsoButton link />
-                        <Row label="Session" hint="End this session on this device">
-                            <Button variant="outline" data-tone="danger" onClick={endSession}>
-                                Log out
-                            </Button>
-                        </Row>
-                    </Section>
-                )}
+                {renderProfile()}
 
                 {!isDemo() && user && <McpAccess key={user.id} />}
                 <Section title="Appearance">

@@ -46,55 +46,67 @@ export async function seedDemoData() {
             "An older demo dataset is present. Use /demo to explore the new data without duplicating transactions.",
         );
     }
-    const accId = new Map<Id, Id>();
-    const accBySeedRef = new Map(snapshot.accounts.map((a) => [a.bankRef, a]));
-    for (const a of demoSnapshot.accounts) {
-        const bankRef = seedAccountRef(a.id);
-        const props = {
-            type: a.type,
-            icon: a.icon,
-            color: a.color,
-            currency: a.currency,
-            ...(a.openingBalance === undefined ? {} : { openingBalance: a.openingBalance }),
-            ...(a.openingDate === undefined ? {} : { openingDate: a.openingDate }),
-            bankRef,
-        };
-        const existing = accBySeedRef.get(bankRef);
-        if (existing) {
-            await api.patchAccount(existing.id, props);
-            accId.set(a.id, existing.id);
-        } else {
-            const name = uniqueDemoName(snapshot.accounts, a.name);
-            const id = (await api.createAccount({ name, ...props })).id;
-            accId.set(a.id, id);
-            snapshot.accounts.push({ ...a, id, name, bankRef });
+    async function seedAccounts() {
+        const accId = new Map<Id, Id>();
+        const accBySeedRef = new Map(snapshot.accounts.map((a) => [a.bankRef, a]));
+        for (const a of demoSnapshot.accounts) {
+            const bankRef = seedAccountRef(a.id);
+            const props = {
+                type: a.type,
+                icon: a.icon,
+                color: a.color,
+                currency: a.currency,
+                ...(a.openingBalance === undefined ? {} : { openingBalance: a.openingBalance }),
+                ...(a.openingDate === undefined ? {} : { openingDate: a.openingDate }),
+                bankRef,
+            };
+            const existing = accBySeedRef.get(bankRef);
+            if (existing) {
+                await api.patchAccount(existing.id, props);
+                accId.set(a.id, existing.id);
+            } else {
+                const name = uniqueDemoName(snapshot.accounts, a.name);
+                const id = (await api.createAccount({ name, ...props })).id;
+                accId.set(a.id, id);
+                snapshot.accounts.push({ ...a, id, name, bankRef });
+            }
         }
+
+        return accId;
     }
+
+    const accId = await seedAccounts();
 
     const grpId = new Map<Id, Id>();
     const grpByName = new Map(snapshot.groups.map((g) => [g.name, g.id]));
-    for (const g of demoSnapshot.groups) {
-        grpId.set(
-            g.id,
-            grpByName.get(g.name) ?? (await api.createGroup({ name: g.name, kind: g.kind })).id,
-        );
+    async function seedCategories() {
+        for (const g of demoSnapshot.groups) {
+            grpId.set(
+                g.id,
+                grpByName.get(g.name) ?? (await api.createGroup({ name: g.name, kind: g.kind })).id,
+            );
+        }
+
+        const catId = new Map<Id, Id>();
+        const catByName = new Map(snapshot.categories.map((c) => [c.name, c.id]));
+        for (const c of demoSnapshot.categories) {
+            catId.set(
+                c.id,
+                catByName.get(c.name) ??
+                    (
+                        await api.createCategory({
+                            name: c.name,
+                            groupId: grpId.get(c.groupId) ?? 0,
+                            keywords: c.keywords,
+                        })
+                    ).id,
+            );
+        }
+
+        return catId;
     }
 
-    const catId = new Map<Id, Id>();
-    const catByName = new Map(snapshot.categories.map((c) => [c.name, c.id]));
-    for (const c of demoSnapshot.categories) {
-        catId.set(
-            c.id,
-            catByName.get(c.name) ??
-                (
-                    await api.createCategory({
-                        name: c.name,
-                        groupId: grpId.get(c.groupId) ?? 0,
-                        keywords: c.keywords,
-                    })
-                ).id,
-        );
-    }
+    const catId = await seedCategories();
 
     await api.bulkBudgets(
         demoSnapshot.budgets.map((b) => ({
@@ -128,13 +140,17 @@ export async function seedDemoData() {
     // Transfer pairs do not use import hashes. Match every pair independently
     // so a retry repairs a partial run without duplicating completed transfers.
     let transfers = 0;
-    const transferPairs = new Map<string, { out?: Transaction; inn?: Transaction }>();
-    for (const tx of demoSnapshot.transactions) {
-        if (tx.transferId == null || tx.transferId === "") continue;
-        const pair = transferPairs.get(tx.transferId) ?? {};
-        pair[tx.amount < 0 ? "out" : "inn"] = tx;
-        transferPairs.set(tx.transferId, pair);
+    function demoTransfers() {
+        const transferPairs = new Map<string, { out?: Transaction; inn?: Transaction }>();
+        for (const tx of demoSnapshot.transactions) {
+            if (tx.transferId == null || tx.transferId === "") continue;
+            const pair = transferPairs.get(tx.transferId) ?? {};
+            pair[tx.amount < 0 ? "out" : "inn"] = tx;
+            transferPairs.set(tx.transferId, pair);
+        }
+        return transferPairs;
     }
+    const transferPairs = demoTransfers();
     const existing = await allTransactions();
     for (const { out, inn } of transferPairs.values()) {
         if (out == null || inn == null) continue;
