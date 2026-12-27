@@ -8,6 +8,42 @@ registry alone does not convert amounts or change reporting totals.
 Lookup trims whitespace and uppercases codes. Unknown historical labels remain
 readable by code, while the server registry validator rejects unsupported codes.
 
+## Dated exchange rates
+
+RUB is the permanent pivot, always quoted at 1/1, regardless of the user's
+reporting currency. The backend looks up the latest stored quote on or before
+the transaction's calendar date, never a later quote. For a supported non-pivot
+currency, store the rubles per unit as a pair of positive signed 64-bit integers.
+The rate table uses decimal strings for `numerator` and `denominator` in JSON.
+A manual override takes precedence over a feed quote for the same currency
+and publication day. A later publication still applies from its own date.
+
+If no stored quote applies, the bundled [Bank of Russia publication for
+2025-07-01](https://www.cbr.ru/scripts/XML_daily.asp?date_req=01/07/2025)
+is available from that date onward. Update the date and quotes together,
+reducing each published value divided by its nominal count to a fraction.
+The rate table reports the actual publication date and source. It marks
+older quotes as stale and omits unavailable currencies. Its default date
+is today in UTC.
+
+## Conversion arithmetic
+
+```text
+minor units in B = minor units in A × rate(A) ÷ rate(B)
+```
+
+The backend passes the amount and both exact quotes to `monori_mfk.convert_minor`.
+The kernel rounds only the final result to the nearest minor unit, breaking
+ties toward the even integer: 100.5 becomes 100, and −101.5 becomes −102.
+An invalid rate raises `ValueError`; signed 64-bit overflow raises `OverflowError`.
+Consumers that send amounts as JavaScript numbers must enforce their own
+safe-integer bounds.
+
+Same-currency conversion returns the amount unchanged. Valuing zero in the
+reporting currency also needs no quote. Other valuations fail if either
+quote is missing. These helpers do not fetch rates, change ledger writes
+or alter the totals shown in the app.
+
 ## Account picker
 
 `GET /api/currencies` returns the ordered catalog as a JSON array. It is public
