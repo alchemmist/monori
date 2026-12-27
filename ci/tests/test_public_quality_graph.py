@@ -87,6 +87,7 @@ def _routing_repository(
         "Makefile",
         "qg.yaml",
         "scripts/setup-mfk.sh",
+        "scripts/maintainability.py",
         "pyproject.toml",
         "renovate.json",
         "server/tests/unit/test_api.py",
@@ -236,15 +237,13 @@ def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFuncti
         assert "flaky-tests" in selected(path)
     assert browser.isdisjoint(selected("server/tests/unit/test_api.py"))
     assert (browser | {"flaky-tests"}).isdisjoint(selected("renovate.json"))
-    assert browser | {"flaky-tests", "type-casts"} <= selected(
-        "server/tests/unit/test_api.py", "web/src/page.tsx"
-    )
+    mixed = selected("server/tests/unit/test_api.py", "web/src/page.tsx")
+    assert browser | {"flaky-tests", "type-casts"} <= mixed
     assert {"ci-unit", "jscpd", "rust-code-analysis"} <= selected("scripts/maintainability.py")
     assert {"type-casts", "jscpd", "rust-code-analysis"} <= selected("web/src/page.tsx")
     web_only = selected("web/README.md")
     assert {"docs-links", "lint-md"} <= web_only
-    assert {"build", "bundle-size"}.isdisjoint(web_only)
-    assert browser.isdisjoint(web_only)
+    assert (browser | {"build", "bundle-size"}).isdisjoint(web_only)
     assert "build" not in selected("server/app/api.py")
     docs = selected("README.md")
     assert {"docs-links", "lint-md", "spell", "prettier"} <= docs
