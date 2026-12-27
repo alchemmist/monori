@@ -1,3 +1,4 @@
+import { formatYandexCode, formatCountdown } from "./challengeFormat.js";
 import { Button, Checkbox } from "@mantine/core";
 
 import { FTextInput } from "../ui/fields.jsx";
@@ -7,14 +8,6 @@ import type { Id, SyncChallenge } from "../types.js";
 export const CAPTCHA_REFRESH = "__refresh_captcha__";
 export const CODE_RESEND = "__resend_yandex_code__";
 export const RESEND_DELAY_SECONDS = 60;
-
-const formatYandexCode = (value: string, length: number) => {
-    const digits = value.replace(/\D/g, "").slice(0, length);
-    return length === 6 && digits.length > 3 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : digits;
-};
-
-const formatCountdown = (seconds: number) =>
-    `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
 export type SignIn = { connectionId: Id } & (
     | { background: true; challengeId: string }

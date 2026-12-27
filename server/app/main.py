@@ -19,7 +19,15 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
 
-from monori.server.app import live, load_trace, mcp_server, mcp_tbank, pg_runtime, sync_schedule
+from monori.server.app import (
+    currencies,
+    live,
+    load_trace,
+    mcp_server,
+    mcp_tbank,
+    pg_runtime,
+    sync_schedule,
+)
 from monori.server.app.admin import record_api_usage
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.deps import (
@@ -187,6 +195,7 @@ for _router in (
 
 
 app.get("/api/changes")(live.changes)
+app.get("/api/currencies")(currencies.catalog)
 
 
 SNAPSHOT_MEDIA = "application/vnd.monori.snapshot"

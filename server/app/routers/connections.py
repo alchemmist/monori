@@ -76,6 +76,7 @@ from monori.server.app.ingest import (
 )
 from monori.server.app.legacy_delivery import DeliverySource, reconcile
 from monori.server.app.routers import fns_receipts, manual_sync, sync_progress
+from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
 from monori.server.app.sync_protocol import (
     AnswerKey,
     BatchAck,
@@ -84,7 +85,8 @@ from monori.server.app.sync_protocol import (
     Scope,
     StreamClose,
 )
-from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest, get_runner
+from monori.server.app.sync_request import SyncRequest
+from monori.server.app.sync_runner import NoPendingLoginError, get_runner
 from monori.server.app.transfer_service import detect
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
@@ -117,44 +119,6 @@ class SmsBody:
 
     code: str
     challenge_id: UUID | None = Field(default=None, alias="challengeId")
-
-
-@dataclass(slots=True)
-class ConnectionRow:
-    """Represent ConnectionRow."""
-
-    id: int
-    bank: str
-    kind: str
-    credentials_encrypted: bytes | memoryview | None
-    session_encrypted: bytes | memoryview | None
-    last_sync: str | None
-    pending_account_id: int | None
-    status: ConnectionStatus
-    last_error: str | None
-    created_at: str
-    updated_at: str
-
-
-@dataclass(slots=True)
-class LinkedAccount:
-    """Represent LinkedAccount."""
-
-    id: int
-    name: str
-    bank_ref: str | None
-
-
-@dataclass(slots=True)
-class SyncContext:
-    """Represent shared state for a connection sync."""
-
-    connection: dbmod.DatabaseConnection
-    row: ConnectionRow
-    credentials: JsonObject
-    session: JsonObject | None
-    user_id: int
-    scheduled: bool = False
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))

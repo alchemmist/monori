@@ -1,54 +1,20 @@
 # Copyright (c) 2026
 """Test FNS authentication boundaries and receipt sync without contacting the provider."""
 
-from dataclasses import replace
-from datetime import UTC, date, datetime
-from http import HTTPStatus
 from unittest.mock import ANY, MagicMock, Mock, call
-from zoneinfo import ZoneInfo
 
-import httpx
 import pytest
 
 from monori.common import JsonObject, decode_json
 from monori.server.app.connectors import fns
 from monori.server.app.connectors.base import (
-    ConnectorError,
     PublicConnectorError,
     SmsRequiredError,
     get_connector_class,
 )
 from monori.server.app.connectors.fns import FnsConnector
-from monori.server.app.connectors.periods import PullPlan, SyncPeriod
 from monori.server.app.connectors.playwright import PlaywrightError, PlaywrightTimeoutError
-
-_SESSION: JsonObject = {"token": "old", "refreshToken": "saved", "sourceDeviceId": "device"}
-_CREDENTIALS: JsonObject = {"phone": "+7 (000) 000-00-00", "consent": "yes"}
-_FISCAL: JsonObject = {
-    "fiscalDriveNumber": "100",
-    "fiscalDocumentNumber": 12,
-    "fiscalSign": "13",
-    "operationType": 1,
-    "totalSum": "12.30",
-    "ecashTotalSum": "10.00",
-    "dateTime": "2026-01-15T12:30:00",
-}
-_EMPTY: JsonObject = {"receipts": [], "hasMore": False}
-
-
-def _responses(monkeypatch: pytest.MonkeyPatch, *replies: JsonObject | int) -> list[httpx.Request]:
-    pending = iter(replies)
-    requests: list[httpx.Request] = []
-
-    def send(_transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        reply = next(pending)
-        if isinstance(reply, int):
-            return httpx.Response(reply, text="private provider error", request=request)
-        return httpx.Response(HTTPStatus.OK, json=reply, request=request)
-
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", send)
-    return requests
+from monori.server.tests.fns_responses import _CREDENTIALS, _EMPTY, _FISCAL, _SESSION, _responses
 
 
 def test_fns_registered_and_scheduled_refresh_is_noninteractive(
@@ -117,71 +83,6 @@ def test_invalid_credentials_do_not_touch_fns(
     assert not requests
 
 
-def test_open_history_is_rejected_before_contacting_fns(monkeypatch: pytest.MonkeyPatch) -> None:
-    requests = _responses(monkeypatch)
-    caps = replace(FnsConnector.capabilities, history="verified_end")
-    monkeypatch.setattr(FnsConnector, "capabilities", caps)
-    plan = PullPlan.resolve("all_available", datetime.now(UTC), caps)
-    with pytest.raises(ConnectorError, match="FNS receipt sync failed"):
-        FnsConnector({}, _SESSION).sync_receipts(plan)
-    assert not requests
-
-
-def test_manual_period_covers_both_days_across_overlapping_pages(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    requests = _responses(
-        monkeypatch,
-        {"receipts": [{"key": "early"}, {"key": "a"}], "hasMore": True},
-        {**_FISCAL, "fiscalSign": "1", "dateTime": "2018-03-31T23:59:59"},
-        {**_FISCAL, "fiscalSign": "2", "dateTime": "2018-04-01T00:00:00"},
-        {"receipts": [{"key": "a"}, {"key": "b"}, {"key": "late"}], "hasMore": False},
-        {**_FISCAL, "fiscalSign": "3", "dateTime": "2018-04-02T23:59:59"},
-        {**_FISCAL, "fiscalSign": "4", "dateTime": "2018-04-03T00:00:00"},
-    )
-    period = SyncPeriod(start=date(2018, 4, 1), end=date(2018, 4, 2))
-    plan = PullPlan.resolve(period, datetime.now(UTC), FnsConnector.capabilities)
-    result = FnsConnector(_CREDENTIALS, _SESSION).sync_receipts(plan)
-    assert result.receipts is not None
-    assert [r.key for r in result.receipts] == ["100:12:2", "100:12:3"]
-    first, second = [decode_json(r.content) for r in requests if r.url.path.endswith("/receipt")]
-    assert isinstance(first, dict)
-    assert first["dateFrom"] == "2018-04-01"
-    assert first["dateTo"] == "2018-04-02"
-    assert first["offset"] == 0
-    assert second == {**first, "offset": 2}
-
-
-def test_paginated_initial_window_deduplicates_before_and_after_details(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    requests = _responses(
-        monkeypatch,
-        {"receipts": [{"key": "a"}, {"key": "a"}], "hasMore": True},
-        _FISCAL,
-        {"receipts": [{"key": "b"}, {"key": "c"}], "hasMore": False},
-        _FISCAL,
-        {**_FISCAL, "fiscalSign": "14"},
-    )
-    result = FnsConnector(_CREDENTIALS, _SESSION).sync()
-    assert result.session == _SESSION
-    assert result.rows == []
-    assert result.receipts is not None
-    assert [r.key for r in result.receipts] == ["100:12:13", "100:12:14"]
-    assert result.receipts[0].amount == -1000
-    first, second = [decode_json(r.content) for r in requests if r.url.path.endswith("/receipt")]
-    assert isinstance(first, dict)
-    assert first["offset"] == 0
-    start = date.fromisoformat(str(first["dateFrom"]))
-    assert (date.fromisoformat(str(first["dateTo"])) - start).days == 29
-    assert second == {**first, "offset": 2}
-    assert [decode_json(r.content) for r in requests if r.url.path.endswith("/fiscal_data")] == [
-        {"key": "a"},
-        {"key": "b"},
-        {"key": "c"},
-    ]
-
-
 @pytest.mark.parametrize(
     "replies",
     [
@@ -238,21 +139,6 @@ def test_rejected_refresh_stops_after_one_attempt(monkeypatch: pytest.MonkeyPatc
     with pytest.raises(PublicConnectorError, match="manually"):
         FnsConnector({}, _SESSION).sync()
     assert len(requests) == 3
-
-
-def test_cancelled_and_invalid_period_sync_do_not_contact_fns(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    requests = _responses(monkeypatch)
-    connector = FnsConnector({}, _SESSION)
-    connector.close()
-    with pytest.raises(ConnectorError, match="FNS receipt sync failed"):
-        connector.sync()
-    caps = replace(FnsConnector.capabilities, timezone=ZoneInfo("UTC"))
-    plan = PullPlan.resolve("last_month", datetime.now(UTC), caps)
-    with pytest.raises(PublicConnectorError, match="FNS sync settings differ"):
-        FnsConnector({}, _SESSION).sync_receipts(plan)
-    assert not requests
 
 
 _PHONE = 'input[type="tel"]:not([maxlength="1"])'
