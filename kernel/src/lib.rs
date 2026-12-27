@@ -11,6 +11,7 @@ pub mod ledger;
 mod model;
 mod monori;
 mod query;
+pub mod valuation;
 mod workbook;
 pub use api::Session;
 pub use query::BudgetBasis;

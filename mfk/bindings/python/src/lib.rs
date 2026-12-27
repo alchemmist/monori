@@ -5,6 +5,24 @@ mod monori_mfk {
     use super::*;
     use mfk::ledger::{Page, Row, Split};
     use std::collections::BTreeMap;
+    #[pyfunction]
+    fn convert_minor(
+        amount: i64,
+        src_num: i64,
+        src_den: i64,
+        dst_num: i64,
+        dst_den: i64,
+    ) -> PyResult<i64> {
+        use mfk::valuation::ConversionError;
+        use pyo3::exceptions::{PyOverflowError, PyValueError};
+        mfk::valuation::convert_minor(amount, (src_num, src_den), (dst_num, dst_den)).map_err(
+            |error| match error {
+                ConversionError::InvalidRate => PyValueError::new_err("invalid rate"),
+                ConversionError::Overflow => PyOverflowError::new_err("conversion overflow"),
+            },
+        )
+    }
+
     fn split(row: Bound<'_, PyAny>) -> PyResult<Split> {
         Ok(Split {
             id: row.getattr("id")?.extract()?,
