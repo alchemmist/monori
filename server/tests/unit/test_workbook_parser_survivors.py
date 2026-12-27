@@ -17,17 +17,13 @@ from collections.abc import Sequence
 from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
+from monori.server.app.workbook.catalog import _add_transaction_categories, _CategoryCatalog
 from monori.server.app.workbook.models import (
     WorkbookCategory,
     WorkbookGroup,
     WorkbookTransaction,
 )
-from monori.server.app.workbook.parser import (
-    _add_transaction_categories,
-    _category_kinds,
-    _CategoryCatalog,
-    _transaction_totals,
-)
+from monori.server.app.workbook.parser import _category_kinds, _transaction_totals
 from monori.server.app.workbook.sheet_values import TX_ALIASES
 from monori.server.app.workbook.transaction_sheet import (
     _category_col,
