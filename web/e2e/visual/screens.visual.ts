@@ -10,7 +10,7 @@ async function capture(page: Page, name: string) {
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await expect.soft(page).toHaveScreenshot(`${name}.png`, {
-        mask: [page.locator(".settings__email, .settings__meta span")],
+        mask: [page.locator(".settings__meta span")],
     });
 }
 
@@ -134,9 +134,14 @@ test.describe("populated ledger", () => {
         await capture(page, "new-group");
     });
 
-    test("settings and rule preview", async ({ page }) => {
+    test("settings and rule preview", async ({ page, user }) => {
         await gotoSection(page, "Settings");
-        await expect(page.locator(".settings__email")).toBeVisible();
+        const email = page.locator(".settings__email");
+        await expect(email).toBeVisible();
+        await expect(email).toHaveText(user.email);
+        await email.evaluate((element) => {
+            element.textContent = "e2e-visual-settings@example.com";
+        });
         await capture(page, "settings");
         await gotoSection(page, "Rules");
         const add = page.getByText("New rule", { exact: true });

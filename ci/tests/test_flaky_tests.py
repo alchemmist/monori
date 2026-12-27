@@ -834,6 +834,21 @@ def test_discovery_preserves_full_patch_but_attempts_keep_only_the_tail() -> Non
     assert attempt.output == "x" * MAX_ATTEMPT_OUTPUT
 
 
+def test_playwright_collection_preserves_large_json_without_stderr() -> None:
+    result = SubprocessExecutor().run(
+        (
+            sys.executable,
+            "-c",
+            "import sys; print(' ' * 5000 + '{\"suites\": []}'); sys.stderr.write('warning')",
+            "--list",
+            "--reporter=json",
+        ),
+        ".",
+        10,
+    )
+    assert result.output == " " * 5000 + '{"suites": []}\n'
+
+
 def test_subprocess_executor_bounds_output_and_reports_timeout() -> None:
     executor = SubprocessExecutor()
     result = executor.run(

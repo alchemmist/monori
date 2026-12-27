@@ -75,7 +75,9 @@ jobs:
                   if [[ -n "$BASE_DIGEST" ]]; then
                       docker buildx create --use --driver docker-container
                       export BASE_LAYOUT="oci-layout://$RUNNER_TEMP/browser-base@$BASE_DIGEST" SOURCE_SHA="$HEAD_SHA"
-                      docker buildx bake --allow="fs.read=$RUNNER_TEMP/browser-base" --allow="fs.write=$RUNNER_TEMP/beta.tar" -f deploy/beta/build.hcl --set "beta.output=type=oci,dest=$RUNNER_TEMP/beta.tar" beta
+                      output_dir=$(mktemp -d "$RUNNER_TEMP/beta-build.XXXXXXXX")
+                      docker buildx bake --allow="fs.read=$RUNNER_TEMP/browser-base" --allow="fs.write=$output_dir" -f deploy/beta/build.hcl --set "beta.output=type=oci,dest=$output_dir/beta.tar" beta
+                      mv "$output_dir/beta.tar" "$RUNNER_TEMP/beta.tar"
                       skopeo inspect --raw "oci-archive:$RUNNER_TEMP/beta.tar" > "$RUNNER_TEMP/final-manifest.json"
                       jq -en --slurpfile b "$RUNNER_TEMP/base-manifest.json" --slurpfile f "$RUNNER_TEMP/final-manifest.json" '
                         ($b[0].layers | map(.digest)) as $base | ($base|length) > 0 and

@@ -16,6 +16,11 @@ createdb -h "$MONORI_TEST_CLUSTER" -p 55442 monori_test
 createuser -h "$MONORI_TEST_CLUSTER" -p 55442 monori_console
 createuser -h "$MONORI_TEST_CLUSTER" -p 55442 monori_app
 psql -XAt -h "$MONORI_TEST_CLUSTER" -p 55442 -d monori_test -c 'SELECT system_identifier FROM pg_control_system()' >"$MONORI_TEST_CLUSTER/fixture-cluster"
+if [[ ${1:-} == --browser ]]; then
+  shift
+  bash scripts/pgtests/browser.sh "$@"
+  exit 0
+fi
 export_demo() {
   MONORI_FIXTURE_TARGET=private-pgtests uv run --locked --group test python -m monori.server.fixtures.export "$@"
 }

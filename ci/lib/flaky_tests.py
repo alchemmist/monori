@@ -190,7 +190,10 @@ class SubprocessExecutor:
                 time.monotonic() - started,
                 timed_out=True,
             )
-        output = (completed.stdout + completed.stderr).decode(errors="replace")
+        if completed.returncode == 0 and "--list" in command and "--reporter=json" in command:
+            output = completed.stdout.decode()
+        else:
+            output = (completed.stdout + completed.stderr).decode(errors="replace")
         return ProcessResult(
             completed.returncode,
             output if completed.returncode == 0 else output[-MAX_ATTEMPT_OUTPUT:],

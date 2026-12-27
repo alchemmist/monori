@@ -41,7 +41,7 @@ from monori.server.app.routers import connection_settings as settings
 from monori.server.app.routers import manual_sync, sync_progress
 from monori.server.app.routers import sync_execution as execution
 from monori.server.app.routers import sync_runtime as runtime
-from monori.server.app.routers.connection_context import SyncContext
+from monori.server.app.routers.connection_context import SyncContext, decrypt_connection
 from monori.server.app.routers.connection_delivery import (
     _aggregate,
     _fail,
@@ -168,7 +168,7 @@ def resume_sync(
         accounts = runtime.linked_accounts(c, cid, user.id)
         _require_account_refs(row, _selected_accounts(row, accounts, body))
         return _manual_sync(
-            SyncContext(c, row, _creds(row), crypto.decrypt(row.session_encrypted), user.id),
+            SyncContext(c, row, _creds(row), decrypt_connection(row.session_encrypted), user.id),
             accounts,
             body,
             response,
@@ -250,7 +250,7 @@ def sync_connection(
         if not accounts:
             raise HTTPException(400, "no accounts are linked to this connection")
         _require_account_refs(row, _selected_accounts(row, accounts, body))
-        creds = crypto.decrypt(row.credentials_encrypted)
+        creds = decrypt_connection(row.credentials_encrypted)
         if not creds:
             raise HTTPException(400, "connection has no credentials")
         if not creds.get("code"):
@@ -264,7 +264,7 @@ def sync_connection(
                 raise HTTPException(409, "credentials changed; restart sync")
             row = runtime.load(c, cid, uid)
             c.commit()
-        session = crypto.decrypt(row.session_encrypted)
+        session = decrypt_connection(row.session_encrypted)
         if body is not None:
             return _manual_sync(
                 SyncContext(c, row, creds, session, uid),
@@ -322,7 +322,7 @@ def submit_sms(
         accounts = runtime.linked_accounts(c, cid, uid)
         if body.challenge_id is not None:
             return _manual_sync(
-                SyncContext(c, row, _creds(row), crypto.decrypt(row.session_encrypted), uid),
+                SyncContext(c, row, _creds(row), decrypt_connection(row.session_encrypted), uid),
                 accounts,
                 body,
                 response,
@@ -354,7 +354,7 @@ def submit_sms(
             c.rollback()
             _fail(c, row, e)
         c.commit()
-        session = result.session or crypto.decrypt(row.session_encrypted)
+        session = result.session or decrypt_connection(row.session_encrypted)
         ids = [a.id for a in accounts]
         after = ids.index(pending_id) + 1 if pending_id in ids else len(ids)
         remaining = accounts[after:]
