@@ -1,4 +1,4 @@
-# Household history (version 2)
+# Household history (version 3)
 
 From the repository root with the server workspace installed:
 
@@ -54,8 +54,37 @@ count/geometry assertions when adding a widget. The input digest covers placemen
 schedules, merchant conditions and their priority, not the database-generated IDs.
 
 The 0047 migration adds a reporting currency and global exchange rates. This household is
-RUB-only, so keep the RUB default and leave the shared rates untouched. A version 1 copy
+RUB-only, so keep the RUB default and leave the shared rates untouched. A version 1 or 2 copy
 is not migrated in place: use a different name or a fresh disposable cluster.
+
+## Statement and receipt provenance
+
+Version 3 has 961 ledger entries (960 visible). `provenance.statement` is the
+single source for the paste sample used by `server/tests/conftest.py`. The
+legacy tests still use January 2026. The household uses the fifth and sixth of
+the last **complete** month, including when `as_of` is January 1. The input
+digest includes the synthetic statement text, normalized receipts and ledger
+facts. The internal `--story` output is not a public export.
+
+| Scenario          | Expected behavior                                                                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `statement.lenta` | 100 RUB by card at 10:00. Receipt `0:1:0` totals 125 RUB including 25 RUB cash; only the 100 RUB electronic component matches.                                                              |
+| `statement.okey`  | 200 RUB by card at 11:00. `0:2:0` and `0:3:0` compete for this single debit. Neither wins automatically.                                                                                    |
+| `0:4:0`           | 72.50 RUB entirely in cash, no automatic match and no extra ledger debit.                                                                                                                   |
+| Paste replay      | After editing the first description, pasting both original rows again inserts zero and skips two. A second occurrence in the same paste is new; another account has independent identities. |
+
+Use the production paste parser and `commit_rows` for the two purchases, not
+manual rows with a forged source. A statement paste does not create workbook
+or connected-sync batches: `batch_id` stays null. Keep the original timestamps
+and account-scoped `import_hash` distinct from editable current values.
+The May 2026 food outflow is 19,259.48 RUB: four market purchases, 400 RUB of
+the split picnic and 300 RUB from the statement. Receipt evidence adds no outflow.
+
+The `0:*:0` keys and sellers are synthetic, with no buyer or taxpayer identity.
+Use `receipt_from_fiscal` and `match_receipts` locally after loading all ledger
+rows. No FNS session, phone, real fiscal data or live bank is needed. The
+PostgreSQL suite checks cross-user denial, stale receipt decisions, preserved
+manual choices on replay, and atomic rollback when receipt persistence fails.
 
 ## Disposable PostgreSQL
 
