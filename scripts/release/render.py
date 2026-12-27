@@ -39,6 +39,7 @@ def bind(source):
         + script[last:]
     )
     del resolve["env"]["RESOLVER"], resolve["env"]["LEASE_TOKEN"]
+    resolve["env"]["RELEASE_WATCH"] = "${{ vars.RELEASE_WATCH }}"
     job["environment"] = {"name": "qg-admission", "deployment": False}
     job["permissions"] = {"actions": "read", "contents": "read", "deployments": "read"}
     job["concurrency"] = {"group": "monori-train-admission", "cancel-in-progress": False}

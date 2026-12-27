@@ -29,22 +29,8 @@ MAX_ICON_IMAGE = 300_000
 MAX_CARD_TAIL_DIGITS = 8
 
 
-@pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
-class AccountBody:
-    """Represent AccountBody."""
-
-    name: str
-    type: AccountType | None = None
-    off_budget: bool = Field(default=False, alias="offBudget")
-    icon: str | None = None
-    color: str | None = None
-    icon_image: str | None = Field(default=None, alias="iconImage")
-    currency: str | None = None
-    opening_balance: Money | None = Field(default=None, alias="openingBalance")
-    opening_date: TransactionDate | None = Field(default=None, alias="openingDate")
-    connection_id: int | None = Field(default=None, alias="connectionId")
-    bank_ref: str | None = Field(default=None, alias="bankRef")
-    card_tails: list[str] | None = Field(default=None, alias="cardTails")
+class _AccountTypeValidation:
+    """Share the account type error contract on create and patch."""
 
     @field_validator("type", mode="before")
     @classmethod
@@ -61,7 +47,25 @@ class AccountBody:
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
-class AccountPatch:
+class AccountBody(_AccountTypeValidation):
+    """Represent AccountBody."""
+
+    name: str
+    type: AccountType | None = None
+    off_budget: bool = Field(default=False, alias="offBudget")
+    icon: str | None = None
+    color: str | None = None
+    icon_image: str | None = Field(default=None, alias="iconImage")
+    currency: str | None = None
+    opening_balance: Money | None = Field(default=None, alias="openingBalance")
+    opening_date: TransactionDate | None = Field(default=None, alias="openingDate")
+    connection_id: int | None = Field(default=None, alias="connectionId")
+    bank_ref: str | None = Field(default=None, alias="bankRef")
+    card_tails: list[str] | None = Field(default=None, alias="cardTails")
+
+
+@pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
+class AccountPatch(_AccountTypeValidation):
     """Represent AccountPatch."""
 
     name: str | None = None
@@ -79,19 +83,6 @@ class AccountPatch:
     connection_id: int | None = Field(default=None, alias="connectionId")
     bank_ref: str | None = Field(default=None, alias="bankRef")
     card_tails: list[str] | None = Field(default=None, alias="cardTails")
-
-    @field_validator("type", mode="before")
-    @classmethod
-    def validate_type(cls, value: JsonValue) -> AccountType | None:
-        """Keep invalid account types as the existing 400 API response."""
-        if value is None:
-            return None
-        if not isinstance(value, str):
-            raise HTTPException(400, "type must be one of card, cash, savings, other")
-        try:
-            return AccountType(value)
-        except ValueError as error:
-            raise HTTPException(400, "type must be one of card, cash, savings, other") from error
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid"))
