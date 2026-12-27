@@ -92,10 +92,11 @@ def rule_suggestions(user: rules.User, offset: Offset = 0, limit: Limit = 50) ->
             name = facts.description.strip().lower()
             if 0 < len(name) <= max_name and engine.action(facts)[0] is None:
                 gaps[name] += 1
-    return {name: n for name, n in gaps.most_common()[offset : offset + limit] if n > 1}
+    recurring = [item for item in gaps.most_common() if item[1] > 1]
+    return dict(recurring[offset : offset + limit])
 
 
-@router.post("/preview")
+@router.post("/preview", openapi_extra={"x-mcp-read-only": True})
 def preview_rules(
     body: Rules,
     user: rules.User,

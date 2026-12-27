@@ -93,7 +93,8 @@ def catalogue() -> dict[str, Operation]:
                     "additionalProperties": False,
                 },
                 annotations=types.ToolAnnotations(
-                    readOnlyHint=method == "get" or name == "preview_rules", openWorldHint=False
+                    readOnlyHint=method == "get" or operation.get("x-mcp-read-only") is True,
+                    openWorldHint=False,
                 ),
             )
             operations[name] = Operation(
