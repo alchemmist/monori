@@ -2,6 +2,7 @@
 
 import sqlite3
 from contextlib import closing
+from fractions import Fraction
 from pathlib import Path
 
 import psycopg
@@ -13,12 +14,13 @@ from monori.server.app.db import _alembic_config
 from monori.server.app.deps import conn, snapshot
 from monori.server.app.routers.transactions import RefundBody, link_refund
 from monori.server.app.workbook.export import build_workbook
+from monori.server.tests.exchange_rates import INVALID_QUOTES
 from monori.server.tests.refund_history import add_part_link, seed_refund_history
 
 
 QUOTES = [
-    ("2026-01-02", "USD", 80.12345678901234, "cbr"),
-    ("2026-01-03", "EUR", 92.5, "manual"),
+    ("2026-01-02", "USD", 8_012_345_678_901_234_567, 100_000_000_000_000_000, "cbr"),
+    ("2026-01-03", "EUR", 185, 2, "manual"),
 ]
 
 
@@ -39,7 +41,13 @@ def pg_source(tmp_path, request):
     if request.param >= "0047":
         with closing(sqlite3.connect(path)) as db, db:
             db.execute("UPDATE users SET base_currency='EUR' WHERE id=1")
-            db.executemany("INSERT INTO exchange_rates VALUES (?,?,?,?)", QUOTES)
+            per_unit = Fraction("8012.345678901234567") / 100
+            db.execute(
+                "INSERT INTO exchange_rates (day,code,numerator,denominator) VALUES ('2026-01-02','USD',?,?)",
+                (per_unit.numerator, per_unit.denominator),
+            )
+            db.execute("INSERT INTO exchange_rates VALUES (?,?,?,?,?)", QUOTES[1])
+            assert db.execute("SELECT * FROM exchange_rates ORDER BY day").fetchall() == QUOTES
     return path
 
 
@@ -101,8 +109,18 @@ def test_refund_upgrade(pg_target, pg_source):
             "EUR" if version >= "0047" else "RUB",
         )
         assert db.execute(
-            "SELECT day,code,rub_per_unit,source FROM exchange_rates ORDER BY day"
+            "SELECT day,code,numerator,denominator,source FROM exchange_rates ORDER BY day"
         ).fetchall() == (QUOTES if version >= "0047" else [])
+        if version == "0047":
+            insert = "INSERT INTO exchange_rates (day,code,numerator,denominator) VALUES (%s,%s,%s,%s)"
+            db.execute(insert, ("2024-02-29", "XYZ", 2**63 - 1, 2**63 - 1))
+            invalid_quote = (psycopg.errors.CheckViolation, psycopg.errors.DatetimeFieldOverflow)
+            for quote in INVALID_QUOTES:
+                with pytest.raises(invalid_quote), db.transaction():
+                    db.execute(insert, quote)
+            for ratio in ((2**63, 1), (1, 2**63)):
+                with pytest.raises(psycopg.errors.NumericValueOutOfRange), db.transaction():
+                    db.execute(insert, ("2026-01-01", "USD", *ratio))
         db.execute((migrations / "grants/0044.sql").read_text())
         db.execute((migrations / "grants/0047.sql").read_text())
         for privilege in ("SELECT", "INSERT", "UPDATE"):
