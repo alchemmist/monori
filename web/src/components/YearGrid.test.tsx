@@ -200,6 +200,12 @@ describe("YearGrid", () => {
         expect(props.setBudget).not.toHaveBeenCalled();
     });
 
+    it("keeps the group expanded when clicking the row menu area", async () => {
+        const { user, container, props } = renderGrid();
+        await user.click(container.querySelector<HTMLElement>(".yg-row-menu")!);
+        expect(props.setCollapsed).not.toHaveBeenCalled();
+    });
+
     it("opens the add-category action without also collapsing its group", async () => {
         const { user, props } = renderGrid();
 

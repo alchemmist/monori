@@ -456,6 +456,8 @@ it("switches nested comparisons without leaking the previous upper bound", async
     await choose(1, "Direction");
     await choose(3, "income");
     await choose(1, "Date");
+    await choose(2, "before");
+    expect(screen.getAllByRole("button", { name: "Date" })).toHaveLength(2);
     await choose(2, "month");
     await choose(3, "February");
     await choose(2, "between");

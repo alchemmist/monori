@@ -101,6 +101,8 @@ export default function CategoriesPage() {
     const dragGroup = drag?.type === "col" ? groups.find((g) => g.id === drag.id) : null;
 
     function renderDragPreview() {
+        // categoriesByGroup initializes an array for every group, even empty ones.
+        const cards = dragGroup ? catsByGroup.get(dragGroup.id)! : [];
         return (
             drag && (
                 <div className="kb-drag-layer" style={{ left: drag.x, top: drag.y, width: drag.w }}>
@@ -124,12 +126,10 @@ export default function CategoriesPage() {
                                 >
                                     {dragGroup.kind}
                                 </Tag>
-                                <span className="kb-col__count">
-                                    {(catsByGroup.get(dragGroup.id) ?? []).length}
-                                </span>
+                                <span className="kb-col__count">{cards.length}</span>
                             </div>
                             <div className="kb-cards">
-                                {(catsByGroup.get(dragGroup.id) ?? []).map((c) => (
+                                {cards.map((c) => (
                                     <div key={c.id} className="kb-card">
                                         <CardBody c={c} count={txCountByCat.get(c.id) ?? 0} />
                                     </div>
