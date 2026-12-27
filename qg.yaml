@@ -211,7 +211,7 @@ operations:
         title: jscpd
         profile: node
         policy:
-            blocking: false
+            blocking: true
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/maintainability.py jscpd "$BASE" "${{ github.event.pull_request.head.sha }}"
@@ -219,7 +219,7 @@ operations:
         title: rust-code-analysis
         profile: minimal
         policy:
-            blocking: false
+            blocking: true
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
         run: |

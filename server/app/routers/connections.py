@@ -30,7 +30,7 @@ from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import ConfigDict, Field, TypeAdapter
+from pydantic import TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonObject
@@ -40,7 +40,6 @@ from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.card_routing import card_digits, card_routes
 from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
-    ConnectorChallenge,
     ConnectorError,
     ConnectorInfo,
     PublicConnectorError,
@@ -77,6 +76,18 @@ from monori.server.app.ingest import (
 from monori.server.app.legacy_delivery import DeliverySource, reconcile
 from monori.server.app.routers import fns_receipts, manual_sync, sync_progress
 from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
+from monori.server.app.routers.connections_models import (
+    AccountSyncSummary,
+    ConnectionBody,
+    ConnectionResponse,
+    CredentialsPatch,
+    ManualQuestion,
+    ManualResponse,
+    SmsBody,
+    SyncResponse,
+    SyncStatusResponse,
+    UnmappedTail,
+)
 from monori.server.app.sync_protocol import (
     AnswerKey,
     BatchAck,
@@ -101,86 +112,6 @@ SYNC_FAILED = "The bank sync could not be completed. Check the connection and tr
 
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S")
-
-
-@pydantic_dataclass(config=ConfigDict(extra="forbid"))
-class ConnectionBody:
-    """Represent ConnectionBody."""
-
-    bank: str
-    kind: str
-    credentials: JsonObject
-    pay_login_id: int | None = Field(default=None, alias="payLoginId")
-
-
-@pydantic_dataclass(config=ConfigDict(extra="forbid"))
-class SmsBody:
-    """Represent SmsBody."""
-
-    code: str
-    challenge_id: UUID | None = Field(default=None, alias="challengeId")
-
-
-@pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
-class AccountSyncSummary:
-    """Represent AccountSyncSummary."""
-
-    inserted: int
-    skipped: int
-    account_id: int = Field(serialization_alias="accountId")
-    batch_id: int | None = Field(serialization_alias="batchId")
-    date_from: str | None = Field(serialization_alias="dateFrom")
-    date_to: str | None = Field(serialization_alias="dateTo")
-
-
-@pydantic_dataclass(config=ConfigDict(extra="forbid"))
-class UnmappedTail:
-    """Represent UnmappedTail."""
-
-    tail: str
-    rows: int
-
-
-@pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
-class SyncResponse:
-    """Represent SyncResponse."""
-
-    status: ConnectionStatus
-    inserted: int
-    skipped: int
-    accounts: list[AccountSyncSummary]
-    date_from: str | None = Field(serialization_alias="dateFrom")
-    date_to: str | None = Field(serialization_alias="dateTo")
-    unmapped_tails: list[UnmappedTail] = Field(serialization_alias="unmappedTails")
-    receipts: fns_receipts.Report | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-
-
-@pydantic_dataclass(config=ConfigDict(extra="forbid"))
-class SyncStatusResponse:
-    """Represent SyncStatusResponse."""
-
-    status: ConnectionStatus
-    message: str | None = None
-    challenge: ConnectorChallenge | None = None
-
-
-@pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
-class ConnectionResponse:
-    """Represent ConnectionResponse."""
-
-    id: int
-    bank: str
-    kind: str
-    status: ConnectionStatus
-    last_sync: str | None = Field(serialization_alias="lastSync", validation_alias="lastSync")
-    last_error: str | None = Field(serialization_alias="lastError", validation_alias="lastError")
-    has_credentials: bool = Field(
-        serialization_alias="hasCredentials", validation_alias="hasCredentials"
-    )
-    created_at: str = Field(serialization_alias="createdAt", validation_alias="createdAt")
-    updated_at: str = Field(serialization_alias="updatedAt", validation_alias="updatedAt")
 
 
 def _optional_blob(value: DatabaseRow, key: str) -> bytes | memoryview | None:
@@ -610,13 +541,6 @@ def create_connection(
         c.close()
 
 
-@pydantic_dataclass(config=ConfigDict(extra="forbid"))
-class CredentialsPatch:
-    """Represent CredentialsPatch."""
-
-    credentials: JsonObject
-
-
 @router.patch("/{cid}")
 def update_credentials(
     cid: int,
@@ -717,21 +641,6 @@ def cancel_sync(
         return {"cancelled": cid}
     finally:
         c.close()
-
-
-@pydantic_dataclass(kw_only=True)
-class ManualResponse(SyncResponse):
-    """Include a separate outcome for each requested source."""
-
-    periods: list[manual_sync.SourceResult]
-
-
-@pydantic_dataclass(kw_only=True, config=ConfigDict(populate_by_name=True))
-class ManualQuestion(SyncStatusResponse):
-    """Expose only a rotating public challenge identifier."""
-
-    challenge_id: UUID = Field(serialization_alias="challengeId")
-    cancel_run_id: UUID = Field(exclude=True)
 
 
 @dataclass(slots=True)
