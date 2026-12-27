@@ -46,3 +46,6 @@ for prefix, names in domains.items():
     if prefix == "web/":
         patterns.update({"web/.gitignore", "web/prototypes/**"})
     require_routes(prefix, patterns)
+
+for decision in ("server-tests-changed", "backend-suite-changed"):
+    require_routes("server/fixtures/", set(decisions[decision]))
