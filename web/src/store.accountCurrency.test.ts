@@ -7,6 +7,16 @@ afterEach(() => {
     resetStore();
 });
 
+it("rejects a currency patch for a missing demo account without changing the snapshot", async () => {
+    setPath("/demo");
+    seed();
+    const { snapshot, patchAccount } = useStore.getState();
+    await expect(patchAccount(-1, { currency: "USD" })).rejects.toThrow(
+        "Account currency cannot be changed",
+    );
+    expect(useStore.getState().snapshot).toBe(snapshot);
+});
+
 it("fixes the demo account currency at creation even for direct store calls", async () => {
     setPath("/demo");
     seed();
