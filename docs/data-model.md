@@ -120,29 +120,6 @@ erDiagram
         TEXT import_hash
         TEXT uid "required"
     }
-    recurring_transactions {
-        INTEGER id PK
-        INTEGER user_id FK "-> users.id, required"
-        INTEGER account_id FK "-> accounts.id, required"
-        INTEGER category_id FK "-> categories.id"
-        TEXT payee "required"
-        TEXT description "required"
-        INTEGER amount "required"
-        TEXT frequency "required"
-        INTEGER interval "required"
-        TEXT start_date "required"
-        TEXT next_date "required"
-        TEXT end_date
-        INTEGER auto_create "required"
-        INTEGER active "required"
-        TEXT created_at "required"
-    }
-    recurring_occurrences {
-        INTEGER recurring_id PK, FK "-> recurring_transactions.id"
-        TEXT due_date PK
-        INTEGER transaction_id FK "-> transactions.id"
-        INTEGER reminder_pending "required"
-    }
     splits {
         INTEGER id PK
         INTEGER transaction_id FK "-> transactions.id, required"
@@ -189,6 +166,8 @@ erDiagram
         INTEGER default_account_id FK "-> accounts.id"
         INTEGER ledger_revision "required"
         TEXT uid "required"
+        TEXT base_currency "required"
+        TEXT time_zone "required"
     }
     activity_events {
         INTEGER id PK
@@ -330,6 +309,37 @@ erDiagram
         INTEGER transaction_id FK "-> transactions.id"
         INTEGER manual "required"
     }
+    exchange_rates {
+        TEXT day PK
+        TEXT code PK
+        INTEGER numerator "required"
+        INTEGER denominator "required"
+        TEXT source "required"
+    }
+    recurring_transactions {
+        INTEGER id PK
+        INTEGER user_id FK "-> users.id, required"
+        INTEGER account_id FK "-> accounts.id, required"
+        INTEGER category_id FK "-> categories.id"
+        TEXT payee "required"
+        TEXT description "required"
+        INTEGER amount "required"
+        TEXT frequency "required"
+        INTEGER interval "required"
+        TEXT start_date "required"
+        TEXT next_date "required"
+        TEXT end_date
+        INTEGER auto_create "required"
+        INTEGER active "required"
+        TEXT created_at "required"
+    }
+    recurring_occurrences {
+        INTEGER recurring_id PK, FK "-> recurring_transactions.id"
+        TEXT due_date PK
+        INTEGER transaction_id FK "-> transactions.id"
+        INTEGER reminder_pending "required"
+        TEXT reminder_snapshot
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -343,11 +353,6 @@ erDiagram
     import_batches |o--o{ transactions : "batch_id"
     accounts ||--o{ transactions : "account_id"
     categories |o--o{ transactions : "category_id"
-    categories |o--o{ recurring_transactions : "category_id"
-    accounts ||--o{ recurring_transactions : "account_id"
-    users ||--o{ recurring_transactions : "user_id"
-    transactions |o--o{ recurring_occurrences : "transaction_id"
-    recurring_transactions ||--o{ recurring_occurrences : "recurring_id"
     categories ||--o{ splits : "category_id"
     transactions ||--o{ splits : "transaction_id"
     splits |o--o{ refund_links : "part_uid"
@@ -397,6 +402,11 @@ erDiagram
     users ||--o| dashboard_layouts : "user_id"
     transactions |o--o{ fns_receipts : "transaction_id"
     users ||--o{ fns_receipts : "user_id"
+    categories |o--o{ recurring_transactions : "category_id"
+    accounts ||--o{ recurring_transactions : "account_id"
+    users ||--o{ recurring_transactions : "user_id"
+    transactions |o--o{ recurring_occurrences : "transaction_id"
+    recurring_transactions ||--o{ recurring_occurrences : "recurring_id"
 ```
 
 <!-- schema-diagram:end -->
@@ -410,6 +420,37 @@ the display edge. This is what lets budget totals reconcile exactly with the
 ledger.
 
 ## Tables
+
+### `exchange_rates`
+
+Revision 0047 adds storage only. It enables no provider refresh, manual editing
+or conversion. **RUB is the permanent storage pivot**, independent of each
+user's reporting preference (`users.base_currency`). A quote is the exact
+number of rubles per **one** unit of `code`: `numerator / denominator`.
+
+| Column | Type | Notes |
+| -------- | ------ | ------- |
+| `day` | TEXT | Valid calendar day, exactly `YYYY-MM-DD` (years 0001–9999) |
+| `code` | TEXT | Three uppercase ASCII letters; the currency registry determines support |
+| `numerator` | INTEGER | Positive signed 64-bit integer (`BIGINT` on PostgreSQL) |
+| `denominator` | INTEGER | Positive signed 64-bit integer (`BIGINT` on PostgreSQL) |
+| `source` | TEXT | Quote origin, default `cbr` |
+
+Parse the provider decimal exactly and divide by its nominal unit count before
+storage. For example, `123.45` RUB per 100 units gives `12345 / 10000`, or
+`2469 / 2000` after reduction. Reject a quote if either reduced component
+exceeds `9223372036854775807`; never round or pass through a float. The backend
+will handle provider I/O, persistence and dated lookup using `idx_rates_code`
+on `(code, day)`. It will pass the selected exact rates to MFK for conversion,
+cross rates, rounding and valuation via the native Python and WASM bindings.
+
+The primary key `(day, code)` identifies one instance-wide quote for all users.
+Only an instance administrator may set a `manual` override. It replaces the
+official quote for everyone, and automatic refresh must leave it untouched.
+To restore the official quote, the administrator must explicitly fetch and
+validate the CBR quote for that day and code, then replace both components and
+set `source` to `cbr` in one update. If no valid quote is available, retain the
+override. There are no personal overrides or separate copies of the old rate.
 
 ### `category_groups`
 
@@ -496,14 +537,18 @@ so imports and sync cannot duplicate scheduled payments. Without `MONORI_RECURRI
 authenticated schedule and reminder requests return HTTP 409. No background job
 processes due dates, so no payments or reminders are generated by default.
 
-`GET /api/recurring` processes up to 200 due dates per schedule. A scheduled
+`GET /api/recurring` is read-only. `POST /api/recurring/process` handles up to
+200 occurrences per request through today's date in `users.time_zone` (IANA,
+default UTC). Retry while `materializationTruncated` is true. Both modes require
+a nonzero amount because its sign determines the category direction. A scheduled
 category and its group cannot change direction while referenced.
 Monthly and yearly schedules preserve the original day or month-end. Editing a
 schedule changes future payments only; deleting it leaves ledger entries intact.
 
 Automatic payments create transactions with source `recurring`. Manual schedules
 return `dueReminders` keyed by `recurringId` and `dueDate` on every GET, even
-after the last due date. Acknowledge one with an idempotent
+after the last due date. Each `snapshot` preserves the schedule as processed,
+including the original amount and payee. Acknowledge one with an idempotent
 `DELETE /api/recurring/{recurringId}/reminders/{dueDate}`. Only the owner can
 clear it. The occurrence remains recorded so retries cannot recreate it.
 
@@ -587,6 +632,7 @@ user starts with a default **Cash** account.
 | `email` | TEXT | unique, stored lowercased |
 | `password_hash` | TEXT | Argon2 hash; the plaintext is never stored |
 | `created_at` | TEXT | ISO datetime |
+| `base_currency` | TEXT | Reserved reporting currency, default `RUB` for new and existing users |
 
 ## Referential behavior
 

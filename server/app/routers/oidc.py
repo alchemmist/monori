@@ -17,8 +17,9 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import Field
 from pydantic.dataclasses import dataclass
 
+from monori.common import JsonValue
 from monori.server.app.auth import AuthenticatedUser, current_user
-from monori.server.app.db import begin_write
+from monori.server.app.db import DatabaseConnection, begin_write
 from monori.server.app.db_records import row_int, row_str
 from monori.server.app.deps import conn
 from monori.server.app.routers.auth_router import (
@@ -160,7 +161,7 @@ def link_start(response: Response, user: User) -> dict[str, str]:
     return _start(response, user.id)
 
 
-def _finish(body: Finish, response: Response, uid: int | None) -> TokenResponse:
+def _verify_identity(body: Finish, uid: int | None) -> tuple[str, str, str | None]:
     issuer, client, secret, redirect = _config()
     try:
         flow = jwt.decode(
@@ -195,47 +196,62 @@ def _finish(body: Finish, response: Response, uid: int | None) -> TokenResponse:
             audience=client,
             options={"require": ["sub", "iss", "aud", "exp", "iat", "nonce"]},
         )
-        if (
-            claims["nonce"] != flow["nonce"]
-            or claims.get("azp", client) != client
-            or (isinstance(claims["aud"], list) and len(claims["aud"]) > 1 and "azp" not in claims)
-            or not isinstance(claims["sub"], str)
-            or not claims["sub"]
-        ):
-            raise HTTPException(401, "Invalid identity token")
+        _validate_identity(claims, flow["nonce"], client)
+        email = claims.get("email")
+        verified = (
+            email if claims.get("email_verified") is True and isinstance(email, str) else None
+        )
+        return issuer, claims["sub"], verified
     except (jwt.PyJWTError, httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         raise HTTPException(401, "SSO verification failed") from exc
+
+
+def _validate_identity(claims: dict[str, JsonValue], nonce: JsonValue, client: str) -> None:
+    if (
+        claims["nonce"] != nonce
+        or claims.get("azp", client) != client
+        or (isinstance(claims["aud"], list) and len(claims["aud"]) > 1 and "azp" not in claims)
+        or not isinstance(claims["sub"], str)
+        or not claims["sub"]
+    ):
+        raise HTTPException(401, "Invalid identity token")
+
+
+def _linked_user(
+    c: DatabaseConnection, identity: tuple[str, str], uid: int | None, verified: str | None
+) -> int:
+    row = c.execute(
+        "SELECT user_id FROM oidc_identities WHERE issuer=? AND subject=?", identity
+    ).fetchone()
+    allowed = sso_only_users()
+    if allowed is not None and (
+        uid is not None or row is None or str(row_int(row, "user_id")) not in allowed
+    ):
+        raise HTTPException(403, "This identity is not admitted to Monori")
+    if row is not None:
+        existing_user_id = row_int(row, "user_id")
+        if uid is not None and uid != existing_user_id:
+            raise HTTPException(409, "SSO identity already linked")
+        user_id = existing_user_id
+    else:
+        if uid is None:
+            if verified is None:
+                raise HTTPException(409, "Sign in with a password and link SSO in Settings")
+            user_id = create_user(c, verified, secrets.token_urlsafe(48), commit=False).id
+        else:
+            user_id = uid
+        c.execute(
+            "INSERT INTO oidc_identities (issuer, subject, user_id) VALUES (?, ?, ?)",
+            (*identity, user_id),
+        )
+    return user_id
+
+
+def _finish(body: Finish, response: Response, uid: int | None) -> TokenResponse:
+    issuer, subject, verified = _verify_identity(body, uid)
     with closing(conn()) as c, c:
         begin_write(c)
-        identity = (issuer, claims["sub"])
-        row = c.execute(
-            "SELECT user_id FROM oidc_identities WHERE issuer=? AND subject=?", identity
-        ).fetchone()
-        allowed = sso_only_users()
-        if allowed is not None and (
-            uid is not None or row is None or str(row_int(row, "user_id")) not in allowed
-        ):
-            raise HTTPException(403, "This identity is not admitted to Monori")
-        if row is not None:
-            existing_user_id = row_int(row, "user_id")
-            if uid is not None and uid != existing_user_id:
-                raise HTTPException(409, "SSO identity already linked")
-            user_id = existing_user_id
-        else:
-            if uid is None:
-                if claims.get("email_verified") is not True or not isinstance(
-                    claims.get("email"), str
-                ):
-                    raise HTTPException(409, "Sign in with a password and link SSO in Settings")
-                user_id = create_user(
-                    c, claims["email"], secrets.token_urlsafe(48), commit=False
-                ).id
-            else:
-                user_id = uid
-            c.execute(
-                "INSERT INTO oidc_identities (issuer, subject, user_id) VALUES (?, ?, ?)",
-                (*identity, user_id),
-            )
+        user_id = _linked_user(c, (issuer, subject), uid, verified)
         user_row = c.execute("SELECT email FROM users WHERE id=?", (user_id,)).fetchone()
         if user_row is None:
             msg = "identity user was not found"

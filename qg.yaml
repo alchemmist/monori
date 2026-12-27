@@ -9,8 +9,8 @@ provider:
             workflow-dispatch: true
             artifact: images
         runtime:
-            action: alchemmist/quality-graph@ddfe3d078c5bbc37d824e2a55f96f48e13168480
-            publisher-action: alchemmist/quality-graph@ddfe3d078c5bbc37d824e2a55f96f48e13168480
+            action: alchemmist/quality-graph@be876482dcac45c89411cf3ce9ae6d35794c7a8a
+            publisher-action: alchemmist/quality-graph@be876482dcac45c89411cf3ce9ae6d35794c7a8a
             publication: hybrid
 administration:
     roles:
@@ -207,6 +207,27 @@ profiles:
     release:
         runner: ubuntu-latest
 operations:
+    jscpd:
+        title: jscpd
+        profile: node
+        policy:
+            blocking: false
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/maintainability.py jscpd "$BASE" "${{ github.event.pull_request.head.sha }}"
+    rust-code-analysis:
+        title: rust-code-analysis
+        profile: minimal
+        policy:
+            blocking: false
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+            curl -fsSL https://github.com/mozilla/rust-code-analysis/releases/download/v0.0.25/rust-code-analysis-linux-cli-x86_64.tar.gz -o "$RUNNER_TEMP/rca.tar.gz"
+            echo "9ec2a217b8ff191e02dab5d5f2eee6158b63fd975c532b2c5d67c2e6c7249894  $RUNNER_TEMP/rca.tar.gz" | sha256sum -c -
+            tar xzf "$RUNNER_TEMP/rca.tar.gz" -C "$RUNNER_TEMP" rust-code-analysis-cli
+            test -x "$RUNNER_TEMP/rust-code-analysis-cli"
+            PATH="$RUNNER_TEMP:$PATH" python3 scripts/maintainability.py rust-code-analysis "$BASE" "${{ github.event.pull_request.head.sha }}"
     workflow-graph:
         title: Workflow graph validation
         run: |
@@ -214,6 +235,14 @@ operations:
             uv run --locked --group quality-graph python scripts/release/render.py
             python scripts/check_quality_paths.py
         profile: python
+    file-size:
+        title: Source file line limit
+        profile: node
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+            node --test ci/tests/file-size.test.mjs
+            node ci/quality_graph/checks/file-size.mjs "${QG_BASE_SHA:-$BASE}"
     triple-quotes:
         title: Triple-quoted string style
         run: uv run --locked --group quality-graph qg-python-triple-quotes --base "${QG_BASE_SHA:-$BASE}"
@@ -579,7 +608,7 @@ operations:
         profile: security
         run: make audit-secrets
     ci-unit:
-        title: CI tests and coverage
+        title: Python pytest - workflows and quality gates (with coverage)
         profile: backend
         run: |
             PYTEST_ADDOPTS="--cov=ci --cov-report= --cov-fail-under=0" make t-ci-unit
@@ -765,6 +794,8 @@ operations:
 dags:
     quality:
         workflow-graph: {}
+        file-size:
+            needs: [workflow-graph]
         audit-secrets:
             needs:
                 - workflow-graph
@@ -994,6 +1025,7 @@ dags:
                     - scripts/check_quality_paths.py
                     - ci/quality_graph/**
                     - ci/**
+                    - scripts/maintainability.py
                     - scripts/release/**
                     - scripts/coverage-*
                     - scripts/mutation-*
@@ -1505,6 +1537,7 @@ dags:
                     - scripts/check_quality_paths.py
                     - ci/quality_graph/**
                     - server/tests/**
+                    - server/fixtures/**
                     - scripts/mutmut*
                     - scripts/coverage-tree.*
         postgres-tests-changed:
@@ -1915,6 +1948,7 @@ dags:
                     - server/pyproject.toml
                     - common/**
                     - server/tests/**
+                    - server/fixtures/**
                     - server/schema.sql
                     - server/migrations/**
                     - kernel/**
@@ -2365,8 +2399,31 @@ dags:
         audit-perf:
             needs:
                 - audit-perf-changed.true
+        maintainability-changed:
+            type: decision
+            needs: [workflow-graph]
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/maintainability*.py
+                    - .quality-graph/**
+                    - scripts/check_quality_paths.py
+                    - server/app/**/*.py
+                    - web/src/**/*.ts
+                    - web/src/**/*.tsx
+                    - kernel/src/**/*.rs
+        jscpd:
+            needs: [maintainability-changed.true]
+        rust-code-analysis:
+            needs: [maintainability-changed.true]
     production:
         workflow-graph: {}
+        file-size:
+            needs: [workflow-graph]
         audit-secrets:
             needs: [workflow-graph]
         prettier:

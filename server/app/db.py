@@ -75,10 +75,18 @@ def _schema_signature(
     return signature
 
 
-def _current_schema_signature() -> SchemaSignature:
+def _current_schema_signature(*, existing: set[str]) -> SchemaSignature:
+    """
+    Match unstamped fresh schemas from 0046, 0047 or 0048 before replaying migrations.
+    """
     memory = sqlite3.connect(MEMORY_DATABASE)
     try:
-        memory.executescript(SCHEMA_PATH.read_text())
+        schema = SCHEMA_PATH.read_text()
+        if "exchange_rates" not in existing:
+            schema = schema.partition("ALTER TABLE users ADD COLUMN base_currency")[0]
+        elif "recurring_transactions" not in existing:
+            schema = schema.partition("ALTER TABLE users ADD COLUMN time_zone")[0]
+        memory.executescript(schema)
         tables = {
             str(row[0]) for row in memory.execute(TABLE_NAMES_SQL) if row[0] != SQLITE_SEQUENCE
         }
@@ -93,7 +101,7 @@ def _adopt_unversioned(
     tables: set[str],
     user_version: int,
 ) -> None:
-    current_schema = _current_schema_signature()
+    current_schema = _current_schema_signature(existing=tables)
     current_tables = set(current_schema) - {OBJECTS_KEY}
     if current_tables <= tables:
         conn = sqlite3.connect(path)

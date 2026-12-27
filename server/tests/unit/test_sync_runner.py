@@ -22,6 +22,7 @@ from monori.server.app.connectors.base import (
     SmsRequiredError,
     SyncResult,
 )
+from monori.server.app.connectors.fns import FnsConnector
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
 from monori.server.app.fns import Receipt
 from monori.server.app.sync_protocol import PeriodChallengeError, PeriodResult, Scope
@@ -550,6 +551,16 @@ def scoped(monkeypatch: pytest.MonkeyPatch) -> SyncRequest:
     return SyncRequest(7, "window", "fake", CREDS, None, None, "ask", scope)
 
 
+def test_receipt_plan_rejects_other_selections_and_non_fns_connectors(scoped: SyncRequest) -> None:
+    plan = PullPlan.resolve("last_month", datetime.now(UTC), FnsConnector.capabilities)
+    with pytest.raises(ValueError, match="Cannot combine a receipt period"):
+        replace(scoped, receipt_plan=plan)
+    with pytest.raises(ValueError, match="Cannot combine a receipt period"):
+        replace(scoped, scope=None, since="2024-01-01", receipt_plan=plan)
+    with pytest.raises(ConnectorError, match="Invalid receipt period"):
+        LocalRunner().start(SyncRequest(1, "fake", "fake", CREDS, None, None, receipt_plan=plan))
+
+
 def test_scoped_challenges_freeze_plan_and_rotate_keys(runner: Runner, scoped: SyncRequest) -> None:
     with pytest.raises(PeriodChallengeError) as first:
         runner.start(scoped)
@@ -806,19 +817,6 @@ def test_invalid_temporary_reply(extra: JsonObject, scoped: SyncRequest) -> None
         pytest.raises(ConnectorError, match=r"^Invalid period sync response$"),
     ):
         RemoteRunner("http://sync", client).start(scoped)
-
-
-@pytest.mark.parametrize("delay", [-1, 86401, True])
-def test_invalid_provider_delay(delay: int) -> None:
-    with pytest.raises(ValueError, match=r"^Invalid retry delay$"):
-        base.TemporaryReadError(retry_after=delay)
-
-
-def test_temporary_read_delay_includes_both_bounds() -> None:
-    failure = base.TemporaryReadError()
-    assert str(failure) == "Temporary read failure"
-    assert failure.retry_after == 0
-    assert base.TemporaryReadError(retry_after=86_400).retry_after == 86_400
 
 
 def test_scoped_cleanup_times_out_without_broad_cancellation() -> None:

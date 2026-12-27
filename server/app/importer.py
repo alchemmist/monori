@@ -323,6 +323,68 @@ def masked_card(value: str) -> str:
     return "*" + tail[0] if tail else ""
 
 
+def _statement_header(parts: list[str]) -> dict[str, int] | None:
+    if not parts or DATE_RE.fullmatch(parts[0]):
+        return None
+    fields = {
+        field: index
+        for index, part in enumerate(parts)
+        if (field := HEADER_ALIASES.get(part.lower())) is not None
+    }
+    if parts[0].lower() in HEADER_FIRST_CELLS or (
+        "op_date" in fields and ("amount" in fields or "op_amount" in fields)
+    ):
+        return fields
+    return None
+
+
+def _statement_record(parts: list[str], header_map: dict[str, int] | None) -> dict[str, str]:
+    if header_map is None:
+        rec = dict(zip(COLUMNS, parts + [""] * (len(COLUMNS) - len(parts)), strict=False))
+    else:
+        rec = {field: parts[index] for field, index in header_map.items() if index < len(parts)}
+        rec = {column: rec.get(column, "") for column in COLUMNS}
+    return rec
+
+
+def _append_statement(
+    rec: dict[str, str],
+    source: tuple[int, str],
+    rows: list[ImportRow],
+    errors: list[ParseError],
+    *,
+    settlement: bool,
+) -> None:
+    ln, line = source
+    date = parse_date(rec["op_date"])
+    amount = parse_amount_kop(rec["amount"] if settlement else rec["op_amount"])
+    if date is None or amount is None:
+        errors.append(ParseError(ln, "unparseable date or amount", line[:200]))
+        return
+    if rec["status"].upper() == "FAILED":
+        return
+    currency = _statement_currency(rec, settlement=settlement)
+    if currency is None:
+        errors.append(ParseError(ln, "invalid or missing statement currency", line[:200]))
+        return
+    date_iso = date.strftime("%Y-%m-%dT%H:%M:%S")
+    rows.append(
+        ImportRow(
+            date=date_iso,
+            amount=amount,
+            description=rec["description"],
+            bank_category=rec["bank_category"],
+            mcc=rec["mcc"],
+            card=rec["card"],
+            currency=currency.upper(),
+        ),
+    )
+
+
+def _delimiter(line: str) -> str:
+    return "\t" if "\t" in line else ";" if ";" in line else ","
+
+
 def parse_statement(
     text: str, *, delimiter: str | None = None
 ) -> tuple[list[ImportRow], list[ParseError]]:
@@ -341,52 +403,21 @@ def parse_statement(
     for ln, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
-        delim = delimiter or ("\t" if "\t" in line else ";" if ";" in line else ",")
+        delim = delimiter or _delimiter(line)
         parts = [p.strip() for p in next(csv.reader([line.lstrip("\ufeff")], delimiter=delim))]
-        if not rows and header_map is None and parts and not DATE_RE.fullmatch(parts[0]):
-            fields = {
-                field: index
-                for index, part in enumerate(parts)
-                if (field := HEADER_ALIASES.get(part.lower())) is not None
-            }
-            if parts[0].lower() in HEADER_FIRST_CELLS or (
-                "op_date" in fields and ("amount" in fields or "op_amount" in fields)
-            ):
-                header_map = fields
+        if not rows and header_map is None:
+            header_map = _statement_header(parts)
+            if header_map is not None:
                 continue
         if len(parts) < MIN_STATEMENT_COLUMNS:
             errors.append(ParseError(ln, f"expected >=12 columns, got {len(parts)}", line[:200]))
             continue
-        if header_map is None:
-            rec = dict(zip(COLUMNS, parts + [""] * (len(COLUMNS) - len(parts)), strict=False))
-        else:
-            rec = {field: parts[index] for field, index in header_map.items() if index < len(parts)}
-            rec = {column: rec.get(column, "") for column in COLUMNS}
-        date = parse_date(rec["op_date"])
-        settlement = header_map is None or "amount" in header_map
-        amount = parse_amount_kop(rec["amount"] if settlement else rec["op_amount"])
-        if date is None or amount is None:
-            errors.append(ParseError(ln, "unparseable date or amount", line[:200]))
-            continue
-        if rec["status"] and rec["status"].upper() == "FAILED":
-            continue
-        currency = rec["currency"] if settlement else rec["op_currency"] or rec["currency"]
-        if (settlement and not currency and rec["op_currency"]) or (
-            currency and not re.fullmatch("[A-Za-z]{3}", currency)
-        ):
-            errors.append(ParseError(ln, "invalid or missing statement currency", line[:200]))
-            continue
-        date_iso = date.strftime("%Y-%m-%dT%H:%M:%S")
-        rows.append(
-            ImportRow(
-                date=date_iso,
-                amount=amount,
-                description=rec["description"],
-                bank_category=rec["bank_category"],
-                mcc=rec["mcc"],
-                card=rec["card"],
-                currency=currency.upper(),
-            ),
+        _append_statement(
+            _statement_record(parts, header_map),
+            (ln, line),
+            rows,
+            errors,
+            settlement=header_map is None or "amount" in header_map,
         )
     return rows, errors
 
@@ -435,3 +466,12 @@ def categorize(
             if kw in desc:
                 return rule.category_id
     return None
+
+
+def _statement_currency(rec: dict[str, str], *, settlement: bool) -> str | None:
+    currency = rec["currency"] if settlement else rec["op_currency"] or rec["currency"]
+    if (settlement and not currency and rec["op_currency"]) or (
+        currency and not re.fullmatch("[A-Za-z]{3}", currency)
+    ):
+        return None
+    return currency

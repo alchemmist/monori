@@ -1,13 +1,13 @@
 # Copyright (c) 2026
-"""
-Manage recurring payments and advance due schedules under the ledger write lock.
-"""
+"""Manage recurring payments and advance due schedules under the ledger write lock."""
 
 import calendar
+import json
 import os
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ConfigDict, Field
@@ -42,9 +42,7 @@ MAX_MATERIALIZED_OCCURRENCES = 200
 
 @validated(config=ConfigDict(extra="forbid"), kw_only=True)
 class RecurringBody:
-    """
-    Editable schedule fields; amounts use signed minor units.
-    """
+    """Editable schedule fields; amounts use signed minor units."""
 
     account_id: int = Field(alias="accountId")
     category_id: int | None = Field(default=None, alias="categoryId")
@@ -77,6 +75,12 @@ class RecurringBody:
 
 
 type RecurringRow = dict[str, str | int | bool | None]
+type Reminder = dict[str, int | str | RecurringRow]
+type RecurringResult = dict[str, list[RecurringRow] | list[Reminder] | list[int] | bool]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 def _serialize(row: DatabaseRow) -> RecurringRow:
@@ -114,6 +118,8 @@ def advance(value: date, frequency: str, interval: int, *, anchor: date) -> date
 
 
 def _validate_refs(c: DatabaseConnection, uid: int, body: RecurringBody) -> None:
+    if body.amount == 0:
+        raise HTTPException(422, "amount must not be zero")
     if not c.execute(
         "SELECT 1 FROM accounts WHERE id=? AND user_id=?", (body.account_id, uid)
     ).fetchone():
@@ -136,7 +142,7 @@ def _validate_refs(c: DatabaseConnection, uid: int, body: RecurringBody) -> None
 
 def _record(c: DatabaseConnection, row: DatabaseRow, due: date, created: list[int]) -> None:
     rid = row_int(row, "id")
-    tx_id = None
+    tx_id = snapshot = None
     if row_int(row, "auto_create"):
         timestamp = f"{due}T12:00:00"
         digest = tx_hash(
@@ -155,76 +161,94 @@ def _record(c: DatabaseConnection, row: DatabaseRow, due: date, created: list[in
         )
         tx_id = db_int(cur.lastrowid)
         created.append(tx_id)
+    else:
+        snapshot = json.dumps({**_serialize(row), "nextDate": due.isoformat()})
     c.execute(
         "INSERT INTO recurring_occurrences (recurring_id, due_date, transaction_id,"
-        " reminder_pending) VALUES (?, ?, ?, ?)",
-        (rid, due.isoformat(), tx_id, int(tx_id is None)),
+        " reminder_pending, reminder_snapshot) VALUES (?, ?, ?, ?, ?)",
+        (rid, due.isoformat(), tx_id, int(tx_id is None), snapshot),
     )
 
 
 def _materialize(c: DatabaseConnection, uid: int, today: date) -> tuple[list[int], bool]:
     created: list[int] = []
-    truncated = False
+    remaining = MAX_MATERIALIZED_OCCURRENCES
     rows = c.execute(
         "SELECT * FROM recurring_transactions WHERE user_id=? AND active=1"
-        " AND next_date<=? ORDER BY next_date, id",
-        (uid, today.isoformat()),
+        " AND next_date<=? ORDER BY next_date, id LIMIT ?",
+        (uid, today.isoformat(), remaining + 1),
     ).fetchall()
     for row in rows:
+        if not remaining:
+            return created, True
         due = date.fromisoformat(row_str(row, "next_date"))
         start = date.fromisoformat(row_str(row, "start_date"))
         end = row_optional_str(row, "end_date")
         cutoff = min(today, date.fromisoformat(end)) if end else today
-        for _ in range(MAX_MATERIALIZED_OCCURRENCES):
-            if due > cutoff:
-                break
+        while remaining and due <= cutoff:
             _record(c, row, due, created)
+            remaining -= 1
             due = advance(due, row_str(row, "frequency"), row_int(row, "interval"), anchor=start)
-        truncated |= due <= cutoff
         c.execute(
             "UPDATE recurring_transactions SET next_date=?, active=? WHERE id=?",
             (due.isoformat(), int(end is None or due.isoformat() <= end), row_int(row, "id")),
         )
-    return created, truncated
+        if due <= cutoff:
+            return created, True
+    return created, False
+
+
+def _result(c: DatabaseConnection, uid: int, batch: tuple[list[int], bool]) -> RecurringResult:
+    created, truncated = batch
+    rows = c.execute(
+        "SELECT * FROM recurring_transactions WHERE user_id=? ORDER BY active DESC, next_date, id",
+        (uid,),
+    ).fetchall()
+    pending = c.execute(
+        "SELECT recurring_id, due_date, reminder_snapshot FROM recurring_occurrences o"
+        " JOIN recurring_transactions r ON r.id=o.recurring_id"
+        " WHERE r.user_id=? AND reminder_pending=1 ORDER BY due_date, recurring_id",
+        (uid,),
+    ).fetchall()
+    reminders: list[Reminder] = [
+        {
+            "recurringId": row_int(o, "recurring_id"),
+            "dueDate": row_str(o, "due_date"),
+            "snapshot": json.loads(row_str(o, "reminder_snapshot")),
+        }
+        for o in pending
+    ]
+    return {
+        "rows": [_serialize(row) for row in rows],
+        "createdTransactionIds": created,
+        "dueReminders": reminders,
+        "materializationTruncated": truncated,
+    }
 
 
 @router.get("")
-def list_recurring(user: User) -> dict[str, list[RecurringRow] | list[int] | bool]:
-    """
-    Process due payments exactly once before returning the user's schedules.
-    """
+def list_recurring(user: User) -> RecurringResult:
+    """List schedules and pending reminders without advancing due dates."""
+    with closing(conn()) as c:
+        return _result(c, user.id, ([], False))
+
+
+@router.post("/process")
+def process_recurring(user: User) -> RecurringResult:
+    """Process due payments through the user's local calendar date."""
     with closing(conn()) as c:
         begin_write(c)
-        created, truncated = _materialize(c, user.id, datetime.now(UTC).date())
-        rows = c.execute(
-            "SELECT * FROM recurring_transactions WHERE user_id=?"
-            " ORDER BY active DESC, next_date, id",
-            (user.id,),
-        ).fetchall()
-        pending = c.execute(
-            "SELECT recurring_id, due_date FROM recurring_occurrences o"
-            " JOIN recurring_transactions r ON r.id=o.recurring_id"
-            " WHERE r.user_id=? AND reminder_pending=1 ORDER BY due_date, recurring_id",
-            (user.id,),
-        ).fetchall()
-        reminders: list[RecurringRow] = [
-            {"recurringId": row_int(o, "recurring_id"), "dueDate": row_str(o, "due_date")}
-            for o in pending
-        ]
+        row = c.execute("SELECT time_zone FROM users WHERE id=?", (user.id,)).fetchone()
+        zone = row_optional_str(row, "time_zone") if row else None
+        today = _now().astimezone(ZoneInfo(zone or "UTC")).date()
+        result = _result(c, user.id, _materialize(c, user.id, today))
         c.commit()
-        return {
-            "rows": [_serialize(row) for row in rows],
-            "createdTransactionIds": created,
-            "dueReminders": reminders,
-            "materializationTruncated": truncated,
-        }
+        return result
 
 
 @router.post("")
 def create_recurring(body: RecurringBody, user: User) -> IdResponse:
-    """
-    Create a schedule starting on its first due date.
-    """
+    """Create a schedule starting on its first due date."""
     with closing(conn()) as c:
         begin_write(c)
         _validate_refs(c, user.id, body)
@@ -235,7 +259,7 @@ def create_recurring(body: RecurringBody, user: User) -> IdResponse:
              start_date, next_date, end_date, auto_create, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (user.id, *body.values_for_write(body.start_date), datetime.now(UTC).isoformat()),
+            (user.id, *body.values_for_write(body.start_date), _now().isoformat()),
         )
         c.commit()
         return IdResponse(id=cur.lastrowid)
@@ -243,9 +267,7 @@ def create_recurring(body: RecurringBody, user: User) -> IdResponse:
 
 @router.put("/{recurring_id}")
 def edit_recurring(recurring_id: int, body: RecurringBody, user: User) -> dict[str, bool]:
-    """
-    Reschedule pending payments without rewriting recorded ledger history.
-    """
+    """Reschedule pending payments without rewriting recorded ledger history."""
     with closing(conn()) as c:
         begin_write(c)
         row = c.execute(

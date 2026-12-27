@@ -76,7 +76,7 @@ and flaky-test decisions. When true, those decisions wait for Playwright.
 For example, a backend test alone can reach flaky discovery without a browser
 run. A failed Playwright run cannot take the bypass.
 
-Quality Graph 0.2.24 evaluates PR pathspec conditions in a single `qg_paths` job
+Quality Graph 0.2.26 evaluates PR pathspec conditions in a single `qg_paths` job
 instead of allocating a runner for each decision. A check with multiple
 alternative triggers uses `join: active`.
 Artifact consumers require every producer to succeed. A change to `Makefile`,
@@ -246,3 +246,17 @@ independent. Promotion and maintenance share the serialized `monori-release` lan
    the migration review, and approve production. No database restore, migration reversal,
    rebuild or new release tag is performed. The train remains on hold after rollback.
    Review the fix on main before using `reconcile` on the restored SHA to resume.
+
+## Advisory PR checks
+
+Both compare the PR head with its merge base in `server/app`, `web/src` and
+`kernel/src`. Run `python3 scripts/maintainability.py TOOL origin/main HEAD`.
+For exact reproduction substitute the PR base SHA for `origin/main` and the
+PR head SHA for `HEAD`. Both commands resolve the merge base internally.
+Tooling changes also trigger both jobs to exercise the integration.
+
+- `jscpd` (via npm) reports new clone fingerprints at 70 tokens and 10 lines.
+- `rust-code-analysis` (install `rust-code-analysis-cli` 0.0.25) reports growth
+  above 10 cyclomatic points. Debt sums excess points per function, excluding
+  nested scores. Matching uses renamed paths, scopes, names and occurrence;
+  renamed functions and reordered anonymous callbacks can appear new.
