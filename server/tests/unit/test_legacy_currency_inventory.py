@@ -14,6 +14,7 @@ import psycopg
 import pytest
 
 from monori.server.app import db, legacy_currency_inventory
+from monori.server.app.db_types import DatabaseRow
 
 
 @pytest.fixture(autouse=True)
@@ -35,11 +36,11 @@ def test_help_explains_read_only_scope_without_a_database(
     assert "without changing the ledger" in " ".join(output.out.split())
 
 
-def _snapshot(path: Path | None) -> list[list[tuple[object, ...]]]:
+def _snapshot(path: Path | None) -> list[list[DatabaseRow]]:
     with closing(db.connect(path)) as connection:
         return [
-            [tuple(row) for row in connection.execute("SELECT * FROM accounts ORDER BY id")],
-            [tuple(row) for row in connection.execute("SELECT * FROM transactions ORDER BY id")],
+            list(connection.execute("SELECT * FROM accounts ORDER BY id")),
+            list(connection.execute("SELECT * FROM transactions ORDER BY id")),
         ]
 
 
@@ -66,10 +67,11 @@ def test_only_missing_currency_uses_the_linked_account_without_rewriting_history
                 (4, 1, 'Fourth', 'private-label'), (5, 1, 'Fifth', ''), (6, 1, 'Sixth', ' RUB ')
         """)
         connection.executemany(
-            """INSERT INTO transactions
-               (date, amount, description, hash, import_hash, import_account_id,
-                account_id, currency, hidden)
-               VALUES ('2026-01-02', -45678, 'Private purchase', 'edited', 'original', 1, ?, ?, ?)
+            """
+            INSERT INTO transactions
+                (date, amount, description, hash, import_hash, import_account_id,
+                 account_id, currency, hidden)
+            VALUES ('2026-01-02', -45678, 'Private purchase', 'edited', 'original', 1, ?, ?, ?)
             """,
             [
                 (1, "RUB", 0),
