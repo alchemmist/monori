@@ -12,11 +12,11 @@ from alembic import command
 from monori.server.app.auth import user_by_id
 from monori.server.app.db import _alembic_config
 from monori.server.app.deps import conn, snapshot
-from monori.server.app.routers.transactions import RefundBody, link_refund
+from monori.server.app.routers.transaction_refunds import link_refund
+from monori.server.app.routers.transactions_models import RefundBody
 from monori.server.app.workbook.export import build_workbook
 from monori.server.tests.exchange_rates import INVALID_QUOTES
 from monori.server.tests.refund_history import add_part_link, seed_refund_history
-
 
 QUOTES = [
     ("2026-01-02", "USD", 8_012_345_678_901_234_567, 100_000_000_000_000_000, "cbr"),

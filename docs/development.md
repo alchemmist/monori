@@ -24,7 +24,7 @@
 - FastAPI on Python 3.12, managed with [`uv`](https://docs.astral.sh/uv/).
 - `server/app/main.py` mounts the API routers in `server/app/routers/` and
   serves the built SPA from `server/static` when present.
-- SQLite via `sqlite3` (see `server/schema.sql` and `server/migrations/`) or
+- SQLite via `sqlite3` (see [schema assembly](data-model.md) and `server/migrations/`) or
   PostgreSQL via `server/app/pg_runtime.py` (see `server/postgres/`).
 - Lint/format with Ruff, type-check with mypy, security-scan with bandit +
   semgrep, test with pytest, mutation-test with mutmut.
@@ -67,7 +67,7 @@ one-to-one — there is no separate CI script to drift out of sync.
 | `make fmt-check`      | The same, check-only.                                                                                                                            |
 | `make triple-quotes`  | Reject changed multiline Python strings whose opening or closing delimiter shares a line with content.                                           |
 | `make lint`           | Everything: web (Oxlint), CSS, HTML, server (Ruff), YAML, Markdown, generated docs, GitHub Actions, Dockerfile, shell, and spelling.             |
-| `make schema-diagram` | Regenerates the ER diagram in [data-model.md](data-model.md) from `server/schema.sql`. `make lint` fails if it is stale.                         |
+| `make schema-diagram` | Regenerates the ER diagram in [data-model.md](data-model.md) from the assembled SQLite schema. `make lint` fails if it is stale.                 |
 | `make type`           | Strict mypy for all tracked Python plus TypeScript compiler and type-aware Oxlint checks.                                                        |
 | `make analyze`        | bandit + semgrep security scans, plus Vulture for Python and Knip for JavaScript/TypeScript dead code.                                           |
 | `make audit`          | Dependency + secret scanning (`audit-deps`, `audit-deps-py`, `audit-secrets`).                                                                   |
@@ -256,6 +256,33 @@ points straight at the failing tool.
 - Follow the [ready-to-merge skill](../.agents/skills/ready-to-merge/SKILL.md)
   when opening a PR or addressing feedback. Open as a draft; complete its CI
   and feedback gates before handing it to the code owner for review.
+
+## Preview and release handoff
+
+1. Start in draft, run the focused tests and `make t-e2e` for browser changes.
+   For fixture changes follow the [Golden Dataset contract](../server/fixtures/README.md).
+   Update the expected financial results and ownership tests; never regenerate
+   a fingerprint just to turn CI green. Resolve review threads, conflicts and
+   required `Quality Graph` failures before marking ready.
+2. For same-repository ready heads, `Build PR beta image` signals `Monori PR
+   beta delivery`. The sticky `PR beta` comment links to the stable Kosm URL.
+   The link is **not** a test result. Forks and drafts do not get deployment
+   credentials. Never hand a fork checkout to the trusted publisher.
+3. Run `gh pr view NUMBER --json headRefOid,mergeable,reviewDecision` and
+   `gh pr checks NUMBER --required`. Inspect `Preview E2E (advisory)` on the
+   same commit. Follow its run link to both Chromium shards and compare each
+   [observation pair](release-environments.md#remote-e2e-evidence-contract-not-yet-enforced)
+   against the publisher artifact. If a link is missing inspect source,
+   build, publish and rollout in that order. On a transient error retry the
+   failed delivery jobs only for the current ready head. A new push invalidates
+   earlier evidence. Do not reset a reviewer database or use an older green run.
+4. Reviewers enforce branch protections and approvals. The preview status is
+   advisory during rollout. It cannot replace CI or approve a release. After
+   merge the release operator monitors `Quality Graph (release train)` and
+   `Release`. Dev and Prestable are **not live gates yet**. Dev is for isolated
+   synthetic E2E; Prestable will edit real production data. Escalate rollout
+   drift, migration or sync failures to the operator. Do not bypass timers,
+   cancel production releases or promote a candidate as part of PR review.
 
 ## Offline period connector contract
 
@@ -459,3 +486,27 @@ An incompatible worker or invalid payload fails closed. Manual calls still
 fail once. Scheduled retries reuse the frozen plan and skip already committed
 sources. The failure journal and retry budget commit together under the
 current lease. A partial source, stream or checkpoint prevents rearming.
+
+### Preview browser layers and publish latency
+
+The main-only browser-base workflow builds the pinned Linux/amd64 runtime once per
+`deploy/beta/Dockerfile.browsers` hash. It stores it in the private Harbor beta
+project and advertises the identical digest in GHCR. When the Playwright lock or
+runtime changes, update the browser recipe and wait for that workflow to finish.
+A failed bootstrap can be resumed on main via **Publish trusted Monori beta browser base**.
+Enable the optimized path with the repository variable `MONORI_BETA_BROWSER_FAST_PATH=1`
+only after bootstrap succeeds. Set it to `0` to roll back without deleting previews.
+The build reads GHCR only, verifies the OCI base digest and layer prefix, then runs
+both browsers and the PostgreSQL smoke checks against the image to be published.
+PR builds never receive a Harbor credential. Older heads without the Bake recipe
+retain their original build. Production images are unaffected.
+
+The publisher mounts base blobs into the per-PR repository, without proxying their
+bodies through the runner. HTTP 201 means mounted, HEAD 200 means already present;
+HTTP 202 is not success. The publisher stops instead of uploading the base again.
+For two ordinary eligible PRs using the same recipe, compare their build outputs,
+`Mounted browser base` digests, reused byte counts and registry import timestamps.
+Verify both public revisions. For a stalled import correlate UTC start/end, PR,
+registry request ID, upload UUID and HTTP method/status across registry and ingress;
+compare bytes received with the expected request length before changing timeouts.
+Never paste Authorization headers, upload state URLs or robot credentials into logs.

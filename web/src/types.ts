@@ -1,3 +1,4 @@
+export { type WorkbookPreview, type WorkbookResult } from "./workbookTypes.js";
 import type { z } from "zod";
 import type { BudgetYearResult } from "./engine/budget.js";
 import type {
@@ -159,6 +160,7 @@ export interface BudgetView {
 }
 
 export interface Snapshot {
+    demoAsOf?: string;
     budgetView?: BudgetView;
     demoReconciles?: Record<Id, ReconcileEvent[]>;
     accounts: Account[];
@@ -460,37 +462,6 @@ export interface SyncChallenge {
     codeLength: number | null;
     imageUrl: string | null;
     canResend: boolean;
-}
-
-interface WorkbookSlot {
-    key: string;
-    marker: string | null;
-    currency: string;
-    transactions?: number;
-}
-
-export interface WorkbookPreview {
-    groups: number;
-    categories: number;
-    transactions: number;
-    budgetCells: number;
-    budgetConflicts: number;
-    errors: Array<string | { line: number; error?: string; raw?: string }>;
-    warnings: string[];
-    accountSlots: WorkbookSlot[];
-}
-
-export interface WorkbookResult {
-    groupsCreated: number;
-    categoriesCreated: number;
-    inserted: number;
-    skipped: number;
-    batches?: Array<{ accountId: Id; batchId: Id; inserted: number }>;
-    budgetsWritten: number;
-    budgetsSkipped?: number;
-    cardTailsBound?: number;
-    warnings?: string[];
-    errors?: Array<{ line: number; error: string; raw?: string }>;
 }
 
 export interface TabDescriptor {

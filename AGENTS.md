@@ -23,6 +23,11 @@ Verify the required checks for the exact PR head before merging.
 Use the [ready-to-merge skill](.agents/skills/ready-to-merge/SKILL.md) when opening
 a PR, preparing it for review or addressing review feedback. Follow its draft,
 CI and review-thread gates before marking ready or requesting reviewers.
+Same-repo previews start **after** ready. Check the current head's
+`Preview E2E (advisory)` status separately. Never use a preview link, stale
+head or advisory run instead of Quality Graph. Follow the [preview and
+release handoff](docs/development.md#preview-and-release-handoff), including
+fixture obligations, fork restrictions and production escalation.
 
 **Every PR must target `main`.** Do not stack PRs against feature branches,
 even temporarily or to stay under the size limit. If a change depends on an
@@ -41,12 +46,13 @@ against `main`, including tests, docs and generated files.
 Check `git diff --shortstat origin/main...HEAD` before opening a PR and before each
 push. At 1,000 lines or more, split the work into smaller, independently
 reviewable changes. Keep each change safe to merge with its tests and docs.
+Quality Graph blocks PRs above 1,500 changed lines. This safety margin does
+not raise the 1,000-line planning limit.
 
-**Keep source files, including tests, at or below 500 physical lines.** Blank
-lines and comments count. Existing oversized files may stay the same size or
-shrink, never grow. Split by responsibility, not by arbitrary line ranges.
-Run `node ci/quality_graph/checks/file-size.mjs origin/main` after committing
-changes to check the branch against its merge base.
+**Keep production source files below 500 physical lines.** Tests, documentation
+and design prototypes are outside this check. Blank lines and comments count.
+Split by responsibility, not by arbitrary line ranges. After committing, run
+`node ci/quality_graph/checks/file-size.mjs` to check the entire committed tree.
 
 For multi-PR features, we recommend posting an implementation plan as a comment
 on the tracking issue before coding. List the PRs in order, what each delivers

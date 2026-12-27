@@ -213,4 +213,28 @@ describe("useWindowedRows", () => {
         );
         expect(result.current).toEqual({ start: 0, end: 12, padTop: 0, padBottom: 0 });
     });
+
+    it("does not touch rAF cleanup when no frame was ever scheduled", () => {
+        const view = renderHook(() =>
+            useWindowedRows({ count: 200, rowHeight: 10, anchorRef: anchorAt(0) }),
+        );
+        view.unmount();
+        expect(cancelAnimationFrame).not.toHaveBeenCalled();
+    });
+
+    it("cancels exactly the scheduled frame on unmount", () => {
+        let scheduled = 0;
+        vi.stubGlobal("requestAnimationFrame", () => {
+            return ++scheduled;
+        });
+        const view = renderHook(() =>
+            useWindowedRows({ count: 200, rowHeight: 10, anchorRef: anchorAt(0) }),
+        );
+        window.dispatchEvent(new Event("scroll"));
+        window.dispatchEvent(new Event("scroll"));
+        expect(scheduled).toBe(1);
+        view.unmount();
+        expect(cancelAnimationFrame).toHaveBeenCalledWith(1);
+        expect(cancelAnimationFrame).toHaveBeenCalledTimes(1);
+    });
 });
