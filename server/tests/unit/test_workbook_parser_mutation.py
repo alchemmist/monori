@@ -20,8 +20,6 @@ from monori.server.app.workbook import spec
 from monori.server.app.workbook.models import WorkbookGroup as WorkbookGroupRow
 from monori.server.app.workbook.models import WorkbookParseError as WorkbookParseErrorRow
 from monori.server.app.workbook.parser import (
-    TX_ALIASES,
-    WorkbookError,
     _category_col,
     _find_keyword_block,
     _find_layout,
@@ -36,6 +34,7 @@ from monori.server.app.workbook.parser import (
     _tx_header_index,
     parse_workbook,
 )
+from monori.server.app.workbook.sheet_values import TX_ALIASES, WorkbookError
 
 TX_HEADER: list[str | None] = [
     TX_ALIASES[f][0]

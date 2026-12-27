@@ -20,7 +20,6 @@ survive the move.
 """
 
 import datetime as dt
-import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -51,195 +50,41 @@ from monori.server.app.workbook.models import (
 from monori.server.app.workbook.models import (
     WorkbookTransaction as WorkbookTransactionRow,
 )
-
-
-@dataclass(slots=True)
-class YearCategoryRow:
-    """Represent YearCategoryRow."""
-
-    group: str
-    budgets: dict[int, int] = field(default_factory=dict)
-    outflows: dict[int, int] = field(default_factory=dict)
-    balances: dict[int, int] = field(default_factory=dict)
-
-
-@dataclass(slots=True)
-class YearSheetRow:
-    """Represent YearSheetRow."""
-
-    year: int
-    months: list[int]
-    cats: dict[tuple[str, str], YearCategoryRow]
-    income: dict[int, int]
-    available: dict[int, int]
-    seeds: dict[int, int]
-    seed: int | None
-    sections: list["YearSection"]
-
-
-@dataclass(slots=True)
-class YearSection:
-    """Represent YearSection."""
-
-    name: str
-    kind: str
-    rows: list[tuple[int, str]]
-
-
-type CategoryKey = tuple[str, str]
-
-
-def _year_entry(source: YearSheetRow, key: CategoryKey) -> YearCategoryRow | None:
-    return source.cats.get(key)
-
-
-@dataclass(slots=True)
-class LayoutRow:
-    """Represent LayoutRow."""
-
-    header_row: int
-    bases: list[int]
-    out_off: int
-    bal_off: int
-    label_col: int
-    start_month: int
-
-
-YEAR_RE = re.compile(r"^(\d{4})(_archive)?$")
-
-
-TX_ALIASES = {
-    "date": ("Дата операции", "Date", "Operation date"),
-    "card": ("Номер карты", "Card"),
-    "account": ("Account",),
-    "status": ("Статус", "Status"),
-    "amount": ("Operation amount", "Сумма операции", "Amount"),
-    "currency": ("Валюта операции", "Transaction currency"),
-    "pay_amount": ("Сумма платежа", "Payment amount"),
-    "pay_currency": ("Валюта платежа", "Payment currency"),
-    "bank_category": ("Категория", "Category"),
-    "mcc": ("MCC",),
-    "description": ("Описание", "Description", "Transaction description"),
-    "category": ("Monori Category",),
-    "category_group": ("Monori Category Group",),
-    "comment": ("Comment",),
-}
-
-
-TX_REQUIRED = ("date", "amount")
-
-MONTH_ABBREVS = {
-    "ЯНВ": 1,
-    "ФЕВ": 2,
-    "МАР": 3,
-    "АПР": 4,
-    "МАЙ": 5,
-    "МАЯ": 5,
-    "ИЮН": 6,
-    "ИЮЛ": 7,
-    "АВГ": 8,
-    "СЕН": 9,
-    "ОКТ": 10,
-    "НОЯ": 11,
-    "ДЕК": 12,
-    "JAN": 1,
-    "FEB": 2,
-    "MAR": 3,
-    "APR": 4,
-    "MAY": 5,
-    "JUN": 6,
-    "JUL": 7,
-    "AUG": 8,
-    "SEP": 9,
-    "OCT": 10,
-    "NOV": 11,
-    "DEC": 12,
-}
-
-
-KNOWN_TX_HEADERS = (
-    *tuple(name for names in TX_ALIASES.values() for name in names if name != "Category"),
-    "Дата платежа",
-    "Кэшбэк",
-    "Бонусы (включая кэшбэк)",
-    "Округление на инвесткопилку",
-    "Сумма операции с округлением",
+from monori.server.app.workbook.sheet_values import (
+    ADJUST_TOLERANCE_KOP,
+    BALANCE_HEADERS,
+    BUDGET_HEADERS,
+    DEFAULT_CURRENCY,
+    INCOME_CATEGORY,
+    INCOME_GROUP,
+    KNOWN_TX_HEADERS,
+    LABEL_HEADERS,
+    MIN_LAYOUT_BASES,
+    MONTHS_IN_YEAR,
+    OPENING_DESCRIPTION,
+    OTHER_GROUP,
+    OUTFLOW_HEADERS,
+    SIDE_TABLE_SCAN_ROWS,
+    SKIP_LABELS,
+    TX_ALIASES,
+    TX_REQUIRED,
+    UNBUDGETED_LABELS,
+    VERIFY_TOLERANCE_KOP,
+    YEAR_RE,
+    CategoryKey,
+    LayoutRow,
+    WorkbookError,
+    YearCategoryRow,
+    YearSection,
+    YearSheetRow,
+    _group_kind,
+    _kop,
+    _month_num,
+    _s,
+    _stamp,
+    _unquote,
+    _year_entry,
 )
-
-
-SIDE_TABLE_SCAN_ROWS = 500
-
-BUDGET_HEADERS = ("Бюджет", "Budgeted")
-OUTFLOW_HEADERS = ("Расход", "Outflows")
-BALANCE_HEADERS = ("Баланс", "Balance")
-LABEL_HEADERS = ("Категория", "Категории", "Category", "Categories")
-SKIP_LABELS = (*LABEL_HEADERS, "Month Summary", "Total", "Итого")
-
-DEFAULT_CURRENCY = "RUB"
-MIN_LAYOUT_BASES = 2
-MONTHS_IN_YEAR = 12
-INCOME_GROUP = "Inflow"
-INCOME_CATEGORY = "Income"
-OTHER_GROUP = "Other"
-OPENING_DESCRIPTION = "Opening balance"
-
-ADJUST_TOLERANCE_KOP = 2
-VERIFY_TOLERANCE_KOP = 5
-
-
-class WorkbookError(Exception):
-    """Represent WorkbookError."""
-
-
-def _group_kind(value: str | None) -> Literal["income", "expense"] | None:
-    if value is None:
-        return None
-    return "income" if value == "income" else "expense"
-
-
-def _s(cell: Cell | MergedCell | None) -> str:
-    value = None if cell is None else cell.value
-    if value is None:
-        return ""
-    return str(value).strip()
-
-
-SUM_FORMULA_RE = re.compile(r"^=[-+]?\d+(\.\d+)?([-+]\d+(\.\d+)?)*$")
-
-
-def _kop(cell: Cell | MergedCell | None) -> int | None:
-    value = None if cell is None else cell.value
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, str):
-        cleaned = re.sub(r"[\s\u00a0\u202f]", "", value).replace(",", ".")
-        if not cleaned:
-            return None
-
-        if SUM_FORMULA_RE.match(cleaned):
-            terms = re.findall(r"[-+]?\d+(?:\.\d+)?", cleaned[1:])
-            return spec.kop_from_rub(sum(float(t) for t in terms))
-        try:
-            value = float(cleaned)
-        except ValueError:
-            return None
-    if not isinstance(value, int | float):
-        return None
-    return spec.kop_from_rub(value)
-
-
-def _last_day(year: int, month: int) -> dt.date:
-    end = dt.date(year + 1, 1, 1) if month == MONTHS_IN_YEAR else dt.date(year, month + 1, 1)
-    return end - dt.timedelta(days=1)
-
-
-def _stamp(year: int, month: int) -> str:
-    return _last_day(year, month).strftime("%Y-%m-%dT12:00:00")
-
-
-def _month_num(cell: Cell | MergedCell | None) -> int | None:
-    abbr = _s(cell).upper()[:3]
-    return MONTH_ABBREVS.get(abbr)
 
 
 def _layout_bases(ws: Worksheet, row_number: int) -> list[int]:
@@ -482,7 +327,7 @@ def _year_summaries(
 def _year_seeds(ws: Worksheet, months: list[tuple[int, int]]) -> dict[int, int]:
     seeds: dict[int, int] = {}
     for m, base in months:
-        carried = _summary_value(ws, base, ("Not budgeted", "Не заложено"))
+        carried = _summary_value(ws, base, UNBUDGETED_LABELS)
         if carried is not None:
             seeds[m] = carried
     return seeds
@@ -534,18 +379,6 @@ def _parse_dt(cell: Cell | MergedCell | None) -> dt.datetime | None:
         return dt.datetime.fromisoformat(text)
     except ValueError:
         return None
-
-
-def _unquote(value: str) -> str:
-    """
-    Reverses our exporter's formula-escape and nothing else: a leading.
-
-    apostrophe is stripped only when it guards a formula prefix, so a value that.
-    legitimately starts with one survives the round-trip.
-    """
-    if value.startswith("'") and value[1:].startswith(("=", "+", "@")):
-        return value[1:]
-    return value
 
 
 def _amount(cell: Cell | MergedCell | None) -> int | None:

@@ -6,13 +6,12 @@ from openpyxl import Workbook
 
 from monori.server.app.workbook import spec
 from monori.server.app.workbook.parser import (
-    INCOME_GROUP,
-    WorkbookError,
     _add_transaction_category,
     _CategoryCatalog,
     _parse_year_sheets,
     parse_workbook,
 )
+from monori.server.app.workbook.sheet_values import INCOME_GROUP, WorkbookError
 from monori.server.tests.unit.test_workbook_parser import (
     TransactionFixture,
     YearOptions,

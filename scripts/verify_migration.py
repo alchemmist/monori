@@ -31,11 +31,10 @@ from openpyxl.worksheet.worksheet import Worksheet
 from monori.server.app.db import connect
 from monori.server.app.workbook.apply import apply_workbook
 from monori.server.app.workbook.models import ParsedWorkbook, WorkbookApplyResult
+from monori.server.app.workbook.sheet_values import YEAR_RE, _s
 from monori.server.app.workbook.parser import (
-    YEAR_RE,
     _find_layout,
     _parse_year_sheet,
-    _s,
     _summary_value,
     account_slot,
     parse_workbook,
@@ -167,7 +166,7 @@ def sheet_grids(path: str) -> tuple[dict[int, YearGrid], dict[tuple[int, int], H
 def _available(ws: Worksheet, base: int) -> int | None:
     for r in (5, 6):
         if _s(ws.cell(r + 1, base + 1)).startswith(("Available", "Доступный")):
-            from monori.server.app.workbook.parser import _kop
+            from monori.server.app.workbook.sheet_values import _kop
 
             return _kop(ws.cell(r, base + 1))
     return None
