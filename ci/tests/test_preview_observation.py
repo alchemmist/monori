@@ -1,0 +1,110 @@
+# Copyright (c) 2026
+import json
+from pathlib import Path
+from time import time_ns
+
+import pytest
+import yaml
+from pydantic import TypeAdapter
+
+from monori.ci.lib.flaky_tests import ProcessResult, SubprocessExecutor
+from monori.ci.quality_graph.checks.e2e_target import Candidate, Images, Rollout, verify
+
+SHA = "b" * 40
+DIGEST = "sha256:" + "a" * 64
+IMAGES = Images(front=DIGEST, back=DIGEST, sync=DIGEST)
+CANDIDATE = Candidate(target="pr-beta", pr=824, revision=SHA, images=IMAGES)
+STUB = r"""
+sleep() { touch retry; }
+curl() {
+  [[ "$1" == -q ]] || return 1
+  while [[ $# -gt 1 ]]; do
+    case "$1" in
+      -o) output="$2"; shift ;;
+      -L|--location) return 1 ;;
+    esac
+    shift
+  done
+  case "$1" in
+    https://monori-rollout-status.kosm.socrat.alchemmist.xyz/status/monori-pr-824)
+      if [[ "$MODE" == retry && ! -f retry ]]; then return 1; fi
+      cp status "$output" ;;
+    https://monori-pr-824.kosm.socrat.alchemmist.xyz/beta-revision.txt\?probe=*)
+      cp revision "$output" ;;
+    *) return 1 ;;
+  esac
+  if [[ "$MODE" == redirect ]]; then echo 302; else echo 200; fi
+}
+source "$1"
+"""
+
+
+def observe(tmp_path: Path, mode: str) -> ProcessResult:
+    sample = time_ns() // 1_000_000
+    sample += {"expired": -60000, "future": 60000}.get(mode, 0)
+    status = {
+        "sha": SHA if mode != "stale" else "e" * 40,
+        "ready": mode != "unready",
+        "argoSync": "OutOfSync" if mode == "sync" else "Synced",
+        "argoHealth": "Degraded" if mode == "health" else "Healthy",
+        "workload": None
+        if mode == "missing"
+        else {
+            "digest": DIGEST if mode != "wrong-image" else "sha256:" + "c" * 64,
+            "generation": "generation-1",
+            "sample": sample,
+        },
+    }
+    (tmp_path / "status").write_text(json.dumps(status))
+    (tmp_path / "revision").write_text(("d" * 40 if mode == "cdn" else SHA) + "\n")
+    script = Path("scripts/observe-preview.sh").resolve()
+    return SubprocessExecutor().run(
+        ("bash", "-c", 'PR=824 SHA="$2" MODE="$3"\n' + STUB, "test", str(script), SHA, mode),
+        str(tmp_path),
+        10,
+    )
+
+
+def test_fresh_preview_evidence_after_transient_error(tmp_path: Path) -> None:
+    result = observe(tmp_path, "retry")
+    assert result.returncode == 0, result.output
+    rollout = TypeAdapter(Rollout).validate_json(result.output)
+    assert verify(CANDIDATE, rollout) == CANDIDATE.origin()
+    assert rollout.generation == "generation-1"
+
+
+def test_digest_is_independent_of_candidate(tmp_path: Path) -> None:
+    result = observe(tmp_path, "wrong-image")
+    assert result.returncode == 0, result.output
+    with pytest.raises(ValueError, match="digest"):
+        verify(CANDIDATE, TypeAdapter(Rollout).validate_json(result.output))
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["expired", "future", "missing", "health", "sync", "unready", "stale", "cdn", "redirect"],
+)
+def test_no_observation_on_inconsistent_or_missing_evidence(tmp_path: Path, mode: str) -> None:
+    result = observe(tmp_path, mode)
+    assert result.returncode == 1
+    assert (
+        result.output.strip() == "No fresh, healthy Kosm observation matching the public revision"
+    )
+
+
+def test_advisory_job_uses_trusted_code_and_exact_publisher_artifact() -> None:
+    workflow = yaml.safe_load(Path(".github/workflows/pr-beta.yml").read_text())
+    jobs = workflow["jobs"]
+    job = jobs["evidence"]
+    assert job["needs"] == ["source", "publish", "rollout"]
+    assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert "environment" not in job
+    assert job["continue-on-error"] is True
+    assert jobs["publish"]["outputs"]["candidate"] == "${{ steps.candidate.outputs.artifact-id }}"
+    actions = {step["uses"].split("@")[0]: step["with"] for step in job["steps"] if "uses" in step}
+    assert actions["actions/checkout"] == {"ref": "${{ github.sha }}", "persist-credentials": False}
+    assert (
+        actions["actions/download-artifact"]["artifact-ids"]
+        == "${{ needs.publish.outputs.candidate }}"
+    )
+    assert actions["actions/upload-artifact"]["path"] == "${{ runner.temp }}/before.json"

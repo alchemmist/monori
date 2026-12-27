@@ -105,9 +105,18 @@ No timer shortcut or stop procedure is operational yet.
 
 ## Remote E2E evidence contract (not yet enforced)
 
-Only `candidate.json` is produced by the preview workflow. No job yet collects
-`before.json` or `after.json`, runs the check or gates a browser result on it.
-The observation fields below specify what the future observer must provide.
+After link publication, **Verify preview workload (advisory)** downloads the
+publisher's exact artifact by ID. It compares a fresh [Kosm observation](https://github.com/alchemmist/homelab/pull/1125)
+with the public HTTPS revision and the published candidate, then rechecks the
+ready PR head. A successful check archives `before.json` in
+`beta-observation-<pr>-<sha>-<attempt>` for seven days. The job checks out the
+trusted listener SHA for tooling only. It never executes the PR checkout.
+
+This is not a browser result or a required merge check. A visible preview link
+or a successful parent workflow does not imply that the observation passed.
+On warning inspect the advisory job, check Argo health and the observer's
+`workload` field, then confirm the current head before retrying. Do not reuse
+an old observation for a later suite. No job yet collects `after.json`.
 
 The shared [target check](../ci/quality_graph/checks/e2e_target.py) consumes two
 independent sources. Run it from trusted code, never a PR checkout. It checks
@@ -144,6 +153,6 @@ uv run --locked --group ci python -m monori.ci.quality_graph.checks.e2e_target \
 
 Only admission emits `E2E_BASE_URL`. On failure stop, never default to Compose.
 Keep the original candidate and first observation immutable across jobs. Require
-both successful shards and acceptance. The observer, isolated provisioning,
+both successful shards and acceptance. Isolated provisioning,
 network restrictions and graph wiring are still prerequisites for remote runs.
 Local `make t-e2e` remains independent.
