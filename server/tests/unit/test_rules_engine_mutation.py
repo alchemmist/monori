@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from monori.server.app.domain_types import TransactionSource
 from monori.server.app import rules as mod
+from monori.server.app.domain_types import TransactionSource
 from monori.server.app.rules import Condition, Engine, Facts, Group, Rule, Rules, load_engine
 
 
@@ -62,7 +62,7 @@ def engine(document: Rules, signs: dict[int, int], keywords: list[tuple[int, lis
         ({"op": "above", "value": "9007199254740993"}, ValidationError),
         ({"op": "above", "value": "-1"}, ValidationError),
         ({"op": "above", "value": "1.5"}, ValidationError),
-        ({"op": "above", "value": "１"}, ValidationError),
+        ({"op": "above", "value": "１"}, ValidationError),  # noqa: RUF001
         ({"op": "between", "value": "1000", "end": "0999"}, ValidationError),
         ({"op": "above", "value": "9007199254740991"}, None),
         ({"op": "above", "value": "0"}, None),
@@ -135,7 +135,10 @@ def test_account_ids_include_disabled_and_nested_terms() -> None:
     document = Rules(
         version=1,
         revision=1,
-        rules=[coffee("active"), Rule(id="off", name="off", enabled=False, when=nested, category=4)],
+        rules=[
+            coffee("active"),
+            Rule(id="off", name="off", enabled=False, when=nested, category=4),
+        ],
     )
     # Paused rules still contribute so re-enabling one never targets a reused ID.
     assert document.account_ids() == {9}
@@ -220,8 +223,7 @@ def catalog() -> Iterator[sqlite3.Connection]:
     )
     c.execute("INSERT INTO accounts (id, user_id, name) VALUES (7, 1, 'Checking')")
     c.execute(
-        "INSERT INTO transaction_rules (user_id, revision, document)"
-        " VALUES (1, 1, ?)",
+        "INSERT INTO transaction_rules (user_id, revision, document) VALUES (1, 1, ?)",
         (
             json.dumps(
                 {
@@ -234,7 +236,9 @@ def catalog() -> Iterator[sqlite3.Connection]:
                             "enabled": True,
                             "when": {
                                 "mode": "all",
-                                "nodes": [{"field": "description", "op": "contains", "value": "coffee"}],
+                                "nodes": [
+                                    {"field": "description", "op": "contains", "value": "coffee"}
+                                ],
                             },
                             "category": 31,
                         }
@@ -244,7 +248,8 @@ def catalog() -> Iterator[sqlite3.Connection]:
         ),
     )
     c.execute(
-        "INSERT INTO category_groups (id, user_id, name, sort, type_id) VALUES (30, 1, 'Spend', 0, 5)"
+        "INSERT INTO category_groups (id, user_id, name, sort, type_id)"
+        " VALUES (30, 1, 'Spend', 0, 5)"
     )
     c.execute(
         "INSERT INTO categories (id, group_id, name, sort, keywords)"

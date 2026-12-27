@@ -8,6 +8,14 @@ from pathlib import Path
 import pytest
 
 from monori.server.app import transfer_service as service
+from monori.server.app.db_records import TransactionRecord
+from monori.server.app.importer import tx_hash
+from monori.server.app.transfer_service import (
+    LinkRequest,
+    _move_leg,
+    delete_transactions,
+    link,
+)
 
 
 @pytest.fixture
@@ -15,7 +23,7 @@ def ledger() -> Iterator[sqlite3.Connection]:
     c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
-    schema = Path(service.__file__).resolve().parent.parent / "schema.sql"
+    schema = Path(__file__).resolve().parents[2] / "schema.sql"
     c.executescript(schema.read_text())
     c.executemany(
         "INSERT INTO users (id, email, email_canonical, password_hash, created_at)"
@@ -46,7 +54,7 @@ def add_tx(
 def test_delete_transactions_only_removes_owned_rows(ledger: sqlite3.Connection) -> None:
     add_tx(ledger, 1)
     add_tx(ledger, 2, uid=2)
-    assert service.delete_transactions(ledger, 1, [1, 2]) == 1
+    assert delete_transactions(ledger, 1, [1, 2]) == 1
     assert [row["id"] for row in ledger.execute("SELECT id FROM transactions")] == [2]
 
 
@@ -56,27 +64,29 @@ def test_delete_transactions_counts_each_chunk(
     for tx_id in range(1, 6):
         add_tx(ledger, tx_id)
     monkeypatch.setattr(service, "SQL_CHUNK", 2)
-    assert service.delete_transactions(ledger, 1, [1, 2, 3, 4, 5]) == 5
+    assert delete_transactions(ledger, 1, [1, 2, 3, 4, 5]) == 5
     assert ledger.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 0
 
 
 def test_delete_transactions_detaches_transfer_legs_first(ledger: sqlite3.Connection) -> None:
     add_tx(ledger, 10, amount=-5000)
     add_tx(ledger, 11, amount=5000, account=12)
-    request = service.LinkRequest(10, 11)
-    service.link(ledger, 1, request)
-    assert service.delete_transactions(ledger, 1, [10]) == 1
+    request = LinkRequest(10, 11)
+    link(ledger, 1, request)
+    assert delete_transactions(ledger, 1, [10]) == 1
     survived = ledger.execute("SELECT transfer_id FROM transactions WHERE id=11").fetchone()
-    assert survived is not None and survived[0] is None
+    assert survived is not None
+    assert survived[0] is None
+
 
 def test_move_leg_recomputes_the_hash_for_every_field(ledger: sqlite3.Connection) -> None:
-    from monori.server.app.db_records import TransactionRecord
 
     add_tx(ledger, 20, amount=-5000)
     ledger.execute("UPDATE transactions SET description='rent' WHERE id=20")
-    record = TransactionRecord.from_row(ledger.execute("SELECT * FROM transactions WHERE id=20").fetchone())
-    service._move_leg(ledger, record, 12)
-    from monori.server.app.importer import tx_hash
+    record = TransactionRecord.from_row(
+        ledger.execute("SELECT * FROM transactions WHERE id=20").fetchone()
+    )
+    _move_leg(ledger, record, 12)
 
     stored = ledger.execute("SELECT hash, account_id FROM transactions WHERE id=20").fetchone()
     assert stored["account_id"] == 12
@@ -84,10 +94,11 @@ def test_move_leg_recomputes_the_hash_for_every_field(ledger: sqlite3.Connection
 
 
 def test_move_leg_keeps_the_hash_when_account_does_not_change(ledger: sqlite3.Connection) -> None:
-    from monori.server.app.db_records import TransactionRecord
 
     add_tx(ledger, 21, amount=5000, account=12)
-    record = TransactionRecord.from_row(ledger.execute("SELECT * FROM transactions WHERE id=21").fetchone())
-    service._move_leg(ledger, record, 12)
+    record = TransactionRecord.from_row(
+        ledger.execute("SELECT * FROM transactions WHERE id=21").fetchone()
+    )
+    _move_leg(ledger, record, 12)
     stored = ledger.execute("SELECT hash FROM transactions WHERE id=21").fetchone()
     assert stored["hash"] == "hash-1-21"

@@ -8,7 +8,8 @@ from typing import Any
 import psycopg
 import pytest
 
-from monori.server.app import load_trace, pg_runtime as mod
+from monori.server.app import load_trace
+from monori.server.app import pg_runtime as mod
 from monori.server.app.pg_runtime import (
     Record,
     _translate_json_each,
@@ -31,7 +32,7 @@ class FakeCursor:
 
 def test_record_factory_names_rows_and_normalizes_integral_decimals() -> None:
     build = record_factory(FakeCursor([Column("id"), Column("amount")]))
-    row = build((7, Decimal("5")))
+    row = build((7, Decimal(5)))
     assert isinstance(row, Record)
     assert row.keys() == ("id", "amount")
     assert row["id"] == 7
@@ -143,7 +144,7 @@ class context_null:
     def __enter__(self) -> None:
         return None
 
-    def __exit__(self, *args: Any) -> None:
+    def __exit__(self, *args: object) -> None:
         return None
 
 
@@ -181,7 +182,8 @@ def test_insert_or_ignore_becomes_on_conflict_do_nothing(monkeypatch: pytest.Mon
     cursor = mod.Cursor(conn)
     cursor.execute("INSERT OR IGNORE INTO users (email) VALUES (?)", ("a@b.c",))
     assert (
-        conn.fake.statement == "INSERT INTO users (email) VALUES (%s) ON CONFLICT DO NOTHING RETURNING id"
+        conn.fake.statement
+        == "INSERT INTO users (email) VALUES (%s) ON CONFLICT DO NOTHING RETURNING id"
     )
 
 
@@ -235,7 +237,8 @@ def test_named_parameters_use_dictionary_binding(monkeypatch: pytest.MonkeyPatch
     cursor = mod.Cursor(conn)
     cursor.execute("SELECT :a, :b", {"a": 1, "b": 2})
     assert getattr(conn.fake, "params", None) == {"a": 1, "b": 2}
-    assert "%(a)s" in conn.fake.statement and "%(b)s" in conn.fake.statement
+    assert "%(a)s" in conn.fake.statement
+    assert "%(b)s" in conn.fake.statement
 
 
 def test_pragmas_translate_to_postgres_equivalents() -> None:
@@ -250,8 +253,7 @@ def test_pragmas_translate_to_postgres_equivalents() -> None:
 
 def test_json_each_translates_by_target_column_type() -> None:
     text_sql = (
-        "SELECT ... FROM transactions WHERE t.source IN"
-        " (SELECT value FROM json_each(?)) AND 1=1"
+        "SELECT ... FROM transactions WHERE t.source IN (SELECT value FROM json_each(?)) AND 1=1"
     )
     assert "::text" in _translate_json_each(text_sql)
     hash_sql = "DELETE FROM t WHERE hash IN (SELECT value FROM json_each(?))"
@@ -325,7 +327,8 @@ def test_pool_release_closes_handles_that_cannot_roll_back() -> None:
 
     class BrokenRaw(RawHandle):
         def rollback(self) -> None:
-            raise psycopg.OperationalError("gone")
+            msg = "gone"
+            raise psycopg.OperationalError(msg)
 
     raw = BrokenRaw()
     closed: list[bool] = []
@@ -356,7 +359,8 @@ def test_context_manager_commits_on_success_and_rolls_back_on_error() -> None:
     assert raw.committed == 1
     try:
         with conn:
-            raise ValueError("boom")
+            msg = "boom"
+            raise ValueError(msg)
     except ValueError:
         pass
     assert raw.rolled_back == 1
@@ -399,7 +403,7 @@ def test_connection_init_reuses_the_request_pool_for_matching_urls(monkeypatch) 
     monkeypatch.setattr(mod.psycopg, "connect", lambda url, **kw: raw_private)
     monkeypatch.setattr(load_trace, "stage", lambda label: context_null(label, stages))
     with mod.request_pool(Pool()):  # type: ignore[arg-type]
-        conn = mod.Connection("postgresql://pg.example/monori")
+        mod.Connection("postgresql://pg.example/monori")
         assert Pool.acquired == 1
         assert stages == ["db.pool.acquire"]
         other = mod.Connection("postgresql://pg.example/other")
@@ -413,7 +417,8 @@ def test_integrity_errors_surface_as_sqlite3_errors(monkeypatch: pytest.MonkeyPa
     conn = write_conn(monkeypatch, stages)
 
     def raise_integrity(statement: str, params: Any) -> None:
-        raise psycopg.errors.UniqueViolation("dup")
+        msg = "dup"
+        raise psycopg.errors.UniqueViolation(msg)
 
     conn.fake.execute = raise_integrity  # type: ignore[method-assign]
     conn.locked = True
@@ -424,7 +429,7 @@ def test_integrity_errors_surface_as_sqlite3_errors(monkeypatch: pytest.MonkeyPa
 
 def test_check_socket_pings_at_most_once_per_interval(monkeypatch: pytest.MonkeyPatch) -> None:
     pinged: list[RawHandle] = []
-    monkeypatch.setattr(mod.ConnectionPool, "check_connection", lambda raw: pinged.append(raw))
+    monkeypatch.setattr(mod.ConnectionPool, "check_connection", pinged.append)
 
     class FakePgConn:
         def __init__(self) -> None:

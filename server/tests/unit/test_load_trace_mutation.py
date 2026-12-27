@@ -68,9 +68,7 @@ def test_auth_me_propagates_the_parent_header_and_forwarded_trace() -> None:
             make_request(
                 "GET",
                 "/api/auth/me",
-                headers={
-                    "traceparent": "00-0123456789abcdef0123456789abcdef-00f19c6deadbeef0-01"
-                },
+                headers={"traceparent": "00-0123456789abcdef0123456789abcdef-00f19c6deadbeef0-01"},
             ),
             plain,
         )
@@ -89,7 +87,7 @@ def test_budget_timing_logs_its_phase_accounting(caplog) -> None:  # type: ignor
 
     caplog.set_level(_logging.INFO, logger="uvicorn.error")
     tracer = mod.tracer
-    with tracer.start_as_current_span("budget") as span:
+    with tracer.start_as_current_span("budget"):
         started = perf_counter()
         read = perf_counter()
         budget_timing("reused", started, read)
@@ -104,7 +102,8 @@ def test_stage_never_records_exceptions_or_stack_traces() -> None:
     with tracer.start_as_current_span("outer") as outer:
         with mod.stage("inner") as span:
             try:
-                raise RuntimeError("never record me")
+                msg = "never record me"
+                raise RuntimeError(msg)
             except RuntimeError:
                 pass
         assert span.name == "inner"
@@ -133,7 +132,9 @@ def test_traced_requests_reach_the_handler_intact() -> None:
 def test_page_loads_continue_an_incoming_trace() -> None:
     upstream = "00-0123456789abcdef0123456789abcdef-00f19c6deadbeef0-01"
     response = asyncio.run(
-        trace_load(make_request("GET", "/api/transactions", headers={"traceparent": upstream}), plain)
+        trace_load(
+            make_request("GET", "/api/transactions", headers={"traceparent": upstream}), plain
+        )
     )
     assert response.headers["X-Monori-Trace"] == "0123456789abcdef0123456789abcdef"
 
@@ -175,7 +176,8 @@ def test_traced_page_load_records_the_documented_span(monkeypatch) -> None:
 
 def test_handler_failures_log_a_500_without_taking_down_the_request() -> None:
     async def broken(request: Request) -> PlainTextResponse:
-        raise RuntimeError("boom")
+        msg = "boom"
+        raise RuntimeError(msg)
 
     with pytest_raises_runtimeerror():
         asyncio.run(trace_load(make_request("GET", "/api/transactions"), broken))
@@ -199,21 +201,19 @@ def test_page_load_log_line_format(caplog) -> None:
 
 def test_response_headers_use_the_documented_casing() -> None:
     response = asyncio.run(trace_load(make_request("GET", "/api/transactions"), plain))
-    raw = {key: value for key, value in response.raw_headers}
+    raw = dict(response.raw_headers)
     assert b"x-monori-trace" in raw
     response = asyncio.run(
         trace_load(
             make_request(
                 "GET",
                 "/api/auth/me",
-                headers={
-                    "traceparent": "00-0123456789abcdef0123456789abcdef-00f19c6deadbeef0-01"
-                },
+                headers={"traceparent": "00-0123456789abcdef0123456789abcdef-00f19c6deadbeef0-01"},
             ),
             plain,
         )
     )
-    raw = {key: value for key, value in response.raw_headers}
+    raw = dict(response.raw_headers)
     assert b"x-monori-parent" in raw
 
 

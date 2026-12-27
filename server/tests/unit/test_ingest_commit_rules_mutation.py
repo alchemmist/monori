@@ -8,6 +8,7 @@ from pathlib import Path
 import monori.server.app.db as dbmod
 from monori.server.app.connectors.base import SyncRow
 from monori.server.app.domain_types import TransactionSource
+from monori.server.app.importer import ImportRow
 from monori.server.app.ingest import commit_rows
 
 
@@ -66,7 +67,7 @@ def _db(tmp_path: Path) -> tuple[sqlite3.Connection, int, int, int]:
 
 
 def test_commit_rows_applies_saved_rules_to_every_source(tmp_path: Path) -> None:
-    c, uid, acct, cat = _db(tmp_path)
+    c, _uid, acct, cat = _db(tmp_path)
     row = SyncRow("2026-01-01T00:00:00", -5000, "LENTA Market", "", "", "")
     inserted, skipped = commit_rows(c, acct, [row], source=TransactionSource.SYNC)
     c.commit()
@@ -76,7 +77,7 @@ def test_commit_rows_applies_saved_rules_to_every_source(tmp_path: Path) -> None
 
 
 def test_commit_rows_leaves_uncategorized_rows_without_comment(tmp_path: Path) -> None:
-    c, uid, acct, cat = _db(tmp_path)
+    c, _uid, acct, _cat = _db(tmp_path)
     row = SyncRow("2026-01-01T00:00:00", -5000, "Perekrestok", "", "", "")
     commit_rows(c, acct, [row], source=TransactionSource.SYNC)
     c.commit()
@@ -86,17 +87,13 @@ def test_commit_rows_leaves_uncategorized_rows_without_comment(tmp_path: Path) -
 
 
 def test_import_rows_dedupe_against_the_account_history(tmp_path: Path) -> None:
-    from monori.server.app.importer import ImportRow
-
-    c, uid, acct, cat = _db(tmp_path)
+    c, _uid, acct, _cat = _db(tmp_path)
     first = ImportRow("2026-01-01T00:00:00", -5000, "Cash payment", "", "", "")
     inserted, skipped = commit_rows(c, acct, [first], source=TransactionSource.IMPORT)
     c.commit()
     assert (inserted, skipped) == (1, 0)
     replay = ImportRow("2026-01-01T00:00:00", -5000, "Cash payment", "", "", "")
     assert commit_rows(c, acct, [replay], source=TransactionSource.IMPORT) == (0, 1)
-    row = c.execute(
-        "SELECT COUNT(*) AS n, MAX(import_hash) AS h FROM transactions"
-    ).fetchone()
+    row = c.execute("SELECT COUNT(*) AS n, MAX(import_hash) AS h FROM transactions").fetchone()
     assert row["n"] == 1
     assert row["h"] is not None

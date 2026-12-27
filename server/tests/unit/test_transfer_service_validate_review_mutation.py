@@ -8,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from monori.server.app import transfer_service as service
+from monori.server.app.transfer_service import LinkError, LinkRequest, _validate_review
 
 
 @pytest.fixture
 def ledger() -> Iterator[sqlite3.Connection]:
     c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row
-    schema = Path(service.__file__).resolve().parent.parent / "schema.sql"
+    schema = Path(__file__).resolve().parents[2] / "schema.sql"
     c.executescript(schema.read_text())
     c.execute(
         "INSERT INTO users (id, email, email_canonical, password_hash, created_at)"
@@ -31,16 +31,16 @@ def ledger() -> Iterator[sqlite3.Connection]:
         c.close()
 
 
-def link(out_id: int = 101, in_id: int = 102, **overrides: object) -> service.LinkRequest:
-    return service.LinkRequest(out_id, in_id, **overrides)  # type: ignore[arg-type]
+def link(out_id: int = 101, in_id: int = 102, **overrides: object) -> LinkRequest:
+    return LinkRequest(out_id, in_id, **overrides)  # type: ignore[arg-type]
 
 
 def test_without_saved_review_a_unchanged_pair_passes(ledger: sqlite3.Connection) -> None:
-    service._validate_review(ledger, 1, link(), current=(11, 12), targets=(11, 12))
+    _validate_review(ledger, 1, link(), current=(11, 12), targets=(11, 12))
 
 
 def test_saved_review_with_matching_state_passes(ledger: sqlite3.Connection) -> None:
-    service._validate_review(
+    _validate_review(
         ledger,
         1,
         link(original_accounts=(11, 12), account_names=("Checking", "Savings")),
@@ -54,8 +54,8 @@ def test_saved_review_still_checks_names_when_accounts_are_unchanged(
 ) -> None:
     # original_accounts matches current, but the reviewed names do not: the
     # pair must be re-reviewed even though the account ids never moved.
-    with pytest.raises(service.LinkError) as info:
-        service._validate_review(
+    with pytest.raises(LinkError) as info:
+        _validate_review(
             ledger,
             1,
             link(original_accounts=(11, 12), account_names=("Checking", "Changed")),
@@ -70,8 +70,8 @@ def test_changed_accounts_require_review_even_for_the_same_names(
 ) -> None:
     # The legs moved accounts since the review; exact message tells the user
     # to review the pair again before the move is applied.
-    with pytest.raises(service.LinkError) as info:
-        service._validate_review(
+    with pytest.raises(LinkError) as info:
+        _validate_review(
             ledger,
             1,
             link(original_accounts=(11, 13), account_names=("Checking", "Savings")),
@@ -84,8 +84,8 @@ def test_changed_accounts_require_review_even_for_the_same_names(
 def test_saved_names_without_original_accounts_require_review(
     ledger: sqlite3.Connection,
 ) -> None:
-    with pytest.raises(service.LinkError) as info:
-        service._validate_review(
+    with pytest.raises(LinkError) as info:
+        _validate_review(
             ledger,
             1,
             link(account_names=("Checking", "Savings")),
@@ -98,8 +98,8 @@ def test_saved_names_without_original_accounts_require_review(
 def test_review_rejects_renamed_archived_accounts(ledger: sqlite3.Connection) -> None:
     # The archived account id is a valid previous owner, but its current name
     # no longer matches the reviewed name.
-    with pytest.raises(service.LinkError):
-        service._validate_review(
+    with pytest.raises(LinkError):
+        _validate_review(
             ledger,
             1,
             link(original_accounts=(11, 13), account_names=("Checking", "Savings")),
@@ -111,7 +111,7 @@ def test_review_rejects_renamed_archived_accounts(ledger: sqlite3.Connection) ->
 def test_review_keeps_a_previously_archived_leg(ledger: sqlite3.Connection) -> None:
     # Keeping a leg on its own archived account is fine: id=? matches the
     # previous owner and the reviewed name still matches the account.
-    service._validate_review(
+    _validate_review(
         ledger,
         1,
         link(original_accounts=(12, 13), account_names=("Checking", "Old name")),
@@ -122,7 +122,7 @@ def test_review_keeps_a_previously_archived_leg(ledger: sqlite3.Connection) -> N
 
 def test_review_names_must_come_in_pairs(ledger: sqlite3.Connection) -> None:
     with pytest.raises(ValueError, match="zip"):
-        service._validate_review(
+        _validate_review(
             ledger,
             1,
             link(original_accounts=(11, 12), account_names=("Checking",)),
@@ -130,7 +130,7 @@ def test_review_names_must_come_in_pairs(ledger: sqlite3.Connection) -> None:
             targets=(11, 12),
         )
     with pytest.raises(ValueError, match="zip"):
-        service._validate_review(
+        _validate_review(
             ledger,
             1,
             link(original_accounts=(11, 12), account_names=("Checking", "Savings", "Cash")),

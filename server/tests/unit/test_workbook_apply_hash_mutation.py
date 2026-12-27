@@ -26,7 +26,8 @@ def _db(tmp_path: Path) -> tuple[sqlite3.Connection, int, int, int]:
     uid = user_row[0]
     assert isinstance(uid, int)
     c.executemany(
-        "INSERT INTO accounts (user_id, name, type, currency, sort) VALUES (?, ?, 'card', 'RUB', ?)",
+        "INSERT INTO accounts (user_id, name, type, currency, sort)"
+        " VALUES (?, ?, 'card', 'RUB', ?)",
         [(uid, "Card A", 1), (uid, "Card B", 2)],
     )
     c.commit()
@@ -137,4 +138,5 @@ def test_zero_amount_rows_keep_their_named_category(tmp_path: Path) -> None:
         "SELECT t.category_id FROM transactions t JOIN accounts a ON a.id=t.account_id"
         " WHERE a.name='Card A'"
     ).fetchone()
-    assert row is not None and row["category_id"] is not None
+    assert row is not None
+    assert row["category_id"] is not None
