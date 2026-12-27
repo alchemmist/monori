@@ -1828,6 +1828,7 @@
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
               "server/tests/**",
+              "server/fixtures/**",
               "scripts/mutmut*",
               "scripts/coverage-tree.*"
             ]
@@ -2492,6 +2493,7 @@
               "server/pyproject.toml",
               "common/**",
               "server/tests/**",
+              "server/fixtures/**",
               "server/schema.sql",
               "server/migrations/**",
               "kernel/**",
@@ -3167,7 +3169,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "420aecc93127003c822b4e0015c3ddce9ca57e38370d20f055a46598fe617f48",
+  "graphDigest": "c84b1604f25b49f6d59700dd6543a7c25c6ee669587dc92fca2dda1488baa8d3",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
