@@ -230,7 +230,9 @@ def check_current(context: SyncContext, run: ManualRun) -> None:
 
 
 def release_run(context: SyncContext, run: ManualRun, *, parked: bool) -> None:
-    "Release a completed sync, preserving parked challenges."
+    """
+    Release a completed sync, preserving parked challenges.
+    """
     c, uid, cid = context.connection, context.user_id, context.row.id
     with manual_lock:
         abandoned = None if parked else run.live_stream
@@ -245,7 +247,7 @@ def release_run(context: SyncContext, run: ManualRun, *, parked: bool) -> None:
 
 
 def progress_stage(run: ManualRun, periods: list[manual_sync.SourceResult]) -> str:
-    "Describe the active stage of a manual sync."
+    """Describe the active stage of a manual sync."""
     state = "running"
     if len(periods) == len(run.deliveries):
         state = "partial" if any(item.outcome == "partial" for item in periods) else "completed"

@@ -1,8 +1,7 @@
-from monori.server.app import db as dbmod
-from monori.server.app.routers.connection_context import ConnectionRow
-
 # Copyright (c) 2026
-"""Manage scheduled pulls and validate source fingerprints."""
+"""
+Manage scheduled pulls and validate source fingerprints.
+"""
 
 from contextlib import closing
 from typing import Annotated
@@ -10,13 +9,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from monori.server.app import crypto, sync_lease, sync_schedule
+from monori.server.app import db as dbmod
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.card_routing import card_routes
 from monori.server.app.deps import conn
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.routers import manual_sync
 from monori.server.app.routers import sync_runtime as runtime
-from monori.server.app.routers.connection_context import SyncContext
+from monori.server.app.routers.connection_context import ConnectionRow, SyncContext
 from monori.server.app.routers.connection_fns import _fns_source
 from monori.server.app.routers.sync_claims import (
     _fingerprint,
