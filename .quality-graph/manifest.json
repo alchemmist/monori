@@ -3202,7 +3202,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "1ac926238f4dcd25855e3ff9d800cb6b2025728250cc678fe16cdf2119f7f6ed",
+  "graphDigest": "39bdd9fbab6782add65997b1eccc19768568a167c6cbcf086d2d7d492ea69454",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3405,7 +3405,7 @@
       "step": {
         "run": "PYTEST_ADDOPTS=\"--cov=ci --cov-report= --cov-fail-under=0\" make t-ci-unit\nuv run --locked --group test coverage report --include=\"ci/*\" --fail-under=90\n"
       },
-      "title": "CI tests and coverage"
+      "title": "Python pytest - workflows and quality gates (with coverage)"
     },
     "coverage-full": {
       "diffOnly": false,
