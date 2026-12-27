@@ -90,3 +90,9 @@ def _capture_due(*, clicked: bool, expired: bool) -> bool:
 
 def _submit_enabled(submit: sync_api.Locator) -> bool:
     return submit.is_visible() and submit.is_enabled(timeout=500)
+
+
+def _captcha_complete(submit: sync_api.Locator, previous: bytes | None) -> bool:
+    if previous is not None:
+        return False
+    return _submit_enabled(submit)

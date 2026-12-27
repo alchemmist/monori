@@ -224,15 +224,7 @@ def _add_transaction_categories(
     transactions: Iterable[WorkbookTransactionRow],
     catalog: _CategoryCatalog,
 ) -> None:
-    named_only: dict[str, list[int]] = {}
-    supplied: dict[CategoryKey, list[int]] = {}
-    for transaction in transactions:
-        name = transaction.monori_category
-        group = transaction.monori_category_group
-        if name and group and group not in catalog.category_groups.get(name, set()):
-            supplied.setdefault((group, name), []).append(transaction.amount)
-        elif name and name not in catalog.category_groups:
-            named_only.setdefault(name, []).append(transaction.amount)
+    named_only, supplied = _missing_names(transactions, catalog)
     for (group, name), amounts in supplied.items():
         kind: Literal["income", "expense"] = (
             "income" if all(amount >= 0 for amount in amounts) else "expense"
@@ -289,3 +281,18 @@ def _collect_budgets(sheets: _SheetData, catalog: _CategoryCatalog) -> list[Work
                         ),
                     )
     return budgets
+
+
+def _missing_names(
+    transactions: Iterable[WorkbookTransactionRow], catalog: _CategoryCatalog
+) -> tuple[dict[str, list[int]], dict[CategoryKey, list[int]]]:
+    named_only: dict[str, list[int]] = {}
+    supplied: dict[CategoryKey, list[int]] = {}
+    for transaction in transactions:
+        name = transaction.monori_category
+        group = transaction.monori_category_group
+        if name and group and group not in catalog.category_groups.get(name, set()):
+            supplied.setdefault((group, name), []).append(transaction.amount)
+        elif name and name not in catalog.category_groups:
+            named_only.setdefault(name, []).append(transaction.amount)
+    return named_only, supplied

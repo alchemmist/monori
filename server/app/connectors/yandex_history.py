@@ -69,13 +69,7 @@ MONTH_YEAR_RE = re.compile(r"([\u0410-\u042f\u0430-\u044fЁё.]+)\s*[•.\s]+(\d
 AMOUNT_MISSING = "Yandex Pay transaction amount is missing"
 DATE_MISSING = "Yandex Pay transaction date is missing"
 ITEM_INVALID = "Yandex Pay transaction item has an unexpected structure"
-PAY_LABELS = ("Pay card", "Карта Пэй", "Pay", "Пэй")
-SPLIT_LABELS = ("Split", "Сплит")
-FILTER_MISSING = "Yandex Pay account history filter is unavailable"
 HISTORY_FORMAT_CHANGED = "Yandex Pay history format changed"
-PAY_CODE_LENGTH = 4
-PAY_IDLE_POLLS = 3
-CODE_RESEND = "__resend_yandex_code__"
 
 
 class _HistoryHtmlParser(HTMLParser):

@@ -21,16 +21,13 @@ import { PendingReport } from "../engine/reportWorker.js";
 import type { Snapshot } from "../types.js";
 
 type GoalStyle = CSSProperties & { "--goal-progress"?: string };
-
-export default function BudgetPage({
-    results,
-    firstYear,
-    lastYear,
-}: {
+interface BudgetPageProps {
     results: Map<number, BudgetYearResult>;
     firstYear: number;
     lastYear: number;
-}) {
+}
+export default function BudgetPage(props: BudgetPageProps) {
+    const { results, firstYear, lastYear } = props;
     const snapshot = useStore((s) => s.snapshot);
     const [year, setYear] = useState(new Date().getFullYear());
     if (!snapshot) throw new Error("budget page requires a loaded snapshot");

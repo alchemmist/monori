@@ -184,8 +184,7 @@ export function createTransactionActions({
             patchKeys.forEach((key) => revisions.set(key, revision));
             txFieldRevisions.set(txId, revisions);
             function linkedCategories() {
-                return;
-                patch.categoryId === undefined
+                return patch.categoryId === undefined
                     ? new Map<number, Id | null>()
                     : new Map(
                           snapshot.transactions
