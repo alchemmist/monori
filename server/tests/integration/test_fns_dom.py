@@ -10,7 +10,8 @@ import httpx
 import pytest
 
 from monori.server.app.connectors.base import PublicConnectorError, SmsRequiredError
-from monori.server.app.connectors.fns import FnsConnector, _capture_puzzle
+from monori.server.app.connectors.fns import FnsConnector
+from monori.server.app.connectors.fns_captcha import _capture_puzzle
 
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page, Route
@@ -66,16 +67,14 @@ form.onsubmit = event => {
 """
 
 
-def _intercept(monkeypatch: pytest.MonkeyPatch, *, redirect: bool = False) -> list[str]:
+def _intercept(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     playwright = pytest.importorskip("playwright.sync_api")
     new_page = playwright.Browser.new_page
     codes: list[str] = []
 
     def route(handler: "Route") -> None:
         url = handler.request.url
-        if url == "https://lkdr.nalog.ru/login" and redirect:
-            handler.fulfill(status=302, headers={"Location": "https://example.org/login"})
-        elif url.endswith("/login"):
+        if url.endswith("/login"):
             handler.fulfill(content_type="text/html", body=_LOGIN)
         elif url.endswith("/checkbox.html"):
             handler.fulfill(
@@ -198,7 +197,8 @@ def test_fns_moving_phone_over_the_puzzle_is_not_a_refresh() -> None:
 
 
 def test_fns_rejects_foreign_login_origin(monkeypatch: pytest.MonkeyPatch) -> None:
-    codes = _intercept(monkeypatch, redirect=True)
+    codes = _intercept(monkeypatch)
+    monkeypatch.setattr("monori.server.app.connectors.fns._LOGIN", "https://example.org/login")
     connector = FnsConnector({"phone": "70000000000", "consent": "yes"})
     with pytest.raises(PublicConnectorError, match="sign-in failed"):
         connector.sync()
