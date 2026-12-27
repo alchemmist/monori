@@ -14,20 +14,17 @@ completes the parked account's pull and the remaining accounts follow on the
 now-cached session.
 """
 
-import hashlib
-import json
 import logging
-import os
 import secrets
 import threading
 from contextlib import ExitStack, closing
-from typing import Annotated, NoReturn
-from uuid import UUID, uuid4
+from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from monori.common import JsonObject
-from monori.server.app import crypto, live, preview_storage, sync_lease, sync_schedule
+from monori.server.app import crypto, preview_storage, sync_lease, sync_schedule
 from monori.server.app import db as dbmod
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.card_routing import card_routes
@@ -36,9 +33,7 @@ from monori.server.app.connectors.base import (
     ConnectorError,
     ConnectorInfo,
     SmsRequiredError,
-    SyncResult,
 )
-from monori.server.app.connectors.periods import SyncCapabilities
 from monori.server.app.connectors.preview import PREVIEW_HEADERS, preview_cipher, preview_key
 from monori.server.app.db_records import (
     db_int,
@@ -47,10 +42,11 @@ from monori.server.app.db_records import (
 from monori.server.app.deps import conn
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.routers import manual_sync, sync_progress
-from monori.server.app.routers import sync_receipts as receipts
+from monori.server.app.routers import sync_execution as execution
 from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
 from monori.server.app.routers.connection_delivery import (
+    CODE_REJECTED,
     SMS_SENT,
     _aggregate,
     _fail,
@@ -69,17 +65,19 @@ from monori.server.app.routers.connections_models import (
     SyncResponse,
     SyncStatusResponse,
 )
-from monori.server.app.routers.sync_receipts import _progress, _recover_request
-from monori.server.app.sync_protocol import (
-    PeriodChallengeError,
-    Scope,
-    StreamClose,
+from monori.server.app.routers.sync_claims import (
+    _claim_manual,
+    _fingerprint,
+    _require_schedule,
+    _selected_accounts,
 )
-from monori.server.app.sync_request import SyncRequest
-from monori.server.app.sync_runner import NoPendingLoginError
+from monori.server.app.routers.sync_execution import _execute_manual
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/connections", tags=["connections"])
+
+
+CODE_REJECTED = "The bank rejected the code — check it and try again."
 
 
 def _serialize_connection(row: ConnectionRow) -> ConnectionResponse:
@@ -115,22 +113,6 @@ def _validate_credentials(bank: str, kind: str, credentials: JsonObject) -> None
     ]
     if missing:
         raise HTTPException(400, f"missing credentials: {missing}")
-
-
-def _selected_accounts(
-    row: ConnectionRow, accounts: list[LinkedAccount], body: manual_sync.ManualBody | None
-) -> list[LinkedAccount]:
-    """
-    Resolve a local account only within this owner's authenticated T-Bank connection.
-    """
-    if body is None or body.account_id is None:
-        return accounts
-    if row.bank != "tbank":
-        raise HTTPException(422, "account selection unavailable")
-    for account in accounts:
-        if account.id == body.account_id:
-            return [account]
-    raise HTTPException(404, "linked account not found")
 
 
 def _require_account_refs(row: ConnectionRow, accounts: list[LinkedAccount]) -> None:
@@ -310,347 +292,6 @@ def cancel_sync(
         c.close()
 
 
-def _fingerprint(ids: list[int], generations: dict[int, str], cards: dict[str, set[int]]) -> str:
-    scope = (
-        [generations[account] for account in ids],
-        {tail: sorted(owners) for tail, owners in cards.items()},
-    )
-    return hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
-
-
-def _freeze_sources(
-    context: SyncContext,
-    accounts: list[LinkedAccount],
-    caps: SyncCapabilities,
-    choice: manual_sync.ManualBody,
-) -> runtime.ManualRun:
-    """Allocate generations under the write lock, then release it before browser I/O."""
-    c, uid, cid = context.connection, context.user_id, context.row.id
-    dbmod.begin_write(c)
-    current = runtime.load(c, cid, uid)
-    if (
-        current.credentials_encrypted != context.row.credentials_encrypted
-        or current.bank != context.row.bank
-        or current.kind != context.row.kind
-        or runtime.bindings(runtime.linked_accounts(c, cid, uid)) != runtime.bindings(accounts)
-    ):
-        raise HTTPException(409, "connection changed; restart sync")
-    token = sync_lease.claim(c, cid)
-    context.session = crypto.decrypt(current.session_encrypted)
-    generations = runtime.generations(context)
-    selected = _selected_accounts(current, accounts, choice)
-    for account in selected:
-        if account.id not in generations:
-            generations[account.id] = str(uuid4())
-            c.execute(
-                "INSERT INTO sync_sources (account_id,user_id,connection_id,generation)"
-                " VALUES (?,?,?,?)",
-                (account.id, uid, cid, generations[account.id]),
-            )
-    cards = card_routes(c, uid).bindings
-    ids = [account.id for account in selected]
-    fingerprint = _fingerprint(ids, generations, cards)
-    sources = manual_sync.Sources(uid, cid, ids, fingerprint)
-    _reserve_choice(context, sources, current, choice, caps)
-    choice.key = choice.key or uuid4()
-    saved = manual_sync.resolve(c, sources, choice, caps)
-    run = runtime.ManualRun(
-        token=token,
-        deliveries=saved.deliveries(sources),
-        multi_window=saved.parts is not None,
-        bindings=runtime.bindings(accounts),
-        cards=cards,
-        generations=generations,
-        intent=choice,
-    )
-    _recover_request(context, run)
-    if len(run.periods) < len(run.deliveries):
-        sync_progress.start(c, sources, choice.key, run.token, _progress(run))
-    c.commit()
-    return run
-
-
-def _expire_questions(context: SyncContext) -> None:
-    owner = (context.user_id, context.row.id)
-    c, cid = context.connection, context.row.id
-    now = runtime.monotonic()
-    for identity, old in list(runtime.manual_runs.items()):
-        expired = old.deadline is not None and old.deadline <= now
-        if expired or (identity == owner and sync_lease.owner(c, cid) != old.token):
-            del runtime.manual_runs[identity]
-            if old.deadline is not None and old.key is not None:
-                runtime.get_runner().discard_question(identity[1], old.key)
-
-
-def _mapping_changed(
-    context: SyncContext, accounts: list[LinkedAccount], current: runtime.ManualRun
-) -> bool:
-    return (
-        current.bindings != runtime.bindings(accounts)
-        or current.generations != runtime.generations(context)
-        or current.cards != card_routes(context.connection, context.user_id).bindings
-        or context.row.pending_account_id != current.deliveries[len(current.periods)].account_id
-        or context.row.status != ConnectionStatus.AWAITING_SMS
-    )
-
-
-def _resume_question(
-    context: SyncContext, accounts: list[LinkedAccount], choice: SmsBody
-) -> runtime.ManualRun:
-    owner = (context.user_id, context.row.id)
-    c, cid = context.connection, context.row.id
-    manual_sync.require_enabled()
-    current = runtime.manual_runs.get(owner)
-    if (
-        current is None
-        or current.key is None
-        or current.deadline is None
-        or current.key.challenge_id != choice.challenge_id
-    ):
-        raise HTTPException(409, "no matching challenge")
-    current.require_enabled()
-    if _mapping_changed(context, accounts, current):
-        del runtime.manual_runs[owner]
-        sync_lease.release(c, cid, current.token)
-        c.commit()
-        runtime.get_runner().discard_question(cid, current.key)
-        raise HTTPException(409, "account mapping changed; restart sync")
-    dbmod.begin_write(c)
-    sync_lease.renew(c, cid, current.token)
-    sync_progress.stage(c, current.token, "running")
-    c.commit()
-    current.question = None
-    current.deadline = None
-    return current
-
-
-def _claim_manual(
-    context: SyncContext, accounts: list[LinkedAccount], choice: manual_sync.ManualBody | SmsBody
-) -> runtime.ManualRun | ManualQuestion:
-    owner = (context.user_id, context.row.id)
-    with runtime.manual_lock:
-        runtime.require_legacy_idle(owner, scheduled=context.scheduled)
-        _expire_questions(context)
-        active = runtime.manual_runs.get(owner)
-        if isinstance(choice, manual_sync.ManualBody):
-            caps = manual_sync.capabilities(
-                choice, context.row.bank, context.row.kind, len(accounts)
-            )
-            if active is not None:
-                if (
-                    choice.key is not None
-                    and active.intent == choice
-                    and active.question is not None
-                    and active.deadline is not None
-                ):
-                    active.require_enabled()
-                    runtime.check_current(context, active)
-                    return active.question
-                raise HTTPException(409, "manual sync already active")
-            run = _freeze_sources(context, accounts, caps, choice)
-            runtime.legacy_runs.pop(owner, None)
-            runtime.legacy_previews.pop(owner, None)
-            runtime.manual_runs[owner] = run
-            return run
-        return _resume_question(context, accounts, choice)
-
-
-def _manual_pull(
-    context: SyncContext,
-    account: LinkedAccount,
-    run: runtime.ManualRun,
-    choice: manual_sync.ManualBody | SmsBody,
-    scope: Scope,
-) -> SyncResult:
-    row = context.row
-    run.require_enabled()
-    run.live_stream = scope.stream_id
-    if isinstance(choice, SmsBody) and run.key is not None:
-        key = run.key
-        run.key = None
-        return runtime.get_runner().resume(row.id, choice.code, key)
-    if run.ack is not None:
-        ack = run.ack
-        run.ack = None
-        return runtime.get_runner().next_batch(row.id, ack, scope)
-    return runtime.get_runner().start(
-        SyncRequest(
-            row.id,
-            row.bank,
-            row.kind,
-            context.credentials,
-            context.session,
-            None,
-            account.bank_ref,
-            scope,
-        )
-    )
-
-
-def _park_question(
-    context: SyncContext,
-    run: runtime.ManualRun,
-    account: LinkedAccount,
-    error: PeriodChallengeError,
-) -> ManualQuestion:
-    c, cid = context.connection, context.row.id
-    with runtime.manual_lock:
-        dbmod.begin_write(c)
-        try:
-            runtime.check_current(context, run)
-            c.execute(
-                "UPDATE bank_connections SET status='awaiting_sms',"
-                " pending_account_id=?, updated_at=? WHERE id=?",
-                (account.id, runtime.now(), cid),
-            )
-            runtime.stage_checkpoint(c, context.row, error)
-            sync_lease.renew(c, cid, run.token)
-            sync_progress.stage(c, run.token, "awaiting_user")
-            run_id = _accepted(context, run).run_id
-            c.commit()
-        except HTTPException:
-            c.rollback()
-            runtime.get_runner().discard_question(cid, error.key)
-            raise
-        run.key = error.key
-        run.deadline = runtime.monotonic() + sync_lease.TTL
-        run.question = ManualQuestion(
-            status=ConnectionStatus.AWAITING_SMS,
-            message=SMS_SENT,
-            challenge=error.challenge,
-            challenge_id=error.key.challenge_id,
-            cancel_run_id=run_id,
-        )
-        return run.question
-
-
-def _commit_window(
-    context: SyncContext, run: runtime.ManualRun, delivery: Scope, result: SyncResult
-) -> None:
-    """Never release an ACK before ledger, coverage, receipt and progress commit."""
-    with runtime.manual_lock:
-        receipts.apply_manual(context, run, delivery, result)
-    if delivery.stream_id is None:
-        return
-    if delivery.following:
-        run.ack = delivery.ack()
-    else:
-        close = StreamClose(stream_id=delivery.stream_id, final_attempt=delivery.attempt_id)
-        runtime.get_runner().close_stream(context.row.id, close)
-        run.live_stream = None
-
-
-def _background(
-    row: ConnectionRow,
-    session: JsonObject | None,
-    accounts: list[LinkedAccount],
-    run: runtime.ManualRun,
-    choice: manual_sync.ManualBody | SmsBody,
-) -> None:
-    """Never transfer the request's database connection to another thread."""
-    try:
-        with closing(conn()) as c:
-            context = SyncContext(c, row, _creds(row), session, run.deliveries[0].user_id)
-            _execute_manual(context, accounts, choice, run)
-    except HTTPException:
-        return
-    except Exception:
-        log.exception("Background sync interrupted", exc_info=RuntimeError("Worker error redacted"))
-    finally:
-        runtime.slots.release()
-        live.publish(run.deliveries[0].user_id)
-
-
-def _accepted(context: SyncContext, run: runtime.ManualRun) -> sync_progress.Progress:
-    c, cid = context.connection, context.row.id
-    progress = sync_progress.latest(c, context.user_id, cid)
-    if progress is None or sync_lease.owner(c, cid) != run.token:
-        raise HTTPException(409, "sync interrupted")
-    return progress
-
-
-def _require_manual(*, background: bool, legacy: bool) -> None:
-    if background and legacy:
-        raise HTTPException(422, "background sync requires a manual period")
-    if background and os.getenv("MONORI_SYNC_BACKGROUND") != "1":
-        raise HTTPException(409, "background sync is disabled")
-
-
-def _manual_sync(
-    context: SyncContext,
-    accounts: list[LinkedAccount],
-    choice: manual_sync.ManualBody | SmsBody,
-    response: Response,
-    *,
-    background: bool,
-) -> ManualResponse | ManualQuestion | sync_progress.Progress:
-    if background and not runtime.slots.acquire(blocking=False):
-        raise HTTPException(503, "background sync capacity exhausted")
-    dispatched = False
-    try:
-        run = _claim_manual(context, accounts, choice)
-        if isinstance(run, ManualQuestion):
-            response.headers[runtime.RUN_HEADER] = str(run.cancel_run_id)
-            return run
-        if not background or len(run.periods) == len(run.deliveries):
-            result = _execute_manual(context, accounts, choice, run)
-            if isinstance(result, ManualQuestion):
-                response.headers[runtime.RUN_HEADER] = str(result.cancel_run_id)
-            return result
-        progress = _dispatch_sync(context, accounts, choice, run)
-        dispatched = True
-        response.status_code = 202
-        return progress
-    finally:
-        if background and not dispatched:
-            runtime.slots.release()
-
-
-def _execute_manual(
-    context: SyncContext,
-    accounts: list[LinkedAccount],
-    choice: manual_sync.ManualBody | SmsBody,
-    run: runtime.ManualRun,
-) -> ManualResponse | ManualQuestion:
-    cid = context.row.id
-    parked = False
-    try:
-        linked = {account.id: account for account in accounts}
-        for delivery in run.deliveries[len(run.periods) :]:
-            account = linked[delivery.account_id]
-            with runtime.manual_lock:
-                runtime.check_current(context, run)
-            try:
-                with sync_lease.heartbeat(cid, run.token):
-                    result = _manual_pull(context, account, run, choice, delivery)
-            except PeriodChallengeError as error:
-                question = _park_question(context, run, account, error)
-                parked = True
-                return question
-            _commit_window(context, run, delivery, result)
-        with runtime.manual_lock:
-            runtime.check_current(context, run)
-            summary = _aggregate(run.results, run.unmapped)
-            return ManualResponse(
-                status=summary.status,
-                inserted=summary.inserted,
-                skipped=summary.skipped,
-                accounts=summary.accounts,
-                date_from=summary.date_from,
-                date_to=summary.date_to,
-                unmapped_tails=summary.unmapped_tails,
-                periods=run.periods,
-            )
-    except NoPendingLoginError:
-        if run.live_stream is not None:
-            raise HTTPException(409, "stream interrupted; resume sync") from None
-        raise HTTPException(409, "no matching challenge") from None
-    except ConnectorError as error:
-        _manual_failure(context, run, error)
-    finally:
-        runtime.release_run(context, run, parked=parked)
-
-
 def _preview_owner(uid: int, cid: int) -> UUID:
     with runtime.manual_lock, closing(conn()) as c:
         run = runtime.manual_runs.get((uid, cid))
@@ -730,7 +371,7 @@ def resume_sync(
     background: bool = False,
 ) -> ManualResponse | ManualQuestion | sync_progress.Progress:
     """Resume the frozen request from the first source without a receipt."""
-    _require_manual(background=background, legacy=False)
+    execution._require_manual(background=background, legacy=False)
     _require_crypto()
     c = conn()
     try:
@@ -738,7 +379,7 @@ def resume_sync(
         body = sync_progress.intent(c, user.id, cid, run_id)
         accounts = runtime.linked_accounts(c, cid, user.id)
         _require_account_refs(row, _selected_accounts(row, accounts, body))
-        return _manual_sync(
+        return execution._manual_sync(
             SyncContext(c, row, _creds(row), crypto.decrypt(row.session_encrypted), user.id),
             accounts,
             body,
@@ -805,7 +446,7 @@ def sync_connection(
 ) -> ManualResponse | ManualQuestion | SyncResponse | SyncStatusResponse | sync_progress.Progress:
     """Handle sync connection."""
     body = start if isinstance(start, manual_sync.ManualBody) else None
-    _require_manual(background=background, legacy=body is None)
+    execution._require_manual(background=background, legacy=body is None)
     _require_crypto()
     uid = user.id
     with closing(conn()) as c, ExitStack() as dispatch:
@@ -821,7 +462,7 @@ def sync_connection(
         _require_account_refs(row, _selected_accounts(row, accounts, body))
         row, creds, session = _start_credentials(c, uid, row)
         if body is not None:
-            return _manual_sync(
+            return execution._manual_sync(
                 SyncContext(c, row, creds, session, uid),
                 accounts,
                 body,
@@ -866,7 +507,7 @@ def submit_sms(
     background: bool = False,
 ) -> ManualResponse | ManualQuestion | SyncResponse | SyncStatusResponse | sync_progress.Progress:
     """Handle submit sms."""
-    _require_manual(background=background, legacy=body.challenge_id is None)
+    execution._require_manual(background=background, legacy=body.challenge_id is None)
     _require_crypto()
     uid = user.id
     with closing(conn()) as c, ExitStack() as dispatch:
@@ -876,7 +517,7 @@ def submit_sms(
             return _sync_fns(c, uid, row, manual=body)
         accounts = runtime.linked_accounts(c, cid, uid)
         if body.challenge_id is not None:
-            return _manual_sync(
+            return execution._manual_sync(
                 SyncContext(c, row, _creds(row), crypto.decrypt(row.session_encrypted), uid),
                 accounts,
                 body,
@@ -886,13 +527,6 @@ def submit_sms(
         dispatch.enter_context(runtime.legacy_dispatch(c, (uid, cid), response, answer=True))
 
         return _resume_legacy(c, (uid, row), body, _creds, accounts)
-
-
-def _require_schedule(row: ConnectionRow) -> None:
-    if not sync_schedule.enabled():
-        raise HTTPException(409, "scheduled sync disabled")
-    if not connectors.get_connector_class(row.bank, row.kind).scheduled_session:
-        raise HTTPException(409, "connector requires manual sync")
 
 
 @router.get("/{cid}/sync/schedule")
@@ -1012,83 +646,6 @@ def schedule_loop(stop: threading.Event) -> None:
             log.exception(
                 "Scheduled sync interrupted", exc_info=RuntimeError("Worker error redacted")
             )
-
-
-def _reserve_choice(
-    context: SyncContext,
-    sources: manual_sync.Sources,
-    current: ConnectionRow,
-    choice: manual_sync.ManualBody,
-    caps: SyncCapabilities,
-) -> None:
-    c, cid = context.connection, context.row.id
-    if context.scheduled:
-        if (
-            choice.key is None
-            or not context.session
-            or current.status != ConnectionStatus.CONNECTED
-        ):
-            raise HTTPException(409, "confirmation required")
-        _require_schedule(current)
-        sync_schedule.reserve(c, sources, choice.key, caps.timezone.key)
-    elif (
-        choice.key is not None
-        and c.execute(
-            "SELECT 1 FROM sync_schedules WHERE connection_id=? AND slot_key=?"
-            " AND outcome='retry_wait'",
-            (cid, str(choice.key)),
-        ).fetchone()
-        is not None
-    ):
-        raise HTTPException(409, "scheduled retry pending")
-
-
-def _dispatch_sync(
-    context: SyncContext,
-    accounts: list[LinkedAccount],
-    choice: manual_sync.ManualBody | SmsBody,
-    run: runtime.ManualRun,
-) -> sync_progress.Progress:
-
-    c, uid, cid = context.connection, context.user_id, context.row.id
-    try:
-        progress = _accepted(context, run)
-        threading.Thread(
-            target=_background,
-            args=(context.row, context.session, accounts, run, choice),
-            daemon=True,
-        ).start()
-    except Exception:
-        with runtime.manual_lock:
-            if runtime.manual_runs.get((uid, cid)) is run:
-                runtime.forget(uid, cid)
-            sync_lease.release(c, cid, run.token)
-            c.commit()
-        raise
-
-    return progress
-
-
-def _manual_failure(
-    context: SyncContext, run: runtime.ManualRun, error: ConnectorError
-) -> NoReturn:
-    c, row = context.connection, context.row
-    with runtime.manual_lock:
-        dbmod.begin_write(c)
-        runtime.check_current(context, run)
-        sync_progress.stage(c, run.token, "failed")
-        if (
-            context.scheduled
-            and isinstance(error, connectors.TemporaryReadError)
-            and error.checkpoint is None
-            and run.live_stream is None
-            and run.intent.key is not None
-            and all(item.outcome != "partial" for item in run.periods)
-            and sync_schedule.defer(c, run.intent.key, error.retry_after)
-        ):
-            c.commit()
-            raise sync_schedule.DeferredError from None
-        _fail(c, row, error)
 
 
 def _preview_request(uid: int, cid: int, request: Request) -> UUID:
