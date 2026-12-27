@@ -167,11 +167,10 @@ def selected(tmp_path_factory: pytest.TempPathFactory) -> StringSetFunction:
     return evaluate
 
 
-def test_css_reaches_both_test_suites_and_delivery_without_code_gates(
-    selected: StringSetFunction,
-) -> None:
+def test_css_selects_tests_and_delivery_without_code_gates(selected: StringSetFunction) -> None:
     expected = {
         "workflow-graph",
+        "file-size",
         "audit-secrets",
         "prettier",
         "spell",
@@ -240,7 +239,7 @@ def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFuncti
     assert browser | {"flaky-tests", "type-casts"} <= selected(
         "server/tests/unit/test_api.py", "web/src/page.tsx"
     )
-    assert "type-casts" in selected("web/src/page.tsx")
+    assert {"type-casts", "maintainability"} <= selected("web/src/page.tsx")
     web_only = selected("web/README.md")
     assert {"docs-links", "lint-md"} <= web_only
     assert {"build", "bundle-size"}.isdisjoint(web_only)
@@ -270,7 +269,7 @@ def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFuncti
     [
         (
             "server/app/api.py",
-            "python-mutation python-coverage postgres-finance test-slow",
+            "python-mutation python-coverage postgres-finance test-slow maintainability",
             "lint-sql-general lint-sql-postgres lint-docs audit-deps-py",
         ),
         (
@@ -315,7 +314,7 @@ def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFuncti
         (
             "kernel/src/lib.rs",
             (
-                "rust-clippy rust-cargo-replay mfk-parity mfk-compare "
+                "maintainability rust-clippy rust-cargo-replay mfk-parity mfk-compare "
                 "python-pytest-integration web-vitest-components test-slow"
             ),
             "python-mutation web-mutation",

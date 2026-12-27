@@ -230,6 +230,14 @@ operations:
             uv run --locked --group quality-graph python scripts/release/render.py
             python scripts/check_quality_paths.py
         profile: python
+    file-size:
+        title: Source file line limit
+        profile: node
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+            node --test ci/tests/file-size.test.mjs
+            node ci/quality_graph/checks/file-size.mjs "${QG_BASE_SHA:-$BASE}"
     triple-quotes:
         title: Triple-quoted string style
         run: uv run --locked --group quality-graph qg-python-triple-quotes --base "${QG_BASE_SHA:-$BASE}"
@@ -781,6 +789,8 @@ operations:
 dags:
     quality:
         workflow-graph: {}
+        file-size:
+            needs: [workflow-graph]
         audit-secrets:
             needs:
                 - workflow-graph
@@ -1521,6 +1531,7 @@ dags:
                     - scripts/check_quality_paths.py
                     - ci/quality_graph/**
                     - server/tests/**
+                    - server/fixtures/**
                     - scripts/mutmut*
                     - scripts/coverage-tree.*
         postgres-tests-changed:
@@ -1931,6 +1942,7 @@ dags:
                     - server/pyproject.toml
                     - common/**
                     - server/tests/**
+                    - server/fixtures/**
                     - server/schema.sql
                     - server/migrations/**
                     - kernel/**
@@ -2400,6 +2412,8 @@ dags:
             needs: [maintainability-changed.true]
     production:
         workflow-graph: {}
+        file-size:
+            needs: [workflow-graph]
         audit-secrets:
             needs: [workflow-graph]
         prettier:
