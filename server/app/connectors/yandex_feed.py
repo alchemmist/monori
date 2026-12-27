@@ -52,9 +52,7 @@ MONTHS = {
     "нояб.": 11,
     "дек.": 12,
 }
-EN_MIN_TITLES = 2
-NO_TRANSACTIONS = "Yandex Pay returned no transactions"
-MONTHS = {
+EN_MONTHS = {
     "january": 1,
     "february": 2,
     "march": 3,
