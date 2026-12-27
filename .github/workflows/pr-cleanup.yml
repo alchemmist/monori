@@ -7,6 +7,7 @@ on:
     workflow_dispatch:
 permissions:
     actions: write
+    contents: read
     pull-requests: read
 jobs:
     cleanup:
@@ -21,31 +22,55 @@ jobs:
               with:
                   script: |
                       const target = context.payload.pull_request?.number;
+                      const prChecks = new Set(['quality-graph.yml', 'pr-beta-build.yml', 'codeql.yml']
+                        .map(file => `.github/workflows/${file}`));
                       const candidates = new Map();
                       for (const status of ['requested', 'waiting', 'pending', 'queued', 'in_progress']) {
                         const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo,
                           {...context.repo, status, per_page: 100});
                         for (const run of runs) {
-                          let number;
-                          if (run.event === 'pull_request' && run.pull_requests?.length === 1 &&
-                              ['.github/workflows/quality-graph.yml', '.github/workflows/pr-beta-build.yml'].includes(run.path)) {
-                            number = run.pull_requests[0].number;
+                          if (run.event === 'pull_request' && prChecks.has(run.path)) {
+                            const number = run.pull_requests?.[0]?.number;
+                            if (run.pull_requests?.length > 1 || (target && number && target !== number)) continue;
+                            if (!number && (!run.head_branch || run.head_repository?.full_name !== context.payload.repository.full_name ||
+                                (target && run.head_branch !== context.payload.pull_request.head.ref))) continue;
+                            candidates.set(run.id, {run, number});
                           } else if (run.event === 'dynamic' && run.name === 'CodeQL') {
-                            number = Number(/^refs\/pull\/(\d+)\/head$/.exec(run.head_branch)?.[1]);
+                            const number = Number(/^refs\/pull\/(\d+)\/head$/.exec(run.head_branch)?.[1]);
+                            if (number && (!target || target === number)) candidates.set(run.id, {run, number});
+                          } else if (!target && run.event === 'push' && run.head_branch === 'main' &&
+                              ['.github/workflows/release-status.yml', '.github/workflows/codeql.yml'].includes(run.path)) {
+                            // Only initial status reports are disposable, never workflow_run results.
+                            candidates.set(run.id, {run});
                           }
-                          if (!Number.isSafeInteger(number) || (target && number !== target)) continue;
-                          candidates.set(run.id, {number, sha: run.head_sha});
                         }
                       }
                       const pulls = new Map();
-                      for (const [run_id, {number, sha}] of candidates) {
-                        if (!pulls.has(number)) {
-                          const {data} = await github.rest.pulls.get({...context.repo, pull_number: number});
-                          pulls.set(number, data);
+                      const branches = new Map();
+                      let main;
+                      for (const [run_id, {run, number}] of candidates) {
+                        if (run.event === 'push') {
+                          main ??= (await github.rest.git.getRef({...context.repo, ref: 'heads/main'})).data.object.sha;
+                          if (run.head_sha === main) continue;
+                        } else if (number) {
+                          if (!pulls.has(number)) {
+                            const {data} = await github.rest.pulls.get({...context.repo, pull_number: number});
+                            pulls.set(number, data);
+                          }
+                          const pr = pulls.get(number);
+                          if (pr.state === 'open' && run.head_sha === pr.head.sha) continue;
+                        } else {
+                          // GitHub may drop the PR association after a force-push or branch deletion.
+                          const branch = run.head_branch;
+                          if (!branches.has(branch)) {
+                            branches.set(branch, await github.paginate(github.rest.pulls.list, {
+                              ...context.repo, state: 'all', head: `${context.repo.owner}:${branch}`, per_page: 100
+                            }));
+                          }
+                          const matches = branches.get(branch).filter(pr => pr.head.ref === branch);
+                          if (!matches.length || matches.some(pr => pr.state === 'open' && pr.head.sha === run.head_sha)) continue;
                         }
-                        const pr = pulls.get(number);
-                        if (pr.state === 'open' && sha === pr.head.sha) continue;
-                        core.info(`Cancelling stale run ${run_id} for PR #${number}`);
+                        core.info(`Cancelling stale ${run.path} run ${run_id}`);
                         try {
                           await github.rest.actions.cancelWorkflowRun({...context.repo, run_id});
                         } catch (error) {
