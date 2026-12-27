@@ -4,19 +4,13 @@ import {
     type ConnectionAccount,
     useConnectionForm,
 } from "./useConnectionForm.js";
+import { useConnectionActions } from "./useConnectionActions.js";
 import { accountInputs } from "./AccountInputs.jsx";
 import { resultBody } from "./SyncOutcome.jsx";
-import {
-    renderCode,
-    CAPTCHA_REFRESH,
-    CODE_RESEND,
-    RESEND_DELAY_SECONDS,
-    type SignIn,
-} from "./SyncCode.jsx";
-import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { renderCode, CODE_RESEND, type SignIn } from "./SyncCode.jsx";
+import { lazy, Suspense, type ReactNode } from "react";
 import { Button, Radio } from "@mantine/core";
-import { previewRequest, standard, submission } from "./syncPeriod.js";
-import { RUN_CHANGED, type TrackedRun } from "./useSyncProgress.js";
+import { previewRequest } from "./syncPeriod.js";
 import { FnsCaptcha, FnsCredentials, FnsSyncResult } from "./FnsSync.jsx";
 import { SyncSchedule } from "./SyncSchedule.jsx";
 import { SyncActivity, SyncRunProgress } from "./SyncRunProgress.jsx";
@@ -27,7 +21,6 @@ import Tab from "../ui/Tab.jsx";
 import { FSelect, FTextInput } from "../ui/fields.jsx";
 import Tag from "../ui/Tag.jsx";
 import Txt from "../ui/Txt.jsx";
-import type { Id, SyncResult, SyncCommand } from "../types.js";
 
 const BrowserPreview = lazy(() => import("./BrowserPreview.jsx"));
 
@@ -55,15 +48,8 @@ export default function ConnectionDialog({
     onClose: () => void;
 }) {
     const form = useConnectionForm(account, connection);
+    const actions = useConnectionActions(form, account, connection, onClose);
     const {
-        createConnection,
-        syncConnection,
-        backgroundSync,
-        submitConnectionSms,
-        cancelConnectionSync,
-        deleteConnection,
-        patchAccount,
-        notify,
         isFns,
         liveAccount,
         connectors,
@@ -83,22 +69,16 @@ export default function ConnectionDialog({
         reportedChallenge,
         setCodeMode,
         usePayCode,
-        setChallenge,
         challenge,
         resendSeconds,
-        setResendSeconds,
         busy,
         setBusy,
         result,
-        setResult,
         error,
         setError,
         pendingLink,
-        setPendingLink,
         previewEpoch,
-        setPreviewEpoch,
         connId,
-        setConnId,
         connector,
         bank,
         isYandexPay,
@@ -112,12 +92,10 @@ export default function ConnectionDialog({
         yandexCodeLength,
         captchaUrl,
         numericCode,
-        submittedCode,
         codeComplete,
         existingLogins,
         payLogins,
         loginChoice,
-        payLogin,
         needsCredentials,
         credentialsComplete,
         accountComplete,
@@ -133,314 +111,30 @@ export default function ConnectionDialog({
         preview,
         setPreview,
         needsPreview,
-        requestKey,
         previews,
         previewRequestKey,
-        setPreviewRequestKey,
-        background,
         progress,
-        setProgress,
         activeRun,
         pollError,
-        setPollError,
         active,
         tracking,
     } = form;
-    const showResult = (res: SyncResult, id: Id, mode: "background" | "foreground") => {
-        setError("");
-        setCode("");
-        if (res.status === "awaiting_sms") {
-            setChallenge(res.challenge ?? null);
-            setResendSeconds(res.challenge?.canResend === true ? RESEND_DELAY_SECONDS : 0);
-            const { challengeId } = res;
-            if (mode === "background") {
-                if (challengeId === undefined || challengeId === "")
-                    throw new Error("Missing background challenge identifier");
-                setStep({ connectionId: id, challengeId, background: true });
-            } else
-                setStep({
-                    connectionId: id,
-                    challengeId,
-                    background: false,
-                    cancelRunId: res.cancelRunId,
-                });
-        } else {
-            setResult(res);
-            setStep("done");
-        }
-    };
-    const discardDraft = () => {
-        setSelection(standard);
-        setPreview(undefined);
-    };
-    const dispatch = async (id: Id, command: SyncCommand) => {
-        setBusy(true);
-        if ("runId" in command && step === "ready") discardDraft();
-        setPollError("");
-        setCode("");
-        try {
-            const res = await backgroundSync(id, command);
-            if ("runId" in res) {
-                setProgress({ ...res, connectionId: id });
-                setStep("progress");
-                return;
-            }
-            showResult(res, id, "background");
-        } catch (e) {
-            setPollError(String(e));
-            setStep(progress && !("period" in command) ? "progress" : "error");
-            setError(String(e));
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const stop = async ({ connectionId, runId }: TrackedRun) => {
-        if (step === "ready") discardDraft();
-        setBusy(true);
-        try {
-            await cancelConnectionSync(connectionId, runId);
-            setPreviewEpoch((epoch) => epoch + 1);
-            const latest = await api.syncProgress(connectionId);
-            if (latest?.runId === runId) {
-                setProgress({ ...latest, connectionId });
-                setPollError("");
-            } else {
-                setPollError(RUN_CHANGED);
-            }
-            setStep("progress");
-        } catch (e) {
-            setPollError(String(e));
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const runSync = async (id: Id) => {
-        const captureKey = previews ? requestKey : undefined;
-        setPreviewRequestKey(captureKey);
-        setPreviewEpoch((epoch) => epoch + 1);
-        if (background && range) {
-            if (captureKey !== undefined) setStep("syncing");
-            setProgress(undefined);
-            return dispatch(id, {
-                period: range,
-                key: requestKey,
-                ...(scoped && account ? { accountId: account.id } : {}),
-            });
-        }
-        setStep("syncing");
-        try {
-            const period = submission(range);
-            const res = period
-                ? await syncConnection(id, period, requestKey, ...target)
-                : captureKey !== undefined
-                  ? await syncConnection(id, undefined, captureKey)
-                  : await syncConnection(id);
-            showResult(res, id, "foreground");
-        } catch (e) {
-            setError(String(e));
-            setStep("error");
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    function taxLogin() {
-        const phone = credentials["phone"]?.trim() ?? "";
-        const fnsCredentials =
-            isFns && phone !== "" && credentials["consent"] === "yes"
-                ? { phone, consent: "yes", auto_link: credentials["auto_link"] ?? "no" }
-                : null;
-        return { fnsCredentials };
-    }
-    const { fnsCredentials } = taxLogin();
-    const connect = async () => {
-        if (!connector || (isFns && !fnsCredentials)) return;
-        setBusy(true);
-        setError("");
-        try {
-            let id: Id;
-            if (pendingLink !== null) {
-                id = pendingLink;
-            } else if (loginChoice.startsWith("pay:")) {
-                if (!payLogin) throw new Error("Select an available Yandex Pay login.");
-                id = (
-                    await createConnection({
-                        bank: connector.bank,
-                        kind: connector.kind,
-                        credentials: {},
-                        payLoginId: payLogin.id,
-                    })
-                ).id;
-            } else if (needsCredentials) {
-                const conn = await createConnection({
-                    bank: connector.bank,
-                    kind: connector.kind,
-                    credentials:
-                        fnsCredentials ??
-                        Object.fromEntries(
-                            connector.connectionParams.map((p) => [
-                                p.name,
-                                String(credentials[p.name] ?? "").trim(),
-                            ]),
-                        ),
-                });
-                id = conn.id;
-            } else {
-                id = Number(loginChoice);
-            }
-            if (account) {
-                setPendingLink(id);
-                const ref = (accountFields["account"] ?? "").trim();
-                await patchAccount(account.id, { connectionId: id, bankRef: ref });
-                setPendingLink(null);
-            }
-            setConnId(id);
-            await runSync(id);
-        } catch (e) {
-            setError(String(e));
-            setStep("error");
-            setBusy(false);
-        }
-    };
-
-    const confirmSms = async (
-        { connectionId, challengeId, background: parked }: SignIn,
-        overrideCode?: string,
-    ) => {
-        const value =
-            overrideCode ??
-            (canRememberPin && rememberPin ? `remember:${submittedCode}` : submittedCode);
-        if (masked) setCode("");
-        if (parked) return dispatch(connectionId, { challengeId, code: value });
-        setError("");
-        setBusy(true);
-        try {
-            const res =
-                challengeId === undefined
-                    ? await submitConnectionSms(connectionId, value)
-                    : await submitConnectionSms(connectionId, value, challengeId);
-            if (res.status === "awaiting_sms") {
-                setCode("");
-                const nextChallenge = res.challenge ?? null;
-                setChallenge(nextChallenge);
-                setResendSeconds(nextChallenge?.canResend === true ? RESEND_DELAY_SECONDS : 0);
-                const rejectionMessage = () =>
-                    !isFns && nextChallenge?.kind === "captcha"
-                        ? overrideCode === CAPTCHA_REFRESH
-                            ? "A new CAPTCHA is shown."
-                            : "Yandex issued a new CAPTCHA. This can also happen when automated login is challenged."
-                        : nextChallenge != null
-                          ? ""
-                          : res.message == null || res.message === ""
-                            ? isFns
-                                ? "FNS rejected the code — try again."
-                                : "The bank rejected the code — try again."
-                            : res.message;
-                setError(rejectionMessage());
-                setStep({
-                    connectionId,
-                    challengeId: res.challengeId,
-                    background: false,
-                    cancelRunId: res.cancelRunId,
-                });
-            } else {
-                setResult(res);
-                setStep("done");
-            }
-        } catch (e) {
-            setError(String(e));
-            setStep("error");
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    function accountChanged() {
-        const refDirty =
-            String(accountFields["account"] ?? "").trim() !== (liveAccount?.bankRef ?? "");
-        return { refDirty };
-    }
-    const { refDirty } = accountChanged();
-
-    const saveRef = async () => {
-        if (!account) return false;
-        setBusy(true);
-        try {
-            setPreview(undefined);
-            setError("");
-            await patchAccount(account.id, {
-                bankRef: String(accountFields["account"] ?? "").trim(),
-            });
-            return true;
-        } catch (e) {
-            notify({ title: "Failed to save bank account", theme: "danger", content: String(e) });
-            return false;
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const unlink = async () => {
-        if (!account) return;
-        setBusy(true);
-        try {
-            await patchAccount(account.id, { connectionId: 0 });
-            notify({ title: "Account unlinked", theme: "info" });
-            onClose();
-        } catch (e) {
-            notify({ title: "Failed to unlink", theme: "danger", content: String(e) });
-            setBusy(false);
-        }
-    };
-
-    const disconnect = async () => {
-        if (connection == null) return;
-        setBusy(true);
-        try {
-            await deleteConnection(connection.id);
-            notify({ title: isFns ? "FNS disconnected" : "Bank disconnected", theme: "info" });
-            onClose();
-        } catch (e) {
-            notify({ title: "Failed to disconnect", theme: "danger", content: String(e) });
-            setBusy(false);
-        }
-    };
-
-    // Background questions survive closing; legacy logins must release the browser.
-    function currentChallenge() {
-        const signIn = typeof step === "object" ? step : null;
-        const isCaptchaCheckbox = signIn !== null && challenge?.kind === "captcha_checkbox";
-        return { signIn, isCaptchaCheckbox };
-    }
-    const { signIn, isCaptchaCheckbox } = currentChallenge();
-    useEffect(() => {
-        try {
-            for (let i = localStorage.length - 1; i >= 0; i--) {
-                const key = localStorage.key(i);
-                if (key?.startsWith("yandex-pin:") === true) localStorage.removeItem(key);
-            }
-        } catch {
-            // Sign-in also works when browser storage is disabled.
-        }
-    }, []);
-    const handleClose = () => {
-        if (signIn && !signIn.background && signIn.cancelRunId !== undefined) {
-            cancelConnectionSync(signIn.connectionId, signIn.cancelRunId).catch(() => {});
-        }
-        onClose();
-    };
-
-    // unlink/disconnect refresh the snapshot before onClose runs, so the
-    // connection prop can vanish while the dialog is still mounted — render
-    // nothing instead of crashing on connection.status, and actively close so
-    // the parent's dialog state is cleared even when the connection vanished
-    // for an external reason (another tab's sync, a background refresh)
-    const gone = step === "ready" && connection == null;
-    useEffect(() => {
-        if (gone) onClose();
-    }, [gone, onClose]);
+    const {
+        dispatch,
+        stop,
+        runSync,
+        fnsCredentials,
+        connect,
+        confirmSms,
+        refDirty,
+        saveRef,
+        unlink,
+        disconnect,
+        signIn,
+        isCaptchaCheckbox,
+        handleClose,
+        gone,
+    } = actions;
     if (gone) return null;
 
     let footer: DialogFooter = { apply: "Close", onApply: handleClose, applyProps: {} };
@@ -937,7 +631,7 @@ export default function ConnectionDialog({
             </Button>
         );
     }
-    function actions() {
+    function dialogActions() {
         return (
             <div
                 style={{
@@ -962,7 +656,7 @@ export default function ConnectionDialog({
                 strip={account === null ? "FNS receipts" : "Bank sync"}
                 persistKey={account === null ? "fns-sync" : `bank-sync:${account.id}`}
                 onClose={handleClose}
-                footer={actions()}
+                footer={dialogActions()}
             >
                 <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
                     {syncStatus()}
