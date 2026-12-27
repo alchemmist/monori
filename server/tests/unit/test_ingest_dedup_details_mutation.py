@@ -5,23 +5,25 @@ import sqlite3
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
 import monori.server.app.db as dbmod
-from monori.server.app.importer import masked_card
-
 from monori.server.app.connectors.base import SyncRow
+from monori.server.app.domain_types import TransactionSource
+from monori.server.app.importer import masked_card
 from monori.server.app.ingest import (
-    _StoredDetail,
     _apply_missing_details,
     _bank_id,
     _compatible_card_ref,
     _compatible_detail,
     _posting_end,
+    _StoredDetail,
     period_deltas,
     predict_action,
 )
+from monori.server.app.rules import Condition, Engine, Group, Rule, Rules
 
 
 def row(**overrides: object) -> SyncRow:
@@ -88,7 +90,9 @@ def test_detail_requires_the_same_currency() -> None:
     assert _compatible_detail(row(currency="USD"), stored(), set()) is False
     assert _compatible_detail(row(currency=""), stored(), set()) is True
     # The stored currency already trumps the stored default.
-    assert _compatible_detail(row(currency=""), stored(currency="RUB", default="RUB"), set()) is True
+    assert (
+        _compatible_detail(row(currency=""), stored(currency="RUB", default="RUB"), set()) is True
+    )
 
 
 def test_detail_requires_the_same_masked_card() -> None:
@@ -99,23 +103,29 @@ def test_detail_requires_the_same_masked_card() -> None:
 
 def test_detail_tolerates_sub_second_stamp_differences() -> None:
     assert (
-        _compatible_detail(row(date="2026-03-10T09:00:00.5"), stored("2026-03-10T09:00:00.9"), set())
+        _compatible_detail(
+            row(date="2026-03-10T09:00:00.5"), stored("2026-03-10T09:00:00.9"), set()
+        )
         is True
     )
     assert (
-        _compatible_detail(row(date="2026-03-10T09:00:01"), stored("2026-03-10T09:00:00"), set()) is False
+        _compatible_detail(row(date="2026-03-10T09:00:01"), stored("2026-03-10T09:00:00"), set())
+        is False
     )
 
 
 def test_detail_treats_midnight_and_missing_time_as_unknown() -> None:
     assert (
-        _compatible_detail(row(date="2026-03-10T00:00:00"), stored("2026-03-10T09:00:00"), set()) is True
+        _compatible_detail(row(date="2026-03-10T00:00:00"), stored("2026-03-10T09:00:00"), set())
+        is True
     )
     assert (
-        _compatible_detail(row(date="2026-03-10"), stored("2026-03-10T09:00:00", ref=None), set()) is True
+        _compatible_detail(row(date="2026-03-10"), stored("2026-03-10T09:00:00", ref=None), set())
+        is True
     )
     assert (
-        _compatible_detail(row(date="2026-03-10T09:00:00"), stored("2026-03-10T10:00:00"), set()) is False
+        _compatible_detail(row(date="2026-03-10T09:00:00"), stored("2026-03-10T10:00:00"), set())
+        is False
     )
 
 
@@ -147,7 +157,7 @@ def db(tmp_path: Path) -> Iterator[sqlite3.Connection]:
         c.close()
 
 
-def test_apply_missing_details_never_overwrites_existing_values(db) -> None:
+def test_apply_missing_details_never_overwrites_existing_values(db: sqlite3.Connection) -> None:
     frequencies: dict[str, int] = {}
     frequencies["op-9"] = 1
     # The stored detail keeps its own identity: the update must only fill the
@@ -162,28 +172,26 @@ def test_apply_missing_details_never_overwrites_existing_values(db) -> None:
     assert filled["bank_operation"] == "op-9"
 
 
-def test_apply_missing_details_skips_ambiguous_references(db) -> None:
+def test_apply_missing_details_skips_ambiguous_references(db: sqlite3.Connection) -> None:
     frequencies: dict[str, int] = {}
     frequencies["op-9"] = 2
     pairs = [
-        (row(bank_operation="op-9", card=""), stored(stamp="2026-03-10T09:00:00", identity=2, ref=None))
+        (
+            row(bank_operation="op-9", card=""),
+            stored(stamp="2026-03-10T09:00:00", identity=2, ref=None),
+        )
     ]
     _apply_missing_details(db, pairs, frequencies)
     row_now = db.execute("SELECT bank_operation FROM transactions WHERE id=2").fetchone()
     assert row_now["bank_operation"] is None
 
 
-def test_apply_missing_details_fills_empty_cards(db) -> None:
+def test_apply_missing_details_fills_empty_cards(db: sqlite3.Connection) -> None:
     frequencies: dict[str, int] = {}
     pairs = [(row(bank_operation=None), stored(stamp="2026-03-10T09:00:00", identity=2, card=""))]
     _apply_missing_details(db, pairs, frequencies)
     row_now = db.execute("SELECT card FROM transactions WHERE id=2").fetchone()
     assert row_now["card"] == masked_card("2200 77** **** 1111")
-
-
-def test_predict_action_feeds_every_fact_field_to_the_engine() -> None:
-    from monori.server.app.domain_types import TransactionSource
-    from monori.server.app.rules import Condition, Engine, Group, Rule, Rules
 
     def condition(field: str, op: str, value: str) -> Condition:
         return Condition(field=field, op=op, value=value)
@@ -241,8 +249,6 @@ def test_predict_action_feeds_every_fact_field_to_the_engine() -> None:
 
 
 def test_period_deltas_group_hinted_occurrences_by_calendar_day() -> None:
-    from unittest.mock import MagicMock
-
     connection = MagicMock()
     connection.execute.return_value = [
         {
@@ -259,9 +265,7 @@ def test_period_deltas_group_hinted_occurrences_by_calendar_day() -> None:
             "n": 1,
         }
     ]
-    replayed = SyncRow(
-        "2024-02-29T09:15:00", -200, "Cafe", "", "", "", bank_operation="tbank:1"
-    )
+    replayed = SyncRow("2024-02-29T09:15:00", -200, "Cafe", "", "", "", bank_operation="tbank:1")
     result = period_deltas(connection, {1: [replayed]}, uid=1, cid=1, source_id=1)
     # The same-day replay must be reserved: nothing new to insert.
     assert result[1].rows == []
