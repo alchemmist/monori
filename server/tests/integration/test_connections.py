@@ -22,6 +22,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.yandex_pay import YandexPayConnector
 from monori.server.app.routers import connections
+from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.routers.connections import ConnectionResponse
 from monori.server.app.sync_runner import SyncRequest
 from monori.server.tests.conftest import AccountOptions, Api
@@ -145,7 +146,7 @@ def test_public_connector_error_is_returned_to_client(
             raise PublicConnectorError(message)
 
     cid = _connect(client, api.default_account()).json()["id"]
-    monkeypatch.setattr(connections, "get_runner", PublicFailureRunner)
+    monkeypatch.setattr(runtime, "get_runner", PublicFailureRunner)
 
     response = client.post(f"/api/connections/{cid}/sync")
 
@@ -684,7 +685,7 @@ def test_pin_and_failed_import_sessions_are_private_and_reused(
             raise error
 
     cid = _connect(client, api.default_account()).json()["id"]
-    monkeypatch.setattr(connections, "get_runner", CheckpointRunner)
+    monkeypatch.setattr(runtime, "get_runner", CheckpointRunner)
     path = f"/api/connections/{cid}"
     for _ in range(2):
         response = client.post(f"{path}/sync")
@@ -744,7 +745,7 @@ def test_legacy_bodyless_sync_passes_last_success_as_since(
             requests.append(request)
             return SyncResult([])
 
-    monkeypatch.setattr(connections, "get_runner", Recorder)
+    monkeypatch.setattr(runtime, "get_runner", Recorder)
     cid = _connect(client, api.default_account()).json()["id"]
     path = f"/api/connections/{cid}/sync"
     assert client.post(path).json()["status"] == "connected"
@@ -835,7 +836,7 @@ def test_late_failure_cannot_restore_replaced_credentials(
             error.checkpoint = {"cookies": ["old"]}
             raise error
 
-    monkeypatch.setattr(connections, "get_runner", LateFailure)
+    monkeypatch.setattr(runtime, "get_runner", LateFailure)
     assert client.post(f"{path}/sync").status_code == 409
     assert client.post(f"{path}/sync").status_code == 200
     assert sessions == [None, None]
@@ -852,7 +853,7 @@ def test_split_reuses_pay_login_and_session(
             requests.append(request)
             return SyncResult([], session)
 
-    monkeypatch.setattr(connections, "get_runner", Recorder)
+    monkeypatch.setattr(runtime, "get_runner", Recorder)
     login: JsonObject = {"credentials": {"phone": "+70000000000", "password": "pw"}}
     for bank, account in [("yandex_pay", api.default_account()), ("split", api.account("Split"))]:
         response = client.post(

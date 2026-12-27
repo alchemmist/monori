@@ -22,7 +22,9 @@ from monori.server.app.connectors.base import (
 from monori.server.app.connectors.fns import FnsConnector
 from monori.server.app.deps import conn
 from monori.server.app.routers import connections
-from monori.server.app.routers.connections import _claim_fns, _load
+from monori.server.app.routers import sync_runtime as runtime
+from monori.server.app.routers.connections import _claim_fns
+from monori.server.app.routers.sync_runtime import load as _load
 from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest
 from monori.server.tests.conftest import Api, login_as
 from monori.server.tests.fns_sync_setup import ITEM, LOGIN, PULL, SESSION, URL, _connect, fns_runner
@@ -83,7 +85,7 @@ def test_mixed_fiscal_operations_advance_cursor(
     assert client.post(url).is_success
     baseline = client.get("/api/snapshot").json()["connections"][0]["lastSync"]
     later = "2030-01-02T00:00:00"
-    monkeypatch.setattr(connections, "_now", lambda: later)
+    monkeypatch.setattr(runtime, "now", lambda: later)
     operations = [1, 3, 4]
     page = {"receipts": [{"key": str(op)} for op in operations], "hasMore": False}
     records = [
@@ -132,7 +134,7 @@ def test_fns_validation_and_conflict(
     tx = api.tx("2026-03-01T10:00:00", -7250)
     assert client.post(url + "/sync").is_success
     baseline = client.get("/api/snapshot").json()["connections"][0]["lastSync"]
-    monkeypatch.setattr(connections, "_now", lambda: "2030-01-02T00:00:00")
+    monkeypatch.setattr(runtime, "now", lambda: "2030-01-02T00:00:00")
     runner.start.return_value = SyncResult(
         rows=[],
         session={"refreshToken": "changed"},
@@ -217,7 +219,7 @@ def test_malformed_fns_renewal_does_not_request_sign_in(
         db.execute("UPDATE sync_schedules SET next_at=1")
         db.commit()
     worker = remote_runner()
-    monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    monkeypatch.setattr(runtime, "get_runner", lambda: worker)
     replies = [httpx.Response(401), httpx.Response(200, text="private-invalid-json")]
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", Mock(side_effect=replies))
     connections.schedule_tick()
@@ -368,7 +370,7 @@ def test_fns_failure_through_worker(
     runner.start.return_value = SyncResult([], session=session, receipts=[])
     assert client.post(url).is_success
     worker = remote_runner()
-    monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    monkeypatch.setattr(runtime, "get_runner", lambda: worker)
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", Mock(side_effect=replies))
     response = client.post(url)
     assert response.status_code == 502, response.text

@@ -22,6 +22,7 @@ from monori.server.app.connectors.base import ConnectorChallenge
 from monori.server.app.connectors.preview import preview_key
 from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
 from monori.server.app.routers import connections, manual_sync
+from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.sync_runner import LocalRunner, RemoteRunner
 from monori.server.tests.conftest import Api, login_as
 from monori.server.tests.sync_worker import remote_runner
@@ -57,7 +58,7 @@ def cid(
 @pytest.fixture(params=["local", "remote"])
 def pay_runner(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     runner = remote_runner() if request.param == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
 
 
 @pytest.mark.usefixtures("pay_runner")
@@ -113,7 +114,7 @@ def test_ambiguous_pay_card_target_is_rejected(
     cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     worker = MagicMock()
-    monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    monkeypatch.setattr(runtime, "get_runner", lambda: worker)
     second = api.account("Other")
     assert client.patch(f"/api/accounts/{second}", json={"connectionId": cid}).status_code == 200
     response = client.post(f"/api/connections/{cid}/sync", json=WEEK)
@@ -336,7 +337,7 @@ def _preview_runner(mode: str, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     url = "http://worker" if mode == "encrypted" else "http://127.0.0.1:8010"
     worker = httpx.Client(base_url=url, transport=httpx.MockTransport(forward))
     runner = RemoteRunner(url, client=worker) if mode != "local" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     return service
 
 
@@ -352,7 +353,7 @@ def test_preview_before_first_question(
     key = str(uuid4())
     path = f"/api/connections/{cid}/sync"
     image = path + "/preview-image"
-    header = {connections.RUN_HEADER: f"request:{key}"}
+    header = {runtime.RUN_HEADER: f"request:{key}"}
     assert client.post(path, headers={"X-Sync-Preview-Key": "invalid"}).status_code == 422
 
     def login(connector: YandexPayConnector, browser: playwright.Page) -> None:
@@ -373,9 +374,7 @@ def test_preview_before_first_question(
         try:
             assert started.wait(3)
             assert (
-                client.post(
-                    image, headers={connections.RUN_HEADER: f"request:{uuid4()}"}
-                ).status_code
+                client.post(image, headers={runtime.RUN_HEADER: f"request:{uuid4()}"}).status_code
                 == 409
             )
             page.screenshot.assert_not_called()
@@ -410,13 +409,11 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
     other = login_as(client, "another@example.com")
     assert client.post(image, headers=other).status_code == 404
     assert service.post(f"/runs/{cid}/preview").status_code == 404
-    header = {connections.RUN_HEADER: question.headers[connections.RUN_HEADER]}
-    assert client.post(image, headers={connections.RUN_HEADER: str(uuid4())}).status_code == 409
+    header = {runtime.RUN_HEADER: question.headers[runtime.RUN_HEADER]}
+    assert client.post(image, headers={runtime.RUN_HEADER: str(uuid4())}).status_code == 409
     page.screenshot.assert_not_called()
     with monkeypatch.context() as scoped:
-        scoped.setattr(
-            connections, "_load", MagicMock(side_effect=AssertionError("full session read"))
-        )
+        scoped.setattr(runtime, "load", MagicMock(side_effect=AssertionError("full session read")))
         response = client.post(image, headers=header)
     assert response.status_code == 200
     assert response.content == b"synthetic-png"
@@ -438,8 +435,8 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
                 "_preview_owner",
                 MagicMock(
                     side_effect=[
-                        UUID(header[connections.RUN_HEADER]),
-                        UUID(header[connections.RUN_HEADER]),
+                        UUID(header[runtime.RUN_HEADER]),
+                        UUID(header[runtime.RUN_HEADER]),
                         uuid4(),
                     ]
                 ),
@@ -500,11 +497,11 @@ def test_legacy_preview_requires_active_local_browser(
 ) -> None:
     monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", "fixture")
     runner = LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     token = uuid4()
-    monkeypatch.setattr(connections, "_legacy_runs", MagicMock(get=MagicMock(return_value=token)))
+    monkeypatch.setattr(runtime, "legacy_runs", MagicMock(get=MagicMock(return_value=token)))
     response = client.post(
-        f"/api/connections/{cid}/sync/preview-image", headers={connections.RUN_HEADER: str(token)}
+        f"/api/connections/{cid}/sync/preview-image", headers={runtime.RUN_HEADER: str(token)}
     )
     assert response.status_code == 409
     assert response.json()["detail"] == "Browser preview unavailable"

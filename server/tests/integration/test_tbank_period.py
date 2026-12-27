@@ -15,6 +15,7 @@ from monori.server.app.connectors.tbank_playwright import (
     range_pilot_capabilities,
 )
 from monori.server.app.routers import connections
+from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.sync_runner import LocalRunner
 from monori.server.tests.conftest import Api
 from monori.server.tests.sync_worker import remote_runner
@@ -30,7 +31,7 @@ def test_tbank_scoped_replay(
     monkeypatch.delenv("MONORI_CONNECTOR_HEADED", raising=False)
     monkeypatch.setattr(TBankPlaywrightConnector, "capabilities", range_pilot_capabilities())
     runner = remote_runner() if mode == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     factory = MagicMock()
     context = (
         factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
