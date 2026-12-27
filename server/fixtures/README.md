@@ -172,3 +172,46 @@ is 15 × 235 RUB in 2025 and 8 × 235 RUB in 2026. June 2026 income is salary al
 neither the ATM nor deposit legs add income. Failure tests check rollback after
 a late split constraint violation, concurrent startup, tenant separation, target
 refusal and restart behavior.
+
+## Trusted PR beta
+
+The preview images, not the production server, opt in to `kosm-pr`. Startup
+accepts only a PR pod and a Kosm PostgreSQL binding with verified TLS, the
+platform host and CA, and the same generated name for the database and its
+unprivileged owner. After connection it checks the actual login, owner and
+privileges before running any migration. The separate `internal-smoke` mode
+is restricted to the CI hostname, `db` service and `kosm_test` owner. The
+release rehearsal uses its original private Unix socket, never a preview login.
+
+The API starts after schema migration, the private fixture marker and all
+business rows commit together. `reviewer@example.invalid` is not an admin.
+Connection creation is blocked for that user in the API and in PostgreSQL.
+The earlier disabled `preview@example.invalid` and any manually registered users
+remain separate. Startup never resets an existing reviewer, including after a
+manual edit. A conflicting identity, changed fingerprint or rotated binding
+secret fails closed. Provision a new isolated preview instead of deleting rows.
+
+### Reviewer access
+
+Only an authorized operator with exec access to the intended preview should
+retrieve the reviewer password. Select the running pod for that PR and verify
+its revision first. From a private workstation use a clipboard sink, **not**
+a CI step, PR comment, recording or shell with command tracing enabled:
+
+```sh
+kubectl --context Socrat -n monori-beta exec "$POD" -- \
+  /app/.venv/bin/python -c 'from monori.server.fixtures.preview import binding; import sys; sys.stdout.write(binding()[2])' | pbcopy
+```
+
+Sign in through the usual login page. Clear the clipboard after pasting. Share
+only the per-binding reviewer login through an approved secret channel, never
+the database DSN. The password is domain-separated from the random binding
+key, stable across pod replacements and independent between bindings. There
+is no public credential endpoint, special auth mode or seed route. Treat the
+preview as disposable and untrusted: enter no personal or production data.
+
+The PR image smoke test runs startup twice and verifies normal password login,
+non-admin identity, ledger counts, lack of connectors and a versioned marker
+with a positive ledger revision. `bash scripts/pgtests/run.sh --fixtures-only`
+exercises migration, concurrent initializers, restart, legacy upgrade, connector
+refusal and accidental-target rejection without needing cluster credentials.
