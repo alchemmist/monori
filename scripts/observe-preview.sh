@@ -14,14 +14,16 @@ fetch() {
   [[ "$code" == 200 ]]
 }
 
+minimum=${1:-0}
+[[ "$minimum" =~ ^[0-9]{1,16}$ ]] || exit 1
 for attempt in {1..5}; do
   if fetch "$observer" status &&
     fetch "$origin/beta-revision.txt?probe=$(date +%s)-$attempt" revision &&
     printf '%s\n' "$SHA" | cmp -s - "$tmp/revision" &&
-    observation=$(jq -ces --arg origin "$origin" --arg sha "$SHA" '
+    observation=$(jq -ces --arg origin "$origin" --arg sha "$SHA" --argjson minimum "$minimum" '
       select(length == 1) | .[0] |
       select(.sha == $sha and .ready == true and .argoSync == "Synced" and .argoHealth == "Healthy") |
-      select(.workload.sample | type == "number" and . <= (now * 1000) and . >= ((now - 35) * 1000)) |
+      select(.workload.sample | type == "number" and . > $minimum and . <= (now * 1000) and . >= ((now - 35) * 1000)) |
       .workload.digest as $digest |
       {origin:$origin, revision:.sha, ready:.ready, generation:.workload.generation,
        sample:.workload.sample, images:{front:$digest, back:$digest, sync:$digest}}

@@ -1525,6 +1525,7 @@ dags:
                     - scripts/check_quality_paths.py
                     - ci/quality_graph/**
                     - server/schema.sql
+                    - server/schema/**
                     - server/postgres/**
                     - server/migrations/**
                     - .sqlfluff*
@@ -1548,6 +1549,7 @@ dags:
                     - scripts/check_quality_paths.py
                     - ci/quality_graph/**
                     - server/schema.sql
+                    - server/schema/**
         sql-config-changed:
             type: decision
             needs:
@@ -2080,6 +2082,7 @@ dags:
                     - server/tests/**
                     - server/fixtures/**
                     - server/schema.sql
+                    - server/schema/**
                     - server/migrations/**
                     - kernel/**
                     - Cargo.*
@@ -2286,6 +2289,7 @@ dags:
                     - common/**
                     - server/migrations/**
                     - server/schema.sql
+                    - server/schema/**
                     - kernel/**
                     - Cargo.*
                     - mfk/src/**
@@ -2415,6 +2419,7 @@ dags:
                     - common/**
                     - server/migrations/**
                     - server/schema.sql
+                    - server/schema/**
                     - kernel/**
                     - Cargo.*
                     - mfk/src/**

@@ -286,10 +286,9 @@ def delete_transaction(
         c.close()
 
 
-# The qualified schema name distinguishes this request from the budget bulk API.
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
 class BulkBody:
-    """Represent BulkBody."""
+    """Represent a bulk transaction request, distinct from the budget bulk API."""
 
     action: str
     ids: list[int]

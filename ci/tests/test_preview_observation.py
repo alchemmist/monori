@@ -35,7 +35,7 @@ curl() {
   esac
   if [[ "$MODE" == redirect ]]; then echo 302; else echo 200; fi
 }
-source "$1"
+source "$1" "$4"
 """
 
 
@@ -59,7 +59,16 @@ def observe(tmp_path: Path, mode: str) -> ProcessResult:
     (tmp_path / "revision").write_text(("d" * 40 if mode == "cdn" else SHA) + "\n")
     script = Path("scripts/observe-preview.sh").resolve()
     return SubprocessExecutor().run(
-        ("bash", "-c", 'PR=824 SHA="$2" MODE="$3"\n' + STUB, "test", str(script), SHA, mode),
+        (
+            "bash",
+            "-c",
+            'PR=824 SHA="$2" MODE="$3"\n' + STUB,
+            "test",
+            str(script),
+            SHA,
+            mode,
+            str(sample if mode == "cached" else 0),
+        ),
         str(tmp_path),
         10,
     )
@@ -82,7 +91,18 @@ def test_digest_is_independent_of_candidate(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "mode",
-    ["expired", "future", "missing", "health", "sync", "unready", "stale", "cdn", "redirect"],
+    [
+        "cached",
+        "expired",
+        "future",
+        "missing",
+        "health",
+        "sync",
+        "unready",
+        "stale",
+        "cdn",
+        "redirect",
+    ],
 )
 def test_no_observation_on_inconsistent_or_missing_evidence(tmp_path: Path, mode: str) -> None:
     result = observe(tmp_path, mode)
@@ -99,7 +119,11 @@ def test_advisory_job_uses_trusted_code_and_exact_publisher_artifact() -> None:
     assert job["needs"] == ["source", "publish", "rollout"]
     assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
     assert "environment" not in job
-    assert job["continue-on-error"] is True
+    assert not job.get("continue-on-error", False)
+    assert job["strategy"] == {"fail-fast": False, "matrix": {"shard": [1, 2]}}
+    assert jobs["report"]["permissions"] == {"pull-requests": "read", "statuses": "write"}
+    assert jobs["report"]["env"]["OUTCOME"] == "${{ needs.evidence.result }}"
+    assert "evidence" in jobs["report"]["needs"]
     assert jobs["publish"]["outputs"]["candidate"] == "${{ steps.candidate.outputs.artifact-id }}"
     actions = {step["uses"].split("@")[0]: step["with"] for step in job["steps"] if "uses" in step}
     assert actions["actions/checkout"] == {"ref": "${{ github.sha }}", "persist-credentials": False}
@@ -107,4 +131,12 @@ def test_advisory_job_uses_trusted_code_and_exact_publisher_artifact() -> None:
         actions["actions/download-artifact"]["artifact-ids"]
         == "${{ needs.publish.outputs.candidate }}"
     )
-    assert actions["actions/upload-artifact"]["path"] == "${{ runner.temp }}/before.json"
+    assert actions["actions/upload-artifact"]["path"].splitlines() == [
+        "${{ runner.temp }}/before.json",
+        "${{ runner.temp }}/after.json",
+    ]
+    commands = "\n".join(step.get("run", "") for step in job["steps"])
+    assert (
+        commands.index("--admit") < commands.index("playwright test") < commands.index("--accept")
+    )
+    assert commands.index("--accept") < commands.rindex("gh api")
