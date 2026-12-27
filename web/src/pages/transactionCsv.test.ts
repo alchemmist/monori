@@ -94,8 +94,8 @@ describe("transactionCsv", () => {
                 tx(1, {
                     accountId: 99,
                     splits: [
-                        { partId: "a", categoryId: 10, amount: 1, description: "x" },
-                        { partId: "b", categoryId: 77, amount: 2, description: "y" },
+                        { id: "a", categoryId: 10, amount: 1, comment: "x" },
+                        { id: "b", categoryId: 77, amount: 2, comment: "y" },
                     ],
                 }),
                 tx(2, { categoryId: null }),
@@ -104,10 +104,7 @@ describe("transactionCsv", () => {
             categories,
         );
         const rows = out.split("\r\n");
-        expect(rows[1]).toContain("Groceries; ");
-        expect(rows[1]).toContain(",");
-        expect(rows[1]).not.toContain("77");
-        expect(rows[2]).toMatch(/,,\r?$/);
-        expect(rows[2]).not.toMatch(/Groceries|Rent/);
+        expect(rows[1]!.split(",").slice(4)).toStrictEqual(["", "Groceries; ", ""]);
+        expect(rows[2]!.split(",").slice(5)).toStrictEqual(["", ""]);
     });
 });

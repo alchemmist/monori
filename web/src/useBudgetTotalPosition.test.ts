@@ -9,8 +9,11 @@ afterEach(() => {
 
 it("reads a stored position on the very first render, not after an effect", () => {
     localStorage.setItem("monori.budget.totalPosition", '"left"');
-    const { result } = renderHook(() => useBudgetTotalPosition());
-    expect(result.current[0]).toBe("left");
+    const renders: unknown[] = [];
+    renderHook(() => {
+        renders.push(useBudgetTotalPosition()[0]);
+    });
+    expect(renders[0]).toBe("left");
 });
 
 it("defaults to the right-aligned total and persists flips", () => {

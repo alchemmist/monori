@@ -8,8 +8,11 @@ afterEach(() => {
 
 it("reads an opt-out on the very first render, not after an effect", () => {
     localStorage.setItem("monori.newYearDecorations", "false");
-    const { result } = renderHook(() => useNewYearPreference());
-    expect(result.current[0]).toBe(false);
+    const renders: unknown[] = [];
+    renderHook(() => {
+        renders.push(useNewYearPreference()[0]);
+    });
+    expect(renders[0]).toBe(false);
 });
 
 it("defaults to enabled decorations and persists the turn-off", () => {
