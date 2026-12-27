@@ -30,6 +30,7 @@ _REVISIONS = Path(__file__).resolve().parents[1] / "postgres"
 
 
 def _binding(dsn: str, mode: str, hostname: str) -> tuple[str, str]:
+    """Validate the binding and derive a stable reviewer login distinct from the DSN secret."""
     fields = conninfo_to_dict(dsn)
     principal = str(fields.get("user", ""))
     secret = str(fields.get("password", ""))
@@ -58,8 +59,6 @@ def _binding(dsn: str, mode: str, hostname: str) -> tuple[str, str]:
     if not valid or fields != expected or not re.fullmatch("[a-f0-9]{64}", secret):
         msg = "Preview binding does not match the disposable target"
         raise RefusedError(msg)
-    # Kosm already supplies an independent random key per binding. Derive a
-    # separate login value that survives pod replacement, never the DSN itself.
     purpose = f"monori:preview:reviewer:v1:{principal}".encode()
     return principal, hmac.new(secret.encode(), purpose, hashlib.sha256).hexdigest()
 
