@@ -27,6 +27,10 @@ fi
 export_demo >"$MONORI_TEST_CLUSTER/demo.json"
 export_demo >"$MONORI_TEST_CLUSTER/repeated.json"
 cmp "$MONORI_TEST_CLUSTER/demo.json" "$MONORI_TEST_CLUSTER/repeated.json"
+cmp "$MONORI_TEST_CLUSTER/demo.json" web/src/demo/household.json || {
+  echo 'Stale demo: regenerate with scripts/pgtests/run.sh --export-demo' >&2
+  exit 1
+}
 export PYTHONPATH="$PWD/scripts/pgtests${PYTHONPATH:+:$PYTHONPATH}"
 uv run --locked --group test pytest -p monori_pg_testplugin -q server/fixtures/tests/postgres*.py
 if [[ ${1:-} == --fixtures-only ]]; then exit 0; fi

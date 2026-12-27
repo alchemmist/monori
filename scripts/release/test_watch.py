@@ -21,32 +21,38 @@ class WatchTest(unittest.TestCase):
         ]:
             self.assertEqual(watch.decision(trains, releases, head, "old")[0], expected)
 
-    @patch("watch.save")
-    @patch("watch.event")
-    @patch("watch.api")
-    def test_one_session_per_stage(self, api, event, save):
-        state = dict(run=42, phase="pending")
-        opened = dict(number=9, state="open", merged=False)
-        api.side_effect = [
-            [],
-            [],
-            [opened],
-            opened,
-            opened,
-            dict(opened, merged=True, base={"ref": "main"}),
-        ]
-        for _ in range(5):
-            watch.incident(state)
-        self.assertEqual([c.args[1] for c in event.call_args_list], ["fix", "review"])
-        save.assert_called_with({"resolved": 42})
+    def test_intervening_push_does_not_hide_enrolled_failure(self):
+        run = {
+            "status": "completed",
+            "head_sha": "first",
+            "conclusion": "failure",
+            "created_at": "2026-12-27T20:01:00Z",
+        }
+        self.assertEqual(
+            watch.decision([run], [], "second", "old", "2026-12-27T20:00:00Z"), ("failure", run)
+        )
+        self.assertEqual(
+            watch.decision([run], [], "second", "old", "2026-12-27T20:02:00Z"), ("dispatch", None)
+        )
 
     @patch("watch.save")
-    @patch("watch.event", side_effect=TimeoutError)
-    def test_timeout_pauses(self, event, save):
-        state = dict(run=42, phase="pending")
-        with self.assertRaises(TimeoutError):
-            watch.incident(state)
-        with self.assertRaises(RuntimeError):
-            watch.incident(state)
-        event.assert_called_once()
+    @patch("watch.api")
+    def test_wait_for_ack_and_merge(self, api, save):
+        state = {"run": 42, "phase": "fix"}
+        watch.incident(state)
+        api.assert_not_called()
+        head = {"ref": "release-fix-42", "repo": {"full_name": "alchemmist/monori"}}
+        api.return_value = [{"number": 9, "state": "open", "head": head}]
+        watch.incident(dict(state, phase="authoring"))
+        queued = dict(state, phase="review", pr=9)
+        save.assert_called_once_with(queued)
+        watch.incident(queued)
         save.assert_called_once()
+        api.return_value = {"merged": True, "head": head, "base": {"ref": "main"}}
+        watch.incident(dict(queued, phase="reviewing"))
+        save.assert_called_with({"resolved": 42})
+
+    @patch("watch.api")
+    def test_second_page_failure(self, api):
+        api.side_effect = [{"jobs": [], "total_count": 101}, {"jobs": [{"conclusion": "failure"}]}]
+        self.assertTrue(watch.failed_jobs({"id": 9}))
