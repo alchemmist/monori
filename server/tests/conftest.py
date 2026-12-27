@@ -22,13 +22,7 @@ from monori.server.app.routers.auth_router import TokenResponse
 from monori.server.app.routers.imports import ImportPreviewResponse, ImportRowResponse
 from monori.server.app.routers.transfers import TransferIdResponse
 from monori.server.app.sync_runner import get_runner
-
-STATEMENT = (
-    "05.01.2026 10:00:00\t05.01.2026\t*1\tOK\t-100,00\tRUB\t-100,00\tRUB\t\t"
-    "Super\t5411\tLenta\t0\t0\t-100,00\n"
-    "06.01.2026 11:00:00\t06.01.2026\t*1\tOK\t-200,00\tRUB\t-200,00\tRUB\t\t"
-    "Super\t5411\tOkey\t0\t0\t-200,00\n"
-)
+from monori.server.fixtures.provenance import STATEMENT
 
 
 @dataclass(frozen=True)
