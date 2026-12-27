@@ -20,11 +20,14 @@ from monori.server.fixtures.postgres import RefusedError, main, seed
 from monori.server.fixtures.story import generate
 
 
-@pytest.fixture
-def password(monkeypatch: pytest.MonkeyPatch) -> str:
-    monkeypatch.setenv("MONORI_FIXTURE_TARGET", "private-pgtests")
-    monkeypatch.setenv("MONORI_AUTH_SECRET", secrets.token_hex(32))
-    return secrets.token_urlsafe(24)
+def sign_in(name: str, password: str) -> TestClient:
+    client = TestClient(app)
+    token = client.post(
+        "/api/auth/token", data={"username": f"{name}@example.invalid", "password": password}
+    )
+    assert token.status_code == 200
+    client.headers["Authorization"] = "Bearer " + token.json()["access_token"]
+    return client
 
 
 def _check_budget(client: TestClient, ids: dict[str, int]) -> None:
@@ -45,8 +48,11 @@ def _check_budget(client: TestClient, ids: dict[str, int]) -> None:
     june = header + (12 + 5) * width
     totals = words[june + width - 6 : june + width]
     assert totals[0] == 14500000
-    assert totals[3] == 6500000 + 2000000 + 50000 + 29900 + 600000
+    assert totals[3] == 6500000 + 2000000 + 50000 + 29900 + 600000 + 3500000
     assert totals[5] == 50000 - 8 * 23500
+    for key, balance in [("goal.home", 126000000), ("goal.bike", 320000)]:
+        start = june + 4 * words[3 : 3 + categories].index(ids[key])
+        assert words[start + 2] == balance
     for category, plan, outflow in [
         ("coffee", 50000, -188000),
         ("rent", 6500000, -6500000),
@@ -62,15 +68,11 @@ def test_login_and_budget(pg_target: str, password: str) -> None:
     story = generate()
     copy = seed(story, password)
     assert copy.created
-    client = TestClient(app)
-    credentials = {"username": "demo@example.invalid", "password": password}
-    token = client.post("/api/auth/token", data=credentials)
-    assert token.status_code == 200
-    client.headers["Authorization"] = "Bearer " + token.json()["access_token"]
+    client = sign_in("demo", password)
     data = client.get("/api/snapshot").json()
     assert len(data["transactions"]) == 958
     assert len(data["transfers"]) == 72
-    assert len(data["budgets"]) == 216
+    assert len(data["budgets"]) == 259
     assert not data["connections"]
     rows = {r["id"]: r for r in data["transactions"]}
     assert copy.ids["hidden.verification"] not in rows
@@ -170,7 +172,7 @@ def test_legacy_marker_and_version_change(pg_target: str, password: str) -> None
             (copy.user_id,),
         ).fetchall() == [("disabled", "Synthetic cash")]
         assert db.execute("SELECT count(*) FROM fixture_copies").fetchone() == (1,)
-        db.execute("UPDATE fixture_copies SET version=0 WHERE user_id=%s", (copy.user_id,))
+        db.execute("UPDATE fixture_copies SET version=1 WHERE user_id=%s", (copy.user_id,))
     with pytest.raises(RefusedError, match="version"):
         seed(generate(), password)
 
@@ -247,7 +249,7 @@ def test_cli(
         main()
         report = json.loads(capsys.readouterr().out)
         assert report == {
-            "version": 1,
+            "version": 2,
             "as_of": expected.as_of.isoformat(),
             "seed": 21,
             "fingerprint": expected.fingerprint(),

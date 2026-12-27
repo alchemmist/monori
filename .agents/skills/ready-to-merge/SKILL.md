@@ -9,13 +9,22 @@ Adapted from [Homelab's ready-to-merge skill](https://github.com/alchemmist/home
 Follow the [contribution conventions](/docs/development.md#conventions)
 and the language rules in [AGENTS.md](/AGENTS.md).
 
-1. **Open a draft.** Use the available GitHub integration (MCP, API or CLI) to
+1. **Resolve merge conflicts first.** Before opening a draft or starting any
+   review or CI round, fetch `origin/main` and run
+   `git merge-tree --write-tree HEAD origin/main` on the PR branch.
+   Exit 0 means clean, 1 means conflicts;
+   investigate any other error before proceeding. If conflicts exist, merge
+   `origin/main` into the PR branch, reconcile both sides' intended behavior,
+   run focused checks, commit and push the resolution to the PR branch. Recheck
+   against the latest `origin/main` before continuing. If the intended behavior
+   is unclear, stop and request clarification rather than guessing.
+2. **Open a draft.** Use the available GitHub integration (MCP, API or CLI) to
    create the PR in draft state. GitHub MCP and the REST API support `draft: true`.
    Verify that the created PR is a draft before continuing.
    GitHub automatically requests code-owner review for non-draft PRs, so requesting
-   a reviewer or marking a PR ready is the final handoff, after steps 2–4 pass.
+   a reviewer or marking a PR ready is the final handoff, after steps 3–5 pass.
    Keep an existing PR in draft while fixing CI failures or actionable feedback.
-2. **Process one review round.** Fetch all review threads, review submissions and
+3. **Process one review round.** Fetch all review threads, review submissions and
    PR discussion comments, including bot feedback and outdated unresolved threads.
    Paginate until every item has been inspected. Process unresolved feedback one
    item at a time and keep a local mapping from each actionable thread to its fix
@@ -31,29 +40,31 @@ and the language rules in [AGENTS.md](/AGENTS.md).
       the item outstanding.
     - For actionable discussion comments without a resolvable thread, apply the
       same fix-and-reply process and track any outstanding work explicitly.
-3. **Publish the batch.** After processing the round, push the accumulated commits
+4. **Publish the batch.** After processing the round, push the accumulated commits
    together. Verify the commits are on the remote PR branch. Then reply in each
    fixed thread with a clickable commit link and explain what changed. For a
    partial fix, explain which part was not adopted and why. Resolve a thread only
    after replying and only when no requested work or clarification remains.
-4. **Verify the current head.** Read the remote PR head SHA and check the full
+5. **Verify the current head.** Read the remote PR head SHA and check the full
    required CI, including the `Quality Graph` aggregate described in the
    [CI documentation](/docs/quality-graph-migration.md). Local tests or
    individual successful jobs do not replace the aggregate. Pending, missing,
    skipped, cancelled or failed required checks do not prove success. Inspect
    failures, fix them within the task's scope, push and repeat on the new head.
    While checks are running, continue monitoring; do not hand off as ready.
-   Fetch feedback again after CI finishes and repeat steps 2–4 for new findings.
-5. **Hand off for review.** Immediately before marking ready or requesting review,
-   recheck that the head SHA is unchanged, required CI succeeded for that SHA,
+   Fetch feedback again after CI finishes and repeat steps 3–5 for new findings.
+6. **Hand off for review.** Immediately before marking ready or requesting review,
+   repeat the conflict check in step 1. If a fix was needed, repeat steps 3–5.
+   Recheck that the head SHA is unchanged, required CI succeeded for that SHA,
    and every existing review item is addressed with no unresolved threads.
    Only then mark the PR ready. Code-owner review is requested automatically;
    avoid duplicate requests. A new push invalidates the previous readiness check.
-6. **Repeat and stop before merge.** Address subsequent feedback through the same
-   cycle. Report **ready to merge** only when the latest head passes required CI,
+7. **Repeat and stop before merge.** Address subsequent feedback through the same
+   cycle. Report **ready to merge** only when the latest head merges cleanly
+   into `main` and passes required CI,
    review rounds are complete, no threads remain unresolved, and required
    approvals and branch protections are satisfied. If only human approval is
    pending, report **ready for review**, not ready to merge. If progress needs
    external access, a maintainer decision or clarification, leave the PR in draft
-   and report the concrete blocker and evidence. Never merge, enable auto-merge
+   and report the concrete blocker and evidence. Never merge the PR, enable auto-merge
    or bypass protections as part of this skill.

@@ -1,4 +1,4 @@
-# Household history (version 1)
+# Household history (version 2)
 
 From the repository root with the server workspace installed:
 
@@ -32,6 +32,30 @@ Last complete month milestones include both refunds even on day one. Grocery var
 Fingerprint all inputs as compact sorted-key UTF-8 JSON. Never refresh the golden digest automatically.
 Compare `--story` outputs, review amounts and links, update assertions and bump the version for published changes.
 Test materialized tenant ownership, projections and financial calculations separately.
+
+## Goals, rule priority and reports
+
+Version 2 adds 43 goal assignments to the original 216 budget cells. It does not
+create new bank movements for money already transferred. On 15 June 2026:
+
+| Scenario           | Inputs                                                                            | Observable result                                                                                                                          |
+| ------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `goal.home`        | 36 monthly deposits of 35,000 RUB                                                 | 1,260,000 of 2,520,000 RUB (50%), active; deadline June 2029                                                                               |
+| `goal.bike`        | February–May 2026, 800 RUB/month                                                  | 3,200 RUB set aside for the outstanding bike balance; achieved, not repaid                                                                 |
+| `goal.campus`      | July–September 2023, 1,500 RUB/month                                              | Archived with all 4,500 RUB of historical assignments retained                                                                             |
+| `purchase.pending` | Flower purchase matches `rule.flowers` then `rule.corner`; `rule.journals` paused | One pending conflict; preview picks Gifts, not Groceries. Only explicit confirmation changes the transaction; the flower comment survives. |
+| Monthly dashboard  | Five account cards, eight metrics, six charts                                     | Saved amount first among metrics, income beside spending                                                                                   |
+| Annual analytics   | Seven metrics and fourteen charts                                                 | Full-width report below the metrics; report and monthly coordinates are independent                                                        |
+
+`dashboard.py` stores a personalized layout, not a copy of the frontend's default placement.
+The persisted widget identifiers follow `web/src/pages/DashboardLayout.tsx` and its two card
+providers. Only account cards need tenant-specific IDs. Update the inventory and the independent
+count/geometry assertions when adding a widget. The input digest covers placements, goals,
+schedules, merchant conditions and their priority, not the database-generated IDs.
+
+The 0047 migration adds a reporting currency and global exchange rates. This household is
+RUB-only, so keep the RUB default and leave the shared rates untouched. A version 1 copy
+is not migrated in place: use a different name or a fresh disposable cluster.
 
 ## Disposable PostgreSQL
 

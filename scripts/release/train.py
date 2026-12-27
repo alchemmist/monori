@@ -136,7 +136,8 @@ def reason(request, base, history, reviewed_lease=None):
 
 def resolve(request):
     active = api(f"{API}/workflows/github-release.yml/runs?per_page=100")["workflow_runs"]
-    busy = any(r["status"] != "completed" for r in active)
+    external = os.environ.get("RELEASE_WATCH") == "true" and request["trigger"] == "schedule"
+    busy = external or any(r["status"] != "completed" for r in active)
     base = gitops(raw("alchemmist/homelab", VALUES, "main"))[0] if busy else production()
     record = None if busy else current_deployment()
     reviewed = (
