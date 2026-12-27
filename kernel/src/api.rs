@@ -174,209 +174,20 @@ impl Book {
         }
     }
     fn transition(&self, change: Change) -> Result<Value> {
-        if change.commands.is_empty() {
-            return Err(err("empty_command", "commands"));
-        }
-        let reconcile = change.commands.iter().find_map(|command| match command {
-            Command::Reconcile { id, .. } => Some(id),
-            _ => None,
-        });
-        if let Some(id) = reconcile
-            && change.commands.len() != 1
-        {
-            return Err(err("reconcile_alone", &id.0));
-        }
-        let planning = change.commands.iter().all(|c| {
-            matches!(
-                c,
-                Command::Assign(_) | Command::Unassign { .. } | Command::Distribute { .. }
-            )
-        });
-        let mut state = if planning {
-            State {
-                currency: self.state.currency.clone(),
-                accounts: vec![],
-                facts: vec![],
-                categories: self.state.categories.clone(),
-                groups: self.state.groups.clone(),
-                assignments: self.state.assignments.clone(),
-            }
-        } else {
-            self.state.clone()
-        };
+        let reconcile = change.validate_commands()?;
+        let planning = change.planning();
+        let mut state = self.editable_state(planning);
         let ctx = change.context;
         let before = self.project(&ctx);
         if let Err(e) = &before
-            && (!matches!(e.code, "overflow" | "unavailable_target") || reconcile.is_some())
+            && (!matches!(e.code, "overflow" | "unavailable_target") || reconcile)
         {
             return Err(err(e.code, &e.fact));
         }
-        let missing = |id: &str| err("missing_fact", id);
         for command in change.commands {
-            match command {
-                Command::Insert(f) => state.facts.push(f),
-                Command::Replace(f) => {
-                    let item = state
-                        .facts
-                        .iter_mut()
-                        .find(|x| x.movement.id == f.movement.id)
-                        .ok_or_else(|| missing(&f.movement.id))?;
-                    *item = f;
-                }
-                Command::Delete(id) => {
-                    let i = state
-                        .facts
-                        .iter()
-                        .position(|f| f.movement.id == id.0)
-                        .ok_or_else(|| missing(&id.0))?;
-                    state.facts.remove(i);
-                }
-                Command::Classify { id, operation } => {
-                    state
-                        .facts
-                        .iter_mut()
-                        .find(|f| f.movement.id == id.0)
-                        .ok_or_else(|| missing(&id.0))?
-                        .operation = operation;
-                }
-                Command::Visibility { id, hidden } => {
-                    state
-                        .facts
-                        .iter_mut()
-                        .find(|f| f.movement.id == id.0)
-                        .ok_or_else(|| missing(&id.0))?
-                        .hidden = hidden;
-                }
-                Command::Opening {
-                    id,
-                    account,
-                    amount,
-                    date,
-                    floor,
-                } => {
-                    let first = Period::parse(&floor)?;
-                    let fallback = state
-                        .facts
-                        .iter()
-                        .filter(|f| f.movement.account == account.0)
-                        .map(|f| &f.movement.date)
-                        .min()
-                        .cloned();
-                    let date = date
-                        .or(fallback)
-                        .map(|s| day(&s))
-                        .transpose()?
-                        .filter(|d| Period::of(*d) >= first)
-                        .map_or_else(|| format!("{floor}-01"), |d| d.to_string());
-                    state.facts.push(Fact {
-                        movement: Movement {
-                            id: id.0,
-                            amount,
-                            account: account.0,
-                            date,
-                            currency: state.currency.clone(),
-                        },
-                        operation: Some(Operation::OpeningBalance),
-                        known: None,
-                        source: None,
-                        hidden: false,
-                        description: String::new(),
-                    });
-                }
-                Command::Distribute {
-                    category,
-                    start,
-                    months,
-                } => distribute(&mut state, category, Period::parse(&start)?, months)?,
-                Command::Assign(a) => {
-                    state
-                        .assignments
-                        .retain(|b| b.category != a.category || b.period != a.period);
-                    state.assignments.push(a);
-                }
-                Command::Unassign { category, period } => {
-                    let i = state
-                        .assignments
-                        .iter()
-                        .position(|a| a.category == category && a.period == period)
-                        .ok_or_else(|| missing(&category.0))?;
-                    state.assignments.remove(i);
-                }
-                Command::AddAccount(a) => state.accounts.push(a),
-                Command::RemoveAccount(a) => {
-                    let i = state
-                        .accounts
-                        .iter()
-                        .position(|x| x.id == a)
-                        .ok_or_else(|| missing(&a.0))?;
-                    state.accounts.remove(i);
-                }
-                Command::SetCategory(c) => {
-                    state.categories.retain(|x| x.id != c.id);
-                    state.categories.push(c);
-                }
-                Command::RemoveCategory(id) => {
-                    let i = state
-                        .categories
-                        .iter()
-                        .position(|c| c.id == id)
-                        .ok_or_else(|| missing(&id.0))?;
-                    state.categories.remove(i);
-                }
-                Command::SetGroup { id, kind } => {
-                    state.groups.insert(id, kind);
-                }
-                Command::RemoveGroup(id) => {
-                    state.groups.remove(&id).ok_or_else(|| missing(&id.0))?;
-                }
-                Command::Reconcile {
-                    id,
-                    account,
-                    target,
-                } => {
-                    let baseline = before.as_ref().map_err(|e| err(e.code, &e.fact))?;
-                    let accepted = baseline["ledger"]["accounts"][&account.0]["accepted"]
-                        .as_str()
-                        .ok_or_else(|| err("missing_account", &account.0))?;
-                    let delta =
-                        i128::from(minor(&target, &id.0)?) - i128::from(minor(accepted, &id.0)?);
-                    if delta != 0 {
-                        state.facts.push(Fact {
-                            movement: Movement {
-                                id: id.0,
-                                account: account.0,
-                                date: ctx.as_of.clone(),
-                                currency: state.currency.clone(),
-                                amount: money(delta)?,
-                            },
-                            operation: Some(Operation::Adjustment),
-                            known: Some(ctx.known_at.clone()),
-                            source: Some("adjustment".into()),
-                            hidden: true,
-                            description: String::new(),
-                        });
-                    }
-                }
-            }
+            command.apply(&mut state, &ctx, &before)?;
         }
-        let (after, output) = if planning {
-            state
-                .assignments
-                .sort_by(|a, b| (&a.period, &a.category).cmp(&(&b.period, &b.category)));
-            let cells = Self::assignments(&self.categories, &state.assignments)?;
-            let after = self.with_assignments(&ctx, &cells)?;
-            let out = if change.compact {
-                json!({"assignments":state.assignments})
-            } else {
-                state.facts = self.state.facts.clone();
-                state.accounts = self.state.accounts.clone();
-                json!({"state":state})
-            };
-            (after, out)
-        } else {
-            let next = Book::compile(state)?;
-            (next.project(&ctx)?, json!({"state":next.state}))
-        };
+        let (after, output) = self.project_change(state, &ctx, planning, change.compact)?;
         let mut result = output;
         match before {
             Ok(value) => {
@@ -391,6 +202,73 @@ impl Book {
         }
         result["effects"] = after;
         Ok(result)
+    }
+    fn editable_state(&self, planning: bool) -> State {
+        if planning {
+            State {
+                currency: self.state.currency.clone(),
+                accounts: vec![],
+                facts: vec![],
+                categories: self.state.categories.clone(),
+                groups: self.state.groups.clone(),
+                assignments: self.state.assignments.clone(),
+            }
+        } else {
+            self.state.clone()
+        }
+    }
+    fn project_change(
+        &self,
+        mut state: State,
+        ctx: &Context,
+        planning: bool,
+        compact: bool,
+    ) -> Result<(Value, Value)> {
+        let (after, output) = if planning {
+            state
+                .assignments
+                .sort_by(|a, b| (&a.period, &a.category).cmp(&(&b.period, &b.category)));
+            let cells = Self::assignments(&self.categories, &state.assignments)?;
+            let after = self.with_assignments(ctx, &cells)?;
+            let out = if compact {
+                json!({"assignments":state.assignments})
+            } else {
+                state.facts = self.state.facts.clone();
+                state.accounts = self.state.accounts.clone();
+                json!({"state":state})
+            };
+            (after, out)
+        } else {
+            let next = Book::compile(state)?;
+            (next.project(ctx)?, json!({"state":next.state}))
+        };
+        Ok((after, output))
+    }
+}
+mod commands;
+impl Change {
+    fn validate_commands(&self) -> Result<bool> {
+        if self.commands.is_empty() {
+            return Err(err("empty_command", "commands"));
+        }
+        let reconcile = self.commands.iter().find_map(|command| match command {
+            Command::Reconcile { id, .. } => Some(id),
+            _ => None,
+        });
+        if let Some(id) = reconcile
+            && self.commands.len() != 1
+        {
+            return Err(err("reconcile_alone", &id.0));
+        }
+        Ok(reconcile.is_some())
+    }
+    fn planning(&self) -> bool {
+        self.commands.iter().all(|c| {
+            matches!(
+                c,
+                Command::Assign(_) | Command::Unassign { .. } | Command::Distribute { .. }
+            )
+        })
     }
 }
 fn differences(a: &Value, b: &Value, path: &mut Vec<String>, out: &mut Vec<Value>) {
