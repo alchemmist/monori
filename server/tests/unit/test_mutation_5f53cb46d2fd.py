@@ -3,7 +3,7 @@
 
 import sqlite3
 
-from monori.server.app.routers.connections import LinkedAccount
+from monori.server.app.routers.connection_context import LinkedAccount
 from monori.server.app.routers.sync_runtime import linked_accounts as _linked_accounts
 
 

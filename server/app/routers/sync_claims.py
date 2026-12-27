@@ -207,3 +207,16 @@ def _require_schedule(row: ConnectionRow) -> None:
         raise HTTPException(409, "scheduled sync disabled")
     if not connectors.get_connector_class(row.bank, row.kind).scheduled_session:
         raise HTTPException(409, "connector requires manual sync")
+
+
+def _require_account_refs(row: ConnectionRow, accounts: list[LinkedAccount]) -> None:
+    """Prevent a missing account reference from routing the default feed to another account."""
+    try:
+        cls = connectors.get_connector_class(row.bank, row.kind)
+    except connectors.ConnectorError:
+        return
+    if not any(p.required for p in getattr(cls, "account_params", [])):
+        return
+    unset = [a.name for a in accounts if not (a.bank_ref or "").strip()]
+    if unset:
+        raise HTTPException(400, f"these accounts need a bank account id before syncing: {unset}")

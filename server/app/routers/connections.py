@@ -26,8 +26,6 @@ from fastapi import Depends, HTTPException, Request, Response
 from monori.server.app import crypto, preview_storage, sync_lease, sync_schedule
 from monori.server.app import db as dbmod
 from monori.server.app.auth import AuthenticatedUser, current_user
-from monori.server.app.card_routing import card_routes
-from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
     ConnectorError,
     SmsRequiredError,
@@ -38,11 +36,12 @@ from monori.server.app.db_records import (
 )
 from monori.server.app.deps import conn
 from monori.server.app.domain_types import ConnectionStatus
+from monori.server.app.routers import connection_schedule as schedules
 from monori.server.app.routers import connection_settings as settings
 from monori.server.app.routers import manual_sync, sync_progress
 from monori.server.app.routers import sync_execution as execution
 from monori.server.app.routers import sync_runtime as runtime
-from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
+from monori.server.app.routers.connection_context import SyncContext
 from monori.server.app.routers.connection_delivery import (
     _aggregate,
     _fail,
@@ -50,7 +49,7 @@ from monori.server.app.routers.connection_delivery import (
     _mark_connected,
     _sync_accounts,
 )
-from monori.server.app.routers.connection_fns import _creds, _fns_plan, _fns_source, _sync_fns
+from monori.server.app.routers.connection_fns import _creds, _fns_plan, _sync_fns
 from monori.server.app.routers.connection_settings import _require_crypto
 from monori.server.app.routers.connections_models import (
     ManualQuestion,
@@ -61,8 +60,7 @@ from monori.server.app.routers.connections_models import (
 )
 from monori.server.app.routers.sync_claims import (
     _claim_manual,
-    _fingerprint,
-    _require_schedule,
+    _require_account_refs,
     _selected_accounts,
 )
 from monori.server.app.routers.sync_execution import _execute_manual, _manual_sync, _require_manual
@@ -73,24 +71,6 @@ router = settings.router
 
 
 CODE_REJECTED = "The bank rejected the code — check it and try again."
-
-
-def _require_account_refs(row: ConnectionRow, accounts: list[LinkedAccount]) -> None:
-    """
-    Handle A connector that declares required account params cannot sync an account.
-
-    without its bank_ref — the pull would silently fall back to the default.
-    feed and land another account's operations here.
-    """
-    try:
-        cls = connectors.get_connector_class(row.bank, row.kind)
-    except ConnectorError:
-        return
-    if not any(p.required for p in getattr(cls, "account_params", [])):
-        return
-    unset = [a.name for a in accounts if not (a.bank_ref or "").strip()]
-    if unset:
-        raise HTTPException(400, f"these accounts need a bank account id before syncing: {unset}")
 
 
 def _preview_owner(uid: int, cid: int) -> UUID:
@@ -400,70 +380,7 @@ def submit_sms(
         return _aggregate(results, unmapped)
 
 
-@router.get("/{cid}/sync/schedule")
-def get_schedule(
-    cid: int, user: Annotated[AuthenticatedUser, Depends(current_user)]
-) -> sync_schedule.Schedule | None:
-    """Return only the caller's schedule."""
-    with closing(conn()) as c:
-        runtime.load(c, cid, user.id)
-        return sync_schedule.read(c, user.id, cid)
-
-
-@router.delete("/{cid}/sync/schedule", status_code=204)
-def delete_schedule(
-    cid: int, user: Annotated[AuthenticatedUser, Depends(current_user)]
-) -> Response:
-    """Revoke future runs, including rearming by a late completion."""
-    with closing(conn()) as c:
-        dbmod.begin_write(c)
-        runtime.load(c, cid, user.id)
-        c.execute("DELETE FROM sync_schedules WHERE user_id=? AND connection_id=?", (user.id, cid))
-        c.commit()
-    return Response(status_code=204)
-
-
-@router.put("/{cid}/sync/schedule")
-def set_schedule(
-    cid: int,
-    interval: sync_schedule.Interval,
-    user: Annotated[AuthenticatedUser, Depends(current_user)],
-) -> sync_schedule.Schedule | None:
-    """Bind opt-in to a verified baseline, current session and exact account routing."""
-    uid = user.id
-    with closing(conn()) as c:
-        dbmod.begin_write(c)
-        row = runtime.load(c, cid, uid)
-        if row.bank == "fns":
-            _require_schedule(row)
-            if (
-                sync_lease.owner(c, cid)
-                or row.status != ConnectionStatus.CONNECTED
-                or not row.session_encrypted
-            ):
-                raise HTTPException(409, "complete a manual sync first")
-            sync_schedule.save(c, _fns_source(uid, row), "Europe/Moscow", interval.hours)
-            c.commit()
-            return sync_schedule.read(c, uid, cid)
-        accounts = runtime.linked_accounts(c, cid, uid)
-        intent = manual_sync.ManualBody(period=manual_sync.Incremental(kind="incremental"))
-        caps = manual_sync.capabilities(intent, row.bank, row.kind, len(accounts))
-        _require_schedule(row)
-        _require_account_refs(row, accounts)
-        if sync_lease.owner(c, cid) or row.status != ConnectionStatus.CONNECTED or not accounts:
-            raise HTTPException(409, "complete a manual sync first")
-        context = SyncContext(c, row, {}, crypto.decrypt(row.session_encrypted), uid)
-        if not context.session:
-            raise HTTPException(409, "confirmation required")
-        ids = [a.id for a in accounts]
-        manual_sync.resolve(c, manual_sync.Sources(uid, cid, ids, ""), intent, caps)
-        bindings = _fingerprint(ids, runtime.generations(context), card_routes(c, uid).bindings)
-        sync_schedule.save(
-            c, manual_sync.Sources(uid, cid, ids, bindings), caps.timezone.key, interval.hours
-        )
-        result = sync_schedule.read(c, uid, cid)
-        c.commit()
-        return result
+router.include_router(schedules.router)
 
 
 def schedule_tick() -> None:
