@@ -21,6 +21,9 @@ from monori.server.app.emails import canonical_email
 from monori.server.app.importer import tx_hash
 from monori.server.app.pg_runtime import Connection
 from monori.server.app.routers.auth_router import MIN_PASSWORD_LEN
+from monori.server.app.routers.dashboard import Layout, Widget, widgets
+from monori.server.app.routers.rules import check, store
+from monori.server.app.rules import Condition, Group, Rule, Rules, load_engine
 from monori.server.app.security import hash_password, sso_only_users, verify_password
 from monori.server.app.transfer_service import LinkRequest, link
 from monori.server.fixtures.story import DEFAULT_SEED, REFERENCE_DATE, Story, generate
@@ -158,6 +161,75 @@ def _catalog(db: Connection, story: Story, uid: int) -> dict[str, int]:
     return ids
 
 
+def _goals(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> None:
+    group = db_int(
+        db.execute(
+            "INSERT INTO category_groups(user_id,name,sort,type_id) "
+            "SELECT ?,'Savings',?,id FROM category_group_types WHERE type='goal'",
+            (uid, len({c.group for c in story.categories}) + 1),
+        ).lastrowid
+    )
+    for pos, goal in enumerate(story.goals, 1):
+        cid = db_int(
+            db.execute(
+                "INSERT INTO categories(group_id,name,sort,goal_target,goal_status,"
+                "goal_target_date,archived) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (
+                    group,
+                    goal.name,
+                    pos,
+                    goal.target,
+                    goal.status,
+                    goal.deadline.isoformat(),
+                    int(goal.status == "archived"),
+                ),
+            ).lastrowid
+        )
+        ids[goal.key] = cid
+        db.executemany(
+            "INSERT INTO budgets(category_id,year,month,amount) VALUES (?,?,?,?)",
+            ((cid, period.year, period.month, goal.monthly) for period in goal.periods()),
+        )
+
+
+def _rules(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> None:
+    document = Rules(
+        revision=0,
+        rules=[
+            Rule(
+                id=r.key,
+                name=r.name,
+                enabled=r.enabled,
+                category=ids[r.category],
+                when=Group(
+                    mode="all",
+                    nodes=[Condition(field="description", op="contains", value=r.contains)],
+                ),
+            )
+            for r in story.rules
+        ],
+    )
+    check(load_engine(db, uid), document)
+    store(db, uid, document)
+    db.execute(
+        "UPDATE activity_events SET created_at=? WHERE user_id=? AND kind='rules.saved'",
+        (f"{story.as_of.isoformat()}T12:00:00+00:00", uid),
+    )
+
+
+def _dashboard(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> None:
+    items = []
+    for card in story.cards:
+        key = f"account:{ids[card.key]}" if card.key.startswith("account.") else card.key
+        items.append(Widget(i=key, x=card.x, y=card.y, w=card.width, h=card.height))
+    layout = Layout(revision=1, items=items)
+    db.execute(
+        "INSERT INTO dashboard_layouts(user_id,revision,document) VALUES (?,?,?)",
+        (uid, layout.revision, widgets.dump_json(layout.items).decode()),
+    )
+
+
 def _ledger(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> None:
     for entry in story.entries:
         day = entry.day.isoformat()
@@ -221,7 +293,10 @@ def _create(db: Connection, story: Story, email: str, password: str) -> Copy:
         ).lastrowid
     )
     ids = _catalog(db, story, uid)
+    _goals(db, story, uid, ids)
     _ledger(db, story, uid, ids)
+    _rules(db, story, uid, ids)
+    _dashboard(db, story, uid, ids)
     visible = snapshot(db, uid)
     if {tx.id for tx in visible.transactions} != {
         ids[e.key] for e in story.entries if not e.hidden

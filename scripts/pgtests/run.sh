@@ -17,6 +17,6 @@ createuser -h "$MONORI_TEST_CLUSTER" -p 55442 monori_console
 createuser -h "$MONORI_TEST_CLUSTER" -p 55442 monori_app
 psql -XAt -h "$MONORI_TEST_CLUSTER" -p 55442 -d monori_test -c 'SELECT system_identifier FROM pg_control_system()' >"$MONORI_TEST_CLUSTER/fixture-cluster"
 export PYTHONPATH="$PWD/scripts/pgtests${PYTHONPATH:+:$PYTHONPATH}"
-uv run --locked --group test pytest -p monori_pg_testplugin -q server/fixtures/tests/postgres.py
+uv run --locked --group test pytest -p monori_pg_testplugin -q server/fixtures/tests/postgres*.py
 if [[ ${1:-} == --fixtures-only ]]; then exit 0; fi
 uv run --group test pytest -p monori_pg_testplugin -q scripts/pgtests/test_upgrade.py server/tests/integration "$@"
