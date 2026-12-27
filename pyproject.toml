@@ -149,6 +149,7 @@ also_copy = [
   "monori/ci/tests",
   ".github",
   ".quality-graph",
+  "uv.lock",
   "scripts",
   "Makefile",
   "server/tests",

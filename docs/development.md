@@ -507,6 +507,7 @@ HTTP 202 is not success. The publisher stops instead of uploading the base again
 For two ordinary eligible PRs using the same recipe, compare their build outputs,
 `Mounted browser base` digests, reused byte counts and registry import timestamps.
 Verify both public revisions. For a stalled import correlate UTC start/end, PR,
-registry request ID, upload UUID and HTTP method/status across registry and ingress;
+registry request ID, upload UUID, HTTP method/status and the publisher user agent
+`monori-beta/run-<run_id>.<attempt>` across registry and ingress;
 compare bytes received with the expected request length before changing timeouts.
 Never paste Authorization headers, upload state URLs or robot credentials into logs.
