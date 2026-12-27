@@ -20,6 +20,7 @@ from fastapi import HTTPException
 
 import monori.server.app.db as dbmod
 import monori.server.app.routers.connections as conns
+from monori.server.app.auth import AuthenticatedUser
 from monori.server.app.card_routing import CardRoutes, card_digits
 from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
@@ -37,7 +38,9 @@ from monori.server.app.routers.connection_settings import (
     _require_crypto,
     _serialize_connection,
     _validate_credentials,
+    create_connection,
 )
+from monori.server.app.routers.connections_models import ConnectionBody
 from monori.server.app.routers.sync_claims import _require_account_refs
 
 KEYRING = ("tbank", "playwright")
@@ -218,6 +221,23 @@ def test_route_rows_routes_each_card_to_its_bound_account(tmp_path: Path) -> Non
     assert unmapped == {}
     assert len(routed[3]) == 1
     c.close()
+
+
+def test_create_connection_rejects_preview_reviewer(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = AuthenticatedUser(
+        id=1,
+        email="reviewer@example.com",
+        created_at="t",
+        is_admin=False,
+        last_login=None,
+        default_account_id=None,
+    )
+    monkeypatch.setenv("MONORI_REVIEWER_EMAIL", user.email)
+    body = ConnectionBody(bank="tbank", kind="playwright", credentials={})
+    with pytest.raises(HTTPException) as excinfo:
+        create_connection(body, user)
+    assert excinfo.value.status_code == 403
+    assert excinfo.value.detail == "External connections are disabled for the preview reviewer"
 
 
 def test_require_crypto_raises_when_key_is_unavailable(
