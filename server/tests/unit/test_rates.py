@@ -40,6 +40,13 @@ def test_store_rates_filters_without_losing_later_quotes(quotes: DatabaseConnect
     assert [row["code"] for row in quotes.execute("SELECT code FROM exchange_rates")] == ["EUR"]
 
 
+def test_invalid_quote_does_not_truncate_batch_or_rate_table(quotes: DatabaseConnection) -> None:
+    day = "2020-07-01"
+    batch = {"USD": (80, 1), "EUR": (95, 0), "GBP": (110, 1)}
+    assert store_rates(quotes, day, batch) == 2
+    assert [row["code"] for row in rate_table(quotes, day)] == ["RUB", "USD", "GBP"]
+
+
 @pytest.mark.parametrize(
     "value", [(0, 1), (1, 0), (-1, 1), (1, -1), (2**63, 1), (1, 2**63), (True, 1), (1, 1.5)]
 )
