@@ -147,6 +147,9 @@ jobs:
             archive: ${{ needs.candidate.outputs.artifact }}
             digest: ${{ needs.candidate.outputs.digest }}
     promote:
+        concurrency:
+            group: monori-production-write
+            queue: max
         needs: [candidate, publish, dev]
         if: >-
             !cancelled() && needs.candidate.result == 'success' && needs.publish.result == 'success' &&
@@ -255,6 +258,9 @@ jobs:
                   LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
                   LITELLM_BASE_URL: ${{ vars.RELEASE_LITELLM_BASE_URL }}
     production-maintenance:
+        concurrency:
+            group: monori-production-write
+            queue: max
         if: >-
             github.event_name == 'workflow_dispatch' && github.repository == 'alchemmist/monori' &&
             github.ref == 'refs/heads/main' && github.ref_protected && inputs.expected_sha != '' &&

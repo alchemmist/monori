@@ -647,3 +647,7 @@ coverage-frontend-diff: coverage-frontend-merge
 	uv run --locked --group ci python -m monori.ci.lib.coverage_diff normalize-lcov --input web/coverage/lcov.info --output coverage-report/frontend.lcov
 	uv run --locked --group ci diff-cover coverage-report/frontend.lcov --compare-branch "$(BASE)" --include 'web/src/**' --fail-under=100 --total-percent-float
 	uv run --locked --group ci python -m monori.ci.lib.coverage_diff check-total frontend web/coverage/coverage-summary.json --base "$(BASE)"
+
+.PHONY: hotfix
+hotfix:
+	@python3 scripts/release/hotfix.py --create "$$name"
