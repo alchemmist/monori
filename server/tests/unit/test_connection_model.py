@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 import monori.server.app.connectors.fake
 from monori.server.app.connectors.base import available_connectors
-from monori.server.app.routers.connections import _validate_credentials
+from monori.server.app.routers.connection_settings import _validate_credentials
 
 
 def test_validate_credentials_requires_declared_fields() -> None:
