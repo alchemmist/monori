@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { replayLinks } from "./replayLinks.js";
 import { seedDemoData } from "./seedDemo.js";
 import { createDemoView, datasetRef, demoSnapshot } from "./demoData.js";
 import { api } from "../api.js";
@@ -18,6 +19,9 @@ vi.mock("../api.js", () => ({
         importCommit: vi.fn(),
         transactions: vi.fn(),
         hiddenTx: vi.fn(),
+        patchTx: vi.fn(),
+        replaceTxSplits: vi.fn(),
+        linkRefund: vi.fn(),
         createTransfer: vi.fn(),
     },
 }));
@@ -66,6 +70,62 @@ beforeEach(() => {
     vi.mocked(api.createTransfer).mockResolvedValue({ transferId: "demo" });
     vi.mocked(api.transactions).mockResolvedValue({ rows: [], total: 0 });
     vi.mocked(api.hiddenTx).mockResolvedValue({ rows: [], total: 0 });
+});
+
+describe("replayLinks", () => {
+    it("leaves a refund unlinked when its original has two imported matches", async () => {
+        const original = makeTx(1, { refundIds: [2] });
+        const refund = makeTx(2, { refundOfId: 1, categoryId: null, amount: 500 });
+        const rows = [original, original, refund].map((t, i) =>
+            makeTx(10 + i, {
+                description: t.description,
+                amount: t.amount,
+                source: "import",
+                categoryId: null,
+            }),
+        );
+        const linkRefund = vi.spyOn(api, "linkRefund");
+        const transactions = demoSnapshot.transactions;
+        try {
+            demoSnapshot.transactions = [original, refund, makeTx(3)];
+            await replayLinks(rows, new Map([[1, 1]]), new Map());
+            expect(linkRefund).not.toHaveBeenCalled();
+        } finally {
+            demoSnapshot.transactions = transactions;
+        }
+    });
+
+    it("restores comments, splits and refunds using the imported row and category IDs", async () => {
+        const rows = demoSnapshot.transactions
+            .filter((t) => [915, 916, 917, 922, 926].includes(t.id))
+            .map((t) =>
+                makeTx(t.id + 2000, {
+                    accountId: 1000,
+                    source: "import",
+                    date: t.date.includes("T") ? t.date : `${t.date}T12:00:00`,
+                    amount: t.amount,
+                    description: t.description,
+                    categoryId: null,
+                    comment: "",
+                }),
+            );
+        const categories = new Map([
+            [5, 105],
+            [3, 103],
+        ]);
+
+        const linkRefund = vi.spyOn(api, "linkRefund");
+        await replayLinks(rows, new Map([[1, 1000]]), categories);
+
+        expect(api.patchTx).toHaveBeenCalledWith(2916, { comment: "For Mum 🌷" });
+        expect(api.replaceTxSplits).toHaveBeenCalledWith(2917, [
+            { categoryId: 105, amount: -60001, comment: "" },
+            { categoryId: 103, amount: -40000, comment: "" },
+        ]);
+        expect(linkRefund).toHaveBeenCalledTimes(2);
+        expect(linkRefund).toHaveBeenCalledWith(2922, 2915);
+        expect(linkRefund).toHaveBeenCalledWith(2926, 2915);
+    });
 });
 
 describe("seedDemoData on an empty account", () => {
@@ -186,7 +246,8 @@ describe("seedDemoData resuming a partial run", () => {
         expect(api.createAccount).not.toHaveBeenCalled();
     });
 
-    it("reuses existing groups and categories by name", async () => {
+    it("reuses existing groups and categories by name and preserves edited budgets", async () => {
+        const saved = demoSnapshot.budgets[0]!;
         vi.mocked(api.snapshot).mockResolvedValue(
             buildSnapshot({
                 accounts: [{ id: 500, name: "Demo", bankRef: `${datasetRef}:1` }],
@@ -195,6 +256,7 @@ describe("seedDemoData resuming a partial run", () => {
                     id: 700 + g.id,
                     name: `Demo · ${g.name}`,
                 })),
+                budgets: [{ ...saved, categoryId: 800 + saved.categoryId, amount: 123 }],
                 categories: demoSnapshot.categories.map((c) => ({
                     id: 800 + c.id,
                     name: c.name,
@@ -207,6 +269,9 @@ describe("seedDemoData resuming a partial run", () => {
 
         expect(api.createGroup).not.toHaveBeenCalled();
         expect(api.createCategory).not.toHaveBeenCalled();
+        const [cells] = vi.mocked(api.bulkBudgets).mock.calls[0]!;
+        expect(cells).toHaveLength(demoSnapshot.budgets.length - 1);
+        expect(cells).not.toContainEqual({ ...saved, categoryId: 800 + saved.categoryId });
     });
 
     it("gives a new demo account a unique name when the name already exists", async () => {
