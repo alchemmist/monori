@@ -5666,7 +5666,7 @@ jobs:
     if: github.repository == 'alchemmist/monori' && github.event.repository.fork == false && github.ref == format('refs/heads/{0}',
       github.event.repository.default_branch) && github.ref_protected && github.workflow_sha == github.sha && github.run_attempt
       == '1' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     environment:
       name: qg-admission
       deployment: false
@@ -5675,6 +5675,14 @@ jobs:
       reason: ${{ steps.resolve.outputs.reason }}
       base: ${{ steps.resolve.outputs.base }}
     steps:
+      - name: Prepare pinned GitHub CLI without checking out candidate code
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: "set -euo pipefail\ncd \"$RUNNER_TEMP\"\ncurl -fsSL --retry 1 --max-time 45 --proto '=https' --proto-redir\
+          \ '=https' \\\n  https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz -o\
+          \ cli.tar.gz\necho '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e  cli.tar.gz' | sha256sum\
+          \ -c -\nmkdir -p cli\ntar -xzf cli.tar.gz --strip-components=2 -C cli gh_2.108.0_linux_amd64/bin/gh\necho\
+          \ \"$RUNNER_TEMP/cli\" >> \"$GITHUB_PATH\"\n"
       - id: resolve
         shell: bash
         run: "set -euo pipefail\njq -n '{repository:env.GITHUB_REPOSITORY, flow:env.FLOW, trigger:env.GITHUB_EVENT_NAME,\n\
@@ -5725,7 +5733,7 @@ jobs:
     name: 'Admission: ${{ needs.qg-admit.outputs.reason }}'
     needs:
       - qg-admit
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       actions: write
     timeout-minutes: 2
@@ -5737,7 +5745,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: 'echo "No candidate. Quality checks did not run." >> "$GITHUB_STEP_SUMMARY"
 
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
           sleep 60
 
