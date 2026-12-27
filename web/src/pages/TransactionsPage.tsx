@@ -4,29 +4,23 @@ import { useBulkSelection } from "./transactions/useBulkSelection.js";
 import { useTransactionInteractions } from "./transactions/useTransactionInteractions.jsx";
 import { transactionRow } from "./transactions/transactionRow.jsx";
 import { useTransactionFilters } from "./transactions/useTransactionFilters.jsx";
+import { transactionToolbar } from "./transactions/transactionToolbar.jsx";
 import { transactionMoney } from "./ledgerControls.js";
 import { TransactionDock, DockAction } from "./TransactionDock.jsx";
-import TransactionCount from "../components/TransactionCount.jsx";
 import { localTables } from "../engine/localTable.js";
-import { allColumns, allLabels, selectionWidth } from "../components/transactionColumns.js";
+import { allColumns, selectionWidth } from "../components/transactionColumns.js";
 import ReceiptDialog from "../components/ReceiptDialog.jsx";
 import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
 import { Suspense, useDeferredValue, useLayoutEffect, useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { Button, CloseButton, Tooltip } from "@mantine/core";
-import { FTextInput } from "../ui/fields.jsx";
-import InlineSelect from "../ui/InlineSelect.jsx";
 import AppDialog from "../ui/AppDialog.jsx";
 import {
     FileArrowDown,
     ArrowsRotateRight,
     ArrowRightArrowLeft,
-    Link,
     Binoculars,
     ArrowUpToLine,
-    Gear,
-    Magnifier,
     Plus,
 } from "@gravity-ui/icons";
 import { isDemo, useStore } from "../store.js";
@@ -76,22 +70,11 @@ export default function TransactionsPage(props: TransactionsProps) {
 function TransactionList({ createRule }: TransactionsProps) {
     const controls = useTransactionControls();
     const {
-        snapshot,
-        txProgress,
         openTab,
-        link,
-        query,
-        setQuery,
         sort,
         setSort,
-        linkedRows,
-        linkFailed,
-        loadingLink,
-        collection,
         visible,
         columns,
-        changeColumns,
-        showHidden,
         transferring,
         setTransferring,
         setSelected,
@@ -117,17 +100,7 @@ function TransactionList({ createRule }: TransactionsProps) {
         acctName,
     } = controls;
     const queryResult = useTransactionQuery(controls);
-    const {
-        setAddedFilters,
-        local,
-        partial,
-        native,
-        view,
-        currencyOf,
-        filtered,
-        hiddenCount,
-        items,
-    } = queryResult;
+    const { local, view, currencyOf, filtered, items } = queryResult;
     const bulk = useBulkSelection(controls, queryResult);
     const {
         selectionKeys,
@@ -194,128 +167,8 @@ function TransactionList({ createRule }: TransactionsProps) {
         };
 
     const filters = useTransactionFilters(resetScroll, controls, queryResult);
-    const { filterCatalog, visibleFilters, filterRow, renderAddFilter } = filters;
-    const renderTransactionCount = () => (
-        <>
-            <TransactionCount
-                count={view?.count ?? filtered.length}
-                rows={
-                    partial?.loaded ??
-                    (native ? snapshot.transactionsTotal! : snapshot.transactions.length)
-                }
-                progress={txProgress}
-                live={link !== null}
-                message={
-                    linkFailed ? "Link unavailable" : loadingLink ? "Loading selection…" : null
-                }
-            >
-                {linkedRows && collection && linkedRows.ids.size < linkedRows.size && (
-                    <span>· {linkedRows.size - linkedRows.ids.size} unavailable</span>
-                )}
-                {showHidden && hiddenCount > 0 && <span>· {hiddenCount} hidden</span>}
-            </TransactionCount>
-        </>
-    );
-    const renderToolbar = () => (
-        <>
-            <div className="budget-toolbar tx-toolbar">
-                <h1 className="page-title" style={{ margin: 0 }}>
-                    Transactions
-                </h1>
-                {renderTransactionCount()}
-                <div className="tx-actions">
-                    <FTextInput
-                        value={query}
-                        onChange={(e) => resetScroll(setQuery)(e.target.value)}
-                        placeholder="Search description or comment"
-                        className="tx-search"
-                        label={<Magnifier width={14} height={14} />}
-                        aria-label="Search description or comment"
-                        rightSectionPointerEvents="all"
-                        rightSection={
-                            query ? (
-                                <CloseButton
-                                    size="sm"
-                                    aria-label="Clear search"
-                                    onClick={() => resetScroll(setQuery)("")}
-                                />
-                            ) : null
-                        }
-                    />
-                </div>
-                <InlineSelect
-                    multiple
-                    searchable={false}
-                    data={allLabels.map((label) => ({
-                        label,
-                        value: label,
-                        disabled: visible.length === 1 && visible.includes(label),
-                    }))}
-                    value={visible}
-                    onChange={changeColumns}
-                    className="tx-columns"
-                    iconTrigger={{
-                        label: "Choose columns",
-                        icon: (
-                            <>
-                                <Gear width={17} height={17} aria-hidden />
-                                {visible.length < allLabels.length && (
-                                    <span className="tx-columns-dot" aria-hidden />
-                                )}
-                            </>
-                        ),
-                    }}
-                />
-                <div className="tx-filter-bar">
-                    {renderAddFilter()}
-                    <div className="tx-filters" ref={filterRow}>
-                        {visibleFilters.map((name) => {
-                            const filter = filterCatalog.find((f) => f.name === name);
-                            if (!filter) return null;
-                            return (
-                                <div className="tx-filter-chip" key={name}>
-                                    {filter.control}
-                                    <CloseButton
-                                        size="xs"
-                                        aria-label={`Remove ${name} filter`}
-                                        onClick={() => {
-                                            filter.clear();
-                                            setAddedFilters(
-                                                visibleFilters.filter((key) => key !== name),
-                                            );
-                                        }}
-                                    />
-                                </div>
-                            );
-                        })}
-                        {(collection || linkFailed) && (
-                            <Tooltip
-                                label={
-                                    linkFailed
-                                        ? "Return to the full transaction list."
-                                        : "Only transactions from this link are shown. Select Show all to return to the full transaction list."
-                                }
-                                openDelay={700}
-                                position="bottom"
-                                multiline
-                                w={250}
-                            >
-                                <Button
-                                    component="a"
-                                    href="/transactions"
-                                    aria-description="Return to the full transaction list"
-                                    variant="default"
-                                    leftSection={<Link width={14} height={14} aria-hidden />}
-                                >
-                                    Show all
-                                </Button>
-                            </Tooltip>
-                        )}
-                    </div>
-                </div>
-            </div>
-        </>
-    );
+    const toolbar = transactionToolbar(resetScroll, controls, queryResult, filters);
+    const { renderToolbar } = toolbar;
     const renderTable = () => (
         <>
             <div className="card tx-table">
