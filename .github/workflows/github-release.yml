@@ -139,6 +139,7 @@ jobs:
         permissions:
             contents: read
             actions: read
+            deployments: write
         with:
             manifest: ${{ needs.publish.outputs.manifest }}
             attempt: ${{ needs.publish.outputs.attempt }}
