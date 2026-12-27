@@ -30,7 +30,7 @@ lower(printf('%08x-%04x-7%s-%s%s-%s',
 
 def _identity_columns() -> str:
     """Keep the generated UID triggers byte-identical to frozen migration 0035."""
-    statements = []
+    statements: list[str] = []
     for table in TABLES:
         update = Template("UPDATE $table SET uid=$value").substitute(table=table, value=UUID7)
         statements.extend(
