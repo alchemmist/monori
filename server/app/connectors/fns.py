@@ -32,6 +32,7 @@ from monori.server.app.connectors.fns_captcha import (
     _capture_puzzle,
     _click_checkbox,
 )
+from monori.server.app.connectors.fns_validation import validation_suffix
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     USER_AGENT,
@@ -404,7 +405,7 @@ class FnsConnector(PlaywrightConnector):
     def _receipts(self, client: httpx.Client, request: str | PullPlan | None) -> list[Receipt]:
         start, end = self._dates(request)
         query: JsonObject = {
-            "limit": 1000,
+            "limit": 10,
             "dateFrom": start,
             "dateTo": end,
             "orderBy": "CREATED_DATE:ASC",
@@ -467,17 +468,16 @@ class FnsConnector(PlaywrightConnector):
             ValueError,
             OSError,
         ) as error:
-            status = None
+            status = error.status if isinstance(error, _FnsResponseError) else None
             if isinstance(error, httpx.HTTPStatusError):
                 status = error.response.status_code
-            elif isinstance(error, _FnsResponseError):
-                status = error.status
             logging.getLogger(__name__).warning(
-                "bank_sync trace_id=%s bank=fns stage=%s error=%s status=%s",
+                "bank_sync trace_id=%s bank=fns stage=%s error=%s status=%s%s",
                 self.journey.identity,
                 self.journey.last,
                 type(error).__name__,
                 status,
+                validation_suffix(error, self.journey.last),
             )
             self.from_worker.put(("public_error", self._failure_message(error, status)))
 
