@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Manage bank credentials, connection settings and cancellation."""
 
+import os
 import secrets
 from typing import Annotated
 from uuid import UUID
@@ -87,6 +88,8 @@ def create_connection(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> ConnectionResponse:
     """Handle create connection."""
+    if user.email == os.environ.get("MONORI_REVIEWER_EMAIL"):
+        raise HTTPException(403, "External connections are disabled for the preview reviewer")
     _require_crypto()
     uid = user.id
     c = conn()
