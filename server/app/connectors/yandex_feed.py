@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"Parse Yandex Pay history and reconcile scrolling views."
+"""
+Parse Yandex Pay history and reconcile scrolling views.
+"""
 
 from __future__ import annotations
 

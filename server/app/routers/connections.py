@@ -1,5 +1,3 @@
-from monori.common import JsonObject
-
 # Copyright (c) 2026
 """
 Bank connections: one bank login per connection, owned by the user, with any.
@@ -25,6 +23,7 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, Response
 
+from monori.common import JsonObject
 from monori.server.app import crypto, preview_storage, sync_lease, sync_schedule
 from monori.server.app import db as dbmod
 from monori.server.app.auth import AuthenticatedUser, current_user
@@ -42,7 +41,7 @@ from monori.server.app.routers import connection_schedule as schedules
 from monori.server.app.routers import connection_settings as settings
 from monori.server.app.routers import manual_sync, sync_progress
 from monori.server.app.routers import sync_runtime as runtime
-from monori.server.app.routers.connection_context import SyncContext
+from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
 from monori.server.app.routers.connection_delivery import (
     SMS_SENT,
     _aggregate,
