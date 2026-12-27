@@ -1,3 +1,4 @@
+import { reportDate } from "../demo/reportDate.js";
 import {
     type TrendRange,
     fmtMonthTick,
@@ -72,7 +73,7 @@ export function useDashboardCards({
 }) {
     const snapshot = useStore((s) => s.snapshot);
     if (!snapshot) throw new Error("Dashboard requires a loaded snapshot");
-    const now = useMemo(() => new Date(), []);
+    const now = useMemo(() => reportDate(snapshot.demoAsOf), [snapshot.demoAsOf]);
     const [donutYear, setDonutYear] = useReportFilter(String(now.getFullYear()));
     const [donutActive, setDonutActive] = useState<string | null>(null); // legend-hovered category name
     const [incomeDonutActive, setIncomeDonutActive] = useState<string | null>(null);
