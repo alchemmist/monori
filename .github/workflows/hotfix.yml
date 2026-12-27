@@ -1,207 +1,221 @@
 name: Production hotfix
 run-name: Hotfix ${{ github.event.workflow_run.head_sha || inputs.source }} ${{ inputs.reason }}
-'on':
-  workflow_run:
-    workflows: [Hotfix request]
-    types: [completed]
-    branches: ['hotfix/*']
-  workflow_dispatch:
-    inputs:
-      source:
-        description: Hotfix branch or full SHA
-        type: string
-        required: true
-      reason:
-        description: Incident and rollback compatibility
-        type: string
-        required: true
-      existing:
-        description: Optional previous hotfix run ID to reuse its published images
-        type: string
+"on":
+    workflow_run:
+        workflows: [Hotfix request]
+        types: [completed]
+        branches: ["hotfix/*"]
+    workflow_dispatch:
+        inputs:
+            source:
+                description: Version to deploy (branch, tag or commit SHA)
+                default: main
+                type: string
+                required: true
+            reason:
+                description: Incident or reason (optional)
+                type: string
+            existing:
+                description: Optional previous hotfix run ID to reuse its published images
+                type: string
 permissions:
-  contents: read
+    contents: read
 jobs:
-  check:
-    if: >-
-      github.repository == 'alchemmist/monori' && github.ref == 'refs/heads/main' && github.ref_protected &&
-      (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.path == '.github/workflows/hotfix-signal.yml' &&
-      github.event.workflow_run.conclusion == 'success'))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      deployments: read
-      actions: read
-    outputs:
-      sha: ${{ steps.plan.outputs.sha }}
-      base: ${{ steps.plan.outputs.base }}
-      previous: ${{ steps.plan.outputs.previous }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - id: plan
+    check:
+        if: >-
+            github.repository == 'alchemmist/monori' && github.ref == 'refs/heads/main' && github.ref_protected &&
+            (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' &&
+            github.event.workflow_run.head_repository.full_name == github.repository &&
+            github.event.workflow_run.path == '.github/workflows/hotfix-signal.yml' &&
+            github.event.workflow_run.conclusion == 'success'))
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            deployments: read
+            actions: read
+        outputs:
+            sha: ${{ steps.plan.outputs.sha }}
+            base: ${{ steps.plan.outputs.base }}
+            previous: ${{ steps.plan.outputs.previous }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+            - id: plan
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  SOURCE: ${{ github.event.workflow_run.head_sha || inputs.source }}
+                  EXISTING: ${{ inputs.existing }}
+              run: |
+                  python3 scripts/release/hotfix.py --check "$SOURCE" >> "$GITHUB_STEP_SUMMARY"
+                  if [[ -n "$EXISTING" ]]; then
+                    [[ "$EXISTING" =~ ^[1-9][0-9]*$ ]]
+                    gh api "repos/$GITHUB_REPOSITORY/actions/runs/$EXISTING" | jq -e '
+                      .path == ".github/workflows/hotfix.yml" and .head_branch == "main" and
+                      .head_repository.full_name == "alchemmist/monori" and
+                      (.event == "workflow_dispatch" or .event == "workflow_run")'
+                    gh api "repos/$GITHUB_REPOSITORY/actions/runs/$EXISTING/jobs?per_page=100" | jq -e '
+                      any(.jobs[]; .name == "publish" and .conclusion == "success")'
+                  fi
+    build:
+        needs: check
+        if: inputs.existing == ''
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        strategy:
+            matrix:
+                role: [front, back, sync]
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ needs.check.outputs.sha }}
+                  persist-credentials: false
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+            - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+              with:
+                  github-token: ""
+                  context: .
+                  file: deploy/Dockerfile.${{ matrix.role }}
+                  platforms: linux/amd64
+                  load: true
+                  tags: candidate:latest
+                  build-args: SOURCE_REVISION=${{ needs.check.outputs.sha }}
+                  labels: org.opencontainers.image.revision=${{ needs.check.outputs.sha }}
+                  cache-from: type=gha,scope=hotfix-${{ matrix.role }}
+                  cache-to: type=gha,scope=hotfix-${{ matrix.role }},mode=max,ignore-error=true
+            - name: Verify the build revision and export the image
+              env:
+                  SHA: ${{ needs.check.outputs.sha }}
+                  ROLE: ${{ matrix.role }}
+              run: |
+                  docker inspect candidate | jq -e --arg sha "$SHA" '.[0].Config.Labels["org.opencontainers.image.revision"] == $sha'
+                  docker save candidate -o "$RUNNER_TEMP/$ROLE.tar"
+            - name: Smoke test without credentials
+              if: github.event_name == 'workflow_run'
+              env:
+                  ROLE: ${{ matrix.role }}
+              run: |
+                  if [[ $ROLE == front ]]; then
+                    docker run --rm --network none --add-host back:127.0.0.1 candidate nginx -t
+                    docker run --rm --network none candidate test -s /srv/app/index.html
+                    docker buildx build --target web --load -t web-tests -f deploy/Dockerfile.front .
+                    docker run --rm --network none web-tests ./node_modules/.bin/vitest run --exclude 'src/**/*.test.tsx'
+                  else
+                    module=main
+                    if [[ $ROLE == sync ]]; then module=sync_service; fi
+                    docker run --rm --network none candidate .venv/bin/python -c "from monori.server.app.$module import app; assert app.routes"
+                    docker run --rm --network none candidate .venv/bin/python -m compileall -q common server/app
+                  fi
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: hotfix-${{ matrix.role }}-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/${{ matrix.role }}.tar
+                  retention-days: 1
+                  compression-level: 0
+                  if-no-files-found: error
+    unit:
+        needs: check
+        if: github.event_name == 'workflow_run'
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ needs.check.outputs.sha }}
+                  persist-credentials: false
+            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+              with:
+                  version: 0.13.13
+                  enable-cache: false
+            - run: make pytest-unit
+    publish:
+        needs: [check, build, unit]
+        if: >-
+            !cancelled() && needs.check.result == 'success' && needs.build.result == 'success' &&
+            (needs.unit.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.unit.result == 'skipped'))
+        runs-on: ubuntu-latest
+        timeout-minutes: 25
         env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE: ${{ github.event.workflow_run.head_sha || inputs.source }}
-          EXISTING: ${{ inputs.existing }}
-        run: |
-          python3 scripts/release/hotfix.py --check "$SOURCE" >> "$GITHUB_STEP_SUMMARY"
-          if [[ -n "$EXISTING" ]]; then
-            [[ "$EXISTING" =~ ^[1-9][0-9]*$ ]]
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$EXISTING" | jq -e '
-              .path == ".github/workflows/hotfix.yml" and .head_branch == "main" and
-              .head_repository.full_name == "alchemmist/monori" and
-              (.event == "workflow_dispatch" or .event == "workflow_run")'
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$EXISTING/jobs?per_page=100" | jq -e '
-              any(.jobs[]; .name == "publish" and .conclusion == "success")'
-          fi
-  build:
-    needs: check
-    if: inputs.existing == ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        role: [front, back, sync]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ needs.check.outputs.sha }}
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
-        with:
-          context: .
-          file: deploy/Dockerfile.${{ matrix.role }}
-          platforms: linux/amd64
-          load: true
-          tags: candidate:latest
-          build-args: SOURCE_REVISION=${{ needs.check.outputs.sha }}
-          labels: org.opencontainers.image.revision=${{ needs.check.outputs.sha }}
-          cache-from: type=gha,scope=hotfix-${{ matrix.role }}
-          cache-to: type=gha,scope=hotfix-${{ matrix.role }},mode=max,ignore-error=true
-      - name: Smoke test without credentials
-        env:
-          ROLE: ${{ matrix.role }}
-        run: |
-          if [[ $ROLE == front ]]; then
-            docker run --rm --network none --add-host back:127.0.0.1 candidate nginx -t
-            docker run --rm --network none candidate test -s /srv/app/index.html
-            docker buildx build --target web --load -t web-tests -f deploy/Dockerfile.front .
-            docker run --rm --network none web-tests ./node_modules/.bin/vitest run --exclude 'src/**/*.test.tsx'
-          else
-            module=main
-            if [[ $ROLE == sync ]]; then module=sync_service; fi
-            docker run --rm --network none candidate .venv/bin/python -c "from monori.server.app.$module import app; assert app.routes"
-            docker run --rm --network none candidate .venv/bin/python -m compileall -q common server/app
-          fi
-          docker save candidate -o "$RUNNER_TEMP/$ROLE.tar"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: hotfix-${{ matrix.role }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/${{ matrix.role }}.tar
-          retention-days: 1
-          compression-level: 0
-          if-no-files-found: error
-  unit:
-    needs: check
-    if: inputs.existing == ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ needs.check.outputs.sha }}
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
-        with:
-          version: 0.13.13
-          enable-cache: false
-      - run: make pytest-unit
-  publish:
-    needs: [check, build, unit]
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      SHA: ${{ needs.check.outputs.sha }}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          pattern: hotfix-*-${{ github.run_attempt }}
-          merge-multiple: true
-      - run: sudo apt-get update -qq && sudo apt-get install -y skopeo
-      - name: Publish only unique Harbor tags
-        env:
-          USERNAME: ${{ secrets.HARBOR_USERNAME }}
-          PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-        run: |
-          registry=harbor.socrat.alchemmist.xyz
-          printf %s "$PASSWORD" | skopeo login --username "$USERNAME" --password-stdin "$registry"
-          unset PASSWORD USERNAME
-          for role in front back sync; do
-            skopeo copy --retry-times 2 --digestfile "$role.digest" "docker-archive:$role.tar" \
-              "docker://$registry/monori/monori:hotfix-$role-$SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          done
-          jq -n --arg front "$(cat front.digest)" --arg back "$(cat back.digest)" \
-            --arg sync "$(cat sync.digest)" '{$front,$back,$sync}' > images.json
-          cat images.json >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: pins-${{ needs.check.outputs.sha }}-${{ needs.check.outputs.previous }}
-          path: images.json
-          if-no-files-found: error
-  deploy:
-    name: Approve rollback-safe fix ${{ needs.check.outputs.sha }}
-    needs: [check, publish]
-    if: >-
-      !cancelled() && needs.check.result == 'success' &&
-      (needs.publish.result == 'success' || (inputs.existing != '' && needs.publish.result == 'skipped'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    environment:
-      name: production
-      deployment: false
-    concurrency:
-      group: monori-production-write
-      queue: max
-    permissions:
-      contents: read
-      actions: read
-      deployments: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          path: source
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: pins-${{ needs.check.outputs.sha }}-${{ needs.check.outputs.previous }}
-          path: ${{ runner.temp }}/pins
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.existing || github.run_id }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: alchemmist/deploy-to-socrat
-          ref: 881b4d9513ed3cd140926201118770c29ed68597
-          persist-credentials: false
-          path: deploy
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: alchemmist/homelab
-          ref: main
-          ssh-key: ${{ secrets.HOMELAB_DEPLOY_KEY }}
-          path: homelab
-      - working-directory: homelab
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
-          SOURCE_SHA: ${{ needs.check.outputs.sha }}
-          BASE_SHA: ${{ needs.check.outputs.base }}
-          PREVIOUS: ${{ needs.check.outputs.previous }}
-        run: |
-          python3 ../source/scripts/release/deployment.py hotfix "$RUNNER_TEMP/pins/images.json"
-          echo "Backport $BASE_SHA..$SOURCE_SHA into main by PR, then reconcile Release. See docs/hotfix.md." >> "$GITHUB_STEP_SUMMARY"
+            SHA: ${{ needs.check.outputs.sha }}
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  pattern: hotfix-*-${{ github.run_attempt }}
+                  merge-multiple: true
+            - run: sudo apt-get update -qq && sudo apt-get install -y skopeo
+            - name: Publish only unique Harbor tags
+              env:
+                  USERNAME: ${{ secrets.HARBOR_USERNAME }}
+                  PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+              run: |
+                  registry=harbor.socrat.alchemmist.xyz
+                  printf %s "$PASSWORD" | skopeo login --username "$USERNAME" --password-stdin "$registry"
+                  unset PASSWORD USERNAME
+                  pids=()
+                  for role in front back sync; do
+                    skopeo copy --retry-times 2 --digestfile "$role.digest" "docker-archive:$role.tar" \
+                      "docker://$registry/monori/monori:hotfix-$role-$SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" &
+                    pids+=("$!")
+                  done
+                  for pid in "${pids[@]}"; do wait "$pid"; done
+                  jq -n --arg front "$(cat front.digest)" --arg back "$(cat back.digest)" \
+                    --arg sync "$(cat sync.digest)" '{$front,$back,$sync}' > images.json
+                  cat images.json >> "$GITHUB_STEP_SUMMARY"
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: pins-${{ needs.check.outputs.sha }}-${{ needs.check.outputs.previous }}
+                  path: images.json
+                  if-no-files-found: error
+    deploy:
+        name: Approve production ${{ needs.check.outputs.sha }}
+        needs: [check, publish]
+        if: >-
+            !cancelled() && needs.check.result == 'success' &&
+            (needs.publish.result == 'success' || (inputs.existing != '' && needs.publish.result == 'skipped'))
+        runs-on: ubuntu-latest
+        timeout-minutes: 40
+        environment:
+            name: production
+            deployment: false
+        concurrency:
+            group: monori-production-write
+            queue: max
+        permissions:
+            contents: read
+            actions: read
+            deployments: write
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  path: source
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: pins-${{ needs.check.outputs.sha }}-${{ needs.check.outputs.previous }}
+                  path: ${{ runner.temp }}/pins
+                  github-token: ${{ github.token }}
+                  run-id: ${{ inputs.existing || github.run_id }}
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  repository: alchemmist/deploy-to-socrat
+                  ref: 881b4d9513ed3cd140926201118770c29ed68597
+                  persist-credentials: false
+                  path: deploy
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  repository: alchemmist/homelab
+                  ref: main
+                  ssh-key: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+                  path: homelab
+            - working-directory: homelab
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
+                  SOURCE_SHA: ${{ needs.check.outputs.sha }}
+                  BASE_SHA: ${{ needs.check.outputs.base }}
+                  PREVIOUS: ${{ needs.check.outputs.previous }}
+              run: |
+                  python3 ../source/scripts/release/deployment.py hotfix "$RUNNER_TEMP/pins/images.json"
+                  echo "Check main contains the intended changes before resuming regular releases via Release → reconcile. See docs/hotfix.md." >> "$GITHUB_STEP_SUMMARY"
