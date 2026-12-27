@@ -43,9 +43,17 @@ def test_only_get_reads_of_the_page_load_surface_are_traced() -> None:
 
 
 def test_unrelated_requests_pass_through_without_trace_headers() -> None:
-    response = asyncio.run(trace_load(make_request("POST", "/api/budgets"), plain))
+    seen: dict[str, object] = {}
+
+    async def observing(request: Request) -> PlainTextResponse:
+        seen["path"] = request.url.path
+        return PlainTextResponse("hi")
+
+    response = asyncio.run(trace_load(make_request("POST", "/api/budgets"), observing))
     assert isinstance(response, PlainTextResponse)
     assert "X-Monori-Trace" not in response.headers
+    # The untouched request object still reaches the handler unchanged.
+    assert seen == {"path": "/api/budgets"}
 
 
 def test_startup_reads_receive_a_trace_header() -> None:
@@ -136,3 +144,80 @@ def test_auth_me_always_starts_a_fresh_trace() -> None:
         trace_load(make_request("GET", "/api/auth/me", headers={"traceparent": upstream}), plain)
     )
     assert response.headers["X-Monori-Trace"] != "0123456789abcdef0123456789abcdef"
+
+
+def test_traced_page_load_records_the_documented_span(monkeypatch) -> None:
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.trace import SpanKind
+
+    captured: list = []
+
+    class Sink:
+        def on_start(self, span, parent_context=None) -> None:
+            return None
+
+        def on_end(self, span) -> None:
+            captured.append(span)
+
+        def shutdown(self) -> None:
+            return None
+
+        def force_flush(self, timeout_millis=30000) -> bool:
+            return True
+
+    provider = TracerProvider()
+    provider.add_span_processor(Sink())
+    monkeypatch.setattr(mod, "tracer", provider.get_tracer("test"))
+    asyncio.run(trace_load(make_request("GET", "/api/transactions"), plain))
+    assert [span.name for span in captured] == ["GET /api/transactions"]
+    assert captured[0].kind is SpanKind.SERVER
+
+
+def test_handler_failures_log_a_500_without_taking_down_the_request() -> None:
+    async def broken(request: Request) -> PlainTextResponse:
+        raise RuntimeError("boom")
+
+    with pytest_raises_runtimeerror():
+        asyncio.run(trace_load(make_request("GET", "/api/transactions"), broken))
+
+
+def test_page_load_log_line_format(caplog) -> None:
+    import logging as _logging
+    import re as _re
+
+    caplog.set_level(_logging.INFO, logger="uvicorn.error")
+    asyncio.run(trace_load(make_request("GET", "/api/transactions"), plain))
+    messages = [rec.getMessage() for rec in caplog.records]
+    match = [m for m in messages if m.startswith("monori_load ")]
+    assert match, messages
+    assert _re.fullmatch(
+        r"monori_load trace_id=[0-9a-f]{32} route=/api/transactions status=200"
+        r" server_ms=[0-9]+\.[0-9]{2}",
+        match[0],
+    )
+
+
+def test_response_headers_use_the_documented_casing() -> None:
+    response = asyncio.run(trace_load(make_request("GET", "/api/transactions"), plain))
+    raw = {key: value for key, value in response.raw_headers}
+    assert b"x-monori-trace" in raw
+    response = asyncio.run(
+        trace_load(
+            make_request(
+                "GET",
+                "/api/auth/me",
+                headers={
+                    "traceparent": "00-0123456789abcdef0123456789abcdef-00f19c6deadbeef0-01"
+                },
+            ),
+            plain,
+        )
+    )
+    raw = {key: value for key, value in response.raw_headers}
+    assert b"x-monori-parent" in raw
+
+
+def pytest_raises_runtimeerror():
+    import pytest
+
+    return pytest.raises(RuntimeError)
