@@ -20,8 +20,6 @@ from dataclasses import dataclass
 from time import monotonic
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from pydantic import ConfigDict, Field
-from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonObject
 from monori.server.app.connectors import base as connectors
@@ -33,7 +31,14 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.periods import PullPlan, UnsupportedPeriodError
 from monori.server.app.connectors.preview import PREVIEW_HEADERS, authorized_preview, preview_cipher
-from monori.server.app.fns import Receipt
+from monori.server.app.sync_messages import (
+    PeriodAnswer,
+    PeriodBody,
+    RunBody,
+    RunDoneResponse,
+    RunStatusResponse,
+    SmsBody,
+)
 from monori.server.app.sync_protocol import (
     SCOPE,
     AnswerKey,
@@ -44,7 +49,8 @@ from monori.server.app.sync_protocol import (
     StaleAckError,
     StreamClose,
 )
-from monori.server.app.sync_runner import RECEIPT_PLAN, browser_preview, start_connector
+from monori.server.app.sync_request import start_connector
+from monori.server.app.sync_runner import RECEIPT_PLAN, browser_preview
 
 
 @asynccontextmanager
@@ -84,27 +90,6 @@ PENDING: dict[int, PendingSession] = {}
 PENDING_LOCK = threading.RLock()
 
 
-@pydantic_dataclass(config=ConfigDict(extra="forbid"))
-class RunStatusResponse:
-    """Represent RunStatusResponse."""
-
-    status: str
-    message: str | None = None
-    challenge: connectors.ConnectorChallenge | None = None
-    checkpoint: JsonObject | None = None
-
-
-@pydantic_dataclass(config=ConfigDict(extra="forbid"))
-class RunDoneResponse:
-    """Represent RunDoneResponse."""
-
-    status: str
-    rows: list[connectors.SyncRow]
-    session: JsonObject | None
-    receipts: list[Receipt] | None = Field(default=None, exclude_if=lambda value: value is None)
-    manual_receipts: bool = Field(default=False, exclude_if=lambda value: not value)
-
-
 def _error(cid: int, error: Exception) -> RunStatusResponse:
     log.warning("sync run %s failed: %s", cid, type(error).__name__)
     checkpoint = error.checkpoint if isinstance(error, ConnectorError) else None
@@ -113,26 +98,6 @@ def _error(cid: int, error: Exception) -> RunStatusResponse:
             status=connectors.PUBLIC_ERROR_STATUS, message=str(error), checkpoint=checkpoint
         )
     return RunStatusResponse(status="error", message=SYNC_FAILED, checkpoint=checkpoint)
-
-
-@pydantic_dataclass(config=ConfigDict(populate_by_name=True, extra="forbid"))
-class RunBody:
-    """Represent RunBody."""
-
-    bank: str
-    kind: str
-    credentials: JsonObject
-    session: JsonObject | None = None
-    since: str | None = None
-    receipt_plan: JsonObject | None = None
-    account_ref: str | None = Field(default=None, alias="accountRef")
-
-
-@pydantic_dataclass(config=ConfigDict(populate_by_name=True, extra="forbid"))
-class SmsBody:
-    """Represent SmsBody."""
-
-    code: str
 
 
 def _close_connector(connector: connectors.Connector) -> None:
@@ -335,21 +300,6 @@ def cancel_run(cid: int) -> dict[str, int]:
     if pending is not None:
         _close_connector(pending.connector)
     return {"cancelled": cid}
-
-
-@pydantic_dataclass(config=ConfigDict(extra="forbid"), kw_only=True)
-class PeriodBody(RunBody):
-    """The nested JSON preserves strict calendar and timezone validation."""
-
-    scope: JsonObject
-
-
-@pydantic_dataclass(config=ConfigDict(extra="forbid"))
-class PeriodAnswer:
-    """No plan overrides are accepted while a challenge is parked."""
-
-    code: str
-    key: AnswerKey
 
 
 @app.get("/v2/capabilities")

@@ -21,13 +21,13 @@ from copy import deepcopy
 from dataclasses import dataclass
 from functools import lru_cache
 from time import monotonic
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from pydantic import TypeAdapter, ValidationError
 
-from monori.common import JsonObject
 from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
     CONNECTOR_CHALLENGE_ADAPTER,
@@ -39,7 +39,6 @@ from monori.server.app.connectors.base import (
     SmsRequiredError,
     SyncResult,
 )
-from monori.server.app.connectors.fns import FnsConnector
 from monori.server.app.connectors.periods import PullPlan
 from monori.server.app.connectors.playwright import PlaywrightConnector
 from monori.server.app.connectors.preview import (
@@ -63,6 +62,10 @@ from monori.server.app.sync_protocol import (
     StaleAckError,
     StreamClose,
 )
+from monori.server.app.sync_request import SyncRequest, start_connector
+
+if TYPE_CHECKING:
+    from monori.common import JsonObject
 
 HTTP_CONFLICT = 409
 RECEIPT_PLAN = TypeAdapter(PullPlan)
@@ -70,30 +73,6 @@ RECEIPT_PLAN = TypeAdapter(PullPlan)
 
 class NoPendingLoginError(Exception):
     """The login or batch is no longer parked for this connection."""
-
-
-@dataclass(frozen=True, slots=True)
-class SyncRequest:
-    """Represent one account pull requested from a sync runner."""
-
-    connection_id: int
-    bank: str
-    kind: str
-    credentials: JsonObject
-    session: JsonObject | None
-    since: str | None
-    account_ref: str | None = None
-    scope: Scope | None = None
-    receipt_plan: PullPlan | None = None
-
-    def __post_init__(self) -> None:
-        """Keep legacy and typed selection mutually exclusive."""
-        if self.receipt_plan is not None and (self.since is not None or self.scope is not None):
-            msg = "Cannot combine a receipt period with another selection"
-            raise ValueError(msg)
-        if self.scope is not None and self.since is not None:
-            msg = "Cannot combine since and a period"
-            raise ValueError(msg)
 
 
 @dataclass(slots=True)
@@ -106,18 +85,6 @@ class _LocalRun:
         """Do not mask the run outcome with browser cleanup failures."""
         with contextlib.suppress(Exception):
             self.connector.close()
-
-
-def start_connector(
-    connector: connectors.Connector, since: str | None, receipt_plan: PullPlan | None
-) -> SyncResult:
-    """Receipt periods use the account-independent login and result flow."""
-    if receipt_plan is None:
-        return connector.sync(since)
-    if since is not None or not isinstance(connector, FnsConnector):
-        msg = "Invalid receipt period"
-        raise ConnectorError(msg)
-    return connector.sync_receipts(receipt_plan)
 
 
 def browser_preview(connector: connectors.Connector) -> bytes | None:
