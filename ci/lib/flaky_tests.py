@@ -193,7 +193,7 @@ class SubprocessExecutor:
         output = (completed.stdout + completed.stderr).decode(errors="replace")
         return ProcessResult(
             completed.returncode,
-            output[-MAX_ATTEMPT_OUTPUT:],
+            output if completed.returncode == 0 else output[-MAX_ATTEMPT_OUTPUT:],
             time.monotonic() - started,
         )
 
@@ -226,7 +226,9 @@ class CommandAttemptRunner:
             status = AttemptStatus.FAILED
         else:
             status = AttemptStatus.RUNNER_ERROR
-        return AttemptResult(attempt, status, process.duration_seconds, process.output)
+        return AttemptResult(
+            attempt, status, process.duration_seconds, process.output[-MAX_ATTEMPT_OUTPUT:]
+        )
 
 
 class PytestRunner(CommandAttemptRunner):
