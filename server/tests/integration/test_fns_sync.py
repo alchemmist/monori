@@ -23,7 +23,7 @@ from monori.server.app.connectors.fns import FnsConnector
 from monori.server.app.deps import conn
 from monori.server.app.routers import connections
 from monori.server.app.routers import sync_runtime as runtime
-from monori.server.app.routers.connections import _claim_fns
+from monori.server.app.routers.connection_fns import _claim_fns
 from monori.server.app.routers.sync_runtime import load as _load
 from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest
 from monori.server.tests.conftest import Api, login_as

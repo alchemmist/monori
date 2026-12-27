@@ -31,10 +31,10 @@ from monori.server.app.connectors.base import (
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.routers import connection_delivery as delivery
 from monori.server.app.routers.connection_delivery import _account_since, _fail, _route_rows
+from monori.server.app.routers.connection_fns import _creds
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
-    _creds,
     _require_account_refs,
     _require_crypto,
     _serialize_connection,
