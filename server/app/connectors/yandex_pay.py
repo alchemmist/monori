@@ -31,6 +31,7 @@ from monori.server.app.connectors.playwright import (
 from monori.server.app.connectors.yandex_cards import HISTORY_READ_FAILED, _detail_card
 from monori.server.app.connectors.yandex_feed import (
     _Feed,
+    _history_rows,
     _HistoryHtmlParser,
     _UncertainHistoryError,
     history_years,

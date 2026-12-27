@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from monori.server.app import rules as mod
 from monori.server.app.domain_types import TransactionSource
 from monori.server.app.rules import Condition, Engine, Facts, Group, Rule, Rules, load_engine
+from monori.server.app.sqlite_schema import schema_sql
 
 
 def facts(**overrides: str | int | None) -> Facts:
@@ -213,8 +214,8 @@ def test_engine_action_comment_policy() -> None:
 def catalog() -> Iterator[sqlite3.Connection]:
     c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row
-    schema = Path(mod.__file__).resolve().parent.parent / "schema.sql"
-    c.executescript(schema.read_text())
+    schema = schema_sql()
+    c.executescript(schema)
     c.execute(
         "INSERT INTO users (id, email, email_canonical, password_hash, created_at)"
         " VALUES (1, 'one@example.com', 'one@example.com', 'hash', '2026-01-01')"
