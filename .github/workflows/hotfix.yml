@@ -55,6 +55,8 @@ jobs:
               .path == ".github/workflows/hotfix.yml" and .head_branch == "main" and
               .head_repository.full_name == "alchemmist/monori" and
               (.event == "workflow_dispatch" or .event == "workflow_run")'
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$EXISTING/jobs?per_page=100" | jq -e '
+              any(.jobs[]; .name == "publish" and .conclusion == "success")'
           fi
   build:
     needs: check
@@ -88,6 +90,8 @@ jobs:
           if [[ $ROLE == front ]]; then
             docker run --rm --network none --add-host back:127.0.0.1 candidate nginx -t
             docker run --rm --network none candidate test -s /srv/app/index.html
+            docker buildx build --target web --load -t web-tests -f deploy/Dockerfile.front .
+            docker run --rm --network none web-tests ./node_modules/.bin/vitest run --exclude 'src/**/*.test.tsx'
           else
             module=main
             if [[ $ROLE == sync ]]; then module=sync_service; fi
@@ -102,8 +106,23 @@ jobs:
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
+  unit:
+    needs: check
+    if: inputs.existing == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: 0.13.13
+          enable-cache: false
+      - run: make pytest-unit
   publish:
-    needs: [check, build]
+    needs: [check, build, unit]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -131,7 +150,7 @@ jobs:
           cat images.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: pins-${{ needs.check.outputs.sha }}
+          name: pins-${{ needs.check.outputs.sha }}-${{ needs.check.outputs.previous }}
           path: images.json
           if-no-files-found: error
   deploy:
@@ -160,7 +179,7 @@ jobs:
           path: source
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: pins-${{ needs.check.outputs.sha }}
+          name: pins-${{ needs.check.outputs.sha }}-${{ needs.check.outputs.previous }}
           path: ${{ runner.temp }}/pins
           github-token: ${{ github.token }}
           run-id: ${{ inputs.existing || github.run_id }}
@@ -185,4 +204,4 @@ jobs:
           PREVIOUS: ${{ needs.check.outputs.previous }}
         run: |
           python3 ../source/scripts/release/deployment.py hotfix "$RUNNER_TEMP/pins/images.json"
-          echo "Merge https://github.com/$GITHUB_REPOSITORY/compare/main...$SOURCE_SHA then reconcile Release." >> "$GITHUB_STEP_SUMMARY"
+          echo "Backport $BASE_SHA..$SOURCE_SHA into main by PR, then reconcile Release. See docs/hotfix.md." >> "$GITHUB_STEP_SUMMARY"
