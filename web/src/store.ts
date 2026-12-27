@@ -1,3 +1,4 @@
+import { createConnectionActions, type ConnectionActions } from "./store/connections.js";
 import {
     createLoadingActions,
     type LoadingActions,
@@ -38,10 +39,7 @@ import { api } from "./api.js";
 import { loadTabs, saveTabs } from "./ui/tabPersist.js";
 import type {
     Id,
-    ImportResult,
-    ImportRow,
     Snapshot,
-    SyncResult,
     TabDescriptor,
     ToastMessage,
     Transaction,
@@ -51,6 +49,7 @@ import type {
 
 export interface StoreState
     extends
+        ConnectionActions,
         LoadingActions,
         PagingActions,
         RemovalActions,
@@ -87,18 +86,6 @@ export interface StoreState
     patchMe: (patch: Partial<Pick<User, "defaultAccountId">>) => Promise<User>;
     logout: () => void;
     notify: (toast: ToastMessage) => void;
-    commitImport: (rows: ImportRow[]) => Promise<ImportResult>;
-    createConnection: (body: {
-        payLoginId?: Id;
-        bank: string;
-        kind: string;
-        credentials: Record<string, string>;
-    }) => Promise<{ id: Id }>;
-    deleteConnection: (id: Id) => Promise<void>;
-    backgroundSync: typeof api.backgroundSync;
-    syncConnection: typeof api.syncConnection;
-    submitConnectionSms: (id: Id, code: string, challengeId?: string) => Promise<SyncResult>;
-    cancelConnectionSync: (id: Id, runId?: string) => Promise<void>;
 }
 
 export { TX_CHUNK, TX_FLUSH_MS, invalidateWarmedLedger } from "./store/paging.js";
@@ -438,63 +425,8 @@ export const useStore = create<StoreState>((set, get) => ({
         assertCurrentSession,
         chainedBudgetOperation,
     }),
-    async commitImport(rows) {
-        if (isDemo()) return { imported: 0, skipped: 0, demo: true };
-        const res = await api.importCommit(rows);
-        await get().load();
-        return res;
-    },
-
-    async createConnection(body) {
-        if (isDemo()) throw new Error("Bank sync is not available in the demo");
-        const conn = await api.createConnection(body);
-        await get().load();
-        return conn;
-    },
-
-    async deleteConnection(id) {
-        if (isDemo()) return;
-        await api.deleteConnection(id);
-        await get().load();
-    },
-
-    async backgroundSync(...args) {
-        if (isDemo()) throw new Error("Bank sync is not available in the demo");
-        const res = await api.backgroundSync(...args);
-        if (!("runId" in res) && res.status !== "awaiting_sms") await refreshBankView(get());
-        return res;
-    },
-    async syncConnection(...args) {
-        if (isDemo()) throw new Error("Bank sync is not available in the demo");
-        const res = await api.syncConnection(...args);
-        if (res.status !== "awaiting_sms") await refreshBankView(get());
-        return res;
-    },
-
-    async submitConnectionSms(...args) {
-        if (isDemo()) throw new Error("Bank sync is not available in the demo");
-        const res = await api.submitConnectionSms(...args);
-        if (res.status !== "awaiting_sms") await refreshBankView(get());
-        return res;
-    },
-
-    async cancelConnectionSync(...args) {
-        if (isDemo()) return;
-        await api.cancelConnectionSync(...args);
-        await refreshBankView(get());
-    },
+    ...createConnectionActions({ get, isDemo }),
 }));
-
-async function refreshBankView({ load, notify }: StoreState) {
-    const error = await load({ preserveView: true });
-    if (error !== null) {
-        notify({
-            title: "Bank request succeeded, but refresh failed",
-            theme: "warning",
-            content: `${error} Reload the page to refresh transactions and balances.`,
-        });
-    }
-}
 
 useStore.subscribe((state, previous) => {
     if (state.snapshot !== previous.snapshot || state.user?.id !== previous.user?.id) stopReports();
