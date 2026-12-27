@@ -1,0 +1,55 @@
+name: Publish trusted Monori beta browser base
+on:
+    workflow_dispatch:
+    push:
+        branches: [main]
+        paths: [deploy/beta/Dockerfile.browsers, .github/workflows/pr-beta-browser-base.yml]
+permissions: {}
+concurrency: monori-beta-browser-base
+jobs:
+    base:
+        if: github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        environment: socrat-beta
+        permissions:
+            contents: read
+            packages: write
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
+            - name: Install pinned registry client
+              run: GOBIN="$RUNNER_TEMP" go install github.com/regclient/regclient/cmd/regctl@v0.10.0
+            - name: Build once, mirror to Harbor, then advertise to builders
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  USERNAME: ${{ secrets.BETA_HARBOR_USER }}
+                  PASSWORD: ${{ secrets.BETA_HARBOR_PASSWORD }}
+              run: |
+                  umask 077
+                  export REGCTL_CONFIG="$RUNNER_TEMP/base-registry.json"
+                  trap 'rm -f "$REGCTL_CONFIG"' EXIT
+                  ctl="$RUNNER_TEMP/regctl"
+                  registry=harbor.socrat.alchemmist.xyz
+                  ghbase="ghcr.io/$GITHUB_REPOSITORY-beta-browsers"
+                  tag=$(sha256sum deploy/beta/Dockerfile.browsers | cut -d' ' -f1)
+                  mirror="$registry/monori-beta/browser-base:$tag"
+                  "$ctl" registry set "$registry" --skip-check --blob-chunk 4194304 --blob-max 4194304
+                  printf '%s' "$PASSWORD" | "$ctl" registry login "$registry" --skip-check -u "$USERNAME" --pass-stdin
+                  printf '%s' "$GH_TOKEN" | "$ctl" registry login ghcr.io --skip-check -u "$GITHUB_ACTOR" --pass-stdin
+                  if ! digest=$("$ctl" manifest digest "$mirror"); then
+                      docker buildx create --use --driver docker-container
+                      docker buildx build --platform linux/amd64 --provenance=false -f deploy/beta/Dockerfile.browsers \
+                        --output "type=oci,dest=$RUNNER_TEMP/base.tar" deploy/beta
+                      "$ctl" image import "$mirror" "$RUNNER_TEMP/base.tar"
+                      digest=$("$ctl" manifest digest "$mirror")
+                  fi
+                  if [[ "$("$ctl" manifest digest "$ghbase:$tag" 2>/dev/null || true)" != "$digest" ]]; then
+                      if [[ -f "$RUNNER_TEMP/base.tar" ]]; then
+                          "$ctl" image import "$ghbase:$tag" "$RUNNER_TEMP/base.tar"
+                      else
+                          "$ctl" image copy "${mirror%:*}@$digest" "$ghbase:$tag"
+                      fi
+                  fi
+                  test "$("$ctl" manifest digest "$ghbase:$tag")" = "$digest"

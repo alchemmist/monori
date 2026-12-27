@@ -20,7 +20,7 @@ from monori.server.app.routers.imports import (
     ImportPreviewResponse,
     ImportRowResponse,
 )
-from monori.server.app.routers.transactions import TransactionListResponse
+from monori.server.app.routers.transactions_models import TransactionListResponse
 from monori.server.tests.conftest import AccountOptions, Api, TransactionOptions
 
 pytestmark = pytest.mark.integration

@@ -119,6 +119,35 @@ test("a transient session failure permits retry and reduced motion stays static"
     expect(await page.evaluate(() => localStorage.getItem("monori_token"))).toBeNull();
 });
 
+test("budget centers the loader while session verification is pending", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("monori_token", "test"));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route("**/api/auth/me", async (route) => {
+        await gate;
+        await route.fulfill({ status: 401, json: {} });
+    });
+    try {
+        await page.goto("/budget");
+        await page.locator(".loader-overlay").evaluate((cover) => cover.remove());
+        const mint = page.locator("#root > .page-loader .mint");
+        await expect(mint).toBeVisible();
+        for (const viewport of [
+            { width: 1600, height: 900 },
+            { width: 390, height: 844 },
+        ]) {
+            await page.setViewportSize(viewport);
+            const box = (await mint.boundingBox())!;
+            expect(box.x + box.width / 2).toBeCloseTo(viewport.width / 2, 0);
+            expect(box.y + box.height / 2).toBeCloseTo(viewport.height / 2, 0);
+        }
+    } finally {
+        release();
+    }
+});
+
 test("welcome shows one inline coin while Shell loads", async ({ page }) => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
 from monori.server.app.deps import conn
-from monori.server.app.routers import transactions
+from monori.server.app.routers import transaction_pages
 from monori.server.app.value_types import Money
 from monori.server.tests.conftest import Api, TransactionOptions, login_as
 
@@ -944,14 +944,14 @@ def test_binary_ledger_page(api: Api, client: TestClient) -> None:
 def test_ledger_delta_requires_an_exact_retained_base(
     api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(transactions, "_BASES", {})
+    monkeypatch.setattr(transaction_pages, "_BASES", {})
     url = "/api/transactions?limit=100"
     headers = {"Accept": "application/vnd.monori.ledger", "X-Monori-Delta": "1"}
     api.tx("2026-01-01", -125)
     base = client.get(url, headers=headers)
     headers["If-None-Match"] = base.headers["etag"]
     api.tx("2026-01-02", -126)
-    monkeypatch.setattr(transactions, "_BASE_BYTES", len(base.content) * 2)
+    monkeypatch.setattr(transaction_pages, "_BASE_BYTES", len(base.content) * 2)
     patch = client.get(url, headers=headers)
     assert patch.headers["content-type"] == "application/vnd.monori.delta"
     assert patch.content.startswith(b"MFKD\x01")
@@ -992,8 +992,8 @@ def test_ledger_revision_fences_same_count_writes(api: Api, client: TestClient) 
 def test_ledger_tag_skips_hydration_only_for_the_exact_revision_and_window(
     api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(transactions, "_PAGE_TAGS", {})
-    monkeypatch.setattr(transactions, "_TAG_LIMIT", 1)
+    monkeypatch.setattr(transaction_pages, "_PAGE_TAGS", {})
+    monkeypatch.setattr(transaction_pages, "_TAG_LIMIT", 1)
     tx_id = api.tx("2026-03-01", -125)
     url = "/api/transactions?limit=1"
     media = {"Accept": "application/vnd.monori.ledger"}
@@ -1001,7 +1001,7 @@ def test_ledger_tag_skips_hydration_only_for_the_exact_revision_and_window(
     conditional = {**media, "If-None-Match": first.headers["etag"]}
     with monkeypatch.context() as patch:
         patch.setattr(
-            transactions, "serialize_transactions", lambda *_: pytest.fail("rehydrated page")
+            transaction_pages, "serialize_transactions", lambda *_: pytest.fail("rehydrated page")
         )
         cached = client.get(url, headers=conditional)
         assert cached.status_code == 304
@@ -1021,7 +1021,7 @@ def test_ledger_tag_skips_hydration_only_for_the_exact_revision_and_window(
 def test_ledger_seek_preserves_tied_dates_and_invalidates_after_edit(
     api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(transactions, "_PAGE_TAGS", {})
+    monkeypatch.setattr(transaction_pages, "_PAGE_TAGS", {})
     for i in range(5):
         api.tx("2026-03-01", -125 - i)
     media = {"Accept": "application/vnd.monori.ledger"}
@@ -1029,7 +1029,9 @@ def test_ledger_seek_preserves_tied_dates_and_invalidates_after_edit(
     expected = client.get(url + "2", headers=media)
     client.get(url + "0", headers=media)
     with monkeypatch.context() as patch:
-        patch.setattr(transactions, "_read_page", lambda *_: pytest.fail("repeated deep offset"))
+        patch.setattr(
+            transaction_pages, "_read_page", lambda *_: pytest.fail("repeated deep offset")
+        )
         assert client.get(url + "2", headers=media).content == expected.content
         assert client.get(url + "4", headers=media).content.startswith(b"MFKL\x01\x05\x01")
     api.tx("2026-03-02", -500)
@@ -1072,7 +1074,7 @@ def test_missing_transaction_count_is_not_an_empty_ledger(
 ) -> None:
     connection = Mock()
     connection.execute.return_value.fetchone.return_value = None
-    monkeypatch.setattr(transactions, "conn", lambda: connection)
+    monkeypatch.setattr(transaction_pages, "conn", lambda: connection)
     with pytest.raises(RuntimeError, match="transaction count query returned no row"):
         client.get("/api/transactions")
     connection.close.assert_called_once_with()

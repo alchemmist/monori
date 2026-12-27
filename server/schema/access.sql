@@ -1,0 +1,4 @@
+CREATE TABLE mcp_tokens (
+  user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  digest TEXT NOT NULL UNIQUE
+);

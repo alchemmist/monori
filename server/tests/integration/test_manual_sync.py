@@ -21,7 +21,9 @@ from monori.server.app.connectors import base
 from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncRow
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
 from monori.server.app.routers import connections, manual_sync
-from monori.server.app.routers.connections import _apply_manual
+from monori.server.app.routers import sync_receipts as receipts
+from monori.server.app.routers import sync_runtime as runtime
+from monori.server.app.routers.sync_receipts import apply_manual
 from monori.server.app.sync_coverage import covered
 from monori.server.app.sync_lease import _pulse
 from monori.server.app.sync_protocol import PeriodResult, Scope
@@ -76,7 +78,7 @@ def cid(api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> int:
     monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
     monkeypatch.setitem(base.REGISTRY, ("period", "fake"), Source)
     runner = LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     Source.calls = []
     created = client.post(
         "/api/connections", json={"bank": "period", "kind": "fake", "credentials": {"phone": "+7"}}
@@ -143,7 +145,7 @@ def test_manual_multi_account_retry_and_replay(
 ) -> None:
     if mode == "remote":
         worker = remote_runner()
-        monkeypatch.setattr(connections, "get_runner", lambda: worker)
+        monkeypatch.setattr(runtime, "get_runner", lambda: worker)
     path = f"/api/connections/{cid}"
     second = api.account("Second")
     third = api.account("Third")
@@ -190,11 +192,11 @@ def test_manual_multi_account_retry_and_replay(
 def test_checkpoint_conflict_discards_uncommitted_question(
     cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    worker = connections.get_runner()
+    worker = runtime.get_runner()
     discard = Mock(wraps=worker.discard_question)
     monkeypatch.setattr(worker, "discard_question", discard)
     _link(client, cid, api.default_account(), "ask")
-    monkeypatch.setattr(connections, "_stage_checkpoint", Mock(side_effect=HTTPException(409)))
+    monkeypatch.setattr(runtime, "stage_checkpoint", Mock(side_effect=HTTPException(409)))
     assert client.post(f"/api/connections/{cid}/sync", json=CUSTOM).status_code == 409
     discard.assert_called_once()
     with closing(db.connect()) as c:
@@ -209,7 +211,7 @@ def test_checkpoint_conflict_discards_uncommitted_question(
 def test_changed_mapping_and_cancel_reject_answers(
     cid: int, client: TestClient, api: Api, change: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    worker = connections.get_runner()
+    worker = runtime.get_runner()
     discard = Mock(wraps=worker.discard_question)
     monkeypatch.setattr(worker, "discard_question", discard)
     account = api.default_account()
@@ -270,7 +272,7 @@ def test_last_guard_filters_mutated_result(
             )
             return result
 
-    monkeypatch.setattr(connections, "get_runner", Runner)
+    monkeypatch.setattr(runtime, "get_runner", Runner)
     body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
     assert body["inserted"] == 1
     assert body["periods"][0]["outcome"] == "partial"
@@ -283,7 +285,7 @@ def test_manual_expiry_discards_question(
     _link(client, cid, api.default_account(), "ask")
     path = f"/api/connections/{cid}"
     clock = [1.0]
-    monkeypatch.setattr(connections, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(runtime, "monotonic", lambda: clock[0])
     start = client.post(path + "/sync", json=CUSTOM)
     clock[0] += 600
     response = client.post(
@@ -310,7 +312,7 @@ def test_invalid_worker_result_never_imports(
         def start(self, _request: SyncRequest) -> base.SyncResult:
             return base.SyncResult([SyncRow("2024-02-29", -100, "private", "", "", "")])
 
-    monkeypatch.setattr(connections, "get_runner", LegacyRunner)
+    monkeypatch.setattr(runtime, "get_runner", LegacyRunner)
     response = client.post(f"/api/connections/{cid}/sync", json=CUSTOM)
     assert response.status_code == 502
     assert "private" not in response.text
@@ -382,7 +384,7 @@ def test_coverage_belongs_to_source_not_card_target(
             row = SyncRow(window.end.isoformat(), -100, "Cafe", "", "", "1234")
             return PeriodResult(SyncBatch(window=window, rows=(row,), evidence="export"), None)
 
-    monkeypatch.setattr(connections, "get_runner", RoutedRunner)
+    monkeypatch.setattr(runtime, "get_runner", RoutedRunner)
     target = api.account("Other", AccountOptions(card_tails=["1234"]))
     source = api.default_account()
     result = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
@@ -413,7 +415,7 @@ def test_period_late_identical_purchase_is_not_discounted_twice(
                 SyncBatch(window=request.scope.plan.period, rows=rows, evidence="export"), None
             )
 
-    monkeypatch.setattr(connections, "get_runner", Runner)
+    monkeypatch.setattr(runtime, "get_runner", Runner)
     for end, expected in [(1, (1, 0)), (2, (1, 1)), (2, (0, 2)), (1, (0, 1))]:
         data = {"period": {"kind": "custom", "start": "2024-03-01", "end": f"2024-03-{end:02}"}}
         body = client.post(f"/api/connections/{cid}/sync", json=data).json()
@@ -439,7 +441,7 @@ def test_two_sources_routed_to_one_target_keep_both_purchases(
             row = SyncRow(window.end.isoformat(), -100, "Cafe", "", "", "1234")
             return PeriodResult(SyncBatch(window=window, rows=(row,), evidence="export"), None)
 
-    monkeypatch.setattr(connections, "get_runner", Runner)
+    monkeypatch.setattr(runtime, "get_runner", Runner)
     _link(client, cid, api.account("Other"), "second")
     target = api.account("Target", AccountOptions(card_tails=["1234"]))
     for expected in [(2, 0), (0, 2)]:
@@ -476,7 +478,7 @@ def test_normalized_occurrences_follow_card_routes_once(
             )
             return PeriodResult(batch, None)
 
-    monkeypatch.setattr(connections, "get_runner", Runner)
+    monkeypatch.setattr(runtime, "get_runner", Runner)
     path = f"/api/connections/{cid}/sync"
     assert client.post(path, json=CUSTOM).json()["inserted"] == 3
     if reroute:
@@ -509,7 +511,7 @@ def test_exact_purchase_reserved_before_normalized_match(
             )
             return PeriodResult(SyncBatch(window=window, rows=rows, evidence="export"), None)
 
-    monkeypatch.setattr(connections, "get_runner", Runner)
+    monkeypatch.setattr(runtime, "get_runner", Runner)
     for expected in [1, 1, 0]:
         assert (
             client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()["inserted"] == expected
@@ -526,20 +528,20 @@ def test_repeated_delivery_recovers_committed_summary(
 
     def lose_ack(
         context: connections.SyncContext,
-        run: connections._ManualRun,
+        run: runtime.ManualRun,
         delivery: Scope,
         result: base.SyncResult,
     ) -> None:
-        _apply_manual(context, run, delivery, result)
+        apply_manual(context, run, delivery, result)
         original = list(run.results)
         run.periods.clear()
         run.results.clear()
-        _apply_manual(context, run, delivery, result)
+        apply_manual(context, run, delivery, result)
         assert run.results == original
-        _apply_manual(context, run, delivery, result)
+        apply_manual(context, run, delivery, result)
         assert run.results == original
 
-    monkeypatch.setattr(connections, "_apply_manual", lose_ack)
+    monkeypatch.setattr(receipts, "apply_manual", lose_ack)
     response = client.post(f"/api/connections/{cid}/sync", json=CUSTOM)
     assert response.json()["inserted"] == 1
     assert len(response.json()["periods"]) == 1
@@ -568,7 +570,7 @@ def test_equal_payments_keep_original_card_when_new_card_is_first(
             )
             return PeriodResult(SyncBatch(window=window, rows=rows, evidence="export"), None)
 
-    monkeypatch.setattr(connections, "get_runner", Runner)
+    monkeypatch.setattr(runtime, "get_runner", Runner)
     targets = [api.account(tail, AccountOptions(card_tails=[tail])) for tail in ("1234", "5678")]
     for expected in [1, 1, 0]:
         assert (
@@ -583,7 +585,7 @@ def test_rebinding_during_browser_io_fences_all_writes(
     cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch, mode: str, event: str
 ) -> None:
     runner = remote_runner() if mode == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     original = Source.pull
 
     def rebind(self: Source, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
@@ -698,7 +700,7 @@ def test_http_retry_rejects_bad_keys(cid: int, client: TestClient) -> None:
 def test_http_retry_skips_first_account_after_lost_challenge(
     cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(connections, "_manual_runs", {})
+    monkeypatch.setattr(runtime, "manual_runs", {})
     clock = Mock()
     clock.now.return_value = datetime(2024, 3, 6, 20, 59, tzinfo=UTC)
     monkeypatch.setattr(manual_sync, "datetime", clock)
@@ -713,9 +715,9 @@ def test_http_retry_skips_first_account_after_lost_challenge(
     other = {"Idempotency-Key": "b0000000-1234-4abc-8123-123456789abc"}
     assert client.post(path + "/sync", json=preset, headers=other).status_code == 409
     clock.now.return_value = datetime(2024, 3, 7, 5, tzinfo=UTC)
-    monkeypatch.setattr(connections, "_manual_runs", {})
+    monkeypatch.setattr(runtime, "manual_runs", {})
     runner = LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     assert client.post(path + "/sync", json=preset, headers=KEY).status_code == 409
     assert client.post(path + "/sync").status_code == 409
     assert client.post(path + "/sms", json={"code": "0000"}).status_code == 409
@@ -761,7 +763,7 @@ def test_http_retry_after_rollback(
 ) -> None:
     if mode == "remote":
         worker = remote_runner()
-        monkeypatch.setattr(connections, "get_runner", lambda: worker)
+        monkeypatch.setattr(runtime, "get_runner", lambda: worker)
     path = f"/api/connections/{cid}/sync"
     with closing(db.connect()) as c:
         c.execute(
@@ -787,7 +789,7 @@ def test_concurrent_http_retry_does_not_open_another_pull(
 ) -> None:
     if mode == "remote":
         worker = remote_runner()
-        monkeypatch.setattr(connections, "get_runner", lambda: worker)
+        monkeypatch.setattr(runtime, "get_runner", lambda: worker)
     original = Source.pull
     started = Event()
     release = Event()
@@ -805,7 +807,7 @@ def test_concurrent_http_retry_does_not_open_another_pull(
             assert started.wait(10)
             assert client.get(path + "/progress").json()["stage"] == "running"
             with monkeypatch.context() as second_api:
-                second_api.setattr(connections, "_manual_runs", {})
+                second_api.setattr(runtime, "manual_runs", {})
                 assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
                 assert client.post(path, json=CUSTOM).status_code == 409
             assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
@@ -874,7 +876,7 @@ def test_verified_refresh_overlap_and_keyed_replay(
 ) -> None:
     if mode == "remote":
         runner = remote_runner()
-        monkeypatch.setattr(connections, "get_runner", lambda: runner)
+        monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     path = f"/api/connections/{cid}/sync"
     assert client.post(path, json=_march(1, 7)).status_code == 200
     refresh_clock.now.return_value = datetime(2024, 3, 14, 9, tzinfo=UTC)
@@ -1044,7 +1046,7 @@ def test_lease_takeover_fences_old_worker_and_cleanup(
     cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch, mode: str, event: str
 ) -> None:
     runner = remote_runner() if mode == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     original = Source.pull
     successor = []
 
@@ -1084,8 +1086,8 @@ def test_another_api_cancels_parked_run(
     path = f"/api/connections/{cid}"
     first = client.post(path + "/sync", json=CUSTOM).json()
     with monkeypatch.context() as other:
-        other.setattr(connections, "_manual_runs", {})
-        other.setattr(connections, "get_runner", LocalRunner)
+        other.setattr(runtime, "manual_runs", {})
+        other.setattr(runtime, "get_runner", LocalRunner)
         assert client.post(path + "/cancel").status_code == 200
     answer = {"code": "0000", "challengeId": first["challengeId"]}
     assert client.post(path + "/sms", json=answer).status_code == 409
@@ -1113,9 +1115,9 @@ def test_reopen_unkeyed_run_after_process_loss(
         "skipped": 0,
     }
     resume = f"{path}/{run_id}/resume"
-    monkeypatch.setattr(connections, "_manual_runs", {})
+    monkeypatch.setattr(runtime, "manual_runs", {})
     runner = remote_runner() if mode == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     assert client.post(resume).status_code == 409
     with closing(db.connect()) as c:
         c.execute("UPDATE sync_leases SET expires_at=0")
@@ -1221,7 +1223,7 @@ def test_cancel_records_progress_before_runner_cleanup(
 ) -> None:
     _link(client, cid, api.default_account(), "ask")
     path = f"/api/connections/{cid}"
-    runner = connections.get_runner()
+    runner = runtime.get_runner()
     client.post(path + "/sync", json=CUSTOM).raise_for_status()
     started = Event()
     release = Event()
@@ -1261,7 +1263,7 @@ def test_resume_disjoint_windows_at_commit_boundary(
 ) -> None:
     monkeypatch.setenv("MONORI_SYNC_WINDOWS", "1")
     runner = remote_runner() if mode == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     path = f"/api/connections/{cid}/sync"
     with closing(db.connect()) as c, monkeypatch.context() as crash:
         if fault == "before":
@@ -1276,7 +1278,7 @@ def test_resume_disjoint_windows_at_commit_boundary(
             c.execute("DROP TRIGGER stop_second")
             c.commit()
         else:
-            crash.setattr(connections, "_record_receipt", Mock(side_effect=RuntimeError("crash")))
+            crash.setattr(receipts, "_record_receipt", Mock(side_effect=RuntimeError("crash")))
             with pytest.raises(RuntimeError, match="crash"):
                 client.post(path, json=RANGE, headers=KEY)
         assert c.execute("SELECT COUNT(*) FROM sync_receipts").fetchone()[0] == 1
@@ -1303,7 +1305,7 @@ def test_resume_disjoint_windows_at_commit_boundary(
     assert response.json() == {"detail": "multi-window sync is disabled"}
     monkeypatch.setenv("MONORI_SYNC_WINDOWS", "1")
     replacement = remote_runner() if mode == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: replacement)
+    monkeypatch.setattr(runtime, "get_runner", lambda: replacement)
     done = client.post(resume).json()
     assert [item["requested"] for item in done["periods"]] == WINDOWS
     assert done["inserted"] == 3
@@ -1329,7 +1331,7 @@ def test_multiple_window_questions_and_partial_source(
 ) -> None:
     monkeypatch.setenv("MONORI_SYNC_WINDOWS", "1")
     runner = remote_runner() if mode == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     _link(client, cid, api.default_account(), "partial")
     _link(client, cid, api.account("Second"), "ask")
     path = f"/api/connections/{cid}"
@@ -1418,7 +1420,7 @@ def background(monkeypatch: pytest.MonkeyPatch) -> Event:
         finished.set()
 
     monkeypatch.setattr(slots, "release", tracked)
-    monkeypatch.setattr(connections, "_slots", slots)
+    monkeypatch.setattr(runtime, "slots", slots)
     return finished
 
 
@@ -1500,7 +1502,7 @@ def test_background_gates(cid: int, client: TestClient, monkeypatch: pytest.Monk
     monkeypatch.delenv("MONORI_SYNC_BACKGROUND", raising=False)
     assert client.post(path, json=CUSTOM).status_code == 409
     monkeypatch.setenv("MONORI_SYNC_BACKGROUND", "1")
-    monkeypatch.setattr(connections, "_slots", BoundedSemaphore(0))
+    monkeypatch.setattr(runtime, "slots", BoundedSemaphore(0))
     assert client.post(path, json=CUSTOM).status_code == 503
     assert client.get(f"/api/connections/{cid}/sync/progress").json() is None
     assert not Source.calls
@@ -1564,9 +1566,7 @@ def test_background_crash_is_resumable(
 ) -> None:
     path = f"/api/connections/{cid}/sync"
     with monkeypatch.context() as failed:
-        failed.setattr(
-            connections, "_apply_manual", Mock(side_effect=RuntimeError("private payload"))
-        )
+        failed.setattr(receipts, "apply_manual", Mock(side_effect=RuntimeError("private payload")))
         accepted = client.post(path + "?background=true", json=CUSTOM)
         assert accepted.status_code == 202
         assert background.wait(5)
@@ -1665,7 +1665,7 @@ def test_background_lost_journal_releases_claim(
 ) -> None:
     path = f"/api/connections/{cid}/sync"
     monkeypatch.setenv("MONORI_SYNC_BACKGROUND", "1")
-    monkeypatch.setattr(connections, "_slots", BoundedSemaphore(1))
+    monkeypatch.setattr(runtime, "slots", BoundedSemaphore(1))
     with monkeypatch.context() as missing:
         missing.setattr(connections.sync_progress, "latest", Mock(return_value=None))
         result = client.post(path + "?background=true", json=CUSTOM)
@@ -1727,7 +1727,7 @@ def test_lost_worker_question_does_not_restart(cid: int, client: TestClient, api
     _link(client, cid, api.default_account(), "ask")
     path = f"/api/connections/{cid}"
     question = client.post(path + "/sync", json=CUSTOM).json()
-    connections.get_runner().cancel(cid)
+    runtime.get_runner().cancel(cid)
     answer = client.post(
         path + "/sms", json={"challengeId": question["challengeId"], "code": "0000"}
     )
@@ -1930,7 +1930,7 @@ def test_active_login_rejects_duplicate_then_releases(
 ) -> None:
     entered, finish = Event(), Event()
 
-    start = connections.get_runner().start
+    start = runtime.get_runner().start
 
     def pause(request: SyncRequest) -> base.SyncResult:
         if request.scope is not None:
@@ -1939,7 +1939,7 @@ def test_active_login_rejects_duplicate_then_releases(
         assert finish.wait(10)
         return base.SyncResult([])
 
-    monkeypatch.setattr(connections.get_runner(), "start", pause)
+    monkeypatch.setattr(runtime.get_runner(), "start", pause)
     path = f"/api/connections/{cid}/sync"
     with ThreadPoolExecutor(max_workers=1) as pool:
         original = pool.submit(client.post, path)
@@ -1979,7 +1979,7 @@ def test_tbank_selected_account_survives_login_and_replay(
     monkeypatch.setenv("MONORI_SYNC_BACKGROUND", "1")
     monkeypatch.setitem(base.REGISTRY, ("tbank", "fake"), Bank)
     runner = remote_runner() if mode == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     Bank.calls = []
     cid = client.post(
         "/api/connections", json={"bank": "tbank", "kind": "fake", "credentials": {"phone": "+7"}}
@@ -2045,7 +2045,7 @@ def test_period_replay_fills_only_missing_unambiguous_cards(
             )
             return PeriodResult(SyncBatch(window=window, rows=rows, evidence="export"), None)
 
-    monkeypatch.setattr(connections, "get_runner", Runner)
+    monkeypatch.setattr(runtime, "get_runner", Runner)
     for inserted in (3, 0, 0):
         body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
         assert body["inserted"] == inserted
@@ -2079,7 +2079,7 @@ def test_period_replay_enriches_legacy_rows_only_on_the_same_account(
                 SyncBatch(window=request.scope.plan.period, rows=rows, evidence="export"), None
             )
 
-    monkeypatch.setattr(connections, "get_runner", Runner)
+    monkeypatch.setattr(runtime, "get_runner", Runner)
     body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
     assert (body["inserted"], body["skipped"]) == (0, 3)
     assert [
@@ -2112,7 +2112,7 @@ def test_period_replay_restores_missing_links(
             )
             return PeriodResult(SyncBatch(window=window, rows=rows, evidence="export"), None)
 
-    monkeypatch.setattr(connections, "get_runner", Runner)
+    monkeypatch.setattr(runtime, "get_runner", Runner)
     for inserted in (2, 0, 0):
         body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
         assert body["inserted"] == inserted
@@ -2157,7 +2157,7 @@ def test_replay_distinguishes_repeated_payments_by_card_or_time(
                 None,
             )
 
-    monkeypatch.setattr(connections, "get_runner", Runner)
+    monkeypatch.setattr(runtime, "get_runner", Runner)
     for inserted in (5, 0):
         body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
         assert body["inserted"] == inserted
@@ -2190,7 +2190,7 @@ def test_old_tbank_heading_does_not_duplicate_on_previous_day_replay(
             batch = SyncBatch(window=request.scope.plan.period, rows=(row,), evidence="export")
             return PeriodResult(batch, None)
 
-    monkeypatch.setattr(connections, "get_runner", Runner)
+    monkeypatch.setattr(runtime, "get_runner", Runner)
     path = f"/api/connections/{cid}/sync"
     assert client.post(path, json=CUSTOM).json()["inserted"] == 1
     previous = {"period": {"kind": "custom", "start": "2024-02-29", "end": "2024-02-29"}}

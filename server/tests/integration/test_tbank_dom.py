@@ -21,12 +21,13 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.periods import PullPlan, SyncPeriod
 from monori.server.app.connectors.tbank_feed import read_feed
+from monori.server.app.connectors.tbank_login import _LoginState
 from monori.server.app.connectors.tbank_playwright import (
     TBankPlaywrightConnector,
-    _LoginState,
     range_pilot_capabilities,
 )
 from monori.server.app.routers import connections
+from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.sync_runner import LocalRunner
 from monori.server.tests.conftest import Api
 
@@ -44,7 +45,7 @@ def test_dom_sync(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.delenv("MONORI_TBANK_FIREFOX_CERT_DB", raising=False)
     monkeypatch.setattr(TBankPlaywrightConnector, "capabilities", range_pilot_capabilities())
     runner = LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     html = (Path(__file__).parents[1] / "fixtures" / "tbank_feed.html").read_text()
 
     def offline(_connector: TBankPlaywrightConnector, page: "Page") -> None:
@@ -227,7 +228,7 @@ def test_statement_replay_recovers_bank_link_from_direct_feed(
     monkeypatch.setattr(tbank_archive, "_IDLE_POLLS", 4)
     monkeypatch.setattr(tbank_feed, "POLL_MS", 20)
     runner = LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     fixture = (Path(__file__).parents[1] / "fixtures" / "tbank_period.csv").read_text().splitlines()
     csv = quote(fixture[0] + "\n" + fixture[4] + "\n")
     export = f"""

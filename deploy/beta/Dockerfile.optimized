@@ -1,0 +1,17 @@
+# Pinned OCI layout and stage contexts are supplied by build.hcl.
+# hadolint ignore=DL3006
+FROM browser-runtime
+WORKDIR /app
+# hadolint ignore=DL3022
+COPY --from=sync-deps /app/.venv ./.venv
+COPY common ./common
+COPY server ./server
+# hadolint ignore=DL3022
+COPY --from=preview-front /srv/app /app/server/static
+COPY deploy/beta/prepare.py deploy/beta/check.py /app/
+COPY deploy/beta/start.sh /app/start.sh
+ARG SOURCE_SHA
+RUN test "${#SOURCE_SHA}" = 40 && printf '%s\n' "$SOURCE_SHA" > /app/server/static/beta-revision.txt
+ENV MONORI_FIXTURE_TARGET=kosm-pr MONORI_DB=/tmp/monori/unused.sqlite MONORI_SYNC_URL=http://127.0.0.1:8010 HOME=/tmp/monori
+USER 65532:65532
+CMD ["bash", "/app/start.sh"]

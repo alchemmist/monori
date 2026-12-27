@@ -8,6 +8,7 @@ from unittest.mock import Mock, call, patch
 
 import pytest
 
+import monori.server.app.connectors.yandex_feed as feed_module
 import monori.server.app.connectors.yandex_pay as yandex_pay_module
 from monori.common import JsonValue
 from monori.server.app.connectors.base import (
@@ -23,14 +24,16 @@ from monori.server.app.connectors.tbank_playwright import (
     PlaywrightTimeoutError,
     TBankPlaywrightConnector,
 )
-from monori.server.app.connectors.yandex_pay import (
+from monori.server.app.connectors.yandex_cards import (
     _CARD_POLL_ATTEMPTS,
+    _detail_card,
+    _wait_for_card,
+)
+from monori.server.app.connectors.yandex_pay import (
     AUTH_REJECTED,
     CODE_RESEND,
     YandexPayConnector,
-    _detail_card,
     _Feed,
-    _wait_for_card,
     history_pilot_capabilities,
     history_years,
     parse_amount,
@@ -380,7 +383,7 @@ def test_relative_dates_use_utc(monkeypatch: pytest.MonkeyPatch) -> None:
             assert timezone is UTC
             return datetime(2026, 1, 2, tzinfo=UTC)
 
-    monkeypatch.setattr(yandex_pay_module, "datetime", Clock)
+    monkeypatch.setattr(feed_module, "datetime", Clock)
     assert parse_date("today", year=1999) == "2026-01-02T00:00:00"
     assert history_years(["today"], year=1999) == [2026]
 
@@ -1191,7 +1194,7 @@ def test_feed_budget_cannot_close_a_day(
         _view(("b", "March 2, 2024"), ("c", "March 2, 2024"), ("older", "February 28, 2024")),
     )
     if budget == "rows":
-        monkeypatch.setattr(yandex_pay_module, "MAX_BATCH_ROWS", 2)
+        monkeypatch.setattr(feed_module, "MAX_BATCH_ROWS", 2)
     elif budget == "views":
         monkeypatch.setattr(yandex_pay_module, "HISTORY_VIEW_LIMIT", 1)
     else:

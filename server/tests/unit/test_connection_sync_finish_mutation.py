@@ -43,10 +43,10 @@ from monori.server.app.connectors.base import (
     SyncRow,
 )
 from monori.server.app.domain_types import ConnectionStatus
-from monori.server.app.routers.connections import (
-    ConnectionRow,
-    LinkedAccount,
-    SyncContext,
+from monori.server.app.routers import connection_delivery as delivery
+from monori.server.app.routers import sync_runtime as runtime
+from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount, SyncContext
+from monori.server.app.routers.connection_delivery import (
     _account_since,
     _fail,
     _finish_account,
@@ -430,7 +430,7 @@ def test_finish_account_asks_the_transfer_detector_about_the_owner(
     )
     c.execute("UPDATE bank_connections SET user_id=7 WHERE id=1")
     c.execute("UPDATE accounts SET user_id=7 WHERE id=2")
-    monkeypatch.setattr(conns, "detect", spy)
+    monkeypatch.setattr(delivery, "detect", spy)
     _finish_account(SyncContext(c, _connection_row(), {}, None, 7), 2, SyncResult(rows=[]))
     assert seen == [7]
     c.close()
@@ -592,7 +592,7 @@ def _install_runner(
     script: list[SyncOutcome],
 ) -> _ScriptedRunner:
     runner = _ScriptedRunner(script)
-    monkeypatch.setattr(conns, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     return runner
 
 
