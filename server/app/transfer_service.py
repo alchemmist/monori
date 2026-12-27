@@ -93,14 +93,18 @@ def serialize_transfer(record: TransferRecord) -> TransferResponse:
     )
 
 
-def list_transfers(c: DatabaseConnection, uid: int) -> list[TransferResponse]:
-    """Handle list transfers."""
+def list_transfers(
+    c: DatabaseConnection, uid: int, *, visible_only: bool = False
+) -> list[TransferResponse]:
+    """Exclude pairs with hidden legs only for visible ledger snapshots."""
     return [
         serialize_transfer(TransferRecord.from_row(r))
         for r in c.execute(
             "SELECT id, out_tx_id, in_tx_id, origin, note, created_at FROM transfers"
-            " WHERE user_id=? ORDER BY created_at DESC, id",
-            (uid,),
+            " WHERE user_id=? AND (?=0 OR NOT EXISTS ("
+            " SELECT 1 FROM transactions t WHERE t.id IN (transfers.out_tx_id, transfers.in_tx_id)"
+            " AND t.hidden<>0)) ORDER BY created_at DESC, id",
+            (uid, int(visible_only)),
         )
     ]
 
