@@ -1,3 +1,14 @@
+import {
+    createPagingActions,
+    type PagingActions,
+    type Pages,
+    firstRows,
+    fillGeneration,
+    restartPaging,
+    invalidateWarmedLedger,
+    warming,
+    prefetchLedger,
+} from "./store/paging.js";
 import { createRemovalActions, type RemovalActions } from "./store/removals.js";
 import {
     createVisibilityActions,
@@ -19,23 +30,13 @@ import { SessionChangedError } from "./store/context.js";
 import { createCategoryActions, type CategoryActions } from "./store/categories.js";
 import { createAccountActions, type AccountActions } from "./store/accounts.js";
 import { createTransferActions, type TransferActions } from "./store/transfers.js";
-import { localTables, saveTable, restoreTable } from "./engine/localTable.js";
-import { stopReports, addReportPage } from "./engine/reportWorker.js";
-import {
-    LedgerFill,
-    nativeSnapshot,
-    packets,
-    takeSeed,
-    peekSeed,
-    revisions,
-} from "./engine/ledger.js";
+import { stopReports } from "./engine/reportWorker.js";
 import { forgetLedger } from "./ledgerCache.js";
 import { endLoad } from "./loadTrace.js";
 import { cursors } from "./live.js";
 import { ensureKernelReady } from "./engine/kernel.js";
 import { create } from "zustand";
 import { api } from "./api.js";
-import { compareTx, mergeTransactions } from "./mergeTransactions.js";
 import { loadTabs, saveTabs } from "./ui/tabPersist.js";
 import type {
     Id,
@@ -46,13 +47,13 @@ import type {
     TabDescriptor,
     ToastMessage,
     Transaction,
-    TransactionPage,
     TransactionPatch,
     User,
 } from "./types.js";
 
 export interface StoreState
     extends
+        PagingActions,
         RemovalActions,
         VisibilityActions,
         TransactionActions,
@@ -93,12 +94,6 @@ export interface StoreState
         prefetch?: boolean;
         retryRevision?: boolean;
     }) => Promise<string | null>;
-    fillTransactions: (
-        generation?: object,
-        pages?: Pages,
-        native?: boolean | "staged",
-        retryRevision?: boolean,
-    ) => Promise<void>;
     notify: (toast: ToastMessage) => void;
     commitImport: (rows: ImportRow[]) => Promise<ImportResult>;
     createConnection: (body: {
@@ -114,59 +109,9 @@ export interface StoreState
     cancelConnectionSync: (id: Id, runId?: string) => Promise<void>;
 }
 
-/** Rows per background chunk once the light snapshot has painted. */
-export const TX_CHUNK = 5000;
-
-/** How long chunks are allowed to pile up before they land in the snapshot.
- * Every snapshot write re-runs the budget/dashboard math over the whole ledger,
- * so on a fast link the chunks are coalesced instead of recomputing per chunk. */
-export const TX_FLUSH_MS = 250;
-
+export { TX_CHUNK, TX_FLUSH_MS, invalidateWarmedLedger } from "./store/paging.js";
 /** Generation of the active older-page loader. */
-let fillGeneration = {};
 let loadGeneration: { pendingSnapshot?: boolean } = {};
-
-type Pages = Map<number, Promise<TransactionPage | null>>;
-const firstRows = { light: true, limit: 100 };
-
-// Keep speculative reads outside Zustand: no progress events or budget rerenders.
-function warmLedger(owner: Snapshot, token: string | null) {
-    const first = api.snapshot(firstRows).catch(() => null);
-    const pages: Pages = new Map();
-    const job = { first, pages, token, owner };
-    void first.then(async (snapshot) => {
-        // On SQLite, prefetch only the seed. A verified table can service
-        // navigation without reading or retaining any older pages.
-        if (!snapshot || localStorage.getItem("monori_ledger_storage") === "sqlite") return;
-        let offset = snapshot.transactions.length;
-        while (
-            warming === job &&
-            token === localStorage.getItem("monori_token") &&
-            offset < (snapshot.transactionsTotal ?? offset)
-        ) {
-            const pending = api
-                .transactions({
-                    limit: TX_CHUNK,
-                    offset,
-                    ...(revisions.has(snapshot) ? { snapshot } : {}),
-                })
-                .catch(() => null);
-            pages.set(offset, pending);
-            const page = await pending;
-            if (!page) break;
-            const count = page.rowCount ?? page.rows.length;
-            if (count < TX_CHUNK) break;
-            offset += count;
-        }
-    });
-    return job;
-}
-let warming: ReturnType<typeof warmLedger> | undefined;
-
-// A server-side write can leave the budget snapshot (the prefetch owner) unchanged.
-export function invalidateWarmedLedger() {
-    warming = undefined;
-}
 
 /** Rapid hide→unhide on one row must reach the server in order, or the earlier
  * PATCH could land last and win — so per-transaction PATCHes are chained. */
@@ -194,7 +139,7 @@ let budgetOperationTail: Promise<void> = Promise.resolve();
 let budgetSessionToken: string | null = null;
 
 function resetBudgetSession() {
-    warming = undefined;
+    invalidateWarmedLedger();
     epochs.session = {};
     clearRefundQueue();
     epochs.hidden = {};
@@ -239,8 +184,6 @@ function chainedBudgetOperation<T>(
     return result;
 }
 
-const now = () => (typeof performance !== "undefined" ? performance.now() : 0);
-
 function requireSnapshot(snapshot: Snapshot | null): Snapshot {
     if (!snapshot) throw new Error("store snapshot is not loaded");
     return snapshot;
@@ -263,7 +206,7 @@ let nextTabId = restoredTabs.reduce((max, t) => Math.max(max, t.id), 0) + 1;
 
 function restartActiveFill() {
     const { txProgress, fillTransactions } = useStore.getState();
-    if (txProgress) void fillTransactions((fillGeneration = {}));
+    if (txProgress) void fillTransactions(restartPaging());
 }
 export const useStore = create<StoreState>((set, get) => ({
     cursor: null,
@@ -404,7 +347,7 @@ export const useStore = create<StoreState>((set, get) => ({
         endLoad();
         forgetLedger();
         loadGeneration = {};
-        fillGeneration = {};
+        restartPaging();
         resetBudgetSession();
         localStorage.removeItem("monori_token");
         get().setTabs([]);
@@ -442,10 +385,10 @@ export const useStore = create<StoreState>((set, get) => ({
             budgetFloor == null && warming?.owner === previous && warming.token === ownerToken
                 ? warming
                 : undefined;
-        warming = undefined;
+        invalidateWarmedLedger();
         let pages: Pages | undefined;
         const mutationEpoch = epochs.txMutation;
-        const generation = preserveView ? fillGeneration : (fillGeneration = {});
+        const generation = preserveView ? fillGeneration : restartPaging();
         // Do not briefly render a prior account's hidden ledger while the new
         // snapshot is loading. The epoch also discards any old hidden request.
         const reloadHidden = get().hiddenTx !== null;
@@ -460,7 +403,7 @@ export const useStore = create<StoreState>((set, get) => ({
                     ensureKernelReady(),
                 ]);
                 if (request !== loadGeneration || !isDemo()) return null;
-                fillGeneration = {};
+                restartPaging();
                 const snapshot = createDemoView(import.meta.env.MODE);
                 epochs.snapshotReplacement = {};
                 set({
@@ -509,12 +452,7 @@ export const useStore = create<StoreState>((set, get) => ({
             // Commit the first rows before paging, even on a cold lazy route.
             const start = () => {
                 if (generation === fillGeneration && sameSession())
-                    void get().fillTransactions(
-                        (fillGeneration = {}),
-                        pages,
-                        "staged",
-                        retryRevision,
-                    );
+                    void get().fillTransactions(restartPaging(), pages, "staged", retryRevision);
             };
             const staged = ledgerEntry && loaded < total;
             request.pendingSnapshot = false;
@@ -547,194 +485,28 @@ export const useStore = create<StoreState>((set, get) => ({
                     get().snapshot === snapshot &&
                     sameSession()
                 )
-                    warming = warmLedger(snapshot, ownerToken);
+                    prefetchLedger(snapshot, ownerToken);
                 return null;
             }
-            warming = undefined;
+            invalidateWarmedLedger();
             if (reloadHidden) void get().loadHiddenTx();
             if (staged) return null;
         } catch (e) {
             const error = String(e);
-            if (request === loadGeneration) warming = undefined;
+            if (request === loadGeneration) invalidateWarmedLedger();
             if (request === loadGeneration && generation === fillGeneration && !preserveView)
                 set({ error, loading: false, txProgress: null, kernelPending: false });
             return error;
         } finally {
             request.pendingSnapshot = false;
         }
-        const fill = get().fillTransactions((fillGeneration = {}), pages, true, retryRevision);
+        const fill = get().fillTransactions(restartPaging(), pages, true, retryRevision);
         // A revision retry is part of the original fill, including any edit awaiting it.
         if (!retryRevision) await fill;
         return null;
     },
 
-    /**
-     * Pull the transactions the light snapshot left out, oldest-remaining first,
-     * merging each chunk into the canonical order so derived views just
-     * recompute. Offsets count back from the newest row: a local insert during
-     * the fill can shift them, and the id-dedupe in the merge absorbs that.
-     */
-    async fillTransactions(
-        generation = fillGeneration,
-        pages,
-        native = false,
-        retryRevision = true,
-    ) {
-        const snapshot = get().snapshot;
-        if (!snapshot) return;
-        let offset = snapshot.transactions.length;
-        let total = snapshot.transactionsTotal ?? offset;
-        if (offset >= total) {
-            set({ txProgress: null });
-            return;
-        }
-        set({ txProgress: { loaded: offset, total } });
-        // chunks wait here until a flush, so a fast link doesn't re-run the
-        // derived math once per chunk
-        const ownerToken = localStorage.getItem("monori_token");
-        const revision = revisions.get(snapshot);
-        const local =
-            ownerToken !== null &&
-            ownerToken !== "" &&
-            revision !== undefined &&
-            snapshot.transactions.length === firstRows.limit &&
-            peekSeed(snapshot.transactions) !== undefined &&
-            localStorage.getItem("monori_ledger_storage") === "sqlite";
-        if (
-            local &&
-            native === "staged" &&
-            !location.search &&
-            !get().tabs.length &&
-            !get().hiddenTx
-        ) {
-            const index = await restoreTable(ownerToken, revision, snapshot, TX_CHUNK, async () => {
-                if (generation !== fillGeneration || get().snapshot !== snapshot) return;
-                await get().fillTransactions(generation, pages, true, retryRevision);
-            }).catch(() => undefined);
-            if (
-                generation !== fillGeneration ||
-                ownerToken !== localStorage.getItem("monori_token")
-            )
-                return;
-            if (index && get().snapshot === snapshot) {
-                localTables.set(snapshot, index);
-                set({ txProgress: null });
-                return;
-            }
-        }
-        let published = snapshot;
-        const direct =
-            native !== false
-                ? takeSeed(snapshot.transactions, localTables.has(snapshot))
-                : undefined;
-        const ledger = new LedgerFill(snapshot.transactions, total);
-        const pending = new Map<Id, Transaction>();
-        let flushedAt = now();
-        const flush = (done: boolean) => {
-            const current = requireSnapshot(get().snapshot);
-            const transactions = mergeTransactions(
-                current.transactions,
-                Array.from(pending.values()).sort(compareTx),
-            );
-            ledger.commit(current.transactions, transactions, done);
-            const currentTotal = current.transactionsTotal ?? current.transactions.length;
-            const nextTotal = Math.max(total, currentTotal, transactions.length);
-            pending.clear();
-            flushedAt = now();
-            set({
-                snapshot: {
-                    ...current,
-                    transactions,
-                    transactionsTotal: nextTotal,
-                },
-                txProgress: done ? null : { loaded: transactions.length, total: nextTotal },
-            });
-        };
-        try {
-            for (;;) {
-                const queued = pages?.get(offset);
-                const cached = queued && (await queued);
-                if (generation !== fillGeneration) return;
-                const page =
-                    cached ??
-                    (await api.transactions({
-                        limit: TX_CHUNK,
-                        offset,
-                        ...(revisions.has(snapshot) ? { snapshot } : {}),
-                    }));
-                if (generation !== fillGeneration) return;
-                if (ownerToken !== localStorage.getItem("monori_token"))
-                    throw new Error("Ledger session changed");
-                if (
-                    direct &&
-                    get().snapshot === published &&
-                    revisions.get(snapshot) !== revisions.get(page)
-                ) {
-                    if (!retryRevision) throw new Error("Ledger changed during refresh");
-                    const error = await get().load({
-                        preserveView: true,
-                        ledgerEntry: native === "staged",
-                        retryRevision: false,
-                    });
-                    if (error !== null) throw new Error(error);
-                    return;
-                }
-                if (direct) {
-                    const packet = packets.get(page);
-                    if (!packet || get().snapshot !== published || page.total !== total)
-                        return await get().fillTransactions(generation);
-                    const count = packet.count();
-                    if (count !== Math.min(TX_CHUNK, total - offset))
-                        throw new Error("Ledger changed during refresh");
-                    packets.delete(page);
-                    addReportPage(direct, packet);
-                    direct.append(packet);
-                    offset += count;
-                    if (offset === total) {
-                        if (local)
-                            void saveTable(ownerToken, revision, direct, total).catch(
-                                () => undefined,
-                            );
-                        set({
-                            snapshot: nativeSnapshot(snapshot, direct, total),
-                            txProgress: null,
-                        });
-                        return;
-                    }
-                    if (native === "staged") {
-                        published = nativeSnapshot(snapshot, direct, total, {
-                            loaded: offset,
-                            current: () => offset,
-                        });
-                        set({ snapshot: published, txProgress: { loaded: offset, total } });
-                    } else set({ txProgress: { loaded: offset, total } });
-                    continue;
-                }
-                const rows = page.rows;
-                ledger.append(page);
-                offset += rows.length;
-                total = Math.max(page.total, offset);
-                for (const row of rows) {
-                    if (!pending.has(row.id)) pending.set(row.id, row);
-                }
-                const loaded = requireSnapshot(get().snapshot).transactions.length + pending.size;
-                const done = rows.length < TX_CHUNK || loaded >= total;
-                if (done || now() - flushedAt >= TX_FLUSH_MS) flush(done);
-                else set({ txProgress: { loaded, total } });
-                if (done) return;
-            }
-        } catch (e) {
-            if (generation !== fillGeneration) return;
-            localTables.get(snapshot)?.fail();
-            set({ txProgress: null });
-            get().notify({
-                title: "Failed to load older transactions",
-                theme: "danger",
-                content: String(e),
-            });
-        }
-    },
-
+    ...createPagingActions({ get, set, requireSnapshot }),
     notify(toast) {
         set({ toast });
     },
@@ -888,8 +660,8 @@ const initialTabs = structuredClone(initialStoreState.tabs);
 const initialNextTabId = nextTabId;
 
 export function resetStoreForTests() {
-    warming = undefined;
-    fillGeneration = {};
+    invalidateWarmedLedger();
+    restartPaging();
     loadGeneration = {};
     epochs.snapshotReplacement = {};
     epochs.hidden = {};
@@ -935,9 +707,9 @@ export async function refreshLive(current: () => boolean) {
         if (!ownsSnapshot()) return false;
     }
     const state = useStore.getState();
-    warming = undefined;
+    invalidateWarmedLedger();
     epochs.snapshotReplacement = {};
-    fillGeneration = {};
+    restartPaging();
     const reloadHidden = state.hiddenTx !== null || hasPendingHiddenRead();
     useStore.setState({
         snapshot,
