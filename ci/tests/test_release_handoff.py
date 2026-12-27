@@ -140,7 +140,9 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert checkout["with"]["ref"] == sha
     assert "needs.candidate.outputs.artifact" in str(publish["steps"])
     assert "sha256sum -c" in str(publish["steps"])
-    assert jobs["promote"]["needs"] == ["candidate", "publish"]
+    assert jobs["promote"]["needs"] == ["candidate", "publish", "dev"]
+    assert "needs.dev.result == 'success'" in jobs["promote"]["if"]
+    assert "vars.MONORI_DEV_GATE == '' && needs.dev.result == 'skipped'" in jobs["promote"]["if"]
     assert jobs["github-release"]["needs"] == "promote"
     promote = jobs["promote"]["steps"][-1]
     assert promote["env"]["SOURCE_SHA"] == sha
@@ -219,6 +221,17 @@ def test_socrat_runner_routing() -> None:
         if "monori-main" in job["runs-on"]:
             assert job["runs-on"] == portable
     assert release.pop("candidate")["runs-on"] == "ubuntu-latest"
+    dev = release.pop("dev")
+    assert dev["uses"] == "./.github/workflows/release-dev.yml"
+    assert dev["needs"] == ["candidate", "publish"]
+    assert dev["if"] == "vars.MONORI_DEV_GATE == 'enabled'"
+    workflow = yaml.safe_load((ROOT / "release-dev.yml").read_text())
+    assert workflow["concurrency"] == {"group": "monori-release-dev", "queue": "max"}
+    browser = workflow["jobs"]["browser"]
+    assert "secrets." not in str(browser)
+    assert "environment" not in browser
+    assert browser["strategy"]["matrix"]["shard"] == [1, 2]
+    assert workflow["jobs"]["accept"]["needs"] == ["deploy", "browser"]
     maintenance = release.pop("production-maintenance")
     assert maintenance["environment"] == {"name": "production", "deployment": False}
     for key, job in release.items():
