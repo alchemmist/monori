@@ -5228,6 +5228,7 @@ jobs:
           FLOW: release
           GRAPH: 14412fcfc34f40250350e71728038d03ef211126a39521b2d16865db62abeb0d
           GH_TOKEN: ${{ github.token }}
+          RELEASE_WATCH: ${{ vars.RELEASE_WATCH }}
       - uses: actions/upload-artifact@v7
         with:
           name: qg-admission-${{ github.run_attempt }}
