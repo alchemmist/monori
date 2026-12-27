@@ -28,7 +28,7 @@ import pytest
 
 from monori.common import JsonObject
 from monori.server.app.connectors import playwright as playwright_mod
-from monori.server.app.connectors import tbank_feed
+from monori.server.app.connectors import tbank_feed, tbank_login
 from monori.server.app.connectors import tbank_playwright as tbank_mod
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
@@ -248,7 +248,7 @@ class FakePage:
         self.log.append(PageEvent("query", selector))
         if (
             (selector == TBankConnector.SEL_PHONE and self.stage == "phone")
-            or (selector == TBankConnector.SEL_PASSWORD and self.stage == "password")
+            or (selector == TBankConnector.SEL_CREDENTIAL_FIELD and self.stage == "password")
             or (selector == TBankConnector.SEL_OTP and self.stage == "sms")
             or (selector == TBankConnector.SEL_PIN and self.stage in self.PIN_STAGES)
         ):
@@ -483,7 +483,7 @@ def test_full_login_enters_phone_password_otp_then_sets_code() -> None:
     c.ensure_logged_in(page)
     fills = [event for event in page.log if event.kind == "fill"]
     assert PageEvent("fill", TBankConnector.SEL_PHONE, "+70000000000") in fills
-    assert PageEvent("fill", TBankConnector.SEL_PASSWORD, "pw") in fills
+    assert PageEvent("fill", TBankConnector.SEL_CREDENTIAL_FIELD, "pw") in fills
 
     assert PageEvent("fill", TBankConnector.SEL_OTP, "9999") in fills
     assert [event.argument for event in page.log if event.kind == "type"] == ["1234"]
@@ -576,7 +576,7 @@ def test_submit_skips_missing_button_timeout(monkeypatch: pytest.MonkeyPatch) ->
     class FakeTimeoutError(Exception):
         pass
 
-    monkeypatch.setattr(tbank_mod, "PlaywrightTimeoutError", FakeTimeoutError)
+    monkeypatch.setattr(tbank_login, "PlaywrightTimeoutError", FakeTimeoutError)
 
     _connector().submit(_SubmitClickPage(FakeTimeoutError("no submit button")))
 
@@ -585,7 +585,7 @@ def test_submit_propagates_real_click_error(monkeypatch: pytest.MonkeyPatch) -> 
     class FakeTimeoutError(Exception):
         pass
 
-    monkeypatch.setattr(tbank_mod, "PlaywrightTimeoutError", FakeTimeoutError)
+    monkeypatch.setattr(tbank_login, "PlaywrightTimeoutError", FakeTimeoutError)
 
     with pytest.raises(RuntimeError, match="click intercepted"):
         _connector().submit(_SubmitClickPage(RuntimeError("click intercepted")))
@@ -1448,7 +1448,7 @@ def test_interrupted_entry_recovers_without_replaying_authentication(landing: st
     assert len([event for event in page.log if event.kind == "goto"]) == expected
     assert [event.argument for event in page.log if event.kind == "fill"] == [
         TBankConnector.SEL_PHONE,
-        TBankConnector.SEL_PASSWORD,
+        TBankConnector.SEL_CREDENTIAL_FIELD,
         TBankConnector.SEL_OTP,
     ]
 

@@ -114,3 +114,14 @@ change was unintended, fix the UI or unstable setup, not the baseline. For
 intentional edits, run the update target, inspect `git diff --stat` and the
 changed images under `web/e2e/visual/baselines`, and commit only the reviewed
 images alongside the change. Never regenerate in CI.
+
+## Deployed PR previews
+
+The trusted delivery workflow runs the same behavioral specs in two shards after
+Kosm publishes the ready PR head. Browser code is taken from the listener on
+`main`, not a PR-controlled script. Each worker uses the HTTPS API to register
+fresh synthetic users. Never point the suite at Prestable or Production.
+The preview link means the application is available. Look for **Preview E2E
+(advisory)** on the current commit for the test result. Open its run for the
+shard logs and before/after observations. The offline connector tests still
+require the local synthetic bank. See [rollout evidence](../../docs/release-environments.md).

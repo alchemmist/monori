@@ -23,7 +23,16 @@ for (const archive of [false, true]) {
         const checkWidth = async () => {
             await expect(dialog).toBeVisible();
             await expect
-                .poll(() => dialog.evaluate((el) => el.scrollWidth - el.clientWidth))
+                .poll(() =>
+                    dialog.locator(".ui-tab__inner").evaluate((el) => {
+                        const { left, right } = el.getBoundingClientRect();
+                        return Math.max(
+                            el.scrollWidth - el.clientWidth,
+                            -left,
+                            right - window.innerWidth,
+                        );
+                    }),
+                )
                 .toBeLessThanOrEqual(1);
             await expect
                 .poll(() =>

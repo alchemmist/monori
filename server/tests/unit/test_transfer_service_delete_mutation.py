@@ -3,13 +3,13 @@
 
 import sqlite3
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 
 from monori.server.app import transfer_service as service
 from monori.server.app.db_records import TransactionRecord
 from monori.server.app.importer import tx_hash
+from monori.server.app.sqlite_schema import schema_sql
 from monori.server.app.transfer_service import (
     LinkRequest,
     _move_leg,
@@ -23,8 +23,7 @@ def ledger() -> Iterator[sqlite3.Connection]:
     c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
-    schema = Path(__file__).resolve().parents[2] / "schema.sql"
-    c.executescript(schema.read_text())
+    c.executescript(schema_sql())
     c.executemany(
         "INSERT INTO users (id, email, email_canonical, password_hash, created_at)"
         " VALUES (?, ?, ?, 'hash', '2026-01-01')",

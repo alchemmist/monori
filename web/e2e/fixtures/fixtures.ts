@@ -29,7 +29,15 @@ const FIXED_NOW = new Date("2026-06-15T12:00:00");
 export const YEAR = 2026;
 export const MONTH = 6; // June, 1-based
 
-let seq = 0;
+export function disposableCredentials(tag: string) {
+    const namespace = process.env["E2E_NAMESPACE"] ?? "local";
+    if (!/^[a-z0-9-]{1,28}$/.test(namespace)) throw new Error("Invalid E2E namespace");
+    const nonce = crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+    return {
+        email: `e2e-${namespace}-${tag}-${nonce}@example.com`,
+        password: crypto.randomUUID(),
+    };
+}
 
 // Thin typed-ish seed builders over the real API — no mocks, the same
 // endpoints the app itself calls. Amounts are integer kopecks, expenses
@@ -124,8 +132,7 @@ class Api {
 // token plus a seed-builder client. Specs that need several isolated users in
 // one scenario (e.g. the workbook round-trip) call this directly.
 export async function makeUser(request: APIRequestContext, tag = "u"): Promise<TestUser> {
-    const email = `e2e-${tag}-${++seq}-${Date.now()}@example.com`;
-    const password = "e2e-password-123";
+    const { email, password } = disposableCredentials(tag);
     const reg = await request.post("/api/auth/register", { data: { email, password } });
     expect(reg.ok(), `register -> ${reg.status()}`).toBeTruthy();
     await parseJson(reg, userSchema);

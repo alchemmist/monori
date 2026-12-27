@@ -101,6 +101,9 @@ def _routing_repository(
         "web/vite.config.ts",
         "web/README.md",
         "web/e2e/fixtures/template-workbook.xlsx",
+        "scripts/verify_migration.py",
+        "scripts/migration_ledger.py",
+        "server/app/sqlite_schema.py",
         "server/schema.sql",
         "server/schema/ledger.sql",
         "server/migrations/versions/0001_base.py",
@@ -524,3 +527,8 @@ def test_schema_fragments_have_the_same_checks_as_the_base_schema(
     selected: StringSetFunction,
 ) -> None:
     assert selected("server/schema/ledger.sql") == selected("server/schema.sql")
+
+
+def test_schema_assembly_and_migration_inspection_routes(selected: StringSetFunction) -> None:
+    assert "lint-docs" in selected("server/app/sqlite_schema.py")
+    assert selected("scripts/migration_ledger.py") == selected("scripts/verify_migration.py")
