@@ -26,31 +26,29 @@ from monori.server.app.ingest import (
 from monori.server.app.rules import Condition, Engine, Group, Rule, Rules
 
 
-def row(**overrides: object) -> SyncRow:
-    values = {
-        "date": "2026-03-10T09:00:00",
-        "amount": -1000,
-        "description": "Coffee Shop",
-        "bank_category": "",
-        "mcc": "",
-        "card": "2200 77** **** 1111",
-        "bank_operation": "op-1",
-    }
-    values.update(overrides)
-    return SyncRow(**values)  # type: ignore[arg-type]
+def row(
+    *,
+    date: str = "2026-03-10T09:00:00",
+    card: str = "2200 77** **** 1111",
+    bank_operation: str | None = "op-1",
+    currency: str = "",
+) -> SyncRow:
+    return SyncRow(
+        date, -1000, "Coffee Shop", "", "", card, bank_operation=bank_operation, currency=currency
+    )
 
 
-def stored(stamp: str = "2026-03-10T09:00:00", **overrides: object) -> _StoredDetail:
-    values = {
-        "identity": 1,
-        "stamp": stamp,
-        "card": "2200 77** **** 1111",
-        "ref": "op-1",
-        "currency": "RUB",
-        "default": "RUB",
-    }
-    values.update(overrides)
-    return _StoredDetail(**values)  # type: ignore[arg-type]
+def stored(
+    stamp: str = "2026-03-10T09:00:00",
+    *,
+    identity: int = 1,
+    card: str = "2200 77** **** 1111",
+    ref: str | None = "op-1",
+    currency: str = "RUB",
+) -> _StoredDetail:
+    return _StoredDetail(
+        identity=identity, stamp=stamp, card=card, ref=ref, currency=currency, default="RUB"
+    )
 
 
 def test_bank_id_ignores_yandex_pay_history_tokens() -> None:
@@ -81,18 +79,13 @@ def test_card_ref_always_links_anonymous_rows() -> None:
 
 
 def test_card_ref_ignores_history_tokens_when_matching_refs() -> None:
-    # A history token stored as a ref identifies navigation, not an operation,
-    # so it must not block linking a real operation id.
     assert _compatible_card_ref(row(bank_operation="a"), "yandex_pay:history:x", set()) is True
 
 
 def test_detail_requires_the_same_currency() -> None:
     assert _compatible_detail(row(currency="USD"), stored(), set()) is False
     assert _compatible_detail(row(currency=""), stored(), set()) is True
-    # The stored currency already trumps the stored default.
-    assert (
-        _compatible_detail(row(currency=""), stored(currency="RUB", default="RUB"), set()) is True
-    )
+    assert _compatible_detail(row(currency=""), stored(currency="RUB"), set()) is True
 
 
 def test_detail_requires_the_same_masked_card() -> None:
@@ -160,8 +153,6 @@ def db(tmp_path: Path) -> Iterator[sqlite3.Connection]:
 def test_apply_missing_details_never_overwrites_existing_values(db: sqlite3.Connection) -> None:
     frequencies: dict[str, int] = {}
     frequencies["op-9"] = 1
-    # The stored detail keeps its own identity: the update must only fill the
-    # row with no bank_operation at all.
     pairs = [
         (row(bank_operation="op-9"), stored(stamp="2026-03-10T09:00:00", identity=2, ref=None)),
     ]
@@ -193,6 +184,8 @@ def test_apply_missing_details_fills_empty_cards(db: sqlite3.Connection) -> None
     row_now = db.execute("SELECT card FROM transactions WHERE id=2").fetchone()
     assert row_now["card"] == masked_card("2200 77** **** 1111")
 
+
+def test_predict_action_uses_sync_row_fields() -> None:
     def condition(field: str, op: str, value: str) -> Condition:
         return Condition(field=field, op=op, value=value)
 
@@ -212,7 +205,7 @@ def test_apply_missing_details_fills_empty_cards(db: sqlite3.Connection) -> None
         )
         return Engine(document=document, signs={category: -1}, keywords=[], accounts={7})
 
-    source_row = row(mcc="5812", date="2026-03-10")
+    source_row = SyncRow("2026-03-10", -1000, "Coffee Shop", "", "5812", "")
     assert (
         predict_action(
             build(condition("mcc", "equals", "5812"), 3), source_row, 7, TransactionSource.SYNC
@@ -240,7 +233,7 @@ def test_apply_missing_details_fills_empty_cards(db: sqlite3.Connection) -> None
     assert (
         predict_action(
             build(condition("bank_category", "equals", "Jollibee"), 6),
-            row(mcc="5812", date="2026-03-10", bank_category="Jollibee"),
+            SyncRow("2026-03-10", -1000, "Coffee Shop", "Jollibee", "5812", ""),
             7,
             TransactionSource.SYNC,
         )[0]
@@ -267,7 +260,6 @@ def test_period_deltas_group_hinted_occurrences_by_calendar_day() -> None:
     ]
     replayed = SyncRow("2024-02-29T09:15:00", -200, "Cafe", "", "", "", bank_operation="tbank:1")
     result = period_deltas(connection, {1: [replayed]}, uid=1, cid=1, source_id=1)
-    # The same-day replay must be reserved: nothing new to insert.
     assert result[1].rows == []
     assert result[1].skipped == 1
 

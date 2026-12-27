@@ -63,8 +63,6 @@ def test_same_transaction_on_two_accounts_is_inserted_twice(tmp_path: Path) -> N
     tx = _tx("Lenta")
     assert _apply(c, uid, _parsed(tx), {"RUB:": first}, "overwrite").inserted == 1
     c.commit()
-    # Identical content on another account is a different transaction: the
-    # dedup hash is scoped by the destination account.
     assert _apply(c, uid, _parsed(tx), {"RUB:": second}, "overwrite").inserted == 1
     c.commit()
     rows = c.execute(

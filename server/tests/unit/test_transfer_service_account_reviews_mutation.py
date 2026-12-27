@@ -59,7 +59,6 @@ def test_review_requires_exactly_two_rows_per_group() -> None:
 
 
 def test_review_keeps_scanning_after_an_odd_group() -> None:
-    # An odd-sized group must not stop the scan: later groups still get reviewed.
     reviews = _account_reviews(
         [
             row(7, 100),
@@ -75,15 +74,12 @@ def test_review_keeps_scanning_after_an_odd_group() -> None:
 
 
 def test_review_groups_by_day_only_for_plain_day_strings() -> None:
-    # A plain day string and an ISO timestamp of the same calendar day are the
-    # same deposit day, so the pair is grouped and reviewed.
     reviews = _account_reviews(
         [row(1, -5000, date=PLAIN_DAY), row(2, 5000, date="2026-03-10T12:00:00")],
         used=set(),
         rejected=set(),
     )
     assert reviews == [TransferCandidate(1, 2, 5000, 0, hint=True)]
-    # A different calendar day is never grouped with the pair above.
     assert (
         _account_reviews(
             [row(1, -5000, date=PLAIN_DAY), row(2, 5000, date="2026-03-11T00:01:00")],
@@ -112,8 +108,6 @@ def test_review_groups_split_by_account_and_amount() -> None:
 
 
 def test_review_orders_legs_by_amount_sign() -> None:
-    # The incoming leg is listed first in the ledger; sorting by amount must
-    # still name the negative row as the outgoing leg.
     reviews = _account_reviews(
         [row(5, 9000), row(6, -9000, date="2026-03-10T12:00:00")],
         used=set(),
@@ -142,8 +136,6 @@ def test_review_skips_rejected_pairs() -> None:
 
 
 def test_review_uses_only_unused_rows_even_when_partner_is_used() -> None:
-    # If one leg was consumed by a confident match the leftover row cannot form
-    # a review pair, no matter what the other leg looks like.
     assert (
         _account_reviews(
             [row(1, -5000), row(2, 5000), row(3, -5000, date="2026-03-20")],

@@ -3,11 +3,11 @@
 
 import logging
 import time
-from collections.abc import Mapping
+from unittest.mock import Mock
 
 import httpx
 import pytest
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet
 
 from monori.server.app.connectors.preview import (
     MAX_PREVIEW_BYTES,
@@ -45,27 +45,13 @@ def test_expired_preview_ciphertext_is_rejected() -> None:
     assert _decrypt_preview(httpx.Response(200, content=stale), cipher, TICKET) is None
 
 
-def test_invalid_token_type_is_swallowed() -> None:
-    class BrokenCipher(Fernet):
-        def decrypt(  # type: ignore[override]
-            self, token: object, ttl: object = None
-        ) -> bytes:
-            raise InvalidToken
-
-    assert _decrypt_preview(httpx.Response(200, content=b""), BrokenCipher(KEY), TICKET) is None
-
-
-def test_preview_cipher_ttl_matches_the_screen_refresh_window(monkeypatch) -> None:
-    captured: dict[str, object] = {}
+def test_preview_cipher_ttl_matches_the_screen_refresh_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     real = Fernet(KEY)
-
-    class Recorder(Fernet):  # type: ignore[misc]
-        def decrypt(self, token: bytes, ttl: int | None = None) -> bytes:  # type: ignore[override]
-            captured["ttl"] = ttl
-            return real.decrypt(token)
-
+    recorder = Mock(wraps=real)
     monkeypatch.setattr("monori.server.app.sync_runner.preview_key", lambda: "raw-ticket")
-    monkeypatch.setattr("monori.server.app.sync_runner.preview_cipher", lambda: Recorder(KEY))
+    monkeypatch.setattr("monori.server.app.sync_runner.preview_cipher", lambda: recorder)
     body: dict[str, bytes] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -78,21 +64,23 @@ def test_preview_cipher_ttl_matches_the_screen_refresh_window(monkeypatch) -> No
         base_url="http://sync",
     )
     assert RemoteRunner("http://sync", client=client).preview(7) == b"frame"
-    assert captured["ttl"] == 15
+    recorder.decrypt.assert_called_once_with(body["frame"], ttl=15)
 
 
-def _local_plain(monkeypatch) -> None:
+def _local_plain(monkeypatch: pytest.MonkeyPatch) -> None:
     """Enable the ticketed plain preview path without a deployed cipher."""
     monkeypatch.setattr("monori.server.app.sync_runner.preview_key", lambda: "local-key")
     monkeypatch.setattr("monori.server.app.sync_runner.preview_cipher", lambda: None)
 
 
-def test_plain_preview_requires_the_loopback_worker(monkeypatch, caplog) -> None:
+def test_plain_preview_requires_the_loopback_worker(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     _local_plain(monkeypatch)
     caplog.set_level(logging.WARNING)
     image = b"p" * 100
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=image, headers={"content-type": "image/png"})
 
     local = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://127.0.0.1")
@@ -105,10 +93,10 @@ def test_plain_preview_requires_the_loopback_worker(monkeypatch, caplog) -> None
     )
 
 
-def test_plain_preview_rejects_non_png_frames(monkeypatch) -> None:
+def test_plain_preview_rejects_non_png_frames(monkeypatch: pytest.MonkeyPatch) -> None:
     _local_plain(monkeypatch)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
             content=b"<html>oops</html>" * 400,
@@ -119,59 +107,51 @@ def test_plain_preview_rejects_non_png_frames(monkeypatch) -> None:
     assert RemoteRunner("http://127.0.0.1", client=client).preview(7) is None
 
 
-def test_plain_preview_rejects_oversized_frames(monkeypatch) -> None:
+def test_plain_preview_rejects_oversized_frames(monkeypatch: pytest.MonkeyPatch) -> None:
     _local_plain(monkeypatch)
     big = b"q" * (MAX_PREVIEW_BYTES + 1)
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=big, headers={"content-type": "image/png"})
 
     client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://127.0.0.1")
     assert RemoteRunner("http://127.0.0.1", client=client).preview(7) is None
 
 
-def test_plain_preview_sends_an_extra_ping_budget(monkeypatch) -> None:
+def test_plain_preview_sends_an_extra_ping_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     _local_plain(monkeypatch)
-    captured: dict[str, object] = {}
+    captured: list[httpx.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        captured["timeout"] = request.extensions.get("timeout")
+    def handler(_request: httpx.Request) -> httpx.Response:
+        captured.append(_request)
         return httpx.Response(200, content=b"w" * 10, headers={"content-type": "image/png"})
 
     client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://127.0.0.1")
     assert RemoteRunner("http://127.0.0.1", client=client).preview(7) == b"w" * 10
-    timeout = captured["timeout"]
-    values = (
-        dict(timeout)
-        if isinstance(timeout, Mapping)
-        else {
-            "read": timeout.read,
-            "connect": timeout.connect,
-        }
-    )
+    values = captured[0].extensions["timeout"]
     assert values["read"] == pytest.approx(PREVIEW_TIMEOUT + 2)
     assert values["connect"] == pytest.approx(10)
 
 
-def test_preview_never_fires_without_a_preview_key(monkeypatch) -> None:
+def test_preview_never_fires_without_a_preview_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("monori.server.app.sync_runner.preview_key", lambda: "")
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise AssertionError("the preview request must not even start")
-
+    handler = Mock(return_value=httpx.Response(200))
     client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://sync")
     assert RemoteRunner("http://sync", client=client).preview(7) is None
+    handler.assert_not_called()
 
 
-def test_preview_transport_failures_come_back_as_none(monkeypatch) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("worker down")
+def test_preview_transport_failures_come_back_as_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    _local_plain(monkeypatch)
+    handler = Mock(side_effect=httpx.ConnectError("worker down"))
 
     client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://127.0.0.1")
     assert RemoteRunner("http://127.0.0.1", client=client).preview(7) is None
+    handler.assert_called_once()
 
 
-def test_decrypted_frames_flow_through_the_cipher_ticket(monkeypatch) -> None:
+def test_decrypted_frames_flow_through_the_cipher_ticket(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("monori.server.app.sync_runner.preview_key", lambda: "raw-ticket")
     secret = Fernet.generate_key()
     monkeypatch.setattr(

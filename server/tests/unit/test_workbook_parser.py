@@ -379,8 +379,7 @@ def test_sheet_sections_glyph_groups_and_gap_rule() -> None:
     assert daily.kind == "expense"
     assert [name for _, name in daily.rows] == ["Groceries", "Cafes"]
     gap_group = sections[1]
-    assert gap_group.name == "Rent"
-    assert gap_group.kind == "expense"
+    assert (gap_group.name, gap_group.kind) == ("Rent", "expense")
     assert gap_group.rows == []
     inflow = sections[2]
     assert inflow.name == "Inflow"
