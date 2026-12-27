@@ -169,7 +169,8 @@ jobs:
                   for delay in 10 30 60; do
                       check_head
                       echo "Registry import: attempt at $(date -u +%FT%TZ), PR $PR, revision $SHA"
-                      if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" && digest=$("$ctl" manifest digest "$target"); then
+                      if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" \
+                          --user-agent "monori-beta/run-${GITHUB_RUN_ID:-local}.${GITHUB_RUN_ATTEMPT:-1}" && digest=$("$ctl" manifest digest "$target"); then
                           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
                           check_head
                           jq -n --argjson pr "$PR" --arg sha "$SHA" --arg digest "$digest" \
