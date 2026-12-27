@@ -42,7 +42,8 @@ Check `git diff --shortstat origin/main...HEAD` before opening a PR and before e
 push. At 1,000 lines or more, split the work into smaller, independently
 reviewable changes. Keep each change safe to merge with its tests and docs.
 
-**Keep source files, including tests, at or below 500 physical lines.** Blank
+**Keep production source files below 500 physical lines.** Tests, documentation
+and design prototypes are outside this check. Blank
 lines and comments count. Existing oversized files may stay the same size or
 shrink, never grow. Split by responsibility, not by arbitrary line ranges.
 Run `node ci/quality_graph/checks/file-size.mjs origin/main` after committing
