@@ -99,24 +99,41 @@ def incident(state):
         raise RuntimeError("Repair closed unmerged; operator intervention required")
 
 
-def main():
+def journal():
     issue = api("issues/" + str(int(os.environ["JOURNAL"])))
     if issue["title"] != "Release watchdog journal" or issue["state"] != "open":
         raise RuntimeError("Invalid journal")
     state = json.loads(issue["body"])
+    return state
+
+
+def main():
+    integrated = os.environ.get("RELEASE_WATCH") == "true"
+    state = journal() if integrated else {}
     if "run" in state:
         return incident(state)
     trains, releases = runs(TRAIN), runs(RELEASE)
     head = api("commits/main")["sha"]
     deployment = api("deployments?environment=production&task=monori-rollout&per_page=1")[0]
     action, run = decision(trains, releases, head, deployment["sha"])
-    if action == "inspect":
+    print(f"Candidate {head}: {action}; integrated repair: {integrated}", flush=True)
+    if action == "inspect" and integrated:
         jobs = api(f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
         if any(j["conclusion"] in FAILED for j in jobs):
             action = "failure"
+    if action == "failure" and not integrated:
+        print(f"::warning::Release held after failed run {run['id']}; repair integration offline")
+        return
     if action == "failure" and run["id"] != state.get("resolved"):
         return incident({"run": run["id"], "phase": "pending", "started": run["created_at"]})
     if action == "dispatch" or (action == "failure" and run["status"] == "completed"):
+        statuses = api(f"deployments/{deployment['id']}/statuses?per_page=1")
+        if (
+            not statuses
+            or statuses[0]["state"] != "success"
+            or deployment["payload"]["mode"] == "rollback"
+        ):
+            raise RuntimeError("Production requires reconciliation")
         if not re.fullmatch("[a-f0-9]{40}", head):
             raise RuntimeError("Invalid main revision")
         api(f"actions/workflows/{TRAIN}/dispatches", "POST", ref="main")
