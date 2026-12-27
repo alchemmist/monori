@@ -5,10 +5,15 @@ Everything monori knows lives in one SQLite file (`MONORI_DB`, default
 WAL mode with foreign keys enabled. A handful of tables hold the whole budget —
 the diagram below is generated from the schema itself.
 
-The schema has a single canonical definition in `server/schema.sql`; its
-history lives as [Alembic](https://alembic.sqlalchemy.org/) revisions in
+`schema_sql()` in `server/app/sqlite_schema.py` assembles the canonical SQLite
+schema. It starts with `server/schema.sql`, then follows `server/schema/order.txt`.
+The `identities` step generates the same UID columns and triggers as migration
+0035. Every other step loads a SQL file from `server/schema/`. Executing the
+base file alone does not create a complete database.
+
+Schema history lives as [Alembic](https://alembic.sqlalchemy.org/) revisions in
 `server/migrations/versions/`. A fresh database is created straight from
-`schema.sql` and stamped at the latest revision; an existing database is
+the complete schema and stamped at the latest revision; an existing database is
 upgraded through the migration chain on first connection. Databases created
 before the Alembic switch (which tracked migrations with SQLite's
 `PRAGMA user_version`) are adopted automatically: they are stamped at the
@@ -16,14 +21,14 @@ matching revision and upgraded from there (see the accounts migration below).
 
 ## Schema diagram
 
-The diagram below is generated from `server/schema.sql` — it is the real shape
+The diagram below is generated from the complete SQLite schema — it is the real shape
 of the database, read back through `PRAGMA` after executing the schema, not a
 drawing kept in sync by hand. Regenerate it with `make schema-diagram`; CI fails
 if the schema changed and the diagram did not.
 
 <!-- schema-diagram:start -->
 
-<!-- generated from server/schema.sql by scripts/gen_schema_diagram.py — run `make schema-diagram` after changing the schema -->
+<!-- generated from the assembled SQLite schema by scripts/gen_schema_diagram.py — run `make schema-diagram` after changing the schema -->
 
 ```mermaid
 erDiagram

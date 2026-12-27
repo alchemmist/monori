@@ -3,7 +3,10 @@ import { defineConfig, devices } from "@playwright/test";
 // e2e against the real stack from deploy/docker-compose.test.yml — run it via
 // `make t-e2e` (which brings the stack up and tears it down), or point
 // E2E_BASE_URL at an already-running stack and `npx playwright test` directly.
+const remote = process.env["E2E_BASE_URL"]?.startsWith("https://") === true;
 export default defineConfig({
+    timeout: remote ? 120_000 : 30_000,
+    expect: { timeout: remote ? 25_000 : 5_000 },
     testDir: "e2e",
     fullyParallel: true,
     forbidOnly: process.env["CI"] != null && process.env["CI"] !== "",

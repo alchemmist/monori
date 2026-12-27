@@ -38,7 +38,7 @@ const LONG_CAT =
 describe("long names never break the layout", () => {
     it("clips a very long transaction description and comment in the ledger", () => {
         resetStore();
-        injectCss("src/pages/budget.css");
+        injectCss("src/pages/transactions/grid.css");
         seed({ transactions: [tx(1, { description: LONG_DESC, comment: LONG_CAT })] });
         const { container } = renderUI(<TransactionsPage />);
 

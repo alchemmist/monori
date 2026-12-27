@@ -31,6 +31,7 @@ from monori.server.app.connectors.tbank_playwright import (
 )
 from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
 from monori.server.app.routers import connections, manual_sync
+from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.sync_protocol import MAX_BATCH_ROWS, PeriodResult, Scope
 from monori.server.app.sync_runner import LocalRunner, RemoteRunner, SyncRequest
 from monori.server.tests.conftest import Api
@@ -214,7 +215,7 @@ def worker(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> LocalRunner | RemoteRunner:
     runner = remote_runner() if request.param == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     return runner
 
 
@@ -559,7 +560,7 @@ def test_archive_gate_requires_capability(
     path: str, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     worker = MagicMock()
-    monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    monkeypatch.setattr(runtime, "get_runner", lambda: worker)
     monkeypatch.setenv("MONORI_SYNC_ARCHIVE", "1")
     assert client.post(path, json=ALL).status_code == 422
     worker.start.assert_not_called()

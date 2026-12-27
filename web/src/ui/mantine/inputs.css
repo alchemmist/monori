@@ -1,0 +1,260 @@
+/* ---- inputs: bordered box with the label INSIDE it, gravity-style ---- */
+.mi-input {
+    display: flex;
+    align-items: center;
+    min-height: 28px;
+    border: 1px solid var(--g-color-line-generic);
+    border-radius: 6px;
+    background: transparent;
+    transition: border-color 0.1s ease;
+}
+
+.mi-input:focus-within {
+    border-color: var(--g-color-line-generic-active);
+}
+
+.mi-input__label {
+    display: flex;
+    align-items: center;
+    flex: none;
+    margin: 0;
+    padding: 0 4px 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--m-text);
+    white-space: nowrap;
+}
+
+.mi-input__wrap {
+    flex: 1;
+    min-width: 0;
+}
+
+.mi-input__field {
+    width: 100%;
+    min-height: 26px;
+    height: 26px;
+    border: none;
+    background: none;
+    padding: 0 8px;
+    font-size: 13px;
+    color: var(--m-text);
+}
+
+/* with an inline label the value hugs it like gravity did */
+.mi-input__label + .mi-input__wrap .mi-input__field {
+    padding-left: 2px;
+}
+
+.mi-input__field::placeholder {
+    color: var(--g-color-text-hint);
+}
+
+.mi-input__field:focus {
+    outline: none;
+}
+
+textarea.mi-input__field {
+    height: auto;
+    padding: 5px 8px;
+    line-height: 18px;
+    resize: vertical;
+}
+
+.mi-input__section {
+    color: var(--m-text-faint);
+}
+
+.mi-input__section[data-position="right"] {
+    margin-right: 4px;
+}
+
+.mi-input .mantine-InputWrapper-error {
+    display: none;
+}
+
+/* ---- InlineSelect: button-shaped select, auto-width like gravity's ---- */
+.gsel {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 4px 0 8px;
+    border: 1px solid var(--g-color-line-generic);
+    border-radius: 6px;
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    color: var(--m-text);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 0.1s ease;
+}
+
+.gsel:hover {
+    border-color: var(--g-color-line-generic-hover);
+}
+
+.gsel_s {
+    height: 24px;
+}
+
+.gsel_borderless {
+    border-color: transparent;
+}
+
+.gsel_borderless:hover {
+    border-color: var(--g-color-line-generic);
+}
+
+/* form-row variant: full width, label inside the border like .mi-input */
+.gsel_field {
+    display: flex;
+    width: 100%;
+}
+
+.gsel_field .gsel__text,
+.gsel_full .gsel__text {
+    flex: 1;
+    text-align: left;
+}
+
+.gsel_full {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+}
+
+.gsel__label {
+    flex: none;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.gsel__text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gsel__text_empty {
+    color: var(--g-color-text-hint);
+}
+
+.gsel__chev {
+    flex: none;
+    color: var(--m-text-faint);
+}
+
+/* Surface shared with chart tooltips and .glass in theme.css. */
+.mantine-Tooltip-tooltip {
+    /* Keep Mantine's own scheme rules on the shared surface regardless of CSS order. */
+    --tooltip-bg: var(--glass-fill);
+    --tooltip-color: var(--m-text);
+    color: var(--m-text);
+    font-size: 12px;
+    padding: 5px 8px;
+    max-width: min(360px, calc(100vw - 24px));
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.mantine-Combobox-dropdown,
+.mantine-Menu-dropdown {
+    border-radius: 8px;
+    padding: 4px;
+}
+
+.mantine-Combobox-option,
+.mantine-Menu-item {
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--m-text);
+}
+
+.mantine-Combobox-option:hover,
+.mantine-Combobox-option[data-combobox-active],
+.mantine-Menu-item:hover {
+    background: var(--g-color-base-simple-hover);
+}
+
+.mantine-Combobox-option[data-selected] {
+    background: var(--g-color-base-selection);
+    color: var(--m-text);
+}
+
+.mantine-Combobox-option[data-combobox-selected] {
+    background: var(--m-accent-soft);
+    color: var(--m-text);
+}
+
+.mantine-Combobox-option.gsel__multi-option {
+    display: grid;
+    grid-template-columns: 14px 1fr;
+    align-items: center;
+    gap: 6px;
+}
+
+.gsel__multi-option > span {
+    display: flex;
+}
+
+.mantine-Combobox-option.gsel__multi-option[data-selected]:not(:hover, [data-combobox-selected]) {
+    background: transparent;
+}
+
+.mantine-Combobox-search {
+    border: none;
+    border-bottom: 1px solid var(--g-color-line-generic);
+    border-radius: 0;
+    background: transparent;
+    font-size: 13px;
+    color: var(--m-text);
+    margin-bottom: 4px;
+}
+
+/* ---- grouped picker sections (transaction category select) ---- */
+.mantine-Combobox-groupLabel {
+    padding: 6px 8px 3px;
+}
+
+/* a hairline divider parts adjacent groups so sections read as distinct */
+.mantine-Combobox-group + .mantine-Combobox-group .mantine-Combobox-groupLabel {
+    margin-top: 3px;
+    border-top: 1px solid var(--m-border-soft);
+    padding-top: 7px;
+}
+
+.gsel__grp {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: var(--m-text-faint);
+}
+
+/* a small kind-colored dot in front of the group name — income vs expense at a glance */
+.gsel__grp::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentcolor;
+    opacity: 0.75;
+}
+
+.gsel__grp_income {
+    color: var(--m-income);
+}
+
+.gsel__grp_expense {
+    color: var(--m-expense);
+}
+
+.mantine-Menu-item[data-tone="danger"] {
+    color: var(--g-color-text-danger);
+}

@@ -11,6 +11,14 @@ from pydantic import ConfigDict, Field, TypeAdapter, model_validator
 from pydantic.dataclasses import dataclass
 
 from monori.server.fixtures.dashboard import Card, dashboard
+from monori.server.fixtures.provenance import (
+    IMPORT_ACCOUNT,
+    IMPORT_CATEGORY,
+    IMPORT_KEYS,
+    Evidence,
+    evidence,
+    parse_sample,
+)
 
 _CONFIG = ConfigDict(strict=True, extra="forbid")
 
@@ -160,7 +168,7 @@ def _validate_goal(goal: Goal, as_of: date) -> None:
 class Story:
     """One tenant's ordered business facts, before storage-specific mapping."""
 
-    version: Literal[2] = 2
+    version: Literal[3] = 3
     seed: int
     as_of: date
     accounts: tuple[Account, ...]
@@ -169,6 +177,7 @@ class Story:
     goals: tuple[Goal, ...]
     rules: tuple[MerchantRule, ...]
     cards: tuple[Card, ...]
+    evidence: Evidence
 
     @model_validator(mode="after")
     def validate_history(self) -> Self:
@@ -193,6 +202,13 @@ class Story:
             _require(row.key, "unknown account", valid=row.account in accounts)
             _check_entry(row, kinds)
         _check_links(self.entries, {a.key for a in self.accounts if a.off_budget})
+        original = evidence(_month_start(_index(self.as_of) - 1))
+        _require("evidence", "statement or receipt drift", valid=self.evidence == original)
+        imported = {e.key: e for e in self.entries if e.key in IMPORT_KEYS}
+        for entry in _purchases(original):
+            _require(
+                entry.key, "missing or inconsistent import", valid=imported.get(entry.key) == entry
+            )
         return self
 
     def fingerprint(self) -> str:
@@ -328,6 +344,20 @@ def _refund(key: str, day: date, amount: int, description: str, purchase: str) -
     )
 
 
+def _purchases(source: Evidence) -> list[Entry]:
+    return [
+        Entry(
+            key=key,
+            day=date.fromisoformat(row.date[:10]),
+            amount=row.amount,
+            description=row.description,
+            account=IMPORT_ACCOUNT,
+            category=IMPORT_CATEGORY,
+        )
+        for key, row in zip(IMPORT_KEYS, parse_sample(source.text), strict=True)
+    ]
+
+
 def _milestones(first: date, recent: date) -> list[Entry]:
     return [
         Entry(
@@ -375,7 +405,8 @@ def generate(as_of: date = REFERENCE_DATE, seed: int = DEFAULT_SEED) -> Story:
     """Include 35 full calendar months and the current month through as_of."""
     current = _index(as_of)
     months = [_month_start(i) for i in range(current - 35, current + 1)]
-    entries = _milestones(months[0], months[-2])
+    source = evidence(months[-2])
+    entries = _milestones(months[0], months[-2]) + _purchases(source)
     for start in months:
         entries.extend(row for row in _month(start, seed) if row.day <= as_of)
     entries.sort(key=lambda row: (row.day, row.key))
@@ -385,6 +416,7 @@ def generate(as_of: date = REFERENCE_DATE, seed: int = DEFAULT_SEED) -> Story:
         accounts=ACCOUNTS,
         categories=CATEGORIES,
         entries=tuple(entries),
+        evidence=source,
         goals=_goals(months),
         rules=RULES,
         cards=dashboard(tuple(a.key for a in ACCOUNTS)),

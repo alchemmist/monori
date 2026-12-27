@@ -60,7 +60,7 @@ wait has no timeout. The worker removes its temporary profile in `finally`.
 
 ## Import audit and blocker for page commits
 
-`routers/connections.py::_finish_account` calls
+`routers/connection_delivery.py::_finish_account` calls
 `ingest.drop_already_present` against user-wide `historical_day_counts` for
 workbook, import, sheets and sync. It counts by day, signed amount and lowercase
 alphanumeric words, ignoring account, card and time. Only surviving rows reach

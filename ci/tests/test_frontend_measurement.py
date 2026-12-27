@@ -10,35 +10,39 @@ import pytest
 
 from monori.ci.quality_graph.checks import frontend_measurement
 from monori.ci.quality_graph.checks.frontend_measurement import (
-    COMMENT_MARKER,
-    Entry,
-    Measurement,
-    PerformanceOutputContext,
     band,
     classify,
     classify_band_crossing,
     classify_relative,
     classify_ttfb,
     compare_measurements,
-    config_parts,
-    format_delta,
-    format_delta_cell,
-    format_value,
     load_lighthouse,
     load_measurements,
     load_navigation,
     main,
     median,
     parse_args,
+    threshold,
+    write_error,
+    write_json,
+    write_outputs,
+)
+from monori.ci.quality_graph.checks.performance_metrics import (
+    Entry,
+    Measurement,
+    PerformanceOutputContext,
+    config_parts,
+)
+from monori.ci.quality_graph.checks.performance_report import (
+    COMMENT_MARKER,
+    format_delta,
+    format_delta_cell,
+    format_value,
     render_report,
     render_standards,
     report_sections,
     sorted_regressions,
-    threshold,
     worst_tier,
-    write_error,
-    write_json,
-    write_outputs,
 )
 from monori.common import JsonValue, object_value
 

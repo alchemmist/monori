@@ -19,6 +19,7 @@ from monori.server.app import db, sync_protocol, sync_runner, sync_service
 from monori.server.app.connectors import base
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
 from monori.server.app.routers import connections, manual_sync
+from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.sync_protocol import BatchAck, Scope, StaleAckError, StreamClose
 from monori.server.app.sync_runner import (
     LocalRunner,
@@ -83,7 +84,7 @@ def runner(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> R
     monkeypatch.setenv("MONORI_SYNC_STREAMS", "1")
     monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
     worker = LocalRunner() if request.param == "local" else remote_runner()
-    monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    monkeypatch.setattr(runtime, "get_runner", lambda: worker)
     return worker
 
 
@@ -278,7 +279,7 @@ def test_worker_loss_after_commit_restarts_at_unacknowledged_window(
             assert receipt is not None
         runner.cancel(cid)
         fresh = remote_runner() if isinstance(runner, RemoteRunner) else LocalRunner()
-        monkeypatch.setattr(connections, "get_runner", lambda: fresh)
+        monkeypatch.setattr(runtime, "get_runner", lambda: fresh)
         return fresh.next_batch(cid, ack, expected)
 
     monkeypatch.setattr(runner, "next_batch", lose_worker)

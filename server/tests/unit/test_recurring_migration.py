@@ -6,7 +6,7 @@ from contextlib import closing
 import pytest
 from alembic import command
 
-from monori.server.app.db import SCHEMA_PATH, _alembic_config, connect
+from monori.server.app.db import _alembic_config, connect, schema_sql
 from monori.server.tests.refund_history import seed_refund_history
 from monori.server.tests.unit.test_migration import _int_scalar, _revision, _str_scalar
 
@@ -14,7 +14,7 @@ from monori.server.tests.unit.test_migration import _int_scalar, _revision, _str
 def test_adopt_unstamped_0047(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "unstamped.db"
     with closing(sqlite3.connect(path)) as db:
-        db.executescript(SCHEMA_PATH.read_text())
+        db.executescript(schema_sql())
         db.execute("DROP TABLE recurring_occurrences")
         db.execute("DROP TABLE recurring_transactions")
         db.execute("ALTER TABLE users DROP COLUMN time_zone")

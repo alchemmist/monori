@@ -16,6 +16,21 @@ createdb -h "$MONORI_TEST_CLUSTER" -p 55442 monori_test
 createuser -h "$MONORI_TEST_CLUSTER" -p 55442 monori_console
 createuser -h "$MONORI_TEST_CLUSTER" -p 55442 monori_app
 psql -XAt -h "$MONORI_TEST_CLUSTER" -p 55442 -d monori_test -c 'SELECT system_identifier FROM pg_control_system()' >"$MONORI_TEST_CLUSTER/fixture-cluster"
+export_demo() {
+  MONORI_FIXTURE_TARGET=private-pgtests uv run --locked --group test python -m monori.server.fixtures.export "$@"
+}
+if [[ ${1:-} == --export-demo ]]; then
+  shift
+  export_demo "$@"
+  exit 0
+fi
+export_demo >"$MONORI_TEST_CLUSTER/demo.json"
+export_demo >"$MONORI_TEST_CLUSTER/repeated.json"
+cmp "$MONORI_TEST_CLUSTER/demo.json" "$MONORI_TEST_CLUSTER/repeated.json"
+cmp "$MONORI_TEST_CLUSTER/demo.json" web/src/demo/household.json || {
+  echo 'Stale demo: regenerate with scripts/pgtests/run.sh --export-demo' >&2
+  exit 1
+}
 export PYTHONPATH="$PWD/scripts/pgtests${PYTHONPATH:+:$PYTHONPATH}"
 uv run --locked --group test pytest -p monori_pg_testplugin -q server/fixtures/tests/postgres*.py
 if [[ ${1:-} == --fixtures-only ]]; then exit 0; fi

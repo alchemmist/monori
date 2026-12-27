@@ -18,12 +18,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCHEMA = ROOT / "server" / "schema.sql"
+sys.path.insert(0, str(ROOT))
+from server.app.sqlite_schema import schema_sql
 DOC = ROOT / "docs" / "data-model.md"
 START = "<!-- schema-diagram:start -->"
 END = "<!-- schema-diagram:end -->"
 GENERATED_NOTE = (
-    "<!-- generated from server/schema.sql by scripts/gen_schema_diagram.py — "
+    "<!-- generated from the assembled SQLite schema by scripts/gen_schema_diagram.py — "
     "run `make schema-diagram` after changing the schema -->"
 )
 logger = logging.getLogger(__name__)
@@ -135,7 +136,7 @@ def diagram(tables: Mapping[str, TableInfo]) -> str:
 
 def render() -> str:
     """Render for this module."""
-    return f"{GENERATED_NOTE}\n\n{diagram(introspect(SCHEMA.read_text()))}"
+    return f"{GENERATED_NOTE}\n\n{diagram(introspect(schema_sql()))}"
 
 
 def splice(doc: str, block: str) -> str:
@@ -159,7 +160,7 @@ def main() -> None:
     if args.check:
         if current != updated:
             sys.exit(
-                f"{DOC.relative_to(ROOT)} is out of date with server/schema.sql"
+                f"{DOC.relative_to(ROOT)} is out of date with the SQLite schema"
                 " — run `make schema-diagram`"
             )
         return

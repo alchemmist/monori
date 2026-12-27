@@ -37,7 +37,10 @@ jobs:
             cancel-in-progress: true
         needs: source
         if: needs.source.outputs.sha != ''
+        outputs:
+            browser_base: ${{ steps.browser.outputs.digest }}
         permissions:
+            packages: read
             contents: read
         runs-on: ubuntu-latest
         timeout-minutes: 45
@@ -49,11 +52,41 @@ jobs:
               with:
                   ref: ${{ needs.source.outputs.sha }}
                   persist-credentials: false
-            - name: Build and verify PostgreSQL preview
+            - name: Fetch immutable browser base without exposing credentials to the build
+              id: browser
+              if: vars.MONORI_BETA_BROWSER_FAST_PATH == '1' && hashFiles('deploy/beta/build.hcl') != ''
+              env:
+                  GH_TOKEN: ${{ github.token }}
               run: |
-                  docker build -f deploy/Dockerfile.front -t preview-front .
-                  docker build --build-arg BROWSER_DIR=/opt/browsers -f deploy/Dockerfile.sync -t preview-sync .
-                  docker build -f deploy/beta/Dockerfile --build-arg SOURCE_SHA="$HEAD_SHA" -t "beta:$HEAD_SHA" .
+                  umask 077
+                  auth="$RUNNER_TEMP/base-auth.json"
+                  trap 'rm -f "$auth"' EXIT
+                  printf '%s' "$GH_TOKEN" | skopeo login --authfile "$auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+                  repo="ghcr.io/$GITHUB_REPOSITORY-beta-browsers"
+                  tag=$(sha256sum deploy/beta/Dockerfile.browsers | cut -d' ' -f1)
+                  skopeo inspect --authfile "$auth" --raw "docker://$repo:$tag" > "$RUNNER_TEMP/base-manifest.json"
+                  digest=sha256:$(sha256sum "$RUNNER_TEMP/base-manifest.json" | cut -d' ' -f1)
+                  skopeo copy --authfile "$auth" --preserve-digests "docker://$repo@$digest" "oci:$RUNNER_TEMP/browser-base:base"
+                  echo "digest=$digest" >> "$GITHUB_OUTPUT"
+            - name: Build and verify PostgreSQL preview
+              env:
+                  BASE_DIGEST: ${{ steps.browser.outputs.digest }}
+              run: |
+                  if [[ -n "$BASE_DIGEST" ]]; then
+                      docker buildx create --use --driver docker-container
+                      export BASE_LAYOUT="oci-layout://$RUNNER_TEMP/browser-base@$BASE_DIGEST" SOURCE_SHA="$HEAD_SHA"
+                      docker buildx bake --allow="fs.read=$RUNNER_TEMP/browser-base" --allow="fs.write=$RUNNER_TEMP/beta.tar" -f deploy/beta/build.hcl --set "beta.output=type=oci,dest=$RUNNER_TEMP/beta.tar" beta
+                      skopeo inspect --raw "oci-archive:$RUNNER_TEMP/beta.tar" > "$RUNNER_TEMP/final-manifest.json"
+                      jq -en --slurpfile b "$RUNNER_TEMP/base-manifest.json" --slurpfile f "$RUNNER_TEMP/final-manifest.json" '
+                        ($b[0].layers | map(.digest)) as $base | ($base|length) > 0 and
+                        ($f[0].layers | map(.digest))[:($base|length)] == $base'
+                      skopeo copy "oci-archive:$RUNNER_TEMP/beta.tar" "docker-daemon:beta:$HEAD_SHA"
+                  else
+                      docker build -f deploy/Dockerfile.front -t preview-front .
+                      docker build --build-arg BROWSER_DIR=/opt/browsers -f deploy/Dockerfile.sync -t preview-sync .
+                      docker build -f deploy/beta/Dockerfile --build-arg SOURCE_SHA="$HEAD_SHA" -t "beta:$HEAD_SHA" .
+                      docker save "beta:$HEAD_SHA" -o "$RUNNER_TEMP/beta.tar"
+                  fi
                   docker network create --internal preview
                   trap 'docker rm -f beta db >/dev/null 2>&1 || true; docker network rm preview >/dev/null' EXIT
                   docker run -d --name db --network preview -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-bookworm
@@ -68,10 +101,12 @@ jobs:
                   test "$(docker exec beta .venv/bin/python -c 'from urllib.request import urlopen; print(urlopen("http://localhost:8000/beta-revision.txt").read().decode().strip())')" = "$HEAD_SHA"
                   docker exec beta .venv/bin/python -c 'from urllib.request import urlopen; assert b"<title>monori</title>" in urlopen("http://localhost:8000/").read()'
                   docker exec beta .venv/bin/python -c 'import json, os; from urllib.request import urlopen; assert json.load(urlopen(os.environ["MONORI_SYNC_URL"] + "/v2/capabilities"))["protocol"] == 2'
+                  if [[ -n "$BASE_DIGEST" ]]; then
+                      docker exec beta .venv/bin/python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); p.chromium.launch().close(); p.firefox.launch().close(); p.stop()'
+                  fi
                   docker exec beta .venv/bin/python prepare.py
                   test "$(docker exec db psql -U kosm_test -Atc "SELECT count(*) FROM accounts WHERE name='Synthetic cash'")" = 1
                   test "$(docker exec db psql -U kosm_test -Atc "SELECT type, transaction_sign, is_goal FROM category_group_types ORDER BY type")" = $'expense|-1|0\ngoal|-1|1\nincome|1|0'
-                  docker save "beta:$HEAD_SHA" -o "$RUNNER_TEMP/beta.tar"
             - uses: actions/upload-artifact@v4
               with:
                   name: beta-image-${{ needs.source.outputs.sha }}
@@ -79,16 +114,27 @@ jobs:
                   retention-days: 1
 
     publish:
+        concurrency:
+            group: monori-beta-publish-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}
+            cancel-in-progress: false
         needs: [source, build]
         runs-on: ubuntu-latest
         environment: socrat-beta
+        outputs:
+            candidate: ${{ steps.candidate.outputs.artifact-id }}
         timeout-minutes: 40
         permissions:
+            contents: read
             pull-requests: read
         env:
             PR: ${{ needs.source.outputs.pr }}
             SHA: ${{ needs.source.outputs.sha }}
         steps:
+            - uses: actions/checkout@v4
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  sparse-checkout: scripts/preview
             - uses: actions/download-artifact@v4
               with:
                   name: beta-image-${{ needs.source.outputs.sha }}
@@ -98,10 +144,14 @@ jobs:
             - name: Publish verified archive in bounded chunks
               env:
                   GH_TOKEN: ${{ github.token }}
+                  BASE_DIGEST: ${{ needs.build.outputs.browser_base }}
                   USERNAME: ${{ secrets.BETA_HARBOR_USER }}
                   PASSWORD: ${{ secrets.BETA_HARBOR_PASSWORD }}
               run: |
-                  test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not)) | .head.sha')" = "$SHA"
+                  check_head() {
+                      test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not)) | .head.sha')" = "$SHA"
+                  }
+                  check_head
                   umask 077
                   export REGCTL_CONFIG="$RUNNER_TEMP/registry.json"
                   trap 'rm -f "$REGCTL_CONFIG"' EXIT
@@ -110,11 +160,34 @@ jobs:
                   ctl="$RUNNER_TEMP/regctl"
                   "$ctl" registry set "$host" --skip-check --blob-chunk 4194304 --blob-max 4194304
                   printf '%s' "$PASSWORD" | "$ctl" registry login "$host" --skip-check -u "$USERNAME" --pass-stdin
+                  if [[ -n "${BASE_DIGEST:-}" ]]; then
+                      [[ "$BASE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+                      "$ctl" manifest get "$host/monori-beta/browser-base@$BASE_DIGEST" --format raw-body |
+                        python3 scripts/preview/mount_browser_base.py
+                      echo "Mounted browser base $BASE_DIGEST at $(date -u +%FT%TZ)"
+                  fi
                   for delay in 10 30 60; do
-                      if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" && "$ctl" manifest digest "$target"; then exit 0; fi
+                      check_head
+                      echo "Registry import: attempt at $(date -u +%FT%TZ), PR $PR, revision $SHA"
+                      if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" && digest=$("$ctl" manifest digest "$target"); then
+                          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+                          check_head
+                          jq -n --argjson pr "$PR" --arg sha "$SHA" --arg digest "$digest" \
+                              '{target:"pr-beta", pr:$pr, revision:$sha, images:{front:$digest, back:$digest, sync:$digest}}' \
+                              > "$RUNNER_TEMP/candidate.json"
+                          exit 0
+                      fi
                       sleep "$delay"
                   done
                   exit 1
+            - name: Record published preview candidate
+              id: candidate
+              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: beta-candidate-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/candidate.json
+                  if-no-files-found: error
+                  retention-days: 7
 
     rollout:
         name: Wait for Argo, Kosm and public HTTPS
@@ -127,6 +200,8 @@ jobs:
         timeout-minutes: 40
         permissions:
             pull-requests: write
+            contents: read
+            deployments: write
         env:
             PR: ${{ needs.source.outputs.pr }}
             URL: https://monori-pr-${{ needs.source.outputs.pr }}.kosm.socrat.alchemmist.xyz/
@@ -140,6 +215,17 @@ jobs:
                     sleep 12
                   done
                   exit 1
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  sparse-checkout: scripts/release
+            - name: Report preview availability independently of the browser result
+              uses: actions/github-script@v7
+              with:
+                  script: |
+                      const preview = require('./scripts/release/preview-deployment.cjs');
+                      await preview({github, context}, 'publish', Number(process.env.PR), process.env.SHA);
             - name: Publish the verified link once
               uses: actions/github-script@v7
               with:
@@ -161,3 +247,112 @@ jobs:
                       const previous = comments.find(c => c.user.login === 'github-actions[bot]' && [link, `PR beta: ${process.env.URL}`].includes(c.body));
                       if (!previous) await github.rest.issues.createComment({...issue, body: link});
                       else if (previous.body !== link) await github.rest.issues.updateComment({...context.repo, comment_id: previous.id, body: link});
+
+    evidence:
+        name: Preview E2E ${{ matrix.shard }}/2 (advisory)
+        needs: [source, publish, rollout]
+        if: needs.source.outputs.sha != '' && needs.source.outputs.pr != ''
+        runs-on: ubuntu-latest
+        timeout-minutes: 25
+        strategy:
+            fail-fast: false
+            matrix:
+                shard: [1, 2]
+        concurrency:
+            group: beta-e2e-${{ needs.source.outputs.pr }}-${{ matrix.shard }}
+            cancel-in-progress: true
+        permissions:
+            contents: read
+            pull-requests: read
+        env:
+            PR: ${{ needs.source.outputs.pr }}
+            SHA: ${{ needs.source.outputs.sha }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+              with:
+                  version: 0.13.13
+                  enable-cache: false
+            - name: Require this publisher's artifact ID
+              env:
+                  CANDIDATE: ${{ needs.publish.outputs.candidate }}
+              run: '[[ "$CANDIDATE" =~ ^[1-9][0-9]*$ ]]'
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  artifact-ids: ${{ needs.publish.outputs.candidate }}
+                  merge-multiple: true
+                  path: ${{ runner.temp }}/expected
+            - name: Prepare the shared Playwright suite from trusted main
+              run: |
+                  uv sync --locked --only-group ci
+                  bash scripts/prepare-e2e-browser.sh
+            - name: Check ready head before admission
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not) and .head.repo.full_name == .base.repo.full_name) | .head.sha')" = "$SHA"
+            - name: Compare live replicas and public HTTPS revision to the published image
+              run: |
+                  bash scripts/observe-preview.sh > "$RUNNER_TEMP/before.json"
+                  .venv/bin/python -m monori.ci.quality_graph.checks.e2e_target \
+                      "$RUNNER_TEMP/expected/candidate.json" "$RUNNER_TEMP/before.json" --admit >> "$GITHUB_ENV"
+            - name: Exercise the deployed application with isolated synthetic users
+              id: browser
+              env:
+                  SHARD: ${{ matrix.shard }}
+                  E2E_TARGET: pr-beta
+              run: bash scripts/run-e2e-shard.sh
+            - name: Require a new observer sample after Chromium exits
+              if: ${{ !cancelled() && steps.browser.outcome != 'skipped' }}
+              run: |
+                  finished=$(date +%s%3N)
+                  bash scripts/observe-preview.sh "$finished" > "$RUNNER_TEMP/after.json"
+                  .venv/bin/python -m monori.ci.quality_graph.checks.e2e_target \
+                      "$RUNNER_TEMP/expected/candidate.json" "$RUNNER_TEMP/before.json" --accept "$RUNNER_TEMP/after.json"
+            - name: Reject closed, draft or superseded heads
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not) and .head.repo.full_name == .base.repo.full_name) | .head.sha')" = "$SHA"
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: beta-observation-${{ matrix.shard }}-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}-${{ github.run_attempt }}
+                  path: |
+                      ${{ runner.temp }}/before.json
+                      ${{ runner.temp }}/after.json
+                  if-no-files-found: error
+                  retention-days: 7
+            - name: Report missing evidence
+              if: failure()
+              run: echo '::warning::Preview E2E or its revision verification failed. See the shard log.'
+
+    report:
+        name: Publish preview E2E status on the tested commit
+        needs: [source, publish, rollout, evidence]
+        if: always() && needs.source.outputs.sha != '' && needs.source.outputs.pr != ''
+        runs-on: ubuntu-latest
+        timeout-minutes: 3
+        permissions:
+            pull-requests: read
+            statuses: write
+        env:
+            PR: ${{ needs.source.outputs.pr }}
+            SHA: ${{ needs.source.outputs.sha }}
+            OUTCOME: ${{ needs.evidence.result }}
+        steps:
+            - uses: actions/github-script@v7
+              with:
+                  script: |
+                      const {PR, SHA, OUTCOME} = process.env;
+                      const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: Number(PR)});
+                      if (pr.draft || pr.state !== 'open' || pr.head.sha !== SHA || pr.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) return;
+                      const passed = OUTCOME === 'success';
+                      await github.rest.repos.createCommitStatus({
+                          ...context.repo, sha: SHA, context: 'Preview E2E (advisory)',
+                          state: passed ? 'success' : 'failure',
+                          description: passed ? 'Both browser shards passed on verified replicas' : 'Preview delivery, verification or browser tests did not pass',
+                          target_url: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}`,
+                      });
