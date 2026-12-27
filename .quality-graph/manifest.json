@@ -3427,7 +3427,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "f2e8a085430d8fc0a16dc61d093f6b92f845b0517e01ed1d17dc32454e51d19f",
+  "graphDigest": "57f09809cf0d6e03b11237274b62d8a4a3131a4235531607a78210b7900c627d",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3763,9 +3763,7 @@
     },
     "file-size": {
       "diffOnly": false,
-      "env": {
-        "BASE": "${{ github.event.pull_request.base.sha }}"
-      },
+      "env": {},
       "id": "file-size",
       "policy": {
         "approvals": {
@@ -3783,10 +3781,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "env": {
-          "BASE": "${{ github.event.pull_request.base.sha }}"
-        },
-        "run": "node --test ci/tests/file-size.test.mjs\nnode ci/quality_graph/checks/file-size.mjs \"${QG_BASE_SHA:-$BASE}\"\n"
+        "run": "node --test ci/tests/file-size.test.mjs\nnode ci/quality_graph/checks/file-size.mjs\n"
       },
       "title": "Source file line limit"
     },

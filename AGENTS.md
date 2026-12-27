@@ -50,11 +50,9 @@ Quality Graph blocks PRs above 1,500 changed lines. This safety margin does
 not raise the 1,000-line planning limit.
 
 **Keep production source files below 500 physical lines.** Tests, documentation
-and design prototypes are outside this check. Blank
-lines and comments count. Existing oversized files may stay the same size or
-shrink, never grow. Split by responsibility, not by arbitrary line ranges.
-Run `node ci/quality_graph/checks/file-size.mjs origin/main` after committing
-changes to check the branch against its merge base.
+and design prototypes are outside this check. Blank lines and comments count.
+Split by responsibility, not by arbitrary line ranges. After committing, run
+`node ci/quality_graph/checks/file-size.mjs` to check the entire committed tree.
 
 For multi-PR features, we recommend posting an implementation plan as a comment
 on the tracking issue before coding. List the PRs in order, what each delivers
