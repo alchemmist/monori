@@ -34,7 +34,8 @@ def bind(source):
             "name": "Prepare pinned GitHub CLI without checking out candidate code",
             "if": "runner.environment == 'self-hosted'",
             "shell": "bash",
-            "run": """set -euo pipefail
+            "run": """
+set -euo pipefail
 cd "$RUNNER_TEMP"
 curl -fsSL --retry 1 --max-time 45 --proto '=https' --proto-redir '=https' \\
   https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz -o cli.tar.gz
@@ -42,7 +43,7 @@ echo '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e  cli.tar.
 mkdir -p cli
 tar -xzf cli.tar.gz --strip-components=2 -C cli gh_2.108.0_linux_amd64/bin/gh
 echo "$RUNNER_TEMP/cli" >> "$GITHUB_PATH"
-""",
+""".lstrip(),
         },
     )
     script = resolve["run"]
