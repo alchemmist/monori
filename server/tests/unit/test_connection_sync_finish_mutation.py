@@ -43,6 +43,7 @@ from monori.server.app.connectors.base import (
     SyncRow,
 )
 from monori.server.app.domain_types import ConnectionStatus
+from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
@@ -592,7 +593,7 @@ def _install_runner(
     script: list[SyncOutcome],
 ) -> _ScriptedRunner:
     runner = _ScriptedRunner(script)
-    monkeypatch.setattr(conns, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     return runner
 
 
