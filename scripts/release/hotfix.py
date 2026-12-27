@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from train import REPO, current_deployment, production, require
+from train import REPO, api, current_deployment, production, require
 
 
 SIGNAL = ".github/workflows/hotfix-signal.yml"
@@ -50,14 +50,49 @@ def validate(base, sha):
 
 
 def resolve(ref):
-    if re.fullmatch("hotfix/[a-zA-Z0-9_-]+", ref):
-        return git("rev-parse", "--verify", f"refs/remotes/origin/{ref}")
-    require(re.fullmatch("[0-9a-f]{40}", ref), "Use hotfix/name or a full SHA")
-    return ref
+    """Resolve literal repository refs only, never arbitrary Git revision expressions."""
+    ref = ref.strip()
+    require(ref and not ref.startswith("-"), "Enter a branch, tag or commit SHA")
+    refs = set(
+        git("for-each-ref", "--format=%(refname)", "refs/remotes/origin", "refs/tags").splitlines()
+    )
+    branch = "refs/remotes/origin/" + ref.removeprefix("refs/heads/")
+    tag = "refs/tags/" + ref.removeprefix("refs/tags/")
+    names = [branch, tag]
+    if ref.startswith("refs/"):
+        names = (
+            [branch]
+            if ref.startswith("refs/heads/")
+            else [ref]
+            if ref.startswith("refs/tags/")
+            else []
+        )
+    matches = [name for name in names if name in refs and name != "refs/remotes/origin/HEAD"]
+    require(len(matches) <= 1, "Ambiguous name: use refs/heads/name or refs/tags/name")
+    if matches:
+        return git("rev-parse", "--verify", matches[0] + "^{commit}")
+    require(re.fullmatch("[a-fA-F0-9]{7,40}", ref), "Unknown branch, tag or SHA")
+    objects = git("rev-parse", "--disambiguate=" + ref.lower()).splitlines()
+    if not objects and len(ref) == 40:
+        require(api(f"repos/{REPO}/git/commits/{ref}")["sha"] == ref.lower(), "Unknown commit")
+        return ref.lower()
+    require(
+        len(objects) == 1 and git("cat-file", "-t", objects[0]) == "commit",
+        "Unknown or ambiguous SHA",
+    )
+    return objects[0]
+
+
+def candidate(base, source, manual):
+    if manual:
+        return resolve(source)
+    validate(base, source)
+    return source
 
 
 if __name__ == "__main__":
-    base = production()
+    manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    base = production(allow_rollback=manual)
     record = current_deployment()
     require(record and record["sha"] == base, "Confirmed production required")
     if sys.argv[1] == "--create":
@@ -81,8 +116,12 @@ if __name__ == "__main__":
         )
     else:
         require(sys.argv[1] == "--check", "Expected --check")
-        sha = resolve(sys.argv[2])
-        validate(base, sha)
+        sha = candidate(base, sys.argv[2], manual)
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             print(f"base={base}\nsha={sha}\nprevious={record['id']}", file=out)
-        print(f"https://github.com/{REPO}/compare/{base}...{sha}")
+        print(f"Production: `{base}` → **`{sha}`**  ")
+        print(f"[Review exact tree changes](https://github.com/{REPO}/compare/{base}..{sha})")
+        if manual:
+            print(
+                "\nFast deploy: review migrations, data compatibility and rollback safety before approval."
+            )

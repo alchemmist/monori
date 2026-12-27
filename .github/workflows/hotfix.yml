@@ -8,13 +8,13 @@ run-name: Hotfix ${{ github.event.workflow_run.head_sha || inputs.source }} ${{ 
   workflow_dispatch:
     inputs:
       source:
-        description: Hotfix branch or full SHA
+        description: Version to deploy (branch, tag or commit SHA)
+        default: main
         type: string
         required: true
       reason:
-        description: Incident and rollback compatibility
+        description: Incident or reason (optional)
         type: string
-        required: true
       existing:
         description: Optional previous hotfix run ID to reuse its published images
         type: string
@@ -74,6 +74,7 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         with:
+          github-token: ''
           context: .
           file: deploy/Dockerfile.${{ matrix.role }}
           platforms: linux/amd64
@@ -83,7 +84,15 @@ jobs:
           labels: org.opencontainers.image.revision=${{ needs.check.outputs.sha }}
           cache-from: type=gha,scope=hotfix-${{ matrix.role }}
           cache-to: type=gha,scope=hotfix-${{ matrix.role }},mode=max,ignore-error=true
+      - name: Verify the build revision and export the image
+        env:
+          SHA: ${{ needs.check.outputs.sha }}
+          ROLE: ${{ matrix.role }}
+        run: |
+          docker inspect candidate | jq -e --arg sha "$SHA" '.[0].Config.Labels["org.opencontainers.image.revision"] == $sha'
+          docker save candidate -o "$RUNNER_TEMP/$ROLE.tar"
       - name: Smoke test without credentials
+        if: github.event_name == 'workflow_run'
         env:
           ROLE: ${{ matrix.role }}
         run: |
@@ -98,7 +107,6 @@ jobs:
             docker run --rm --network none candidate .venv/bin/python -c "from monori.server.app.$module import app; assert app.routes"
             docker run --rm --network none candidate .venv/bin/python -m compileall -q common server/app
           fi
-          docker save candidate -o "$RUNNER_TEMP/$ROLE.tar"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: hotfix-${{ matrix.role }}-${{ github.run_attempt }}
@@ -108,7 +116,7 @@ jobs:
           if-no-files-found: error
   unit:
     needs: check
-    if: inputs.existing == ''
+    if: github.event_name == 'workflow_run'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -123,6 +131,9 @@ jobs:
       - run: make pytest-unit
   publish:
     needs: [check, build, unit]
+    if: >-
+      !cancelled() && needs.check.result == 'success' && needs.build.result == 'success' &&
+      (needs.unit.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.unit.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -141,10 +152,13 @@ jobs:
           registry=harbor.socrat.alchemmist.xyz
           printf %s "$PASSWORD" | skopeo login --username "$USERNAME" --password-stdin "$registry"
           unset PASSWORD USERNAME
+          pids=()
           for role in front back sync; do
             skopeo copy --retry-times 2 --digestfile "$role.digest" "docker-archive:$role.tar" \
-              "docker://$registry/monori/monori:hotfix-$role-$SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+              "docker://$registry/monori/monori:hotfix-$role-$SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" &
+            pids+=("$!")
           done
+          for pid in "${pids[@]}"; do wait "$pid"; done
           jq -n --arg front "$(cat front.digest)" --arg back "$(cat back.digest)" \
             --arg sync "$(cat sync.digest)" '{$front,$back,$sync}' > images.json
           cat images.json >> "$GITHUB_STEP_SUMMARY"
@@ -154,7 +168,7 @@ jobs:
           path: images.json
           if-no-files-found: error
   deploy:
-    name: Approve rollback-safe fix ${{ needs.check.outputs.sha }}
+    name: Approve production ${{ needs.check.outputs.sha }}
     needs: [check, publish]
     if: >-
       !cancelled() && needs.check.result == 'success' &&
@@ -204,4 +218,4 @@ jobs:
           PREVIOUS: ${{ needs.check.outputs.previous }}
         run: |
           python3 ../source/scripts/release/deployment.py hotfix "$RUNNER_TEMP/pins/images.json"
-          echo "Backport $BASE_SHA..$SOURCE_SHA into main by PR, then reconcile Release. See docs/hotfix.md." >> "$GITHUB_STEP_SUMMARY"
+          echo "Check main contains the intended changes before resuming regular releases via Release → reconcile. See docs/hotfix.md." >> "$GITHUB_STEP_SUMMARY"
