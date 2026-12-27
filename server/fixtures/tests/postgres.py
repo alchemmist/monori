@@ -81,8 +81,9 @@ def test_login_and_budget(pg_target: str, password: str) -> None:
     _check_budget(client, copy.ids)
     with psycopg.connect(pg_target) as db:
         assert db.execute(
-            "SELECT is_admin,ledger_revision>0 FROM users WHERE id=%s", (copy.user_id,)
-        ).fetchone() == (0, True)
+            "SELECT is_admin,ledger_revision>0,base_currency FROM users WHERE id=%s",
+            (copy.user_id,),
+        ).fetchone() == (0, True, "RUB")
     cell = {"year": 2026, "month": 6, "amount": 77700, "categoryId": copy.ids["coffee"]}
     assert client.put("/api/budgets", json=cell).status_code == 200
     with psycopg.connect(pg_target) as db:
