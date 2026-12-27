@@ -14,7 +14,7 @@ on ``/runs/{cid}/sms``, the run is cancelled, or it is replaced by a new run.
 import contextlib
 import logging
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from time import monotonic
@@ -203,15 +203,27 @@ def start_run(cid: int, body: RunBody) -> RunDoneResponse | RunStatusResponse:
         raise
     for old in stale:
         _close_connector(old)
+    return _run_login(
+        cid, token, connector, SMS_SENT, lambda: start_connector(connector, body.since, plan)
+    )
+
+
+def _run_login(
+    cid: int,
+    token: RunToken,
+    connector: connectors.Connector,
+    message: str,
+    attempt: Callable[[], SyncResult],
+) -> RunDoneResponse | RunStatusResponse:
     try:
-        result = _done(start_connector(connector, body.since, plan))
+        result = _done(attempt())
     except SmsRequiredError as error:
         with PENDING_LOCK:
             parked = _park_if_owned(cid, token, connector)
         if parked:
             return RunStatusResponse(
                 status="awaiting_sms",
-                message=SMS_SENT,
+                message=message,
                 challenge=error.challenge,
                 checkpoint=error.checkpoint,
             )
@@ -265,28 +277,9 @@ def submit_sms(cid: int, body: SmsBody) -> RunDoneResponse | RunStatusResponse:
         raise HTTPException(409, "no login awaiting a code")
     token = pending.token
     connector = pending.connector
-    try:
-        result = _done(connector.resume_sync(body.code))
-    except SmsRequiredError as error:
-        with PENDING_LOCK:
-            parked = _park_if_owned(cid, token, connector)
-        if parked:
-            return RunStatusResponse(
-                status="awaiting_sms",
-                message=CODE_REJECTED,
-                challenge=error.challenge,
-                checkpoint=error.checkpoint,
-            )
-        raise HTTPException(409, "login was cancelled or superseded") from None
-    except ConnectorError as e:
-        if not _release_if_owned(cid, token):
-            raise HTTPException(409, "login was cancelled or superseded") from None
-        _close_connector(connector)
-        return _error(cid, e)
-    if not _release_if_owned(cid, token):
-        raise HTTPException(409, "login was cancelled or superseded")
-    _close_connector(connector)
-    return result
+    return _run_login(
+        cid, token, connector, CODE_REJECTED, lambda: connector.resume_sync(body.code)
+    )
 
 
 @app.post("/runs/{cid}/cancel")
