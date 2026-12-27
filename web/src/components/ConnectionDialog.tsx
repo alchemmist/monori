@@ -1,5 +1,14 @@
+import { accountInputs } from "./AccountInputs.jsx";
+import { resultBody } from "./SyncOutcome.jsx";
+import {
+    renderCode,
+    CAPTCHA_REFRESH,
+    CODE_RESEND,
+    RESEND_DELAY_SECONDS,
+    type SignIn,
+} from "./SyncCode.jsx";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
-import { Button, Checkbox, Radio } from "@mantine/core";
+import { Button, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
 import {
     previewRequest,
@@ -39,22 +48,6 @@ const STATUS_THEME: Record<string, string> = {
 };
 
 const NEW_LOGIN = "new";
-const CAPTCHA_REFRESH = "__refresh_captcha__";
-const CODE_RESEND = "__resend_yandex_code__";
-const RESEND_DELAY_SECONDS = 60;
-
-const formatYandexCode = (value: string, length: number) => {
-    const digits = value.replace(/\D/g, "").slice(0, length);
-    return length === 6 && digits.length > 3 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : digits;
-};
-
-const formatCountdown = (seconds: number) =>
-    `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-
-type SignIn = { connectionId: Id } & (
-    | { background: true; challengeId: string }
-    | { background: false; challengeId: string | undefined; cancelRunId: string | undefined }
-);
 type DialogStep = "credentials" | "ready" | "syncing" | "progress" | SignIn | "done" | "error";
 interface DialogFooter {
     apply: string;
@@ -65,10 +58,6 @@ interface DialogFooter {
 type ConnectionAccount = Pick<Account, "id" | "name"> & Partial<Pick<Account, "bankRef">>;
 type ConnectionSummary = Pick<Connection, "id" | "bank" | "kind" | "status" | "lastSync"> &
     Partial<Pick<Connection, "lastError">>;
-
-function focusChallenge(input: HTMLInputElement | null) {
-    if (document.activeElement === document.body) input?.focus();
-}
 
 export default function ConnectionDialog({
     account,
@@ -114,15 +103,19 @@ export default function ConnectionDialog({
         setRememberPin(true);
         setReportedChallenge(next);
     };
-    const challenge =
-        usePayCode && reportedChallenge
-            ? {
-                  ...reportedChallenge,
-                  codeLength: 4,
-                  canResend: false,
-                  prompt: "Enter the 4-digit code sent by Yandex Pay.",
-              }
-            : reportedChallenge;
+    function effectiveChallenge() {
+        const challenge =
+            usePayCode && reportedChallenge
+                ? {
+                      ...reportedChallenge,
+                      codeLength: 4,
+                      canResend: false,
+                      prompt: "Enter the 4-digit code sent by Yandex Pay.",
+                  }
+                : reportedChallenge;
+        return { challenge };
+    }
+    const { challenge } = effectiveChallenge();
     const [resendSeconds, setResendSeconds] = useState(0);
     const [busy, setBusy] = useState(false);
     const [result, setResult] = useState<SyncResult | null>(null);
@@ -154,95 +147,149 @@ export default function ConnectionDialog({
         return () => window.clearTimeout(timer);
     }, [resendSeconds]);
 
-    const connector = connectors.find((c) => `${c.bank}/${c.kind}` === bankKey) ?? null;
-    const bank = connection?.bank ?? connector?.bank;
-    const isYandexPay = bank === "yandex_pay" || bank === "split";
-    const isPin = challenge?.kind === "pin";
-    const isPhrase = challenge?.kind === "phrase";
-    const masked = isPin || isPhrase;
-    const canRememberPin =
-        isYandexPay &&
-        isPin &&
-        ["Enter your Yandex Pay PIN.", "Create a Yandex Pay PIN."].includes(challenge.prompt);
-    const isChoice = challenge?.kind === "account" || challenge?.kind === "year";
-    const isCaptcha = challenge?.kind === "captcha";
-    const isCodeChallenge = challenge?.kind === "code";
-    const yandexCodeLength = challenge?.codeLength ?? 6;
-    const captchaUrl = challenge?.imageUrl ?? "";
-    const numericCode = isYandexPay && !isCaptcha && !isChoice;
-    const submittedCode = isPhrase ? code : numericCode ? code.replace(/\D/g, "") : code.trim();
-    const codeComplete = numericCode
-        ? submittedCode.length === yandexCodeLength
-        : submittedCode.trim() !== "";
-    const existingLogins =
-        connector != null
-            ? connections.filter((c) => c.bank === connector.bank && c.kind === connector.kind)
-            : [];
-    const payLogins =
-        connector?.bank === "split"
-            ? connections.filter(
-                  (c) => c.bank === "yandex_pay" && c.kind === connector.kind && c.hasCredentials,
-              )
-            : [];
-    const loginChoice =
-        selectedLogin ??
-        (existingLogins.length === 0 && payLogins.length === 1
-            ? `pay:${payLogins[0]!.id}`
-            : NEW_LOGIN);
-    const payLogin = payLogins.find((c) => `pay:${c.id}` === loginChoice);
-    const needsCredentials = loginChoice === NEW_LOGIN;
-    const credentialsComplete =
-        connector != null &&
-        connector.connectionParams.every(
-            (p) => !p.required || String(credentials[p.name] ?? "").trim() !== "",
-        );
-    const accountComplete = (c: AvailableConnector | null) =>
-        c == null ||
-        c.accountParams.every(
-            (p) => !p.required || String(accountFields[p.name] ?? "").trim() !== "",
-        );
+    function selectedBank() {
+        const connector = connectors.find((c) => `${c.bank}/${c.kind}` === bankKey) ?? null;
+        const bank = connection?.bank ?? connector?.bank;
+        const isYandexPay = bank === "yandex_pay" || bank === "split";
+        const isPin = challenge?.kind === "pin";
+        const isPhrase = challenge?.kind === "phrase";
+        const masked = isPin || isPhrase;
+        return { connector, bank, isYandexPay, isPin, isPhrase, masked };
+    }
+    const { connector, bank, isYandexPay, isPin, isPhrase, masked } = selectedBank();
+    function challengeOptions() {
+        const canRememberPin =
+            isYandexPay &&
+            challenge?.kind === "pin" &&
+            ["Enter your Yandex Pay PIN.", "Create a Yandex Pay PIN."].includes(challenge.prompt);
+        const isChoice = challenge?.kind === "account" || challenge?.kind === "year";
+        const isCaptcha = challenge?.kind === "captcha";
+        const isCodeChallenge = challenge?.kind === "code";
+        const yandexCodeLength = challenge?.codeLength ?? 6;
+        const captchaUrl = challenge?.imageUrl ?? "";
+        return {
+            canRememberPin,
+            isChoice,
+            isCaptcha,
+            isCodeChallenge,
+            yandexCodeLength,
+            captchaUrl,
+        };
+    }
+    const { canRememberPin, isChoice, isCaptcha, isCodeChallenge, yandexCodeLength, captchaUrl } =
+        challengeOptions();
+    function codeState() {
+        const numericCode = isYandexPay && !isCaptcha && !isChoice;
+        const submittedCode = isPhrase ? code : numericCode ? code.replace(/\D/g, "") : code.trim();
+        const codeComplete = numericCode
+            ? submittedCode.length === yandexCodeLength
+            : submittedCode.trim() !== "";
+        return { numericCode, submittedCode, codeComplete };
+    }
+    const { numericCode, submittedCode, codeComplete } = codeState();
+    function loginOptions() {
+        const existingLogins =
+            connector != null
+                ? connections.filter((c) => c.bank === connector.bank && c.kind === connector.kind)
+                : [];
+        const payLogins =
+            connector?.bank === "split"
+                ? connections.filter(
+                      (c) =>
+                          c.bank === "yandex_pay" && c.kind === connector.kind && c.hasCredentials,
+                  )
+                : [];
+        const loginChoice =
+            selectedLogin ??
+            (existingLogins.length === 0 && payLogins.length === 1
+                ? `pay:${payLogins[0]!.id}`
+                : NEW_LOGIN);
+        const payLogin = payLogins.find((c) => `pay:${c.id}` === loginChoice);
+        const needsCredentials = loginChoice === NEW_LOGIN;
+        return { existingLogins, payLogins, loginChoice, payLogin, needsCredentials };
+    }
+    const { existingLogins, payLogins, loginChoice, payLogin, needsCredentials } = loginOptions();
+    function requiredFields() {
+        const credentialsComplete =
+            connector != null &&
+            connector.connectionParams.every(
+                (p) => !p.required || String(credentials[p.name] ?? "").trim() !== "",
+            );
+        const accountComplete = (c: AvailableConnector | null) =>
+            c == null ||
+            c.accountParams.every(
+                (p) => !p.required || String(accountFields[p.name] ?? "").trim() !== "",
+            );
+        return { credentialsComplete, accountComplete };
+    }
+    const { credentialsComplete, accountComplete } = requiredFields();
 
-    // the connector of an existing connection (the credentials-step `connector`
-    // is keyed on the bank picker, which is untouched in the ready step)
-    const readyConnector =
-        connection != null
-            ? (connectors.find((c) => c.bank === connection.bank && c.kind === connection.kind) ??
-              null)
-            : null;
-    const source = connection == null ? connector : readyConnector;
-    const scoped = account !== null && (connection?.bank ?? source?.bank) === "tbank";
+    function syncSource() {
+        // the connector of an existing connection (the credentials-step `connector`
+        // is keyed on the bank picker, which is untouched in the ready step)
+        const readyConnector =
+            connection != null
+                ? (connectors.find(
+                      (c) => c.bank === connection.bank && c.kind === connection.kind,
+                  ) ?? null)
+                : null;
+        const source = connection == null ? connector : readyConnector;
+        const scoped = account !== null && (connection?.bank ?? source?.bank) === "tbank";
+        return { readyConnector, source, scoped };
+    }
+    const { readyConnector, source, scoped } = syncSource();
     const [initialCalendar] = useState(() =>
         account !== null && connection?.bank === "tbank" ? tbankCalendar() : undefined,
     );
     const calendar = source?.manualPeriods ?? initialCalendar;
-    const target: [] | [Id] = scoped ? [account.id] : [];
+    const target: [] | [Id] = scoped && account ? [account.id] : [];
     const archiveSync = source?.archiveSync === true;
     const [draftPeriod, setSelection] = useState<typeof standard>();
-    const selection =
-        (scoped && draftPeriod?.choice === "standard" ? undefined : draftPeriod) ??
-        (calendar && !isFns
-            ? { choice: "custom" as const, start: calendar.today, end: calendar.today }
-            : standard);
-    // The local calendar enables editing, not permission to start a scoped sync.
-    const range =
-        scoped && !source?.manualPeriods ? null : selectedRange(calendar, selection, archiveSync);
+    function periodChoice() {
+        const selection =
+            (scoped && draftPeriod?.choice === "standard" ? undefined : draftPeriod) ??
+            (calendar && !isFns
+                ? { choice: "custom" as const, start: calendar.today, end: calendar.today }
+                : standard);
+        // The local calendar enables editing, not permission to start a scoped sync.
+        const range =
+            scoped && !source?.manualPeriods
+                ? null
+                : selectedRange(calendar, selection, archiveSync);
+        return { selection, range };
+    }
+    const { selection, range } = periodChoice();
     const [preview, setPreview] = useState<{
         timezone: string;
         rows: Awaited<ReturnType<typeof api.previewSync>>;
     }>();
-    const needsPreview = selection.choice === "incremental" || selection.choice === "next_gap";
+    function requiresDates() {
+        const needsPreview = selection.choice === "incremental" || selection.choice === "next_gap";
+        return { needsPreview };
+    }
+    const { needsPreview } = requiresDates();
     const [requestKey] = useState(() =>
         typeof crypto.randomUUID === "function" ? crypto.randomUUID() : undefined,
     );
 
-    const previews = !isFns && (localPreview || source?.browserPreview === true);
+    function browserEnabled() {
+        const previews = !isFns && (localPreview || source?.browserPreview === true);
+        return { previews };
+    }
+    const { previews } = browserEnabled();
     const [previewRequestKey, setPreviewRequestKey] = useState<string>();
     const background = source?.backgroundSync === true;
-    const { progress, setProgress, activeRun, pollError, setPollError } = useSyncProgress(
-        background && !busy && (step === "ready" || step === "progress") ? connId : null,
-    );
-    const active = activeRun !== undefined;
-    const tracking = step === "progress" || (step === "ready" && active);
+    function pollingConnection() {
+        return background && !busy && (step === "ready" || step === "progress") ? connId : null;
+    }
+    const { progress, setProgress, activeRun, pollError, setPollError } =
+        useSyncProgress(pollingConnection());
+    function progressState() {
+        const active = activeRun !== undefined;
+        const tracking = step === "progress" || (step === "ready" && active);
+        return { active, tracking };
+    }
+    const { active, tracking } = progressState();
     const showResult = (res: SyncResult, id: Id, mode: "background" | "foreground") => {
         setError("");
         setCode("");
@@ -323,7 +370,7 @@ export default function ConnectionDialog({
             return dispatch(id, {
                 period: range,
                 key: requestKey,
-                ...(scoped ? { accountId: account.id } : {}),
+                ...(scoped && account ? { accountId: account.id } : {}),
             });
         }
         setStep("syncing");
@@ -343,11 +390,15 @@ export default function ConnectionDialog({
         }
     };
 
-    const phone = credentials["phone"]?.trim() ?? "";
-    const fnsCredentials =
-        isFns && phone !== "" && credentials["consent"] === "yes"
-            ? { phone, consent: "yes", auto_link: credentials["auto_link"] ?? "no" }
-            : null;
+    function taxLogin() {
+        const phone = credentials["phone"]?.trim() ?? "";
+        const fnsCredentials =
+            isFns && phone !== "" && credentials["consent"] === "yes"
+                ? { phone, consent: "yes", auto_link: credentials["auto_link"] ?? "no" }
+                : null;
+        return { fnsCredentials };
+    }
+    const { fnsCredentials } = taxLogin();
     const connect = async () => {
         if (!connector || (isFns && !fnsCredentials)) return;
         setBusy(true);
@@ -419,7 +470,7 @@ export default function ConnectionDialog({
                 const nextChallenge = res.challenge ?? null;
                 setChallenge(nextChallenge);
                 setResendSeconds(nextChallenge?.canResend === true ? RESEND_DELAY_SECONDS : 0);
-                setError(
+                const rejectionMessage = () =>
                     !isFns && nextChallenge?.kind === "captcha"
                         ? overrideCode === CAPTCHA_REFRESH
                             ? "A new CAPTCHA is shown."
@@ -430,8 +481,8 @@ export default function ConnectionDialog({
                             ? isFns
                                 ? "FNS rejected the code — try again."
                                 : "The bank rejected the code — try again."
-                            : res.message,
-                );
+                            : res.message;
+                setError(rejectionMessage());
                 setStep({
                     connectionId,
                     challengeId: res.challengeId,
@@ -450,7 +501,12 @@ export default function ConnectionDialog({
         }
     };
 
-    const refDirty = String(accountFields["account"] ?? "").trim() !== (liveAccount?.bankRef ?? "");
+    function accountChanged() {
+        const refDirty =
+            String(accountFields["account"] ?? "").trim() !== (liveAccount?.bankRef ?? "");
+        return { refDirty };
+    }
+    const { refDirty } = accountChanged();
 
     const saveRef = async () => {
         if (!account) return false;
@@ -497,8 +553,12 @@ export default function ConnectionDialog({
     };
 
     // Background questions survive closing; legacy logins must release the browser.
-    const signIn = typeof step === "object" ? step : null;
-    const isCaptchaCheckbox = signIn !== null && challenge?.kind === "captcha_checkbox";
+    function currentChallenge() {
+        const signIn = typeof step === "object" ? step : null;
+        const isCaptchaCheckbox = signIn !== null && challenge?.kind === "captcha_checkbox";
+        return { signIn, isCaptchaCheckbox };
+    }
+    const { signIn, isCaptchaCheckbox } = currentChallenge();
     useEffect(() => {
         try {
             for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -530,30 +590,23 @@ export default function ConnectionDialog({
     let footer: DialogFooter = { apply: "Close", onApply: handleClose, applyProps: {} };
     let body: ReactNode = null;
 
-    if (tracking) {
-        body = null;
-        if (active)
-            footer = {
-                apply: "Stop sync",
-                onApply: () => stop(activeRun),
-                applyProps: { loading: busy },
-            };
-    } else if (step === "credentials" && isFns) {
-        body = error ? (
-            <div role="alert">{error}</div>
-        ) : (
-            <FnsCredentials value={credentials} onChange={setCredentials} />
-        );
-        footer = {
-            apply: "Connect & sync",
-            onApply: connect,
-            applyProps: {
-                loading: busy,
-                disabled: !connector || !fnsCredentials || range === null,
-            },
-        };
-    } else if (step === "credentials") {
-        body = (
+    if (step === "done" && !result && !tracking) return null;
+    resolveStep();
+
+    const apply = footer.onApply;
+    function previewIdentity() {
+        const foreground = step === "syncing" || signIn?.background === false;
+        const previewRun =
+            foreground && previewRequestKey !== undefined
+                ? `request:${previewRequestKey}`
+                : signIn && !signIn.background
+                  ? signIn.cancelRunId
+                  : activeRun?.runId;
+        return { previewRun };
+    }
+    const { previewRun } = previewIdentity();
+    function credentialsForm() {
+        return (
             <>
                 <FSelect
                     label="Bank"
@@ -610,24 +663,12 @@ export default function ConnectionDialog({
                         />
                     ))}
                 {connector != null &&
-                    connector.accountParams.map((p) => (
-                        <FTextInput
-                            key={p.name}
-                            label={p.label}
-                            placeholder={p.help}
-                            title={p.help}
-                            value={accountFields[p.name] ?? ""}
-                            onChange={(e) =>
-                                setAccountFields((prev) => ({
-                                    ...prev,
-                                    [p.name]: e.target.value,
-                                }))
-                            }
-                        />
-                    ))}
+                    accountInputs(connector, accountFields, setAccountFields)}{" "}
             </>
         );
-        footer = {
+    }
+    function credentialsFooter(): DialogFooter {
+        return {
             apply: "Connect & sync",
             onApply: connect,
             applyProps: {
@@ -639,10 +680,10 @@ export default function ConnectionDialog({
                     !accountComplete(connector),
             },
         };
-    } else if (step === "ready") {
-        if (connection == null) return null;
-        body = (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    }
+    function connectionDetails(connection: ConnectionSummary) {
+        return (
+            <>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <Txt tone="secondary">Status</Txt>
                     <Tag
@@ -661,21 +702,7 @@ export default function ConnectionDialog({
                     </span>
                 </div>
                 {readyConnector != null
-                    ? readyConnector.accountParams.map((p) => (
-                          <FTextInput
-                              key={p.name}
-                              label={p.label}
-                              placeholder={p.help}
-                              title={p.help}
-                              value={accountFields[p.name] ?? ""}
-                              onChange={(e) =>
-                                  setAccountFields((prev) => ({
-                                      ...prev,
-                                      [p.name]: e.target.value,
-                                  }))
-                              }
-                          />
-                      ))
+                    ? accountInputs(readyConnector, accountFields, setAccountFields)
                     : liveAccount?.bankRef != null &&
                       liveAccount.bankRef !== "" && (
                           <div style={{ display: "flex", justifyContent: "space-between" }}>
@@ -683,6 +710,13 @@ export default function ConnectionDialog({
                               <span className="num">{liveAccount.bankRef}</span>
                           </div>
                       )}
+            </>
+        );
+    }
+    function readyForm(connection: ConnectionSummary) {
+        return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {connectionDetails(connection)}
                 {refDirty && (
                     <div>
                         <Button
@@ -728,330 +762,203 @@ export default function ConnectionDialog({
                 </div>
             </div>
         );
-        const request = previewRequest(range, calendar, refDirty);
-        footer =
-            needsPreview && !preview
-                ? {
-                      apply: "Preview dates",
-                      onApply:
-                          request &&
-                          (async () => {
-                              setError("");
-                              setBusy(true);
-                              try {
-                                  setPreview({
-                                      timezone: request.timezone,
-                                      rows: await api.previewSync(
-                                          connection.id,
-                                          request.period,
-                                          ...target,
-                                      ),
-                                  });
-                              } catch (e) {
-                                  setError(String(e));
-                              } finally {
-                                  setBusy(false);
-                              }
-                          }),
-                      applyProps: {
-                          loading: busy,
-                          disabled: !accountComplete(readyConnector),
-                      },
-                  }
-                : {
-                      apply: "Sync now",
-                      onApply: async () => {
-                          if (refDirty && !(await saveRef())) return;
-                          await runSync(connection.id);
-                      },
-                      applyProps: {
-                          loading: busy,
-                          disabled:
-                              range === null ||
-                              (needsPreview && refDirty) ||
-                              !accountComplete(readyConnector),
-                      },
-                  };
-    } else if (step === "syncing" || (signIn?.background === false && busy)) {
-        body = (
-            <div>
-                <Txt tone="secondary">Syncing…</Txt>
-                <SyncActivity />
-                <Txt tone="secondary" caption>
-                    Collapse this tab to keep your sign-in open while you work.
-                </Txt>
-            </div>
-        );
-        footer = { apply: "Close", onApply: onClose, applyProps: { disabled: true } };
-    } else if (
-        signIn &&
-        isYandexPay &&
-        isCodeChallenge &&
-        challenge.codeLength === 4 &&
-        challenge.canResend
-    ) {
-        body = (
-            <div role="alert">
-                <Txt tone="danger">{challenge.prompt}</Txt>
-            </div>
-        );
-        footer = {
-            apply: "Resend SMS",
-            onApply: () => confirmSms(signIn, CODE_RESEND),
-            applyProps: { loading: busy },
-        };
-    } else if (isCaptchaCheckbox) {
-        body = (
-            <>
-                <Txt tone="secondary" caption>
-                    {challenge.prompt}
-                </Txt>
-                <FnsCaptcha
-                    imageUrl={captchaUrl}
-                    answer={(value) => {
-                        if (!busy) void confirmSms(signIn, value);
-                    }}
-                />
-            </>
-        );
-    } else if (signIn && isChoice) {
-        body = (
-            <Radio.Group label={challenge.prompt} value={code} onChange={setCode}>
-                {challenge.accounts.map((name, index) => (
-                    <Radio mt="sm" key={index} value={String(index + 1)} label={name} />
-                ))}
-            </Radio.Group>
-        );
-        footer = {
-            apply: "Continue",
-            onApply: () => confirmSms(signIn),
-            applyProps: { loading: busy, disabled: !codeComplete },
-        };
-    } else if (signIn) {
-        body = (
-            <>
-                <Txt tone="secondary" caption>
-                    {isFns
-                        ? (challenge?.prompt ?? "Enter the code FNS sent to your phone.")
-                        : isCaptcha
-                          ? "Enter the characters exactly as shown, including hyphens and punctuation."
-                          : isCodeChallenge || masked
-                            ? challenge.prompt
-                            : "Enter the code the bank sent to your phone."}
-                </Txt>
-                {isCaptcha && captchaUrl !== "" && (
-                    <img
-                        key={captchaUrl}
-                        src={captchaUrl}
-                        alt={isFns ? "FNS CAPTCHA" : "Yandex CAPTCHA"}
-                        style={{ maxWidth: "100%" }}
-                    />
-                )}
-                {error !== "" && (
-                    <Txt tone="danger" caption>
-                        {error}
-                    </Txt>
-                )}
-                <FTextInput
-                    type={masked ? "password" : "text"}
-                    autoComplete={masked ? "off" : undefined}
-                    label={
-                        isPhrase
-                            ? "T-Bank security phrase"
-                            : isPin
-                              ? "Yandex Pay PIN"
-                              : isCaptcha
-                                ? "CAPTCHA"
-                                : !isFns && yandexCodeLength === 4
-                                  ? "Yandex Pay code"
-                                  : "SMS code"
-                    }
-                    value={code}
-                    onChange={(e) => {
-                        if (isCaptcha) setError("");
-                        setCode(
-                            numericCode
-                                ? formatYandexCode(e.target.value, yandexCodeLength)
-                                : e.target.value,
-                        );
-                    }}
-                    inputMode={numericCode ? "numeric" : undefined}
-                    placeholder={
-                        numericCode
-                            ? yandexCodeLength === 6
-                                ? "000-000"
-                                : "0".repeat(yandexCodeLength)
-                            : undefined
-                    }
-                    maxLength={
-                        numericCode ? (yandexCodeLength === 6 ? 7 : yandexCodeLength) : undefined
-                    }
-                    ref={focusChallenge}
-                />
-                {canRememberPin && (
-                    <Checkbox
-                        label="Remember PIN for future syncs (encrypted on the server)"
-                        checked={rememberPin}
-                        onChange={(event) => setRememberPin(event.currentTarget.checked)}
-                        disabled={busy}
-                    />
-                )}
-                {isCaptcha && (
-                    <Button
-                        variant="subtle"
-                        size="s"
-                        loading={busy}
-                        onClick={() => void confirmSms(signIn, CAPTCHA_REFRESH)}
-                    >
-                        Show another CAPTCHA
-                    </Button>
-                )}
-                {isYandexPay &&
-                    reportedChallenge?.kind === "code" &&
-                    reportedChallenge.codeLength === 6 && (
-                        <Button
-                            variant="subtle"
-                            size="s"
-                            disabled={busy}
-                            onClick={() => {
-                                setCode("");
-                                setCodeMode(usePayCode ? "id" : "pay");
-                            }}
-                        >
-                            {usePayCode
-                                ? "Use 6-digit Yandex ID code"
-                                : "Use 4-digit Yandex Pay code"}
-                        </Button>
-                    )}
-                {!isFns && isCodeChallenge && challenge.canResend && (
-                    <Button
-                        variant="subtle"
-                        size="s"
-                        loading={busy}
-                        disabled={resendSeconds > 0}
-                        onClick={() => void confirmSms(signIn, CODE_RESEND)}
-                    >
-                        {resendSeconds > 0
-                            ? `Resend SMS (${formatCountdown(resendSeconds)})`
-                            : "Resend SMS"}
-                    </Button>
-                )}
-            </>
-        );
-        footer = {
-            apply: isPhrase ? "Continue" : "Confirm",
-            onApply: () => confirmSms(signIn),
-            applyProps: { loading: busy, disabled: !codeComplete },
-        };
-    } else if (step === "done" && isFns && result) {
-        body = <FnsSyncResult result={result} />;
-    } else if (step === "done") {
-        if (result == null) return null;
-        const unmappedTails = result.unmappedTails ?? [];
-        body = (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <Txt block>
-                    {result.inserted} new, {result.skipped} duplicates skipped
-                    {result.accounts != null && result.accounts.length > 1
-                        ? ` across ${result.accounts.length} accounts`
-                        : ""}
-                    .
-                </Txt>
-                {result.periods?.map(({ accountId, requested, outcome }) => (
-                    <Txt
-                        block
-                        key={`${accountId}:${requested.start}`}
-                        tone={outcome === "partial" ? "warning" : "secondary"}
-                    >
-                        {scoped && accountId === account.id ? account.name : `Source #${accountId}`}{" "}
-                        · {requested.start} — {requested.end}:{" "}
-                        {outcome === "partial"
-                            ? result.inserted === 0 && result.skipped === 0
-                                ? "Partial — no transactions were imported. The bank did not confirm an empty period."
-                                : "Partial — some transactions may be missing"
-                            : outcome === "empty"
-                              ? "No transactions in this period"
-                              : "Complete"}
-                    </Txt>
-                ))}
-                {result.dateFrom != null &&
-                    result.dateFrom !== "" &&
-                    result.dateTo != null &&
-                    result.dateTo !== "" && (
-                        <Txt tone="secondary" caption>
-                            {result.periods && "Transaction dates: "}
-                            {fmtDate(result.dateFrom)} — {fmtDate(result.dateTo)}
-                        </Txt>
-                    )}
-                {unmappedTails.length > 0 && (
-                    <Txt tone="warning" caption block>
-                        Cards not bound to any account:{" "}
-                        {unmappedTails.map((u) => `*${u.tail} (${u.rows} rows)`).join(", ")}. Their
-                        rows landed on this account — add each tail to its account (Accounts → Edit
-                        → Card tails) to route them automatically.
-                    </Txt>
-                )}
-            </div>
-        );
-    } else {
-        body = (
-            <Txt tone="danger" caption>
-                {error}
-            </Txt>
-        );
-        footer = {
-            apply: "Retry",
-            onApply: () => {
-                if (pendingLink !== null) return connect();
-                setError("");
-                return connId == null ? setStep("credentials") : runSync(connId);
-            },
-            applyProps: { loading: busy },
-        };
     }
-
-    const apply = footer.onApply;
-    const foreground = step === "syncing" || signIn?.background === false;
-    const previewRun =
-        foreground && previewRequestKey !== undefined
-            ? `request:${previewRequestKey}`
-            : signIn && !signIn.background
-              ? signIn.cancelRunId
-              : activeRun?.runId;
-    return (
-        <Tab
-            title={isFns ? "FNS receipts" : `Bank sync — ${account.name}`}
-            strip={isFns ? "FNS receipts" : "Bank sync"}
-            persistKey={isFns ? "fns-sync" : `bank-sync:${account.id}`}
-            onClose={handleClose}
-            footer={
-                <div
-                    style={{
-                        display: "flex",
-                        gap: 8,
-                        flexWrap: "wrap",
-                        justifyContent: "flex-end",
-                    }}
-                >
-                    <Button variant="subtle" onClick={handleClose}>
-                        {active || signIn?.background === true ? "Close" : "Cancel"}
-                    </Button>
-                    {!isCaptchaCheckbox && (
-                        <Button
-                            data-enter-submit={!(active && tracking) || undefined}
-                            variant={active && tracking ? "outline" : "filled"}
-                            data-tone={active && tracking ? "danger" : undefined}
-                            loading={footer.applyProps.loading ?? false}
-                            disabled={!apply || footer.applyProps.disabled === true}
-                            onClick={apply ? () => void apply() : undefined}
-                        >
-                            {footer.apply}
-                        </Button>
-                    )}
+    function readyFooter(connection: ConnectionSummary): DialogFooter {
+        const request = previewRequest(range, calendar, refDirty);
+        return needsPreview && !preview
+            ? {
+                  apply: "Preview dates",
+                  onApply:
+                      request &&
+                      (async () => {
+                          setError("");
+                          setBusy(true);
+                          try {
+                              setPreview({
+                                  timezone: request.timezone,
+                                  rows: await api.previewSync(
+                                      connection.id,
+                                      request.period,
+                                      ...target,
+                                  ),
+                              });
+                          } catch (e) {
+                              setError(String(e));
+                          } finally {
+                              setBusy(false);
+                          }
+                      }),
+                  applyProps: {
+                      loading: busy,
+                      disabled: !accountComplete(readyConnector),
+                  },
+              }
+            : {
+                  apply: "Sync now",
+                  onApply: async () => {
+                      if (refDirty && !(await saveRef())) return;
+                      await runSync(connection.id);
+                  },
+                  applyProps: {
+                      loading: busy,
+                      disabled:
+                          range === null ||
+                          (needsPreview && refDirty) ||
+                          !accountComplete(readyConnector),
+                  },
+              };
+    }
+    function question(signIn: SignIn) {
+        if (
+            isYandexPay &&
+            challenge?.kind === "code" &&
+            challenge.codeLength === 4 &&
+            challenge.canResend
+        ) {
+            body = (
+                <div role="alert">
+                    <Txt tone="danger">{challenge.prompt}</Txt>
                 </div>
-            }
-        >
-            <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
+            );
+            footer = {
+                apply: "Resend SMS",
+                onApply: () => confirmSms(signIn, CODE_RESEND),
+                applyProps: { loading: busy },
+            };
+        } else if (isCaptchaCheckbox) {
+            body = (
+                <>
+                    <Txt tone="secondary" caption>
+                        {challenge?.prompt}
+                    </Txt>
+                    <FnsCaptcha
+                        imageUrl={captchaUrl}
+                        answer={(value) => {
+                            if (!busy) void confirmSms(signIn, value);
+                        }}
+                    />
+                </>
+            );
+        } else if (isChoice) {
+            body = (
+                <Radio.Group label={challenge?.prompt} value={code} onChange={setCode}>
+                    {challenge?.accounts.map((name, index) => (
+                        <Radio mt="sm" key={index} value={String(index + 1)} label={name} />
+                    ))}
+                </Radio.Group>
+            );
+            footer = {
+                apply: "Continue",
+                onApply: () => confirmSms(signIn),
+                applyProps: { loading: busy, disabled: !codeComplete },
+            };
+        } else {
+            body = renderCode(signIn, {
+                isFns,
+                challenge,
+                isCaptcha,
+                isCodeChallenge,
+                masked,
+                captchaUrl,
+                error,
+                isPhrase,
+                isPin,
+                yandexCodeLength,
+                code,
+                setError,
+                setCode,
+                numericCode,
+                isYandexPay,
+                reportedChallenge,
+                usePayCode,
+                setCodeMode,
+                resendSeconds,
+                busy,
+                confirmSms,
+                canRememberPin,
+                rememberPin,
+                setRememberPin,
+            });
+            footer = {
+                apply: isPhrase ? "Continue" : "Confirm",
+                onApply: () => confirmSms(signIn),
+                applyProps: { loading: busy, disabled: !codeComplete },
+            };
+        }
+    }
+    function finishStep() {
+        if (step === "done" && result) {
+            body = isFns ? <FnsSyncResult result={result} /> : resultBody(result, scoped, account);
+        } else {
+            body = (
+                <Txt tone="danger" caption>
+                    {error}
+                </Txt>
+            );
+            footer = {
+                apply: "Retry",
+                onApply: () => {
+                    if (pendingLink !== null) return connect();
+                    setError("");
+                    return connId == null ? setStep("credentials") : runSync(connId);
+                },
+                applyProps: { loading: busy },
+            };
+        }
+    }
+    function beginStep() {
+        if (tracking) {
+            body = null;
+            if (activeRun)
+                footer = {
+                    apply: "Stop sync",
+                    onApply: () => stop(activeRun),
+                    applyProps: { loading: busy },
+                };
+        } else if (step === "credentials" && isFns) {
+            body = error ? (
+                <div role="alert">{error}</div>
+            ) : (
+                <FnsCredentials value={credentials} onChange={setCredentials} />
+            );
+            footer = {
+                apply: "Connect & sync",
+                onApply: connect,
+                applyProps: {
+                    loading: busy,
+                    disabled: !connector || !fnsCredentials || range === null,
+                },
+            };
+        } else if (step === "credentials") {
+            body = credentialsForm();
+            footer = credentialsFooter();
+        }
+    }
+    function resolveStep() {
+        if (tracking || step === "credentials") {
+            beginStep();
+        } else if (step === "ready") {
+            if (!connection) return;
+            body = readyForm(connection);
+            footer = readyFooter(connection);
+        } else if (step === "syncing" || (signIn?.background === false && busy)) {
+            body = (
+                <div>
+                    <Txt tone="secondary">Syncing…</Txt>
+                    <SyncActivity />
+                    <Txt tone="secondary" caption>
+                        Collapse this tab to keep your sign-in open while you work.
+                    </Txt>
+                </div>
+            );
+            footer = { apply: "Close", onApply: onClose, applyProps: { disabled: true } };
+        } else if (signIn) {
+            question(signIn);
+        } else finishStep();
+    }
+    function syncStatus() {
+        return (
+            <>
                 {progress && (step === "progress" || step === "ready") && (
                     <SyncRunProgress
                         run={progress}
@@ -1062,7 +969,12 @@ export default function ConnectionDialog({
                     />
                 )}
                 {pollError && step !== "error" && <div role="alert">{pollError}</div>}
-                {body}
+            </>
+        );
+    }
+    function schedule() {
+        return (
+            <>
                 {step === "ready" && connection && readyConnector?.scheduleSync !== undefined && (
                     <SyncSchedule
                         key={`${connection.id}:${progress?.stage ?? "idle"}`}
@@ -1072,13 +984,25 @@ export default function ConnectionDialog({
                         disabled={busy || refDirty || active}
                     />
                 )}
+            </>
+        );
+    }
+    function periodHint() {
+        return (
+            <>
                 {scoped && (step === "credentials" || step === "ready") && (
                     <Txt caption>
                         {source && !source.manualPeriods
                             ? "This server does not support account-specific sync."
-                            : `Only ${account.name} will sync.`}
+                            : `Only ${account?.name} will sync.`}
                     </Txt>
                 )}
+            </>
+        );
+    }
+    function periodPicker() {
+        return (
+            <>
                 {!active && calendar && (step === "credentials" || step === "ready") && (
                     <SyncPeriodPicker
                         calendar={calendar}
@@ -1096,6 +1020,12 @@ export default function ConnectionDialog({
                         disabled={busy}
                     />
                 )}
+            </>
+        );
+    }
+    function periodPreview() {
+        return (
+            <>
                 {!active && preview && step !== "done" && !refDirty && (
                     <div aria-live="polite">
                         <Txt block>
@@ -1119,6 +1049,12 @@ export default function ConnectionDialog({
                             Requested: {range.start} — {range.end}
                         </Txt>
                     )}
+            </>
+        );
+    }
+    function browserPreview() {
+        return (
+            <>
                 {previews && connId != null && progress?.stage !== "cancelled" && (
                     <Suspense fallback={null}>
                         <BrowserPreview
@@ -1128,7 +1064,61 @@ export default function ConnectionDialog({
                         />
                     </Suspense>
                 )}
+            </>
+        );
+    }
+    function primaryAction() {
+        const stop = active && tracking;
+        return (
+            <Button
+                data-enter-submit={!stop || undefined}
+                variant={stop ? "outline" : "filled"}
+                data-tone={stop ? "danger" : undefined}
+                loading={footer.applyProps.loading ?? false}
+                disabled={!apply || footer.applyProps.disabled === true}
+                onClick={apply ? () => void apply() : undefined}
+            >
+                {footer.apply}
+            </Button>
+        );
+    }
+    function actions() {
+        return (
+            <div
+                style={{
+                    display: "flex",
+                    gap: 8,
+                    flexWrap: "wrap",
+                    justifyContent: "flex-end",
+                }}
+            >
+                <Button variant="subtle" onClick={handleClose}>
+                    {active || signIn?.background === true ? "Close" : "Cancel"}
+                </Button>
+                {!isCaptchaCheckbox && primaryAction()}
             </div>
-        </Tab>
-    );
+        );
+    }
+    return renderDialog();
+    function renderDialog() {
+        return (
+            <Tab
+                title={isFns ? "FNS receipts" : `Bank sync — ${account.name}`}
+                strip={isFns ? "FNS receipts" : "Bank sync"}
+                persistKey={isFns ? "fns-sync" : `bank-sync:${account.id}`}
+                onClose={handleClose}
+                footer={actions()}
+            >
+                <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
+                    {syncStatus()}
+                    {body}
+                    {schedule()}
+                    {periodHint()}
+                    {periodPicker()}
+                    {periodPreview()}
+                    {browserPreview()}
+                </div>
+            </Tab>
+        );
+    }
 }
