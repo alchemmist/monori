@@ -41,6 +41,8 @@ against `main`, including tests, docs and generated files.
 Check `git diff --shortstat origin/main...HEAD` before opening a PR and before each
 push. At 1,000 lines or more, split the work into smaller, independently
 reviewable changes. Keep each change safe to merge with its tests and docs.
+Quality Graph blocks PRs above 1,500 changed lines. This safety margin does
+not raise the 1,000-line planning limit.
 
 **Keep production source files below 500 physical lines.** Tests, documentation
 and design prototypes are outside this check. Blank

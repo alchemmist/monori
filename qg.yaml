@@ -235,6 +235,15 @@ operations:
             uv run --locked --group quality-graph python scripts/release/render.py
             python scripts/check_quality_paths.py
         profile: python
+    pr-size:
+        title: Pull request line limit
+        profile: node
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+            HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+            node --test ci/tests/pr-size.test.mjs
+            node ci/quality_graph/checks/pr-size.mjs "$BASE" "$HEAD_SHA"
     file-size:
         title: Source file line limit
         profile: node
@@ -794,6 +803,8 @@ operations:
 dags:
     quality:
         workflow-graph: {}
+        pr-size:
+            needs: [workflow-graph]
         file-size:
             needs: [workflow-graph]
         audit-secrets:
