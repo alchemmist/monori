@@ -257,7 +257,6 @@
     padding: 12px 16px;
     background: var(--m-accent-soft);
     border: 1px solid color-mix(in srgb, var(--m-accent) 22%, var(--m-border));
-    border-left: 3px solid var(--m-accent);
     border-radius: var(--m-radius);
     color: var(--m-text-dim);
 }
