@@ -29,6 +29,7 @@ from monori.server.tests.fns_sync_setup import ITEM, LOGIN, PULL, SESSION, URL, 
 from monori.server.tests.sync_worker import remote_runner
 
 pytestmark = pytest.mark.integration
+runner_fixture = pytest.fixture(name="runner")(fns_runner)
 
 
 def test_fns_login_and_incremental_sync(client: TestClient, api: Api, runner: Mock) -> None:

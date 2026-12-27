@@ -20,6 +20,7 @@ from monori.server.tests.fns_sync_setup import SESSION, URL, _connect, fns_runne
 from monori.server.tests.sync_worker import remote_runner
 
 pytestmark = pytest.mark.integration
+runner_fixture = pytest.fixture(name="runner")(fns_runner)
 
 
 def test_fns_advertises_only_foreground_periods(
