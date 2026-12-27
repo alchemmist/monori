@@ -2476,6 +2476,7 @@
               "server/pyproject.toml",
               "common/**",
               "server/tests/**",
+              "server/fixtures/**",
               "server/schema.sql",
               "server/migrations/**",
               "kernel/**",
@@ -3151,7 +3152,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "0e14b1bb5e40b0d873bd8f36c02c308443068c5bb05756420b9b768b3fd967dd",
+  "graphDigest": "1f78ef8fd6bb871b5ee2c13e8dca76bc9b224212b39d7a27fb3b29377af84902",
   "graphVersion": 0,
   "labels": {
     "enabled": true,

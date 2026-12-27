@@ -1916,6 +1916,7 @@ dags:
                     - server/pyproject.toml
                     - common/**
                     - server/tests/**
+                    - server/fixtures/**
                     - server/schema.sql
                     - server/migrations/**
                     - kernel/**
