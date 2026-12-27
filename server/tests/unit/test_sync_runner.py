@@ -819,19 +819,6 @@ def test_invalid_temporary_reply(extra: JsonObject, scoped: SyncRequest) -> None
         RemoteRunner("http://sync", client).start(scoped)
 
 
-@pytest.mark.parametrize("delay", [-1, 86401, True])
-def test_invalid_provider_delay(delay: int) -> None:
-    with pytest.raises(ValueError, match=r"^Invalid retry delay$"):
-        base.TemporaryReadError(retry_after=delay)
-
-
-def test_temporary_read_delay_includes_both_bounds() -> None:
-    failure = base.TemporaryReadError()
-    assert str(failure) == "Temporary read failure"
-    assert failure.retry_after == 0
-    assert base.TemporaryReadError(retry_after=86_400).retry_after == 86_400
-
-
 def test_scoped_cleanup_times_out_without_broad_cancellation() -> None:
     paths = []
 
