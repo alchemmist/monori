@@ -494,6 +494,8 @@ The main-only browser-base workflow builds the pinned Linux/amd64 runtime once p
 project and advertises the identical digest in GHCR. When the Playwright lock or
 runtime changes, update the browser recipe and wait for that workflow to finish.
 A failed bootstrap can be resumed on main via **Publish trusted Monori beta browser base**.
+Enable the optimized path with the repository variable `MONORI_BETA_BROWSER_FAST_PATH=1`
+only after bootstrap succeeds. Set it to `0` to roll back without deleting previews.
 The build reads GHCR only, verifies the OCI base digest and layer prefix, then runs
 both browsers and the PostgreSQL smoke checks against the image to be published.
 PR builds never receive a Harbor credential. Older heads without the Bake recipe
