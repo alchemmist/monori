@@ -27,7 +27,6 @@ from monori.server.app.connectors.base import (
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     FrameLocator,
-    Locator,
     Page,
     PlaywrightError,
     PlaywrightTimeoutError,
@@ -63,12 +62,6 @@ if TYPE_CHECKING:
 PAY_ALERT = "Yandex Pay showed an alert after confirmation. Check the Pay app before retrying."
 PAY_EXPIRED = "Yandex Pay reported an expired code. Restart sign-in for a new code."
 PAY_REJECTED = "Yandex Pay rejected the confirmation code. Restart sign-in and use the latest code."
-PAY_RESEND = re.compile(
-    r"^(?:resend(?: (?:sms|code|sms code))?|send (?:sms|code) again|"
-    r"(?:отправить|получить|запросить) (?:код |смс |sms )?(?:ещ[её] раз|повторно|снова)|"
-    r"(?:повторно |снова )?(?:отправить|получить|запросить) (?:новый |другой )?(?:код|смс|sms))$",
-    re.IGNORECASE,
-)
 PAY_RESEND_FAILED = "Yandex Pay could not resend the SMS. Check the Pay app before retrying."
 LOGIN_FAILED = "Yandex ID login did not reach payment history"
 
@@ -296,14 +289,6 @@ class YandexPayConnector(YandexIdentity):
 
         return None
 
-    @staticmethod
-    def _resend_control(scope: Page | FrameLocator) -> Locator | None:
-        for role in ("button", "link"):
-            control = scope.get_by_role(role, name=PAY_RESEND)
-            if control.count() == 1:
-                return control
-        return None
-
     def _retry_code(self, page: Page, scope: Page | FrameLocator, error: str) -> bool:
 
         if error == PAY_REJECTED and self.drive_code_step(page, scope, rejected=True):
@@ -430,16 +415,6 @@ class YandexPayConnector(YandexIdentity):
         }.get(self.journey.last or "", LOGIN_FAILED)
         self.journey.mark("login_exhausted")
         raise PublicConnectorError(reason)
-
-    def _handle_login_form(self, page: Page) -> bool:
-        if "/auth/suggest" in page.url and self.choose_suggested_account(page):
-            return True
-        if self.choose_code_method(page):
-            return True
-        if not self.drive_auth_step(page):
-            return False
-        self.pause(page, 1500)
-        return True
 
     def _check_history(self, page: Page) -> None:
         expected = getattr(self, "_feed_url", self.HISTORY_URL)
