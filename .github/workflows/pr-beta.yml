@@ -93,7 +93,11 @@ jobs:
                   for _ in {1..60}; do docker exec db pg_isready -U postgres && break; sleep 1; done
                   docker exec db createuser -U postgres kosm_test
                   docker exec db createdb -U postgres -O kosm_test kosm_test
-                  docker run -d --name beta --network preview -e KOSM_POSTGRES_DSN=postgresql://kosm_test@db/kosm_test "beta:$HEAD_SHA"
+                  KOSM_POSTGRES_DSN="postgresql://kosm_test:$(openssl rand -hex 32)@db/kosm_test"
+                  export KOSM_POSTGRES_DSN
+                  docker run -d --name beta --hostname monori-beta-smoke --network preview \
+                    -e MONORI_FIXTURE_TARGET=internal-smoke -e KOSM_POSTGRES_DSN "beta:$HEAD_SHA"
+                  unset KOSM_POSTGRES_DSN
                   for _ in {1..60}; do
                     if docker exec beta .venv/bin/python -c 'from urllib.request import urlopen; print(urlopen("http://localhost:8000/beta-revision.txt").read().decode().strip())' | grep -Fx "$HEAD_SHA"; then break; fi
                     sleep 2
@@ -105,7 +109,8 @@ jobs:
                       docker exec beta .venv/bin/python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); p.chromium.launch().close(); p.firefox.launch().close(); p.stop()'
                   fi
                   docker exec beta .venv/bin/python prepare.py
-                  test "$(docker exec db psql -U kosm_test -Atc "SELECT count(*) FROM accounts WHERE name='Synthetic cash'")" = 1
+                  docker exec beta .venv/bin/python check.py
+                  test "$(docker exec db psql -U kosm_test -Atc "SELECT count(*) FROM fixture_copies f JOIN users u ON u.id=f.user_id WHERE u.is_admin=0 AND u.ledger_revision>0 AND f.version=3 AND length(f.fingerprint)=64")" = 1
                   test "$(docker exec db psql -U kosm_test -Atc "SELECT type, transaction_sign, is_goal FROM category_group_types ORDER BY type")" = $'expense|-1|0\ngoal|-1|1\nincome|1|0'
             - uses: actions/upload-artifact@v4
               with:

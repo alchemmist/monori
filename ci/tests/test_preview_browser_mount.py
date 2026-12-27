@@ -1,4 +1,5 @@
 # Copyright (c) 2026
+import http.client
 import io
 import tomllib
 from http import HTTPStatus
@@ -9,7 +10,7 @@ import pytest
 from scripts.preview import mount_browser_base as browser
 
 DIGEST = "sha256:" + "a" * 64
-MANIFEST = {"layers": [{"digest": DIGEST, "size": 1048576}]}
+MANIFEST: browser.Manifest = {"layers": [{"digest": DIGEST, "size": 1048576}]}
 
 
 @pytest.mark.parametrize(
@@ -30,7 +31,7 @@ def test_only_server_side_layer_reuse(
     if post is not None:
         responses.append(Mock(status=post))
     connection.getresponse.side_effect = responses
-    monkeypatch.setattr(browser.http.client, "HTTPSConnection", lambda *_a, **_kw: connection)
+    monkeypatch.setattr(http.client, "HTTPSConnection", lambda *_a, **_kw: connection)
     monkeypatch.setenv("USERNAME", "fixture")
     monkeypatch.setenv("PASSWORD", "fixture")
     if accepted:
