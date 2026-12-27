@@ -1811,6 +1811,7 @@
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
               "server/tests/**",
+              "server/fixtures/**",
               "scripts/mutmut*",
               "scripts/coverage-tree.*"
             ]
@@ -3150,7 +3151,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b",
+  "graphDigest": "0e14b1bb5e40b0d873bd8f36c02c308443068c5bb05756420b9b768b3fd967dd",
   "graphVersion": 0,
   "labels": {
     "enabled": true,

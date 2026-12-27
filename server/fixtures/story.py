@@ -166,31 +166,17 @@ CATEGORIES = (
 )
 
 
+def _posting(key: str, day: date, amount: int, description: str, category: str) -> Entry:
+    return Entry(key=key, day=day, amount=amount, description=description, category=category)
+
+
 def _month(start: date, seed: int) -> list[Entry]:
     period = start.isoformat()[:7]
     last = calendar.monthrange(start.year, start.month)[1]
     rows = [
-        Entry(
-            key=f"salary.{period}",
-            day=start,
-            amount=14500000,
-            description="North Studio payroll",
-            category="salary",
-        ),
-        Entry(
-            key=f"rent.{period}",
-            day=start,
-            amount=-6500000,
-            description="Birch Street flat",
-            category="rent",
-        ),
-        Entry(
-            key=f"music.{period}",
-            day=start.replace(day=3),
-            amount=-29900,
-            description="Radio Club",
-            category="music",
-        ),
+        _posting(f"salary.{period}", start, 14500000, "North Studio payroll", "salary"),
+        _posting(f"rent.{period}", start, -6500000, "Birch Street flat", "rent"),
+        _posting(f"music.{period}", start.replace(day=3), -29900, "Radio Club", "music"),
         Entry(key=f"cash.out.{period}", day=start, amount=-100000, description="ATM"),
         Entry(
             key=f"cash.in.{period}",
@@ -215,36 +201,23 @@ def _month(start: date, seed: int) -> list[Entry]:
         if day in (1, 8, 15, 22):
             key = f"groceries.{when}"
             variation = int.from_bytes(hashlib.sha256(f"{seed}:{key}".encode()).digest()[:2])
-            rows.append(
-                Entry(
-                    key=key,
-                    day=when,
-                    amount=-420000 - variation,
-                    description="Green Market",
-                    category="food",
-                )
-            )
+            rows.append(_posting(key, when, -420000 - variation, "Green Market", "food"))
         if day % 2:
-            rows.append(
-                Entry(
-                    key=f"coffee.{when}",
-                    day=when,
-                    amount=-23500,
-                    description="Café «Север»",
-                    category="coffee",
-                )
-            )
+            rows.append(_posting(f"coffee.{when}", when, -23500, "Café «Север»", "coffee"))
     if start.month == calendar.JULY:
-        rows.append(
-            Entry(
-                key=f"travel.{period}",
-                day=start,
-                amount=-4100000,
-                description="Lake cabin & rail tickets",
-                category="travel",
-            )
-        )
+        trip = "Lake cabin & rail tickets"
+        rows.append(_posting(f"travel.{period}", start, -4100000, trip, "travel"))
     return rows
+
+
+def _refund(key: str, day: date, amount: int, description: str, purchase: str) -> Entry:
+    return Entry(
+        key=f"refund.{key}",
+        day=day,
+        amount=amount,
+        description=description,
+        refund_of=f"purchase.{purchase}",
+    )
 
 
 def _milestones(first: date, recent: date) -> list[Entry]:
@@ -257,41 +230,11 @@ def _milestones(first: date, recent: date) -> list[Entry]:
             account="account.old",
             category="food",
         ),
-        Entry(
-            key="purchase.coat",
-            day=recent,
-            amount=-850000,
-            description="Wind & Rain",
-            category="coat",
-        ),
-        Entry(
-            key="refund.coat.partial",
-            day=recent.replace(day=2),
-            amount=100000,
-            description="Wind & Rain discount",
-            refund_of="purchase.coat",
-        ),
-        Entry(
-            key="refund.coat.second",
-            day=recent.replace(day=4),
-            amount=50000,
-            description="Wind & Rain price match",
-            refund_of="purchase.coat",
-        ),
-        Entry(
-            key="purchase.atlas",
-            day=recent,
-            amount=-120000,
-            description="Rail atlas",
-            category="books",
-        ),
-        Entry(
-            key="refund.atlas",
-            day=recent.replace(day=3),
-            amount=120000,
-            description="Damaged atlas",
-            refund_of="purchase.atlas",
-        ),
+        _posting("purchase.coat", recent, -850000, "Wind & Rain", "coat"),
+        _refund("coat.partial", recent.replace(day=2), 100000, "Wind & Rain discount", "coat"),
+        _refund("coat.second", recent.replace(day=4), 50000, "Wind & Rain price match", "coat"),
+        _posting("purchase.atlas", recent, -120000, "Rail atlas", "books"),
+        _refund("atlas", recent.replace(day=3), 120000, "Damaged atlas", "atlas"),
         Entry(
             key="purchase.picnic",
             day=recent,
