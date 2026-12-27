@@ -23,7 +23,6 @@ from monori.server.app.workbook.models import (
     WorkbookTransaction,
 )
 from monori.server.app.workbook.parser import (
-    TX_ALIASES,
     _add_transaction_categories,
     _category_col,
     _category_kinds,
@@ -36,6 +35,7 @@ from monori.server.app.workbook.parser import (
     _transaction_totals,
     _tx_header_index,
 )
+from monori.server.app.workbook.sheet_values import TX_ALIASES
 
 TX_FIELDS = (
     "date",

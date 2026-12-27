@@ -13,13 +13,8 @@ keeps the running balance.
 """
 
 from monori.server.app.workbook.models import WorkbookCategory, WorkbookGroup
-from monori.server.app.workbook.parser import (
-    YearCategoryRow,
-    YearSheetRow,
-    _CategoryCatalog,
-    _Reconciliation,
-    _SheetData,
-)
+from monori.server.app.workbook.parser import _CategoryCatalog, _Reconciliation, _SheetData
+from monori.server.app.workbook.sheet_values import YearCategoryRow, YearSheetRow
 
 KEY = ("Inflow", "Salary")
 OTHER = ("Inflow", "Bonus")
