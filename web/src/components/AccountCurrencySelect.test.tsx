@@ -38,7 +38,9 @@ it.each(["CHF", "XYZ"])(
         const button = screen.getByRole("button", { name: /Currency/ });
         expect(button).toHaveTextContent(currency);
         expect(button).toBeDisabled();
+        expect(screen.queryByText(/Could not load currencies/)).not.toBeInTheDocument();
         await waitFor(() => expect(button).toBeEnabled());
+        expect(screen.queryByText(/Could not load currencies/)).not.toBeInTheDocument();
         await user.click(button);
         await user.click(screen.getByRole("option", { name: "USD · US dollar" }));
         await user.click(button);
