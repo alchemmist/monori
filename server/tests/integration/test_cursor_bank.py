@@ -23,6 +23,7 @@ from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncPeriod
 from monori.server.app.main import app
 from monori.server.app.pg_runtime import Record, record_factory
 from monori.server.app.routers import connections, manual_sync, sync_progress
+from monori.server.app.routers import sync_execution as execution
 from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.sync_runner import LocalRunner
 from monori.server.tests.conftest import Api, login_as
@@ -391,7 +392,7 @@ def test_schedule_crash_requires_new_consent(
 ) -> None:
     _due(client, scheduled)
     crash = Mock(side_effect=RuntimeError("worker stopped"))
-    monkeypatch.setattr(connections, "_manual_pull", crash)
+    monkeypatch.setattr(execution, "_manual_pull", crash)
     with pytest.raises(RuntimeError, match="worker stopped"):
         connections.schedule_tick()
     connections.schedule_tick()
