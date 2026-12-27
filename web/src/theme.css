@@ -178,8 +178,9 @@ body {
 
 /* gravity's .g-root set the base text metrics the whole app was designed
    against; reproduce them now that uikit is gone. html stays 14px as the rem
-   base Mantine's scale counts on; body carries the 13px / 18px text metrics. */
-body {
+   base Mantine's scale counts on; body carries the 13px / 18px text metrics.
+   Outrank Mantine's body reset even when Vite emits this first-paint sheet first. */
+html body {
     font-size: 13px;
     line-height: 18px;
 }
