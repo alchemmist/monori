@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 
 import monori.server.app.connectors.fake
 import monori.server.app.routers.connections as conns
+from monori.server.app.routers import sync_runtime as runtime
 from monori.server.tests.conftest import Api
 
 STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
@@ -44,7 +45,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[tzinfo | None]:
             recorded.append(timezone)
             return datetime.now(UTC if timezone is None else timezone)
 
-    monkeypatch.setattr(conns, "datetime", Spy())
+    monkeypatch.setattr(runtime, "datetime", Spy())
     return recorded
 
 

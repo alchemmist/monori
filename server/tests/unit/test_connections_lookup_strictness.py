@@ -38,6 +38,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.db_records import RowValueError
 from monori.server.app.domain_types import ConnectionStatus
+from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
@@ -372,9 +373,9 @@ def test_mutated_column_spelling_is_reported_as_a_missing_column(
     row = next(iter(cursor))
 
     with pytest.raises(RowValueError):
-        conns.row_str(row, "ID")
+        runtime.row_str(row, "ID")
     with pytest.raises(RowValueError):
-        conns.row_int(row, "TYPE")
+        runtime.row_int(row, "TYPE")
     connection.close()
 
 
@@ -419,7 +420,7 @@ def test_parked_login_remembers_the_account_its_code_belongs_to(
     """
     connection = _db(tmp_path)
     runner = _OtpRunner()
-    monkeypatch.setattr(conns, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     accounts = [
         LinkedAccount(SYNCED_ACCOUNT_ID, "main", "ref-main"),
         LinkedAccount(OTHER_ACCOUNT_ID, "other", "ref-other"),

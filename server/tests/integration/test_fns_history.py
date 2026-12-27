@@ -15,6 +15,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.fns import FnsConnector
 from monori.server.app.routers import connections
+from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.sync_runner import LocalRunner
 from monori.server.tests.fns_sync_setup import SESSION, URL, _connect, fns_runner
 from monori.server.tests.sync_worker import remote_runner
@@ -53,11 +54,11 @@ def test_fns_history_preserves_incremental_cursor_after_login(
     monkeypatch.delenv("MONORI_MANUAL_PERIODS")
     url = _connect(client)
     runner.start.return_value = SyncResult([], session=SESSION, receipts=[])
-    monkeypatch.setattr(connections, "_now", lambda: "2026-03-15T00:00:00")
+    monkeypatch.setattr(runtime, "now", lambda: "2026-03-15T00:00:00")
     assert client.post(url + "/sync").is_success
-    monkeypatch.setattr(connections, "_now", lambda: "2026-05-01T00:00:00")
+    monkeypatch.setattr(runtime, "now", lambda: "2026-05-01T00:00:00")
     worker = remote_runner() if remote else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    monkeypatch.setattr(runtime, "get_runner", lambda: worker)
     queries: list[JsonObject] = []
 
     def post(
