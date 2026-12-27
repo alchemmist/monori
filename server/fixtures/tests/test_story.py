@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from monori.server.fixtures.__main__ import main
-from monori.server.fixtures.story import Story, generate
+from monori.server.fixtures.story import STORY, generate
 
 
 def test_manifest(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -24,7 +24,7 @@ def test_manifest(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
     monkeypatch.setattr("sys.argv", ["fixtures", "--as-of", "2026-01-01", "--seed", "0", "--story"])
     main()
     payload = json.loads(capsys.readouterr().out)
-    assert Story.model_validate_json(json.dumps(payload["story"])) == generate(date(2026, 1, 1), 0)
+    assert STORY.validate_json(json.dumps(payload["story"])) == generate(date(2026, 1, 1), 0)
 
 
 def test_calendar() -> None:
@@ -60,8 +60,8 @@ def test_calendar() -> None:
         ("cash.in.2026-06", {"amount": 1}, "unbalanced transfer"),
     ],
 )
-def test_invalid_history(key: str, changes: dict[str, object], reason: str) -> None:
-    data = generate().model_dump()
+def test_invalid_history(key: str, changes: dict[str, str | float | date], reason: str) -> None:
+    data = STORY.dump_python(generate(), mode="json")
     next(e for e in data["entries"] if e["key"] == key).update(changes)
     with pytest.raises(ValidationError, match=reason):
-        Story.model_validate(data)
+        STORY.validate_json(json.dumps(data, default=str))
