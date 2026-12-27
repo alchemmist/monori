@@ -78,6 +78,29 @@ it("changes a split category without rewriting the other part", async () => {
         { categoryId: 3, amount: -300, comment: "two" },
     ]);
 });
+it("shows a missing split account and reports a rejected category change", async () => {
+    const splits = [{ id: 31, categoryId: 2, amount: -700, comment: "one" }];
+    seed({
+        accounts: [{ id: 1 }, { id: 2 }],
+        transactions: [tx(7, { accountId: 99, amount: -700, categoryId: null, splits })],
+    });
+    const notify = vi.fn();
+    useStore.setState({
+        notify,
+        replaceTransactionSplits: vi.fn().mockRejectedValue(new Error("Update rejected")),
+    });
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByLabelText("split · 1"));
+    const category = screen.getByRole("button", { name: "Groceries" });
+    expect(category.closest("tr")).toHaveTextContent("—");
+    await user.click(category);
+    await user.click(await screen.findByRole("option", { name: "Rent" }));
+    expect(notify).toHaveBeenCalledWith({
+        title: "Failed to update split category",
+        content: "Error: Update rejected",
+        theme: "danger",
+    });
+});
 it.each(["Date", "Account", "Card", "Currency", "Category", "Amount", "Hide"])(
     "removes the %s chip without losing the ledger",
     async (name) => {

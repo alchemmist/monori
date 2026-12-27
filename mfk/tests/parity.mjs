@@ -4,11 +4,63 @@ import { readFileSync } from "node:fs";
 import init, {
     apply_ledger_delta,
     calculate,
+    convert_minor,
     LedgerPage,
     Session,
 } from "../../target/mfk-web/mfk_wasm.js";
 
 await init({ module_or_path: readFileSync("target/mfk-web/mfk_wasm_bg.wasm") });
+const max = "9223372036854775807";
+const min = "-9223372036854775808";
+const conversions = [
+    [["0", "1", "1", "1", "1"], "0"],
+    [["-5", "1", "3", "2", "3"], "-2"],
+    [["3", "1", "3", "2", "3"], "2"],
+    [["1", "2", "5", "1", "3"], "1"],
+    [["-1", "4", "5", "3", "10"], "-3"],
+    [[min, max, max, max, max], min],
+    [[max, max, max, max, max], max],
+    [[max, "2", "1", "1", "1"], "Overflow"],
+    [["0", "0", "1", "1", "1"], "InvalidRate"],
+    [["0", "1", "1", "1", "-1"], "InvalidRate"],
+];
+const native = execFileSync(
+    "target/mfk-env/bin/python",
+    [
+        "-c",
+        `import json, sys, monori_mfk
+from fractions import Fraction
+for args, _ in json.load(sys.stdin):
+    amount, sn, sd, dn, dd = map(int, args)
+    try:
+        result = monori_mfk.convert_minor(amount, sn, sd, dn, dd)
+        assert result == round(Fraction(amount * sn * dd, sd * dn))
+        print(result)
+    except OverflowError:
+        print("Overflow")
+    except ValueError:
+        print("InvalidRate")`,
+    ],
+    { input: JSON.stringify(conversions), encoding: "utf8" },
+);
+deepStrictEqual(
+    native.trim().split("\n"),
+    conversions.map(([, expected]) => expected),
+);
+for (const [args, expected] of conversions) {
+    if (["Overflow", "InvalidRate"].includes(expected)) {
+        throws(
+            () => convert_minor(...args),
+            (error) => error === expected,
+        );
+    } else {
+        deepStrictEqual(convert_minor(...args), expected);
+    }
+}
+for (const malformed of ["01", "-0", "1.5", "9223372036854775808"]) {
+    throws(() => convert_minor(malformed, "1", "1", "1", "1"), /invalid integer/);
+}
+
 const catalog = ["refunds", "snapshots"].flatMap((name) =>
     JSON.parse(readFileSync(`mfk/tests/scenarios/${name}.json`, "utf8")),
 );
