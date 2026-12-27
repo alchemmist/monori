@@ -252,13 +252,10 @@ jobs:
                       "$RUNNER_TEMP/expected/candidate.json" "$RUNNER_TEMP/before.json" --admit >> "$GITHUB_ENV"
             - name: Exercise the deployed application with isolated synthetic users
               id: browser
-              working-directory: ${{ runner.temp }}/browser
               env:
                   SHARD: ${{ matrix.shard }}
-                  E2E_NAMESPACE: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
-              run: |
-                  test "${E2E_BASE_URL:?missing admitted origin}" = "https://monori-pr-$PR.kosm.socrat.alchemmist.xyz"
-                  node_modules/.bin/playwright test --shard="$SHARD/2" --workers=2 --reporter=list --trace=off
+                  E2E_TARGET: pr-beta
+              run: bash scripts/run-e2e-shard.sh
             - name: Require a new observer sample after Chromium exits
               if: ${{ !cancelled() && steps.browser.outcome != 'skipped' }}
               run: |

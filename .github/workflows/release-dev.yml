@@ -116,13 +116,10 @@ jobs:
                   uv sync --locked --only-group ci
                   .venv/bin/python -m monori.ci.quality_graph.checks.e2e_target "$RUNNER_TEMP/candidate/candidate.json" "$RUNNER_TEMP/candidate/before.json" --admit >> "$GITHUB_ENV"
             - name: Run shared Chromium tests without GitOps or database credentials
-              working-directory: ${{ runner.temp }}/browser
               env:
                   SHARD: ${{ matrix.shard }}
-                  E2E_NAMESPACE: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
-              run: |
-                  test "${E2E_BASE_URL:?missing admitted origin}" = https://dev.monori.alchemmist.xyz
-                  node_modules/.bin/playwright test --shard="$SHARD/2" --workers=2 --reporter=list --trace=off
+                  E2E_TARGET: dev
+              run: bash scripts/run-e2e-shard.sh
     accept:
         needs: [deploy, browser]
         runs-on: ubuntu-latest
