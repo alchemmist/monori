@@ -63,6 +63,9 @@ jobs:
                   python3 -I train.py claim
     publish:
         needs: candidate
+        outputs:
+            manifest: ${{ steps.manifest.outputs.artifact-id }}
+            attempt: ${{ steps.seal.outputs.attempt }}
         if: needs.candidate.outputs.ready == 'true'
         environment:
             name: socrat-main
@@ -110,14 +113,48 @@ jobs:
                   printf '%s' "$HARBOR_PASSWORD" | skopeo login --username "$HARBOR_USERNAME" --password-stdin harbor.socrat.alchemmist.xyz
                   unset GHCR_TOKEN HARBOR_PASSWORD
                   GITHUB_SHA="$SOURCE_SHA" scripts/release/publish-images.sh "$RUNNER_TEMP/images"
+            - name: Seal release provenance before leaving the publisher
+              id: seal
+              env:
+                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+                  BASE_SHA: ${{ needs.candidate.outputs.base }}
+                  TRAIN_ID: ${{ github.event.workflow_run.id }}
+                  ARCHIVE_ID: ${{ needs.candidate.outputs.artifact }}
+                  ARCHIVE_DIGEST: ${{ needs.candidate.outputs.digest }}
+              run: |
+                  python3 scripts/release/candidate.py seal "$RUNNER_TEMP/images"
+                  echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              id: manifest
               with:
-                  name: release-manifest-${{ github.event.workflow_run.head_sha }}
-                  path: ${{ runner.temp }}/images/images.json
+                  name: release-manifest-${{ github.event.workflow_run.head_sha }}-${{ github.run_attempt }}
+                  path: |
+                      ${{ runner.temp }}/images/images.json
+                      ${{ runner.temp }}/images/release.json
                   if-no-files-found: error
-                  overwrite: "true"
-    promote:
+    dev:
         needs: [candidate, publish]
+        if: vars.MONORI_DEV_GATE == 'enabled'
+        uses: ./.github/workflows/release-dev.yml
+        permissions:
+            contents: read
+            actions: read
+            deployments: write
+        with:
+            manifest: ${{ needs.publish.outputs.manifest }}
+            attempt: ${{ needs.publish.outputs.attempt }}
+            base: ${{ needs.candidate.outputs.base }}
+            archive: ${{ needs.candidate.outputs.artifact }}
+            digest: ${{ needs.candidate.outputs.digest }}
+    promote:
+        concurrency:
+            group: monori-production-write
+            queue: max
+        needs: [candidate, publish, dev]
+        if: >-
+            !cancelled() && needs.candidate.result == 'success' && needs.publish.result == 'success' &&
+            ((vars.MONORI_DEV_GATE == 'enabled' && needs.dev.result == 'success') ||
+            (vars.MONORI_DEV_GATE == '' && needs.dev.result == 'skipped'))
         environment:
             name: production-auto
             deployment: false
@@ -139,10 +176,24 @@ jobs:
                   ref: 881b4d9513ed3cd140926201118770c29ed68597
                   persist-credentials: false
                   path: deploy
+            - name: Require this run's immutable manifest
+              env:
+                  MANIFEST: ${{ needs.publish.outputs.manifest }}
+              run: '[[ "$MANIFEST" =~ ^[1-9][0-9]*$ ]]'
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
               with:
-                  name: release-manifest-${{ github.event.workflow_run.head_sha }}
+                  artifact-ids: ${{ needs.publish.outputs.manifest }}
+                  merge-multiple: true
                   path: ${{ runner.temp }}/release-manifest
+            - name: Reject stale artifacts before accessing the deployment key
+              env:
+                  PUBLISH_ATTEMPT: ${{ needs.publish.outputs.attempt }}
+                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+                  BASE_SHA: ${{ needs.candidate.outputs.base }}
+                  TRAIN_ID: ${{ github.event.workflow_run.id }}
+                  ARCHIVE_ID: ${{ needs.candidate.outputs.artifact }}
+                  ARCHIVE_DIGEST: ${{ needs.candidate.outputs.digest }}
+              run: python3 source/scripts/release/candidate.py verify "$RUNNER_TEMP/release-manifest"
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
                   repository: alchemmist/homelab
@@ -207,6 +258,9 @@ jobs:
                   LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
                   LITELLM_BASE_URL: ${{ vars.RELEASE_LITELLM_BASE_URL }}
     production-maintenance:
+        concurrency:
+            group: monori-production-write
+            queue: max
         if: >-
             github.event_name == 'workflow_dispatch' && github.repository == 'alchemmist/monori' &&
             github.ref == 'refs/heads/main' && github.ref_protected && inputs.expected_sha != '' &&

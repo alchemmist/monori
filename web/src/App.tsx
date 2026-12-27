@@ -412,7 +412,11 @@ export default function App({
                 {demo && !bannerHidden && (
                     <div className="demo-banner">
                         <span className="demo-banner__badge">Demo</span>
-                        <span>Sample data — changes aren’t saved.</span>
+                        <span>
+                            Sample data
+                            {snapshot?.demoAsOf != null ? ` as of ${snapshot.demoAsOf}` : ""} —
+                            changes aren’t saved.
+                        </span>
                         <button
                             type="button"
                             className="demo-banner__hide"

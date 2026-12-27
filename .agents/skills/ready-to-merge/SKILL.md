@@ -10,8 +10,9 @@ Follow the [contribution conventions](/docs/development.md#conventions)
 and the language rules in [AGENTS.md](/AGENTS.md).
 
 1. **Resolve merge conflicts first.** Before opening a draft or starting any
-   review or CI round, fetch `origin/main` and run `git merge-tree --write-tree
-   HEAD origin/main` on the PR branch. Exit 0 means clean, 1 means conflicts;
+   review or CI round, fetch `origin/main` and run
+   `git merge-tree --write-tree HEAD origin/main` on the PR branch.
+   Exit 0 means clean, 1 means conflicts;
    investigate any other error before proceeding. If conflicts exist, merge
    `origin/main` into the PR branch, reconcile both sides' intended behavior,
    run focused checks, commit and push the resolution to the PR branch. Recheck
@@ -58,7 +59,14 @@ and the language rules in [AGENTS.md](/AGENTS.md).
    and every existing review item is addressed with no unresolved threads.
    Only then mark the PR ready. Code-owner review is requested automatically;
    avoid duplicate requests. A new push invalidates the previous readiness check.
-7. **Repeat and stop before merge.** Address subsequent feedback through the same
+7. **Inspect the ready preview.** Follow the [preview and release handoff](/docs/development.md#preview-and-release-handoff).
+   This happens after ready, not in draft. Compare the current head with the
+   sticky preview comment and `Preview E2E (advisory)` commit status. Inspect
+   both shards and their evidence. Investigate actual defects and report
+   missing coverage separately from required checks. Forks cannot use this
+   privileged deployment path. Never repopulate reviewer data or operate a
+   production gate to fix a PR. On push repeat steps 1–7 for the new head.
+8. **Repeat and stop before merge.** Address subsequent feedback through the same
    cycle. Report **ready to merge** only when the latest head merges cleanly
    into `main` and passes required CI,
    review rounds are complete, no threads remain unresolved, and required

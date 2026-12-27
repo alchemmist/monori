@@ -1,4 +1,6 @@
-"""End-to-end migration parity for a budget workbook.
+# Copyright (c) 2026
+"""
+End-to-end migration parity for a budget workbook.
 
 Import a workbook as the server does, and check that the budget monori shows
 equals the one the spreadsheet cached.
@@ -20,26 +22,16 @@ Nothing outside the temporary database is written; the workbook is only read.
 import argparse
 import logging
 import pathlib
-import sqlite3
 import sys
 import tempfile
 from dataclasses import dataclass
 
+from migration_ledger import duplicates, import_into_db, snapshot
 from openpyxl import load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
-from monori.server.app.db import connect
-from monori.server.app.workbook.apply import apply_workbook
-from monori.server.app.workbook.models import ParsedWorkbook, WorkbookApplyResult
-from monori.server.app.workbook.parser import (
-    YEAR_RE,
-    _find_layout,
-    _parse_year_sheet,
-    _s,
-    _summary_value,
-    account_slot,
-    parse_workbook,
-)
+from monori.server.app.workbook.sheet_values import UNBUDGETED_LABELS, YEAR_RE, _kop, _s
+from monori.server.app.workbook.year_grid import _find_layout, _parse_year_sheet, _summary_value
 
 MONEY = 100
 
@@ -48,26 +40,6 @@ MONTHS_IN_YEAR = 12
 HEADER_RECONCILIATION_TOLERANCE = 5
 SNAPSHOT_RECONCILIATION_TOLERANCE = 2
 logger = logging.getLogger(__name__)
-
-@dataclass(frozen=True, slots=True)
-class DuplicateRow:
-    """Detected duplicate workbook row used in import idempotence checks."""
-
-    accounts: str
-    date: str
-    amount: int
-    description: str
-    count: int
-
-
-@dataclass(frozen=True, slots=True)
-class LedgerSnapshot:
-    """In-memory snapshot of workbook-derived ledger data."""
-
-    categories: dict[int, tuple[str, str]]
-    transactions: dict[tuple[str, int, int], int]
-    budgets: dict[tuple[str, int, int], int]
-    uncategorized: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,7 +128,7 @@ def sheet_grids(path: str) -> tuple[dict[int, YearGrid], dict[tuple[int, int], H
                     overspent=_summary_value(ws, base, ("Overspent in", "Перерасход")),
                     budgeted=_summary_value(ws, base, ("Budgeted in", "Заложено")),
                     income=_summary_value(ws, base, ("Income for", "Поступления в")),
-                    carried=_summary_value(ws, base, ("Not budgeted", "Не заложено")),
+                    carried=_summary_value(ws, base, UNBUDGETED_LABELS),
                     available=_available(ws, base),
                 )
         return grids, headers
@@ -167,128 +139,13 @@ def sheet_grids(path: str) -> tuple[dict[int, YearGrid], dict[tuple[int, int], H
 def _available(ws: Worksheet, base: int) -> int | None:
     for r in (5, 6):
         if _s(ws.cell(r + 1, base + 1)).startswith(("Available", "Доступный")):
-            from monori.server.app.workbook.parser import _kop
-
             return _kop(ws.cell(r, base + 1))
     return None
 
 
-def import_into_db(
-    path: str, db_path: str
-) -> tuple[sqlite3.Connection, int, ParsedWorkbook, WorkbookApplyResult]:
-    """Parse workbook, map slots to matching accounts, and apply into DB."""
-    parsed = parse_workbook(pathlib.Path(path).read_bytes())
-    c = connect(db_path)
-    c.execute(
-        "INSERT INTO users (email, email_canonical, password_hash, created_at)"
-        " VALUES ('parity@local', 'parity@local', 'x', '2020-01-01')"
-    )
-    uid = c.execute("SELECT id FROM users").fetchone()["id"]
-    mapping: dict[str, int] = {}
-    for row in parsed.transactions:
-        key = account_slot(row)
-        if key in mapping:
-            continue
-        currency = key.split(":", 1)[0]
-        cur = c.execute(
-            "INSERT INTO accounts (user_id, name, currency) VALUES (?, ?, ?)",
-            (uid, key, currency),
-        )
-        lastrowid = cur.lastrowid
-        if lastrowid is None:
-            message = "inserted account did not return a row id"
-            raise RuntimeError(message)
-        mapping[key] = lastrowid
-    result = apply_workbook(c, uid, parsed, mapping, "overwrite")
-    c.commit()
-    return c, uid, parsed, result
-
-
-def snapshot(c: sqlite3.Connection, uid: int) -> LedgerSnapshot:
-    """Snapshot for this module."""
-    kinds = {
-        r["id"]: r["kind"]
-        for r in c.execute("SELECT id, kind FROM category_groups WHERE user_id=?", (uid,))
-    }
-    cats = {
-        r["id"]: (r["name"], kinds.get(r["group_id"], "expense"))
-        for r in c.execute(
-            "SELECT c.id, c.name, c.group_id FROM categories c"
-            " JOIN category_groups g ON g.id = c.group_id WHERE g.user_id=?",
-            (uid,),
-        )
-    }
-    tx: dict[tuple[str, int, int], int] = {}
-    uncategorized = 0
-    for r in c.execute(
-        "SELECT t.date, t.amount, t.category_id FROM transactions t"
-        " JOIN accounts a ON a.id = t.account_id WHERE a.user_id=? AND t.transfer_id IS NULL",
-        (uid,),
-    ):
-        if r["category_id"] is None:
-            uncategorized += 1
-            continue
-        name = cats[r["category_id"]][0]
-        key = (name, int(r["date"][:4]), int(r["date"][5:7]))
-        tx[key] = tx.get(key, 0) + r["amount"]
-    budgets: dict[tuple[str, int, int], int] = {}
-    for r in c.execute(
-        "SELECT b.year, b.month, b.amount, c.name FROM budgets b"
-        " JOIN categories c ON c.id = b.category_id"
-        " JOIN category_groups g ON g.id = c.group_id WHERE g.user_id=?",
-        (uid,),
-    ):
-        budgets[(r["name"], r["year"], r["month"])] = r["amount"]
-    return LedgerSnapshot(cats, tx, budgets, uncategorized)
-
-
-def duplicates(c: sqlite3.Connection, uid: int) -> tuple[list[DuplicateRow], list[DuplicateRow]]:
-    """Find duplicate ledger rows.
-
-    Rows a human would read as the same entry twice — on one account, or the
-    same day/amount/description spread over several accounts, which is how a
-    feed delivered through two doors looks once routing has split the copies.
-    """
-    on_one: list[DuplicateRow] = [
-        DuplicateRow(
-            str(r["name"]),
-            str(r["date"]),
-            int(r["amount"]),
-            str(r["description"]),
-            int(r["n"]),
-        )
-        for r in c.execute(
-            "SELECT a.name, t.date, t.amount, t.description, COUNT(*) n"
-            " FROM transactions t JOIN accounts a ON a.id = t.account_id"
-            " WHERE a.user_id=? GROUP BY t.account_id, t.date, t.amount, t.description"
-            " HAVING n > 1 ORDER BY n DESC, t.date",
-            (uid,),
-        )
-    ]
-    across: list[DuplicateRow] = [
-        DuplicateRow(
-            str(r["names"]),
-            str(r["day"]),
-            int(r["amount"]),
-            str(r["description"]),
-            int(r["n"]),
-        )
-        for r in c.execute(
-            "SELECT group_concat(DISTINCT a.name) names, substr(t.date, 1, 10) day,"
-            " t.amount, t.description, COUNT(*) n"
-            " FROM transactions t JOIN accounts a ON a.id = t.account_id"
-            " WHERE a.user_id=? AND t.amount != 0"
-            " GROUP BY day, t.amount, t.description"
-            " HAVING n > 1 AND COUNT(DISTINCT t.account_id) > 1"
-            " ORDER BY n DESC, day",
-            (uid,),
-        )
-    ]
-    return on_one, across
-
-
 def _header_adds_up(head: Header) -> bool | None:
-    """Check budget-header reconciliation.
+    """
+    Check budget-header reconciliation.
 
     Whether the month's own header cells make its Available: carried over +
     overspent + income - budgeted. The template's formula has been edited by
@@ -315,7 +172,8 @@ def _header_adds_up(head: Header) -> bool | None:
 def _carried_overspend(
     grids: dict[int, YearGrid], head: Header, year: int, month: int
 ) -> bool | None:
-    """Check carried overspend consistency.
+    """
+    Check carried overspend consistency.
 
     Whether the month's "Overspent in <previous>" cell equals what the previous
     month's own Balance column actually adds up to. A cell whose formula was
@@ -333,7 +191,8 @@ def _carried_overspend(
 
 
 def _self_consistent(grids: dict[int, YearGrid], name: str, year: int, month: int) -> bool | None:
-    """Check whether budget cell fields are internally consistent.
+    """
+    Check whether budget cell fields are internally consistent.
 
     Whether the sheet's own three numbers for this cell agree with each other:
     carried balance + budgeted + outflows == balance. When they do not, the cell
@@ -353,11 +212,8 @@ def _self_consistent(grids: dict[int, YearGrid], name: str, year: int, month: in
     budgeted = entry.budgets.get(month)
     outflows = entry.outflows.get(month)
     balance = entry.balances.get(month)
-    if None in (budgeted, outflows, balance):
+    if budgeted is None or outflows is None or balance is None:
         return None
-    assert budgeted is not None
-    assert outflows is not None
-    assert balance is not None
     prev_value = 0 if prev is None else prev
     calculated = max(prev_value, 0) + budgeted + outflows
     return abs(calculated - balance) <= SNAPSHOT_RECONCILIATION_TOLERANCE
@@ -433,6 +289,82 @@ def trace(
             logger.info("%s", f"{year}-{m:02d}  " + "".join(f"{rub(v):>15}" for v in sheet + mine))
 
 
+def _cell_mismatches(
+    grids: dict[int, YearGrid], replayed: dict[tuple[int, int], ReplayMonth]
+) -> list[tuple[int, int, str, str, int, int, bool | None]]:
+    bad_cells = []
+    for year in sorted(grids):
+        grid = grids[year]
+        for name, entry in grid.cats.items():
+            for m in grid.months:
+                ours = replayed[(year, m)].cells.get(name)
+                if ours is None:
+                    continue  # income rows have no envelope; checked via the totals
+                for field, want, ours_value in (
+                    ("budgeted", entry.budgets.get(m), ours.budgeted),
+                    ("outflows", entry.outflows.get(m), ours.outflows),
+                    ("balance", entry.balances.get(m), ours.balance),
+                ):
+                    if want is None:
+                        continue
+                    if abs(want - ours_value) > SNAPSHOT_RECONCILIATION_TOLERANCE:
+                        bad_cells.append(
+                            (
+                                year,
+                                m,
+                                name,
+                                field,
+                                want,
+                                ours_value,
+                                _self_consistent(grids, name, year, m),
+                            )
+                        )
+
+    return bad_cells
+
+
+def _available_changes(
+    grids: dict[int, YearGrid],
+    headers: dict[tuple[int, int], Header],
+    replayed: dict[tuple[int, int], ReplayMonth],
+) -> list[tuple[int, int, int, int, int, bool | None]]:
+    # Available is a running total, so a gap opened once is repeated by every
+    # later month. Only the months where it *changes* say anything.
+    bad_months = []
+    carried_gap = 0
+    for (year, m), head in sorted(headers.items()):
+        avail_ours = replayed.get((year, m))
+        want = head.available
+        if avail_ours is None or want is None:
+            continue
+        gap = want - avail_ours.available
+        if abs(gap - carried_gap) > HEADER_RECONCILIATION_TOLERANCE:
+            stale = _header_adds_up(head)
+            if stale is not False and _carried_overspend(grids, head, year, m) is False:
+                stale = False
+            bad_months.append((year, m, want, avail_ours.available, gap - carried_gap, stale))
+        carried_gap = gap
+
+    return bad_months
+
+
+def _report(lines: list[str], args: argparse.Namespace) -> None:
+    text = "\n".join(lines)
+    if args.report:
+        pathlib.Path(args.report).write_text(text + "\n")
+    head_text, *rest = text.split("\n\n", 1)
+    logger.info("%s", head_text)
+    if rest:
+        body = rest[0].split("\n")
+        logger.info("%s", "\n".join(body[: args.limit]))
+        if len(body) > args.limit:
+            logger.info(
+                "  … %s more lines%s",
+                len(body) - args.limit,
+                f" in {args.report}" if args.report else "",
+            )
+
+
 def main() -> int:
     """Run this module as a CLI entrypoint and return its exit code."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -469,51 +401,8 @@ def main() -> int:
         return 0
 
     lines = []
-    bad_cells = []
-    for year in years:
-        grid = grids[year]
-        for name, entry in grid.cats.items():
-            for m in grid.months:
-                ours = replayed[(year, m)].cells.get(name)
-                if ours is None:
-                    continue  # income rows have no envelope; checked via the totals
-                for field, want, ours_value in (
-                    ("budgeted", entry.budgets.get(m), ours.budgeted),
-                    ("outflows", entry.outflows.get(m), ours.outflows),
-                    ("balance", entry.balances.get(m), ours.balance),
-                ):
-                    if want is None:
-                        continue
-                    if abs(want - ours_value) > SNAPSHOT_RECONCILIATION_TOLERANCE:
-                        bad_cells.append(
-                            (
-                                year,
-                                m,
-                                name,
-                                field,
-                                want,
-                                ours_value,
-                                _self_consistent(grids, name, year, m),
-                            )
-                        )
-
-    # Available is a running total, so a gap opened once is repeated by every
-    # later month. Only the months where it *changes* say anything.
-    bad_months = []
-    carried_gap = 0
-    for (year, m), head in sorted(headers.items()):
-        avail_ours = replayed.get((year, m))
-        want = head.available
-        if avail_ours is None or want is None:
-            continue
-        gap = want - avail_ours.available
-        if abs(gap - carried_gap) > HEADER_RECONCILIATION_TOLERANCE:
-            stale = _header_adds_up(head)
-            if stale is not False and _carried_overspend(grids, head, year, m) is False:
-                stale = False
-            bad_months.append((year, m, want, avail_ours.available, gap - carried_gap, stale))
-        carried_gap = gap
-
+    bad_cells = _cell_mismatches(grids, replayed)
+    bad_months = _available_changes(grids, headers, replayed)
     lines.append(f"transactions imported : {result.inserted}")
     lines.append(f"skipped as duplicate  : {result.skipped}")
     lines.append(f"budget cells written  : {result.budgets_written}")
@@ -560,20 +449,7 @@ def main() -> int:
             for y, m, w, g, d, ok in bad_months
         ]
 
-    text = "\n".join(lines)
-    if args.report:
-        pathlib.Path(args.report).write_text(text + "\n")
-    head_text, *rest = text.split("\n\n", 1)
-    logger.info("%s", head_text)
-    if rest:
-        body = rest[0].split("\n")
-        logger.info("%s", "\n".join(body[: args.limit]))
-        if len(body) > args.limit:
-            logger.info(
-                "  … %s more lines%s",
-                len(body) - args.limit,
-                f" in {args.report}" if args.report else "",
-            )
+    _report(lines, args)
     return 1 if bad_cells or bad_months or dupes or ledger.uncategorized else 0
 
 

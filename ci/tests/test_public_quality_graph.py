@@ -101,7 +101,11 @@ def _routing_repository(
         "web/vite.config.ts",
         "web/README.md",
         "web/e2e/fixtures/template-workbook.xlsx",
+        "scripts/verify_migration.py",
+        "scripts/migration_ledger.py",
+        "server/app/sqlite_schema.py",
         "server/schema.sql",
+        "server/schema/ledger.sql",
         "server/migrations/versions/0001_base.py",
         "server/postgres/grants/0023.sql",
         "server/pyproject.toml",
@@ -172,6 +176,7 @@ def test_css_selects_tests_and_delivery_without_code_gates(selected: StringSetFu
     expected = {
         "workflow-graph",
         "file-size",
+        "pr-size",
         "audit-secrets",
         "prettier",
         "spell",
@@ -380,6 +385,7 @@ def test_domain_routes(
     for other in (
         "web/src/theme.css",
         "server/schema.sql",
+        "server/schema/ledger.sql",
         "kernel/src/lib.rs",
         "server/app/api.py",
     ):
@@ -515,3 +521,14 @@ def test_compute_probe_is_a_separate_protected_push() -> None:
     assert collect["with"]["report-path"] == "reports/compute.json"
     assert upload["uses"].startswith("actions/upload-artifact@")
     assert enforce["if"] == "always()"
+
+
+def test_schema_fragments_have_the_same_checks_as_the_base_schema(
+    selected: StringSetFunction,
+) -> None:
+    assert selected("server/schema/ledger.sql") == selected("server/schema.sql")
+
+
+def test_schema_assembly_and_migration_inspection_routes(selected: StringSetFunction) -> None:
+    assert "lint-docs" in selected("server/app/sqlite_schema.py")
+    assert selected("scripts/migration_ledger.py") == selected("scripts/verify_migration.py")

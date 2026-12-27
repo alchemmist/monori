@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { replayLinks } from "./replayLinks.js";
 import { seedDemoData } from "./seedDemo.js";
-import { createDemoView, demoSnapshot } from "./demoData.js";
+import { createDemoView, datasetRef, demoSnapshot } from "./demoData.js";
 import { api } from "../api.js";
 import { buildSnapshot, tx as makeTx } from "../test/render.js";
 import type { Transaction } from "../types.js";
@@ -11,11 +12,16 @@ vi.mock("../api.js", () => ({
         patchAccount: vi.fn(),
         createAccount: vi.fn(),
         createGroup: vi.fn(),
+        archiveGoal: vi.fn(),
+        patchCategory: vi.fn(),
         createCategory: vi.fn(),
         bulkBudgets: vi.fn(),
         importCommit: vi.fn(),
         transactions: vi.fn(),
         hiddenTx: vi.fn(),
+        patchTx: vi.fn(),
+        replaceTxSplits: vi.fn(),
+        linkRefund: vi.fn(),
         createTransfer: vi.fn(),
     },
 }));
@@ -23,23 +29,23 @@ vi.mock("../api.js", () => ({
 const emptySnapshot = () => buildSnapshot({ accounts: [], groups: [], categories: [] });
 
 describe("demo snapshot", () => {
-    it("moves only local preview pairs, keeping persistent seed identities unchanged", () => {
-        const original = structuredClone(demoSnapshot);
-        const preview = createDemoView("development");
-        expect(preview.transactions.slice(-6).map((t) => t.date)).toEqual([
-            "2026-12-28",
-            "2026-12-28",
-            "2026-12-29",
-            "2026-12-29",
-            "2026-12-30",
-            "2026-12-30",
-        ]);
-        expect(demoSnapshot).toEqual(original);
-        expect(createDemoView("production")).toEqual(original);
+    it("isolates preview edits from the public artifact and persistent import", () => {
+        const preview = createDemoView();
+        const split = preview.transactions.find((t) => (t.splits?.length ?? 0) > 0)!;
+        expect(split.splits!.map((p) => p.amount)).toEqual([-60001, -40000]);
+        split.splits![0]!.amount = 0;
+        expect(createDemoView()).toEqual(demoSnapshot);
+        expect(preview).not.toEqual(demoSnapshot);
     });
-
+    it("keeps three years of budgets and exact timestamps", () => {
+        expect(demoSnapshot.budgets).toHaveLength(259);
+        expect(
+            demoSnapshot.transactions.filter((t) => t.source === "import").map((t) => t.date),
+        ).toEqual(["2026-05-05T10:00:00", "2026-05-06T11:00:00"]);
+        expect(demoSnapshot.transactions.some((t) => t.hidden === true)).toBe(false);
+    });
     it("does not overdraw the cash account", () => {
-        const cash = demoSnapshot.accounts.find((account) => account.name === "Cash");
+        const cash = demoSnapshot.accounts.find((account) => account.type === "cash");
         if (!cash) throw new Error("demo cash account is missing");
 
         const balance =
@@ -66,6 +72,62 @@ beforeEach(() => {
     vi.mocked(api.hiddenTx).mockResolvedValue({ rows: [], total: 0 });
 });
 
+describe("replayLinks", () => {
+    it("leaves a refund unlinked when its original has two imported matches", async () => {
+        const original = makeTx(1, { refundIds: [2] });
+        const refund = makeTx(2, { refundOfId: 1, categoryId: null, amount: 500 });
+        const rows = [original, original, refund].map((t, i) =>
+            makeTx(10 + i, {
+                description: t.description,
+                amount: t.amount,
+                source: "import",
+                categoryId: null,
+            }),
+        );
+        const linkRefund = vi.spyOn(api, "linkRefund");
+        const transactions = demoSnapshot.transactions;
+        try {
+            demoSnapshot.transactions = [original, refund, makeTx(3)];
+            await replayLinks(rows, new Map([[1, 1]]), new Map());
+            expect(linkRefund).not.toHaveBeenCalled();
+        } finally {
+            demoSnapshot.transactions = transactions;
+        }
+    });
+
+    it("restores comments, splits and refunds using the imported row and category IDs", async () => {
+        const rows = demoSnapshot.transactions
+            .filter((t) => [915, 916, 917, 922, 926].includes(t.id))
+            .map((t) =>
+                makeTx(t.id + 2000, {
+                    accountId: 1000,
+                    source: "import",
+                    date: t.date.includes("T") ? t.date : `${t.date}T12:00:00`,
+                    amount: t.amount,
+                    description: t.description,
+                    categoryId: null,
+                    comment: "",
+                }),
+            );
+        const categories = new Map([
+            [5, 105],
+            [3, 103],
+        ]);
+
+        const linkRefund = vi.spyOn(api, "linkRefund");
+        await replayLinks(rows, new Map([[1, 1000]]), categories);
+
+        expect(api.patchTx).toHaveBeenCalledWith(2916, { comment: "For Mum 🌷" });
+        expect(api.replaceTxSplits).toHaveBeenCalledWith(2917, [
+            { categoryId: 105, amount: -60001, comment: "" },
+            { categoryId: 103, amount: -40000, comment: "" },
+        ]);
+        expect(linkRefund).toHaveBeenCalledTimes(2);
+        expect(linkRefund).toHaveBeenCalledWith(2922, 2915);
+        expect(linkRefund).toHaveBeenCalledWith(2926, 2915);
+    });
+});
+
 describe("seedDemoData on an empty account", () => {
     it("creates every account, group and category, then budgets and imports", async () => {
         vi.mocked(api.snapshot).mockResolvedValue(emptySnapshot());
@@ -77,23 +139,24 @@ describe("seedDemoData on an empty account", () => {
         expect(api.createAccount).toHaveBeenCalledTimes(demoSnapshot.accounts.length);
         for (const a of demoSnapshot.accounts) {
             expect(api.createAccount).toHaveBeenCalledWith(
-                expect.objectContaining({ name: a.name, bankRef: `monori-demo:v2:${a.id}` }),
+                expect.objectContaining({ name: a.name, bankRef: `${datasetRef}:${a.id}` }),
             );
         }
 
         expect(api.createGroup).toHaveBeenCalledTimes(demoSnapshot.groups.length);
         expect(api.createCategory).toHaveBeenCalledTimes(demoSnapshot.categories.length);
-        expect(api.patchAccount).not.toHaveBeenCalled();
+        expect(api.patchAccount).toHaveBeenCalledTimes(2);
+        expect(api.archiveGoal).toHaveBeenCalledTimes(1);
 
         expect(api.bulkBudgets).toHaveBeenCalledTimes(1);
         expect(vi.mocked(api.bulkBudgets).mock.calls[0]![0]).toHaveLength(
             demoSnapshot.budgets.length,
         );
 
-        expect(api.importCommit).toHaveBeenCalledTimes(demoSnapshot.accounts.length);
+        expect(api.importCommit).toHaveBeenCalledTimes(2);
 
-        expect(res.imported).toBe(3 * demoSnapshot.accounts.length);
-        expect(res.skipped).toBe(1 * demoSnapshot.accounts.length);
+        expect(res.imported).toBe(6);
+        expect(res.skipped).toBe(2);
         expect(res.transfers).toBeGreaterThan(0);
     });
 
@@ -105,7 +168,7 @@ describe("seedDemoData on an empty account", () => {
         expect(typeof accountId).toBe("number");
         expect(rows.length).toBeGreaterThan(0);
         for (const r of rows) {
-            expect(r.date).toMatch(/T12:00:00$/);
+            expect(r.date).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:00:00$/);
             expect(typeof r.amount).toBe("number");
             expect(r.currency).toBe(demoSnapshot.accounts[0]!.currency);
             expect(r).toHaveProperty("bankCategory");
@@ -133,6 +196,24 @@ describe("seedDemoData on an empty account", () => {
 });
 
 describe("seedDemoData resuming a partial run", () => {
+    it("refuses an unrelated group before creating accounts", async () => {
+        vi.mocked(api.snapshot).mockResolvedValue(
+            buildSnapshot({ groups: [{ id: 7, name: "Demo · Home", kind: "expense" }] }),
+        );
+        await expect(seedDemoData()).rejects.toThrow("group name");
+        expect(api.createAccount).not.toHaveBeenCalled();
+    });
+    it("skips all writes when a copy was completed", async () => {
+        vi.mocked(api.snapshot).mockResolvedValue(
+            buildSnapshot({
+                accounts: [{ id: 500, name: "Edited", bankRef: `${datasetRef}:complete` }],
+            }),
+        );
+        expect(await seedDemoData()).toEqual({ imported: 0, skipped: 0, transfers: 0 });
+        expect(api.patchAccount).not.toHaveBeenCalled();
+        expect(api.bulkBudgets).not.toHaveBeenCalled();
+        expect(api.importCommit).not.toHaveBeenCalled();
+    });
     it("stops before writing when a previous dataset was partially imported", async () => {
         vi.mocked(api.snapshot).mockResolvedValue(
             buildSnapshot({
@@ -146,13 +227,13 @@ describe("seedDemoData resuming a partial run", () => {
         expect(api.importCommit).not.toHaveBeenCalled();
     });
 
-    it("patches accounts already tagged with the demo bank ref instead of creating them", async () => {
+    it("preserves accounts already tagged with the demo bank ref instead of creating them", async () => {
         vi.mocked(api.snapshot).mockResolvedValue(
             buildSnapshot({
                 accounts: demoSnapshot.accounts.map((a) => ({
                     id: 500 + a.id,
                     name: a.name,
-                    bankRef: `monori-demo:v2:${a.id}`,
+                    bankRef: `${datasetRef}:${a.id}`,
                 })),
                 groups: [],
                 categories: [],
@@ -161,16 +242,26 @@ describe("seedDemoData resuming a partial run", () => {
 
         await seedDemoData();
 
-        expect(api.patchAccount).toHaveBeenCalledTimes(demoSnapshot.accounts.length);
+        expect(api.patchAccount).toHaveBeenCalledWith(501, { bankRef: `${datasetRef}:complete` });
         expect(api.createAccount).not.toHaveBeenCalled();
     });
 
-    it("reuses existing groups and categories by name", async () => {
+    it("reuses existing groups and categories by name and preserves edited budgets", async () => {
+        const saved = demoSnapshot.budgets[0]!;
         vi.mocked(api.snapshot).mockResolvedValue(
             buildSnapshot({
-                accounts: [],
-                groups: demoSnapshot.groups.map((g) => ({ id: 700 + g.id, name: g.name })),
-                categories: demoSnapshot.categories.map((c) => ({ id: 800 + c.id, name: c.name })),
+                accounts: [{ id: 500, name: "Demo", bankRef: `${datasetRef}:1` }],
+                groups: demoSnapshot.groups.map((g) => ({
+                    ...g,
+                    id: 700 + g.id,
+                    name: `Demo · ${g.name}`,
+                })),
+                budgets: [{ ...saved, categoryId: 800 + saved.categoryId, amount: 123 }],
+                categories: demoSnapshot.categories.map((c) => ({
+                    id: 800 + c.id,
+                    name: c.name,
+                    groupId: 700 + c.groupId,
+                })),
             }),
         );
 
@@ -178,6 +269,9 @@ describe("seedDemoData resuming a partial run", () => {
 
         expect(api.createGroup).not.toHaveBeenCalled();
         expect(api.createCategory).not.toHaveBeenCalled();
+        const [cells] = vi.mocked(api.bulkBudgets).mock.calls[0]!;
+        expect(cells).toHaveLength(demoSnapshot.budgets.length - 1);
+        expect(cells).not.toContainEqual({ ...saved, categoryId: 800 + saved.categoryId });
     });
 
     it("gives a new demo account a unique name when the name already exists", async () => {

@@ -1,38 +1,23 @@
-import { reportBudget } from "../loadTrace.js";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useBudgetEditor, useBudgetYear } from "./useBudgetEditor.js";
+import { GoalUrgency, DistributeGoalDialog } from "./BudgetGoals.js";
+import { useMemo, type CSSProperties } from "react";
 import { ActionIcon, Button, SegmentedControl } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import RowMenu from "../ui/RowMenu.jsx";
 import { ArrowRightToLine, Plus, ChevronDown, EllipsisVertical } from "@gravity-ui/icons";
-import { useStore } from "../store.js";
-import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
-import { MONTHS_SHORT, MONTHS, normalizeKop, rub } from "../format.js";
+import { MONTHS_SHORT, MONTHS, rub } from "../format.js";
 import BudgetCell from "../components/BudgetCell.jsx";
 import { Money, BalancePill } from "../components/Money.jsx";
 import { CategoryEditDialog, CategoryDeleteDialog } from "../components/CategoryDialogs.jsx";
 import YearGrid from "../components/YearGrid.jsx";
-import AppDialog from "../ui/AppDialog.jsx";
-import { FTextInput } from "../ui/fields.jsx";
-import { goalProgress, goalSchedule, suggestedHorizon } from "../engine/goals.js";
+import { goalProgress } from "../engine/goals.js";
 import GoalCategoryLabel from "../components/GoalCategoryLabel.jsx";
 import "../components/yeargrid.css";
 import "./budget.css";
-import { categoryUsage } from "../engine/splits.js";
 import { computeRange, type BudgetYearResult } from "../engine/budget.js";
 import { PendingReport } from "../engine/reportWorker.js";
-import type {
-    BudgetCell as BudgetCellModel,
-    Category,
-    Id,
-    Snapshot,
-    ToastMessage,
-} from "../types.js";
-import type { RowMenuItem } from "../ui/RowMenu.js";
+import type { Snapshot } from "../types.js";
 
-type BudgetDialog =
-    | { type: "edit"; category: Partial<Category> & Pick<Category, "groupId"> }
-    | { type: "delete" | "distribute"; category: Category };
-type SelectedBudgetCell = Omit<BudgetCellModel, "amount">;
 type GoalStyle = CSSProperties & { "--goal-progress"?: string };
 
 export default function BudgetPage({
@@ -44,9 +29,7 @@ export default function BudgetPage({
     firstYear: number;
     lastYear: number;
 }) {
-    const snapshot = useStore((s) => s.snapshot);
-    const [year, setYear] = useState(new Date().getFullYear());
-    if (!snapshot) throw new Error("budget page requires a loaded snapshot");
+    const { snapshot, year, setYear } = useBudgetYear();
     const range = useMemo(() => {
         try {
             return results.has(year) && (year === firstYear || results.has(year - 1))
@@ -102,213 +85,45 @@ function BudgetContent({
     setYear: (year: number) => void;
     lastYear: number;
 }) {
-    useEffect(reportBudget, []);
-    const setBudget = useStore((s) => s.setBudget);
-    const setBudgets = useStore((s) => s.setBudgets);
-    const copyBudgetYear = useStore((s) => s.copyBudgetYear);
-    const fillBudgetForward = useStore((s) => s.fillBudgetForward);
-    const archiveGoal = useStore((s) => s.archiveGoal);
-    const patchCategory = useStore((s) => s.patchCategory);
-    const notify = useStore((s) => s.notify);
-    const now = new Date();
-    const todayYear = now.getFullYear();
-    const todayMonth = now.getMonth() + 1;
-    const [month, setMonth] = useState(now.getMonth()); // 0-based
-    const [mode, setMode] = useState<"year" | "month">("year");
-    const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
-    const [showUnused, setShowUnused] = useState(false);
-    const [dialog, setDialog] = useState<BudgetDialog | null>(null);
-    const [selectedBudgetCell, setSelectedBudgetCell] = useState<SelectedBudgetCell | null>(null);
-    const [fillingForward, setFillingForward] = useState(false);
-    // 0-based index of the month whose Available just hit zero, or -1. The
-    // celebration is transient: it plays and then clears itself after the sweep.
-    const [completeMonth, setCompleteMonth] = useState(-1);
-    const celebrateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const [creatingYear, setCreatingYear] = useState(false);
-
-    const res = range.get(year);
-    if (!res) throw new Error(`budget result for ${year} is missing`);
-    const groups = useMemo(
-        () => [
-            ...orderedGroups(snapshot.groups).filter((g) => g.kind === "expense"),
-            ...orderedGroups(snapshot.groups).filter((g) => g.kind === "goal"),
-        ],
-        [snapshot.groups],
-    );
-    const allCatsByGroup = useMemo(
-        () => categoriesByGroup(snapshot.categories, groups),
-        [snapshot.categories, groups],
-    );
-
-    // a category the selected year never touched — nothing budgeted, nothing
-    // spent, no balance sitting in the envelope — is noise in every view; a
-    // carried balance keeps it visible, since hiding money would be worse
-    const { catsByGroup, unusedCount } = useMemo(() => {
-        const used = (c: Category) =>
-            (res.byCategory.get(c.id) ?? []).some(
-                (m) =>
-                    normalizeKop(m.budgeted) !== 0 ||
-                    normalizeKop(m.outflows) !== 0 ||
-                    normalizeKop(m.balance) !== 0,
-            );
-        let unused = 0;
-        const filtered = new Map<Id, Category[]>();
-        const kinds = new Map(groups.map((g) => [g.id, g.kind]));
-        for (const [gid, cats] of allCatsByGroup) {
-            if (kinds.get(gid) === "goal") {
-                const current = cats.filter(
-                    (c) =>
-                        goalProgress(c, snapshot.budgets, todayYear, todayMonth).status ===
-                        "active",
-                );
-                unused += cats.length - current.length;
-                filtered.set(gid, showUnused ? cats : current);
-                continue;
-            }
-            const active = cats.filter((c) => {
-                if (c.archived) return false;
-                return used(c);
-            });
-            unused += cats.length - active.length;
-            filtered.set(gid, showUnused ? cats.filter((c) => !c.archived) : active);
-        }
-        return { catsByGroup: filtered, unusedCount: unused };
-    }, [allCatsByGroup, groups, res, showUnused, snapshot.budgets, todayMonth, todayYear]);
-    const canCreateYear = year === lastYear && year > 2000 && year <= 2100;
-    const hasUnused = unusedCount > 0;
-
-    const txCountByCat = useMemo(() => categoryUsage(snapshot), [snapshot]);
-
-    const available = res.available[month]!;
-    const overspent = res.overspent[month]!;
-    const income = res.income[month]!;
-    const refunds = res.refunds[month]!;
-    const budgetedTotal = res.budgetedTotal[month]!;
-
-    // any navigation cancels an in-flight celebration
-    useEffect(() => {
-        if (celebrateTimer.current) clearTimeout(celebrateTimer.current);
-        setCompleteMonth(-1);
-    }, [year, month, mode]);
-
-    useEffect(
-        () => () => {
-            if (celebrateTimer.current) clearTimeout(celebrateTimer.current);
-        },
-        [],
-    );
-
-    const saveBudget = (
-        categoryId: Id,
-        targetYear: number,
-        targetMonth: number,
-        amount: number,
-    ) => {
-        const target = range.get(targetYear);
-        const previous = normalizeKop(
-            target?.byCategory.get(categoryId)?.[targetMonth - 1]?.budgeted ?? 0,
-        );
-        const delta = amount - previous;
-        // celebrate whichever month this edit drives to exactly zero — any month,
-        // not only the current or the one on screen
-        const before = normalizeKop(target?.available[targetMonth - 1] ?? 0);
-        const after = normalizeKop(before - delta);
-        const hitsZero = before !== 0 && after === 0;
-        void setBudget(categoryId, targetYear, targetMonth, amount);
-        if (targetYear === year && hitsZero) {
-            setCompleteMonth(targetMonth - 1);
-            if (celebrateTimer.current) clearTimeout(celebrateTimer.current);
-            celebrateTimer.current = setTimeout(() => setCompleteMonth(-1), 1100);
-        }
-    };
-
-    const catMenu = (c: Category): RowMenuItem[] => {
-        const goal = groups.find((g) => g.id === c.groupId)?.kind === "goal";
-        const toggleGoal = async () => {
-            try {
-                if (c.archived) {
-                    await patchCategory(c.id, { archived: false, goalStatus: "active" });
-                } else {
-                    await archiveGoal(c.id);
-                }
-            } catch (e) {
-                notify({ title: "Failed to update goal", content: String(e), theme: "danger" });
-            }
-        };
-        return [
-            { action: () => setDialog({ type: "edit", category: c }), text: "Edit" },
-            ...(goal
-                ? [
-                      {
-                          action: () =>
-                              setDialog({
-                                  type: (c.goalTarget ?? 0) > 0 ? "distribute" : "edit",
-                                  category: c,
-                              }),
-                          text:
-                              (c.goalTarget ?? 0) > 0
-                                  ? "Distribute across months"
-                                  : "Set target first",
-                      },
-                      {
-                          action: toggleGoal,
-                          text: c.archived ? "Open goal" : "Close goal",
-                      },
-                  ]
-                : []),
-            {
-                action: () => setDialog({ type: "delete", category: c }),
-                text: "Delete",
-                theme: "danger",
-            },
-        ];
-    };
-
-    const selectedCategory = selectedBudgetCell
-        ? snapshot.categories.find((c) => c.id === selectedBudgetCell.categoryId)
-        : null;
-    const canFillForward = Boolean(
-        selectedBudgetCell && selectedBudgetCell.month < 12 && selectedCategory,
-    );
-
-    const fillForward = async () => {
-        if (!canFillForward || !selectedBudgetCell || !selectedCategory) return;
-        setFillingForward(true);
-        try {
-            const count = await fillBudgetForward(
-                selectedBudgetCell.categoryId,
-                selectedBudgetCell.year,
-                selectedBudgetCell.month,
-            );
-            notify({
-                title: "Budget filled through December",
-                content: `${selectedCategory.name}: ${count} month${count === 1 ? "" : "s"}`,
-                theme: "success",
-            });
-        } catch (e) {
-            notify({ title: "Failed to fill budget", content: String(e), theme: "danger" });
-        } finally {
-            setFillingForward(false);
-        }
-    };
-
-    const createNextYear = async () => {
-        const sourceYear = year - 1;
-        setCreatingYear(true);
-        try {
-            const count = await copyBudgetYear(sourceYear, year);
-            notify({
-                title: `${year} budget created`,
-                content: `${count} budget cell${count === 1 ? "" : "s"} copied from ${sourceYear}`,
-                theme: "success",
-            });
-        } catch (e) {
-            notify({ title: "Failed to create budget year", content: String(e), theme: "danger" });
-        } finally {
-            setCreatingYear(false);
-        }
-    };
-
+    const {
+        setBudgets,
+        notify,
+        now,
+        todayYear,
+        todayMonth,
+        month,
+        setMonth,
+        mode,
+        setMode,
+        collapsed,
+        setCollapsed,
+        showUnused,
+        setShowUnused,
+        dialog,
+        setDialog,
+        selectedBudgetCell,
+        setSelectedBudgetCell,
+        fillingForward,
+        completeMonth,
+        creatingYear,
+        res,
+        groups,
+        catsByGroup,
+        unusedCount,
+        canCreateYear,
+        hasUnused,
+        txCountByCat,
+        available,
+        overspent,
+        income,
+        refunds,
+        budgetedTotal,
+        saveBudget,
+        catMenu,
+        selectedCategory,
+        fillForward,
+        createNextYear,
+    } = useBudgetEditor(snapshot, range, year, lastYear);
     return (
         <div className="fade-in">
             <div className="budget-toolbar">
@@ -677,85 +492,5 @@ function BudgetContent({
                 />
             )}
         </div>
-    );
-}
-
-function GoalUrgency({ goal, funded }: { goal: Category; funded: number }) {
-    if (
-        goal.goalTargetDate == null ||
-        goal.goalTargetDate === "" ||
-        funded >= (goal.goalTarget ?? 0)
-    )
-        return null;
-    const days = Math.ceil(
-        (new Date(`${goal.goalTargetDate}T23:59:59`).getTime() - Date.now()) / 86_400_000,
-    );
-    if (days > 60) return null;
-    const overdue = days < 0;
-    return (
-        <span className={`goal-urgency ${overdue ? "goal-urgency_overdue" : ""}`}>
-            {overdue ? " · overdue" : ` · 🔥 ${days}d left`}
-        </span>
-    );
-}
-
-function DistributeGoalDialog({
-    goal,
-    budgets,
-    startYear,
-    startMonth,
-    setBudgets,
-    notify,
-    onClose,
-}: {
-    goal: Category;
-    budgets: BudgetCellModel[];
-    startYear: number;
-    startMonth: number;
-    setBudgets: (cells: BudgetCellModel[]) => Promise<void>;
-    notify: (toast: ToastMessage) => void;
-    onClose: () => void;
-}) {
-    const suggestedMonths = (() => {
-        if (goal.goalTargetDate == null || goal.goalTargetDate === "") return "";
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(goal.goalTargetDate)) return "";
-        return String(suggestedHorizon(startYear, startMonth, goal.goalTargetDate));
-    })();
-    const [months, setMonths] = useState(suggestedMonths);
-    const [busy, setBusy] = useState(false);
-    const count = Number.parseInt(months, 10);
-    const apply = async () => {
-        if (!(count > 0 && count <= 120 && (goal.goalTarget ?? 0) > 0)) return;
-        setBusy(true);
-        try {
-            const cells = goalSchedule(goal, budgets, startYear, startMonth, count);
-            await setBudgets(cells);
-            onClose();
-        } catch (e) {
-            notify({ title: "Failed to distribute goal", content: String(e), theme: "danger" });
-        } finally {
-            setBusy(false);
-        }
-    };
-    return (
-        <AppDialog
-            title={`Distribute ${goal.name}`}
-            onClose={onClose}
-            onApply={() => void apply()}
-            applyText="Distribute"
-            applyLoading={busy}
-            applyDisabled={!(count > 0 && count <= 120 && (goal.goalTarget ?? 0) > 0)}
-        >
-            <div className="goal-distribute-prompt">Number of months</div>
-            <FTextInput
-                type="number"
-                min={1}
-                max={120}
-                value={months}
-                onChange={(e) => setMonths(e.target.value)}
-                placeholder="For example, 6"
-                autoFocus
-            />
-        </AppDialog>
     );
 }

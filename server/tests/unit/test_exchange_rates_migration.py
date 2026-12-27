@@ -6,7 +6,7 @@ from contextlib import closing
 import pytest
 from alembic import command
 
-from monori.server.app.db import SCHEMA_PATH, _alembic_config, connect
+from monori.server.app.db import _alembic_config, connect, schema_sql
 from monori.server.tests.exchange_rates import INVALID_QUOTES
 from monori.server.tests.refund_history import seed_refund_history
 from monori.server.tests.unit.test_migration import _int_scalar, _revision, _row, _str_scalar
@@ -30,7 +30,7 @@ def test_bootstrap_rejects_incompatible_unstamped_schema(
 ) -> None:
     db_path = tmp_path / "missing-index.db"
     raw = sqlite3.connect(db_path)
-    raw.executescript(SCHEMA_PATH.read_text())
+    raw.executescript(schema_sql())
     raw.executescript(alteration)
     raw.commit()
     raw.close()

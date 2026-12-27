@@ -20,3 +20,6 @@ ci/tests/fixtures/
 .github/workflows/quality-graph-publish.yml
 .quality-graph/manifest.json
 # End Quality Graph generated files
+
+# Canonical public snapshot bytes from server/fixtures/export.py
+web/src/demo/household.json

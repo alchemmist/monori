@@ -1,4 +1,4 @@
-# Household history (version 2)
+# Household history (version 3)
 
 From the repository root with the server workspace installed:
 
@@ -9,8 +9,7 @@ python -m pytest server/fixtures/tests
 ```
 
 The CLI prints a manifest. `--story` adds **internal** inputs including hidden activity.
-Neither command writes to PostgreSQL or changes the demo. Public export and
-browser integration follow in [#822](https://github.com/alchemmist/monori/issues/822).
+Neither command writes to PostgreSQL or changes the demo. For the staged browser rollout see in [#822](https://github.com/alchemmist/monori/issues/822).
 
 Sasha closes a campus card, earns a North Studio salary, pays rent and saves for a house.
 Use signed RUB kopecks and Gregorian dates (browser-local at reference noon, no UTC or system clock).
@@ -54,8 +53,70 @@ count/geometry assertions when adding a widget. The input digest covers placemen
 schedules, merchant conditions and their priority, not the database-generated IDs.
 
 The 0047 migration adds a reporting currency and global exchange rates. This household is
-RUB-only, so keep the RUB default and leave the shared rates untouched. A version 1 copy
+RUB-only, so keep the RUB default and leave the shared rates untouched. A version 1 or 2 copy
 is not migrated in place: use a different name or a fresh disposable cluster.
+
+## Statement and receipt provenance
+
+Version 3 has 961 ledger entries (960 visible). `provenance.statement` is the
+single source for the paste sample used by `server/tests/conftest.py`. The
+legacy tests still use January 2026. The household uses the fifth and sixth of
+the last **complete** month, including when `as_of` is January 1. The input
+digest includes the synthetic statement text, normalized receipts and ledger
+facts. The internal `--story` output is not a public export.
+
+| Scenario          | Expected behavior                                                                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `statement.lenta` | 100 RUB by card at 10:00. Receipt `0:1:0` totals 125 RUB including 25 RUB cash; only the 100 RUB electronic component matches.                                                              |
+| `statement.okey`  | 200 RUB by card at 11:00. `0:2:0` and `0:3:0` compete for this single debit. Neither wins automatically.                                                                                    |
+| `0:4:0`           | 72.50 RUB entirely in cash, no automatic match and no extra ledger debit.                                                                                                                   |
+| Paste replay      | After editing the first description, pasting both original rows again inserts zero and skips two. A second occurrence in the same paste is new; another account has independent identities. |
+
+Use the production paste parser and `commit_rows` for the two purchases, not
+manual rows with a forged source. A statement paste does not create workbook
+or connected-sync batches: `batch_id` stays null. Keep the original timestamps
+and account-scoped `import_hash` distinct from editable current values.
+The May 2026 food outflow is 19,259.48 RUB: four market purchases, 400 RUB of
+the split picnic and 300 RUB from the statement. Receipt evidence adds no outflow.
+
+The `0:*:0` keys and sellers are synthetic, with no buyer or taxpayer identity.
+Use `receipt_from_fiscal` and `match_receipts` locally after loading all ledger
+rows. No FNS session, phone, real fiscal data or live bank is needed. The
+PostgreSQL suite checks cross-user denial, stale receipt decisions, preserved
+manual choices on replay, and atomic rollback when receipt persistence fails.
+
+## Static demo export
+
+```sh
+bash scripts/pgtests/run.sh --export-demo --as-of 2026-06-15 --seed 822 > /tmp/monori-demo.json
+```
+
+This produces `{version, asOf, fingerprint, snapshot}` in canonical UTF-8 JSON.
+Only `snapshot` contains financial data. It uses the wire format of `/api/snapshot`
+(including snake-case transfer fields); use the normal snapshot decoder. The
+fingerprint identifies the source story, not the file bytes. Choose a civil
+reference date explicitly for a refreshed release. The default stays pinned for
+reproducibility. After reviewing the diff, copy the output to `web/src/demo/household.json`.
+The normal PostgreSQL harness compares this file byte for byte with the fresh export.
+`/demo` loads it lazily, without contacting the account API, and uses the reference
+day for initial report periods. Reloading creates a new copy. In Settings, **Add demo
+data** is a separate explicit action: the signed-in user gets marked accounts, dedicated
+`Demo ·` groups and ordinary imported rows, with remapped split, refund and transfer
+links. This is not a restore of private rules, dashboard settings or receipt metadata.
+A completed copy is not replayed; a different dataset fingerprint is refused.
+
+Unlike `--story`, this path never accepts a stored ledger, account name, DSN or
+input JSON. It verifies private cluster ownership and refuses a non-empty schema
+before applying numbered migrations and generating a fresh user in a single
+transaction. It checks deferred constraints, serializes the visible snapshot
+and rolls back, even on success. No persistent demo identity is created.
+
+Public output excludes hidden activity, auth and receipt data, card suffixes,
+connection details and internal lookup keys. New DTO fields require explicit
+review. Disconnected accounts keep the API's empty connection fields. The
+export replaces random transfer and split identifiers consistently and orders
+same-day transfers by outgoing leg. The harness compares two exports byte for
+byte and compares every normalized field with a separately provisioned login.
 
 ## Disposable PostgreSQL
 
@@ -84,7 +145,7 @@ schema revision before writing. Do not copy this marker to another server.
 Remote targets including Kosm are intentionally not supported by this adapter.
 
 Only schema revision `0047` is accepted. When adding a migration, review the
-fixture mapping and update the exact revision in `postgres._verify` alongside
+fixture mapping and update the exact revision in `postgres._verify_schema` alongside
 `server/postgres/revision`. Do not accept unknown future schemas by range.
 The seed explicitly uses `READ COMMITTED` so a concurrent initializer sees the
 committed copy after waiting for the transaction-scoped application write lock.
@@ -111,3 +172,52 @@ is 15 × 235 RUB in 2025 and 8 × 235 RUB in 2026. June 2026 income is salary al
 neither the ATM nor deposit legs add income. Failure tests check rollback after
 a late split constraint violation, concurrent startup, tenant separation, target
 refusal and restart behavior.
+
+## Trusted PR beta
+
+The preview images, not the production server, opt in to `kosm-pr`. Startup
+accepts only a PR pod and a Kosm PostgreSQL binding with verified TLS, the
+platform host and CA, and the same generated name for the database and its
+unprivileged owner. After connection it checks the actual login, owner and
+privileges before running any migration. The separate `internal-smoke` mode
+is restricted to the CI hostname, `db` service and `kosm_test` owner. The
+release rehearsal uses its original private Unix socket, never a preview login.
+
+The API starts after schema migration, the private fixture marker and all
+business rows commit together. `reviewer@example.invalid` is not an admin.
+Connection creation is blocked for that user in the API and in PostgreSQL.
+The earlier disabled `preview@example.invalid` and any manually registered users
+remain separate. Startup never resets an existing reviewer, including after a
+manual edit. A conflicting identity, changed fingerprint or rotated binding
+secret fails closed. Provision a new isolated preview instead of deleting rows.
+
+### Reviewer access
+
+Only an authorized operator with exec access to the intended preview should
+retrieve the reviewer password. Select the running pod for that PR and verify
+its revision first. From a private workstation use a clipboard sink, **not**
+a CI step, PR comment, recording or shell with command tracing enabled:
+
+```sh
+kubectl --context Socrat -n monori-beta exec "$POD" -- \
+  /app/.venv/bin/python -c 'from monori.server.fixtures.preview import binding; import sys; sys.stdout.write(binding()[2])' | pbcopy
+```
+
+Sign in through the usual login page. Clear the clipboard after pasting. Share
+only the per-binding reviewer login through an approved secret channel, never
+the database DSN. The password is domain-separated from the random binding
+key, stable across pod replacements and independent between bindings. There
+is no public credential endpoint, special auth mode or seed route. Treat the
+preview as disposable and untrusted: enter no personal or production data.
+
+The PR image smoke test runs startup twice and verifies normal password login,
+non-admin identity, ledger counts, lack of connectors and a versioned marker
+with a positive ledger revision. `bash scripts/pgtests/run.sh --fixtures-only`
+exercises migration, concurrent initializers, restart, legacy upgrade, connector
+refusal and accidental-target rejection without needing cluster credentials.
+
+The preview API uses `MONORI_ENCRYPTION_KEY` if supplied. Otherwise beta startup
+uses a separate domain of the same Kosm binding secret for saved connections.
+Pod replacements preserve credentials and sessions; rotating the binding or
+moving from an old pod-local key requires re-entering credentials once. Never
+print the derived key or pass it to the browser worker.

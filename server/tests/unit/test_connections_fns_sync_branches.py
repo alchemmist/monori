@@ -21,14 +21,12 @@ from monori.server.app.connectors.base import (
 from monori.server.app.db import DatabaseConnection
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED, FNS_SIGN_IN_EXPIRED, Receipt
+from monori.server.app.routers import connection_fns as fns_sync
 from monori.server.app.routers import fns_receipts, manual_sync
-from monori.server.app.routers.connections import (
-    SmsBody,
-    SyncResponse,
-    SyncStatusResponse,
-    _load,
-    _sync_fns,
-)
+from monori.server.app.routers import sync_runtime as runtime
+from monori.server.app.routers.connection_fns import _sync_fns
+from monori.server.app.routers.connections_models import SmsBody, SyncResponse, SyncStatusResponse
+from monori.server.app.routers.sync_runtime import load as _load
 from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest
 
 
@@ -161,9 +159,9 @@ def _patch(
 ) -> tuple[FakeSchedule, FakeMatcher]:
     schedule = FakeSchedule()
     matcher = FakeMatcher()
-    monkeypatch.setattr(conns, "sync_lease", lease)
-    monkeypatch.setattr(conns, "sync_schedule", schedule)
-    monkeypatch.setattr(conns, "get_runner", lambda: runner)
+    monkeypatch.setattr(fns_sync, "sync_lease", lease)
+    monkeypatch.setattr(fns_sync, "sync_schedule", schedule)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     monkeypatch.setattr(fns_receipts, "match_receipts", matcher)
     return schedule, matcher
 
@@ -358,3 +356,28 @@ def test_scheduled_slot_send_empty_credentials_and_finishes_completed(
     assert schedule.finished == [(slot, "completed", True)]
     assert schedule.reserved == [(slot, "Europe/Moscow")]
     c.close()
+
+
+@pytest.mark.parametrize("lost", ["credentials", "session"])
+def test_unreadable_fns_connection_returns_conflict_before_claim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lost: str
+) -> None:
+    monkeypatch.setenv("MONORI_ENCRYPTION_KEY", crypto.generate_key())
+    c, lease, _, _ = _armed(tmp_path, monkeypatch, ConnectionStatus.CONNECTED, FakeRunner())
+    try:
+        monkeypatch.setenv("MONORI_ENCRYPTION_KEY", crypto.generate_key())
+        if lost == "session":
+            c.execute(
+                "UPDATE bank_connections SET credentials_encrypted=? WHERE id=1",
+                (crypto.encrypt({"phone": "+7"}),),
+            )
+            c.commit()
+        row = _load(c, 1, 1)
+        with pytest.raises(HTTPException) as error:
+            _sync_fns(c, 1, row)
+        assert error.value.status_code == 409
+        assert "Re-enter your credentials" in error.value.detail
+        assert not lease.claimed
+        assert _load(c, 1, 1) == row
+    finally:
+        c.close()

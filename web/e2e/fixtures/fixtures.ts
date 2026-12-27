@@ -29,7 +29,15 @@ const FIXED_NOW = new Date("2026-06-15T12:00:00");
 export const YEAR = 2026;
 export const MONTH = 6; // June, 1-based
 
-let seq = 0;
+export function disposableCredentials(tag: string) {
+    const namespace = process.env["E2E_NAMESPACE"] ?? "local";
+    if (!/^[a-z0-9-]{1,28}$/.test(namespace)) throw new Error("Invalid E2E namespace");
+    const nonce = crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+    return {
+        email: `e2e-${namespace}-${tag}-${nonce}@example.com`,
+        password: crypto.randomUUID(),
+    };
+}
 
 // Thin typed-ish seed builders over the real API — no mocks, the same
 // endpoints the app itself calls. Amounts are integer kopecks, expenses
@@ -124,12 +132,20 @@ class Api {
 // token plus a seed-builder client. Specs that need several isolated users in
 // one scenario (e.g. the workbook round-trip) call this directly.
 export async function makeUser(request: APIRequestContext, tag = "u"): Promise<TestUser> {
-    const email = `e2e-${tag}-${++seq}-${Date.now()}@example.com`;
-    const password = "e2e-password-123";
+    const { email, password } = disposableCredentials(tag);
     const reg = await request.post("/api/auth/register", { data: { email, password } });
     expect(reg.ok(), `register -> ${reg.status()}`).toBeTruthy();
     await parseJson(reg, userSchema);
+    return signIn(request, email, password);
+}
+
+export async function signIn(
+    request: APIRequestContext,
+    email: string,
+    password: string,
+): Promise<TestUser> {
     const tok = await request.post("/api/auth/token", {
+        maxRedirects: 0,
         form: { username: email, password },
     });
     expect(tok.ok(), `token -> ${tok.status()}`).toBeTruthy();
@@ -170,7 +186,7 @@ export async function expectPath(page: Page, pathname: string) {
 // Programmatic login: pin the clock, drop the real token into localStorage and
 // land in the authed app. Specs other than auth.spec use this so their setup
 // does not re-test the login form.
-export async function openApp(page: Page, user: TestUser) {
+export async function openApp(page: Page, user: Pick<TestUser, "token">) {
     await page.clock.install({ time: FIXED_NOW });
     await page.addInitScript((token) => localStorage.setItem("monori_token", token), user.token);
     await page.goto("/");

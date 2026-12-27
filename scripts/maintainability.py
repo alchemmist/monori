@@ -1,5 +1,5 @@
 # Copyright (c) 2026
-"""Adapt jscpd and rust-code-analysis reports to pull request warnings."""
+"""Adapt jscpd and rust-code-analysis reports to blocking pull request checks."""
 
 import argparse
 import json
@@ -26,12 +26,12 @@ def renamed_paths(raw):
     return {old: new for _, old, new in zip(fields, fields, fields, strict=True)}
 
 
-def warn(path, line, text):
+def annotate(path, line, text):
     def encoded(value):
         return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
     prop = encoded(path).replace(":", "%3A").replace(",", "%2C")
-    print(f"::warning file={prop},line={int(line)}::{encoded(text)}")
+    print(f"::error file={prop},line={int(line)}::{encoded(text)}")
     if "GITHUB_STEP_SUMMARY" in os.environ:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as report:
             detail = escape(f"{path}:{line} {text}").replace("\n", " ").replace("\r", " ")
@@ -70,9 +70,9 @@ def duplicates(base, tree, out):
     for clone in clones:
         a, b = clone["firstFile"], clone["secondFile"]
         left, right = relative(tree, a["name"]), relative(tree, b["name"])
-        warn(left, a["start"], f"Duplicate of {right}:{b['start']}")
-        warn(right, b["start"], f"Duplicate of {left}:{a['start']}")
-    return f"jscpd: {len(clones)} new duplicates"
+        annotate(left, a["start"], f"Duplicate of {right}:{b['start']}")
+        annotate(right, b["start"], f"Duplicate of {left}:{a['start']}")
+    return len(clones), f"jscpd: {len(clones)} new duplicates"
 
 
 def scores(node, scope):
@@ -127,8 +127,8 @@ def complexity(old, new):
         previous = old.get(key, (0,))[0]
         if score > max(10, previous):
             count += 1
-            warn(key[0], line, f"{key[-1][0]} complexity: {previous} -> {score}")
-    return f"Cyclomatic regressions: {count}; debt: {debt(old)} -> {debt(new)}"
+            annotate(key[0], line, f"{key[-1][0]} complexity: {previous} -> {score}")
+    return count, f"Cyclomatic regressions: {count}; debt: {debt(old)} -> {debt(new)}"
 
 
 def main(tool, base, head):
@@ -152,13 +152,17 @@ def main(tool, base, head):
                 subprocess.run(["git", "worktree", "remove", "--force", tree], check=True)
 
 
+def publish(count, summary):
+    print(summary)
+    if "GITHUB_STEP_SUMMARY" in os.environ:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as report:
+            print(summary, file=report)
+    return 1 if count else 0
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tool", choices=["jscpd", "rust-code-analysis"])
     parser.add_argument("base")
     parser.add_argument("head", nargs="?", default="HEAD")
-    summary = main(**vars(parser.parse_args()))
-    print(summary)
-    if "GITHUB_STEP_SUMMARY" in os.environ:
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as report:
-            print(summary, file=report)
+    raise SystemExit(publish(*main(**vars(parser.parse_args()))))

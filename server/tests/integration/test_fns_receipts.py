@@ -4,6 +4,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
+from datetime import date
 from threading import Barrier
 
 import pytest
@@ -16,6 +17,7 @@ from monori.server.app.deps import conn
 from monori.server.app.fns import Receipt
 from monori.server.app.routers import fns_receipts
 from monori.server.app.routers.fns_receipts import Report, match_receipts
+from monori.server.fixtures.provenance import evidence
 from monori.server.tests.conftest import Api, login_as
 
 pytestmark = pytest.mark.integration
@@ -189,3 +191,31 @@ def test_ambiguous_and_delayed(api: Api, client: TestClient) -> None:
     assert _match(client, batch, auto_link=True) == Report(
         new=5, cash_only=1, ambiguous=4, windows=[3, 3, 3, 4], conflicts=[3, 3, 3, 3]
     )
+
+
+def test_receipts_before_statement(api: Api, client: TestClient) -> None:
+    """Retain ambiguous options when the bank paste arrives after fiscal evidence."""
+    sample = evidence(date(2026, 1, 1))
+    report = _match(client, list(sample.receipts), auto_link=True)
+    assert report == Report(new=4, unmatched=3, cash_only=1)
+    assert not api.snapshot().transactions
+    rows = client.post(
+        "/api/import/preview", json={"text": api.statement, "accountId": api.default_account()}
+    ).json()["rows"]
+    result = client.post(
+        "/api/import/commit", json={"rows": rows, "accountId": api.default_account()}
+    )
+    assert result.json()["inserted"] == 2
+    before = api.snapshot().transactions
+    assert _match(client, [], auto_link=True) == Report(matched=1)
+    first = next(t.id for t in before if t.description == "Lenta")
+    options = client.get(f"{URL}/{first}").json()
+    assert [r["receipt"]["key"] for r in options if r["linked"] == first] == ["0:1:0"]
+    assert api.snapshot().transactions == before
+    second = next(t.id for t in before if t.description == "Okey")
+    pending = client.get(f"{URL}/{second}").json()
+    assert {r["receipt"]["key"] for r in pending if r["linked"] is None} == {
+        "0:2:0",
+        "0:3:0",
+        "0:4:0",
+    }

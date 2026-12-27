@@ -1,7 +1,10 @@
 # Copyright (c) 2026
+import json
 from pathlib import Path
 
 import yaml
+
+from monori.ci.lib.flaky_tests import SubprocessExecutor
 
 ROOT = Path(".github/workflows")
 
@@ -49,7 +52,7 @@ def test_train_admits_full_graph_before_building_images() -> None:
     assert release_flow["nodes"]["accept"]["after-required"] is True
     checks = {name for name, job in review.items() if "QG_OPERATION_ID" in job.get("env", {})}
     assert review.keys() - checks == {"qg_paths"}
-    review_only = {"python-mutation", "web-mutation", "jscpd", "rust-code-analysis"}
+    review_only = {"pr-size", "python-mutation", "web-mutation", "jscpd", "rust-code-analysis"}
     assert review_only <= checks
     assert review_only.isdisjoint(jobs)
     checks -= review_only
@@ -137,7 +140,9 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert checkout["with"]["ref"] == sha
     assert "needs.candidate.outputs.artifact" in str(publish["steps"])
     assert "sha256sum -c" in str(publish["steps"])
-    assert jobs["promote"]["needs"] == ["candidate", "publish"]
+    assert jobs["promote"]["needs"] == ["candidate", "publish", "dev"]
+    assert "needs.dev.result == 'success'" in jobs["promote"]["if"]
+    assert "vars.MONORI_DEV_GATE == '' && needs.dev.result == 'skipped'" in jobs["promote"]["if"]
     assert jobs["github-release"]["needs"] == "promote"
     promote = jobs["promote"]["steps"][-1]
     assert promote["env"]["SOURCE_SHA"] == sha
@@ -198,9 +203,18 @@ def test_socrat_runner_routing() -> None:
         "&& github.ref == 'refs/heads/main' && github.ref_protected"
     )
     portable = "${{ " + guard + " && " + route + " }}"
-    hosted = {
-        "qg-admit": "ubuntu-latest",
-        "qg-admission-result": "ubuntu-latest",
+    admission = push["qg-admit"]["if"]
+    assert "github.ref_protected" in admission
+    assert (
+        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+        in admission
+    )
+    assert "github.workflow_sha == github.sha" in admission
+    assert push["qg-admission-result"]["needs"] == ["qg-admit"]
+    protected_pool = "${{ " + route + " }}"
+    overrides = {
+        "qg-admit": protected_pool,
+        "qg-admission-result": protected_pool,
         "qg-verified": "ubuntu-latest",
         "image": "ubuntu-latest",
         "docs-links": "ubuntu-latest",
@@ -209,16 +223,68 @@ def test_socrat_runner_routing() -> None:
         "frontend-performance": "ubuntu-latest",
         "visual-regression": "ubuntu-24.04-arm",
     }
-    assert hosted.keys() <= push.keys()
+    assert overrides.keys() <= push.keys()
     for key, job in push.items():
-        assert job["runs-on"] == hosted.get(key, portable), key
+        assert job["runs-on"] == overrides.get(key, portable), key
     for job in review.values():
         if "monori-main" in job["runs-on"]:
             assert job["runs-on"] == portable
     assert release.pop("candidate")["runs-on"] == "ubuntu-latest"
+    dev = release.pop("dev")
+    assert dev["uses"] == "./.github/workflows/release-dev.yml"
+    assert dev["needs"] == ["candidate", "publish"]
+    assert dev["if"] == "vars.MONORI_DEV_GATE == 'enabled'"
+    workflow = yaml.safe_load((ROOT / "release-dev.yml").read_text())
+    assert workflow["concurrency"] == {"group": "monori-release-dev", "queue": "max"}
+    browser = workflow["jobs"]["browser"]
+    assert "secrets." not in str(browser)
+    assert "environment" not in browser
+    assert browser["strategy"]["matrix"]["shard"] == [1, 2]
+    assert workflow["jobs"]["accept"]["needs"] == ["deploy", "browser"]
     maintenance = release.pop("production-maintenance")
     assert maintenance["environment"] == {"name": "production", "deployment": False}
     for key, job in release.items():
         assert job["runs-on"] == "${{ " + route + " }}"
         name = "production-auto" if key == "promote" else "socrat-main"
         assert job["environment"] == {"name": name, "deployment": False}
+
+
+def test_superseded_train_never_downloads_code_or_claims_a_lease(tmp_path: Path) -> None:
+    jobs = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())["jobs"]
+    prepare, resolve, upload, lease = jobs["qg-admit"]["steps"]
+    assert prepare["if"] == "runner.environment == 'self-hosted'"
+    assert "uses" not in prepare
+    setup = prepare["run"]
+    assert 'cd "$RUNNER_TEMP"' in setup
+    assert "github.com/cli/cli/releases/download/" in setup
+    assert setup.index("sha256sum -c -") < setup.index("tar -xzf")
+    assert "GITHUB_WORKSPACE" not in setup
+    assert "git checkout" not in setup
+    assert upload["if"] == "steps.resolve.outputs.reason != 'superseded'"
+    assert lease["if"] == "steps.resolve.outputs.reason == 'admitted'"
+    stub = """
+export GITHUB_REPOSITORY=alchemmist/monori GITHUB_REF_NAME=main GITHUB_SHA=$1
+export GITHUB_OUTPUT=outputs GITHUB_STEP_SUMMARY=summary
+branch_response=$2
+gh() {
+  if [[ $2 == */branches/main ]]; then echo "$branch_response"; else touch fetched; return 42; fi
+}
+"""
+    head = "a" * 40
+    for protected, sha, code in (
+        (False, head, 1),
+        (True, "bad", 1),
+        (True, "b" * 40, 0),
+        (True, head, 42),
+    ):
+        response = json.dumps({"protected": protected, "commit": {"sha": sha}})
+        result = SubprocessExecutor().run(
+            ("bash", "-c", stub + resolve["run"], "admission", head, response), str(tmp_path), 10
+        )
+        assert result.returncode == code, result.output
+        assert (tmp_path / "fetched").exists() == (code == 42)
+        output = tmp_path / "outputs"
+        if code == 0:
+            assert output.read_text() == "reason=superseded\n"
+            output.unlink()
+        assert not output.exists()

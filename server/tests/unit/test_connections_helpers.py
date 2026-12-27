@@ -20,6 +20,7 @@ from fastapi import HTTPException
 
 import monori.server.app.db as dbmod
 import monori.server.app.routers.connections as conns
+from monori.server.app.auth import AuthenticatedUser
 from monori.server.app.card_routing import CardRoutes, card_digits
 from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
@@ -29,18 +30,18 @@ from monori.server.app.connectors.base import (
     SyncRow,
 )
 from monori.server.app.domain_types import ConnectionStatus
-from monori.server.app.routers.connections import (
-    ConnectionRow,
-    LinkedAccount,
-    _account_since,
-    _creds,
-    _fail,
-    _require_account_refs,
+from monori.server.app.routers import connection_delivery as delivery
+from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount
+from monori.server.app.routers.connection_delivery import _account_since, _fail, _route_rows
+from monori.server.app.routers.connection_fns import _creds
+from monori.server.app.routers.connection_settings import (
     _require_crypto,
-    _route_rows,
     _serialize_connection,
     _validate_credentials,
+    create_connection,
 )
+from monori.server.app.routers.connections_models import ConnectionBody
+from monori.server.app.routers.sync_claims import _require_account_refs
 
 KEYRING = ("tbank", "playwright")
 INSERT_SQL = (
@@ -222,6 +223,23 @@ def test_route_rows_routes_each_card_to_its_bound_account(tmp_path: Path) -> Non
     c.close()
 
 
+def test_create_connection_rejects_preview_reviewer(monkeypatch: pytest.MonkeyPatch) -> None:
+    user = AuthenticatedUser(
+        id=1,
+        email="reviewer@example.com",
+        created_at="t",
+        is_admin=False,
+        last_login=None,
+        default_account_id=None,
+    )
+    monkeypatch.setenv("MONORI_REVIEWER_EMAIL", user.email)
+    body = ConnectionBody(bank="tbank", kind="playwright", credentials={})
+    with pytest.raises(HTTPException) as excinfo:
+        create_connection(body, user)
+    assert excinfo.value.status_code == 403
+    assert excinfo.value.detail == "External connections are disabled for the preview reviewer"
+
+
 def test_require_crypto_raises_when_key_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -368,13 +386,13 @@ def test_fail_sanitizes_internal_errors_but_keeps_public_ones(
     def fake_mark_error(_c: dbmod.DatabaseConnection, cid: int, message: str | None) -> None:
         seen.append((cid, message))
 
-    monkeypatch.setattr(conns, "_mark_error", fake_mark_error)
+    monkeypatch.setattr(delivery, "_mark_error", fake_mark_error)
 
     with pytest.raises(HTTPException) as excinfo:
         _fail(sqlite3.connect(":memory:"), _row(id=42), RuntimeError("raw internal traceback"))
     assert excinfo.value.status_code == 502
-    assert excinfo.value.detail == conns.SYNC_FAILED
-    assert seen == [(42, conns.SYNC_FAILED)]
+    assert excinfo.value.detail == delivery.SYNC_FAILED
+    assert seen == [(42, delivery.SYNC_FAILED)]
 
     seen.clear()
     with pytest.raises(HTTPException) as excinfo:

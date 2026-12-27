@@ -114,3 +114,52 @@ change was unintended, fix the UI or unstable setup, not the baseline. For
 intentional edits, run the update target, inspect `git diff --stat` and the
 changed images under `web/e2e/visual/baselines`, and commit only the reviewed
 images alongside the change. Never regenerate in CI.
+
+## Deployed PR previews
+
+The trusted delivery workflow runs the same behavioral specs in two shards after
+Kosm publishes the ready PR head. Browser code is taken from the listener on
+`main`, not a PR-controlled script. Each worker uses the HTTPS API to register
+fresh synthetic users. Never point the suite at Prestable or Production.
+The preview link means the application is available. Look for **Preview E2E
+(advisory)** on the current commit for the test result. Open its run for the
+shard logs and before/after observations. The offline connector tests still
+require the local synthetic bank. See [rollout evidence](../../docs/release-environments.md).
+
+## Prepared household (private PostgreSQL)
+
+Run `make t-household` with `uv`, local PostgreSQL server tools, the web dependencies,
+WASM toolchain and Playwright Chromium installed. To use an already built production
+`web/dist`, run `bash scripts/pgtests/run.sh --browser`. Use `--workers=1`, `--grep`
+or `--repeat-each=2` after `--browser` as usual. For example:
+
+```sh
+E2E_COPIES=10 bash scripts/pgtests/run.sh --browser --repeat-each=2 --retries=0
+```
+
+This is an explicit suite, not a fallback for a missing development deployment.
+`*.household.ts` cases run via `playwright.household.config.ts`; `*.spec.ts`
+continues to run against ordinary dev/preview servers. Use `/demo` for read-only
+reports and filters, a fresh household for authenticated writes on historical data,
+and an empty registration for registration, onboarding and empty-state contracts.
+The small authenticated budget refresh regression still checks exact HTTP calls
+and a second writer. Moving that test to `/demo` would remove its subject.
+
+Python provisions the copies on a **fresh** migrated, socket-only cluster before
+Chromium starts. The harness binds the app to a free loopback port and passes
+Playwright a minimal environment, never the database URL, password for a shared
+reviewer or the cluster path. Every test attempt atomically claims and deletes a
+separate private credential file, signs in through the usual token endpoint and
+receives only a token and named transaction handles. No registration, ledger setup
+requests or per-test resets. Provision at least `tests × repeats × (1 + retries)`
+copies (default 10, maximum 64). Pool exhaustion, foreign origins, stale story
+digests and unsafe directory modes fail the suite. Never publish the directory or
+turn on token-bearing traces. The runner removes the app, cluster and pool on exit.
+
+An authorized operator inside a validated Kosm PR pod can instead run
+`python -m monori.server.fixtures.browser DIRECTORY ORIGIN COUNT`. The directory
+must not exist; the origin must belong to this exact PR. Transfer that temporary
+pool privately to one trusted runner per shard and set `E2E_HOUSEHOLDS` and
+`E2E_BASE_URL` for the same config. Do not send it to untrusted PR code, logs or
+artifacts. No public seed API exists. Named browser users remain disposable with
+the PR database. The default remote shards do not provision this pool.

@@ -2,6 +2,12 @@
 
 Rules `snapshot-4` keep the purchase-period refund treatment from `snapshot-3` and adjust available funds for transfers across the budget boundary. Migration 0046 clears live transfer categories. The [snapshot cases](tests/scenarios/snapshots.json) are executable examples, including exact expected JSON pointer values. Use `jq '.[0].facts' mfk/tests/scenarios/snapshots.json | target/release/mfk-cli calculate` for an explained split purchase.
 
+## Exact currency conversion
+
+`convert_minor(amount, src_num, src_den, dst_num, dst_den)` converts a signed i64 minor-unit amount between two currencies with the same precision. Each quote is a positive i64 numerator and denominator in RUB per major unit. RUB itself is `1/1`. The backend selects the quotes for the valuation date; the kernel never fetches rates or substitutes a missing quote.
+
+MFK computes `amount × src_num × dst_den / (src_den × dst_num)` with 256-bit intermediates. It rounds once to the nearest minor unit, breaking exact ties toward the even integer for either sign. Invalid rates and results outside i64 fail rather than clamp. Python takes integers and raises `ValueError` or `OverflowError`; WASM takes and returns canonical decimal strings, rejecting malformed or out-of-range input before conversion. Neither binding rounds independently. This primitive does not relax the single-currency snapshot contract.
+
 ## Budget fields
 
 `outflow`, `balance`, group totals and `overspent` reflect net consumption at the query cutoffs. `cash_outflow`, `cash_balance` and `cash_deficit` are compatibility aliases of `outflow`, `balance` and `overspent`. Only the prior expense deficit affects the next available pool. In the activity and legacy purchase responses `envelope_outflow` equals net consumption. Budget `refunds` and derivation `late` are always zero; legacy `available_credits` is empty. See [budget examples](../docs/budgeting.md).

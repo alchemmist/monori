@@ -8,6 +8,10 @@ on:
         - cron: "27 3 * * 2"
     workflow_dispatch:
 
+concurrency:
+    group: codeql-${{ github.event_name == 'push' && github.ref || github.event.pull_request.number || github.run_id }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
 permissions:
     contents: read
 
@@ -89,7 +93,7 @@ jobs:
     result:
         name: CodeQL summary
         needs: [select, analyze]
-        if: always()
+        if: ${{ !cancelled() }}
         runs-on: ubuntu-latest
         steps:
             - env:

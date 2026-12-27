@@ -26,6 +26,8 @@ from monori.server.app.routers.rules import check, store
 from monori.server.app.rules import Condition, Group, Rule, Rules, load_engine
 from monori.server.app.security import hash_password, sso_only_users, verify_password
 from monori.server.app.transfer_service import LinkRequest, link
+from monori.server.fixtures.postgres_imports import import_purchases, link_receipts
+from monori.server.fixtures.provenance import IMPORT_KEYS
 from monori.server.fixtures.story import DEFAULT_SEED, REFERENCE_DATE, Story, generate
 
 
@@ -65,7 +67,7 @@ def _cluster() -> Path:
     return root.resolve()
 
 
-def _verify(db: Connection, root: Path) -> None:
+def _verify_target(db: Connection, root: Path) -> None:
     db.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
     row = db.execute(
         "SELECT current_setting('data_directory'), current_database(),"
@@ -83,6 +85,9 @@ def _verify(db: Connection, root: Path) -> None:
         raise RefusedError(msg)
     db.execute("SET LOCAL search_path = pg_catalog, public")
     db.lock()
+
+
+def _verify_schema(db: Connection) -> None:
     if db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0047",)]:
         msg = "Unsupported PostgreSQL revision; review the fixture mapping"
         raise RefusedError(msg)
@@ -231,7 +236,10 @@ def _dashboard(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> N
 
 
 def _ledger(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> None:
+    import_purchases(db, story.evidence, ids)
     for entry in story.entries:
+        if entry.key in IMPORT_KEYS:
+            continue
         day = entry.day.isoformat()
         account = ids[entry.account]
         category = ids[entry.category] if entry.category and not entry.refund_of else None
@@ -295,6 +303,7 @@ def _create(db: Connection, story: Story, email: str, password: str) -> Copy:
     ids = _catalog(db, story, uid)
     _goals(db, story, uid, ids)
     _ledger(db, story, uid, ids)
+    link_receipts(db, uid, story.evidence, ids)
     _rules(db, story, uid, ids)
     _dashboard(db, story, uid, ids)
     visible = snapshot(db, uid)
@@ -310,9 +319,7 @@ def _create(db: Connection, story: Story, email: str, password: str) -> Copy:
     return Copy(uid, ids, created=True)
 
 
-def seed(story: Story, password: str, *, name: str = "demo") -> Copy:
-    """Initialize once, never reset an existing ledger or accept an arbitrary DSN."""
-    root = _cluster()
+def _identity(name: str, password: str) -> str:
     email = canonical_email(f"{name}@example.invalid")
     if (
         not re.fullmatch("[a-z][a-z0-9-]{0,40}", name)
@@ -322,9 +329,17 @@ def seed(story: Story, password: str, *, name: str = "demo") -> Copy:
     ):
         msg = "Expected a non-admin local password identity"
         raise RefusedError(msg)
+    return email
+
+
+def seed(story: Story, password: str, *, name: str = "demo") -> Copy:
+    """Initialize once, never reset an existing ledger or accept an arbitrary DSN."""
+    root = _cluster()
+    email = _identity(name, password)
     url = make_conninfo(host=str(root), port=55442, dbname="monori_test")
     with closing(Connection(url)) as db, db:
-        _verify(db, root)
+        _verify_target(db, root)
+        _verify_schema(db)
         return _existing(db, email, password, story) or _create(db, story, email, password)
 
 
