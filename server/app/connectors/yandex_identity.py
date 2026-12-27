@@ -14,6 +14,7 @@ from monori.server.app.connectors.base import (
 from monori.server.app.connectors.playwright import (
     Element,
     FrameLocator,
+    Locator,
     Page,
     PlaywrightError,
 )
@@ -21,6 +22,12 @@ from monori.server.app.connectors.yandex_pin import (
     YandexPinSession,
 )
 
+PAY_RESEND = re.compile(
+    r"^(?:resend(?: (?:sms|code|sms code))?|send (?:sms|code) again|"
+    r"(?:отправить|получить|запросить) (?:код |смс |sms )?(?:ещ[её] раз|повторно|снова)|"
+    r"(?:повторно |снова )?(?:отправить|получить|запросить) (?:новый |другой )?(?:код|смс|sms))$",
+    re.IGNORECASE,
+)
 PAY_CODE_LENGTH = 4
 CODE_RESEND = "__resend_yandex_code__"
 PHONE_MISSING = "Yandex Pay phone is missing"
@@ -86,7 +93,7 @@ class YandexIdentity(YandexPinSession):
         """
         Start the push-code challenge shown by the bank login wrapper.
         """
-        for label in YandexPayConnector.CODE_METHOD_LABELS:
+        for label in YandexIdentity.CODE_METHOD_LABELS:
             chooser = page.get_by_text(label, exact=True)
             if chooser.count():
                 chooser.first.click(timeout=5000)
@@ -279,3 +286,21 @@ class YandexIdentity(YandexPinSession):
                 if page.url.partition("?")[0] != self.HISTORY_URL:
                     raise PublicConnectorError(CODE_INPUT_FAILED) from None
         return True
+
+    def _handle_login_form(self, page: Page) -> bool:
+        if "/auth/suggest" in page.url and self.choose_suggested_account(page):
+            return True
+        if self.choose_code_method(page):
+            return True
+        if not self.drive_auth_step(page):
+            return False
+        self.pause(page, 1500)
+        return True
+
+    @staticmethod
+    def _resend_control(scope: Page | FrameLocator) -> Locator | None:
+        for role in ("button", "link"):
+            control = scope.get_by_role(role, name=PAY_RESEND)
+            if control.count() == 1:
+                return control
+        return None
