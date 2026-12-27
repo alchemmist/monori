@@ -37,7 +37,14 @@ router.post(
         "Appends rules and clears those category keywords atomically without changing history."
     ),
 )(rules.convert)
-router.post("/activity/{event_id}/undo", operation_id="undo_rules")(rules.undo)
+router.post(
+    "/activity/{event_id}/undo",
+    operation_id="undo_rules",
+    description=(
+        "Confirm before undoing. Use the event_id returned by apply_rules, never guess from "
+        "activity order. Only the latest run with unchanged ledger and rules can be undone."
+    ),
+)(rules.undo)
 
 
 @dataclass(config=CONFIG)
@@ -138,5 +145,6 @@ def apply_rules(body: Selection, user: rules.User) -> dict[str, int]:
     Apply saved rules only to explicitly approved pending transaction IDs.
 
     Use the matching preview_rules token. On stale state preview again and reconfirm.
+    Keep the returned event_id for undo_rules. Never infer it from the latest activity.
     """
-    return rules.apply_rules(rules.Confirmation(token=body.token, ids=body.ids), user)
+    return rules.apply_with_receipt(rules.Confirmation(token=body.token, ids=body.ids), user)
