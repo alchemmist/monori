@@ -4,11 +4,8 @@
 Shared Playwright connector lifecycle and browser interfaces.
 """
 
-import base64
 import contextlib
 import importlib
-import io
-import logging
 import os
 import pathlib
 import queue
@@ -20,6 +17,7 @@ from time import monotonic
 from typing import Literal, override
 
 from monori.common import JsonObject
+from monori.server.app.connectors import browser_profile
 from monori.server.app.connectors.base import (
     Connector,
     ConnectorChallenge,
@@ -415,55 +413,15 @@ class PlaywrightConnector(Connector):
             shutil.rmtree(work_dir, ignore_errors=True)
 
     def restore_profile(self, work_dir: str) -> None:
-        """
-        Restore the saved Chromium profile.
-        """
+        """Restore the profile for the selected browser."""
         blob = self.session.get(self._profile_key) if self.session else None
-        if not isinstance(blob, str) or not blob:
-            return
-        try:
-            raw = base64.b64decode(blob)
-            with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
-                archive.extractall(work_dir, filter="data")
-        except (EOFError, OSError, ValueError, tarfile.TarError):
-            logging.getLogger(__name__).warning(
-                "Saved browser profile could not be restored; login may be required"
-            )
+        browser_profile.restore_profile(blob, work_dir)
 
     def archive_profile(self, work_dir: str) -> str:
-        """
-        Archive the Chromium profile for encrypted session storage.
-        """
-        if self._tbank_trust:
-            (pathlib.Path(work_dir) / "cert9.db").unlink(missing_ok=True)
-        self.prune_cache(work_dir)
-        buffer = io.BytesIO()
-        with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
-            archive.add(work_dir, arcname=".")
-        return base64.b64encode(buffer.getvalue()).decode()
+        """Archive the profile for encrypted session storage."""
+        return browser_profile.archive_profile(work_dir, remove_trust_store=bool(self._tbank_trust))
 
-    @staticmethod
-    def prune_cache(work_dir: str) -> None:
-        """
-        Remove disposable Chromium caches before archiving a profile.
-        """
-        junk = {
-            "Cache",
-            "cache2",
-            "startupCache",
-            "Code Cache",
-            "GPUCache",
-            "GrShaderCache",
-            "ShaderCache",
-            "DawnCache",
-            "DawnGraphiteCache",
-            "component_crx_cache",
-        }
-        for root, dirs, _files in os.walk(work_dir):
-            for directory in list(dirs):
-                if directory in junk:
-                    shutil.rmtree(pathlib.Path(root) / directory, ignore_errors=True)
-                    dirs.remove(directory)
+    prune_cache = staticmethod(browser_profile.prune_cache)
 
     @staticmethod
     def headless() -> bool:
