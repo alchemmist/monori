@@ -99,8 +99,6 @@ def test_rule_workflow(client: TestClient, api: Api) -> None:
     call = RuleClient(client)
     assert json.loads(call("rules_context"))["categories"][0]["id"] == category
     empty = json.loads(call("read_rules"))
-    assert json.loads(call("rule_suggestions")) == {"cafe": 2}
-    assert json.loads(call("rule_suggestions", offset=1)) == {}
     assert json.loads(call("preview_rules", body=empty, scope="uncovered"))["total"] == 2
     plan = json.loads(call("rule_keywords"))
     assert plan == {"revision": 0, "entries": [[category, ["latte", "espresso"]]]}
@@ -128,6 +126,9 @@ def test_rule_workflow(client: TestClient, api: Api) -> None:
     assert client.get(f"/api/changes?since={cursor}").json()["refresh"] is False
     confirmation: JsonObject = {"token": page["token"]}
     assert "required" in call("apply_rules", body=confirmation, error=True)
+    confirmation["ids"] = [first, first]
+    assert "Duplicate transaction IDs" in call("apply_rules", body=confirmation, error=True)
+    assert api.tx_by(first).category_id is None
     confirmation["ids"] = [first]
     assert json.loads(call("apply_rules", body=confirmation)) == {"updated": 1}
     assert api.tx_by(first).comment == "Lunch"
@@ -142,3 +143,15 @@ def test_rule_workflow(client: TestClient, api: Api) -> None:
     assert json.loads(call("undo_rules", event_id=event["id"])) == {"updated": 1}
     assert api.tx_by(first).category_id is None
     assert api.tx_by(first).comment == ""
+
+
+def test_rule_suggestion_pages(client: TestClient, api: Api) -> None:
+    """
+    Paginate recurring gaps in frequency order without returning singletons.
+    """
+    for description in ("Solo", "Cafe", "Market", "Cafe", "Market", "Market"):
+        api.tx("2026-03-01", -1500, TransactionOptions(description=description))
+    call = RuleClient(client)
+    assert json.loads(call("rule_suggestions", limit=1)) == {"market": 3}
+    assert json.loads(call("rule_suggestions", limit=1, offset=1)) == {"cafe": 2}
+    assert json.loads(call("rule_suggestions", offset=2)) == {}
