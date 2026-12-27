@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from monori.server.app import db
 from monori.server.app.routers import recurring
+from monori.server.app.routers.recurring import _now
 from monori.server.tests.conftest import Api, login_as
 
 PATH = "/api/recurring"
@@ -32,6 +33,10 @@ def rent_schedule(api: Api) -> dict[str, str | int | bool]:
 def enable_recurring(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MONORI_RECURRING", "1")
     monkeypatch.setattr(recurring, "_now", lambda: NOW)
+
+
+def test_audit_clock_uses_utc() -> None:
+    assert _now().tzinfo is UTC
 
 
 def test_process_requires_authentication(anon: TestClient) -> None:
@@ -246,17 +251,18 @@ def test_month_end_anchor() -> None:
     assert recurring.advance(due, "monthly", 1, anchor=due) == date(2025, 3, 31)
 
 
+@pytest.mark.parametrize("budget", [2, 3])
 def test_materialization_caps_backlog_per_request(
-    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch, budget: int
 ) -> None:
-    monkeypatch.setattr(recurring, "MAX_MATERIALIZED_OCCURRENCES", 2)
+    monkeypatch.setattr(recurring, "MAX_MATERIALIZED_OCCURRENCES", budget)
     dates = ["2026-03-30", "2026-03-31", "2026-04-01"]
     body = {**rent_schedule(api), "frequency": "daily", "startDate": dates[0], "endDate": dates[-1]}
     assert client.post(PATH, json=body).status_code == 200
     reminder_id = client.post(PATH, json={**body, "autoCreate": False}).json()["id"]
     assert [r["nextDate"] for r in client.get(PATH).json()["rows"]] == [dates[0], dates[0]]
     created: list[int] = []
-    for total in (2, 4, 6):
+    for total in range(budget, 7, budget):
         result = client.post(PROCESS).json()
         created.extend(result["createdTransactionIds"])
         pending = result["dueReminders"]
