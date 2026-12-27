@@ -1,4 +1,5 @@
 # Copyright (c) 2026
+import json
 import runpy
 from pathlib import Path
 from typing import TypedDict
@@ -41,12 +42,12 @@ def test_rename_baseline_and_nested_scores(capsys: pytest.CaptureFixture[str]) -
     old = dict(adapter["scores"](tree, (names["a.ts"],)))
     assert list(old.values()) == [(10, 1), (12, 1), (6, 1)]
     compare = adapter["complexity"]
-    assert compare(old, old) == "Cyclomatic regressions: 0; debt: 2 -> 2"
+    assert compare(old, old) == (0, "Cyclomatic regressions: 0; debt: 2 -> 2")
     parent["metrics"] = {"cyclomatic": {"sum": 29}}
     new = dict(adapter["scores"](tree, ("b.ts",)))
-    assert compare(old, new) == "Cyclomatic regressions: 1; debt: 2 -> 3"
+    assert compare(old, new) == (1, "Cyclomatic regressions: 1; debt: 2 -> 3")
     assert "file=b.ts,line=1::outer complexity: 10 -> 11" in capsys.readouterr().out
-    assert compare(new, old) == "Cyclomatic regressions: 0; debt: 3 -> 2"
+    assert compare(new, old) == (0, "Cyclomatic regressions: 0; debt: 3 -> 2")
 
 
 def test_workflow_annotations(
@@ -57,10 +58,10 @@ def test_workflow_annotations(
     path = "web/src/é [id],x:%.tsx"
     assert adapter["relative"](tmp_path, "./" + path) == path
     assert adapter["relative"](tmp_path, str(tmp_path / path)) == path
-    adapter["warn"](path, 3, "<test>\n::error::")
+    adapter["annotate"](path, 3, "<test>\n::error::")
     assert (
         capsys.readouterr().out
-        == "::warning file=web/src/é [id]%2Cx%3A%25.tsx,line=3::<test>%0A::error::\n"
+        == "::error file=web/src/é [id]%2Cx%3A%25.tsx,line=3::<test>%0A::error::\n"
     )
     assert "&lt;test&gt;" in summary.read_text()
 
@@ -68,8 +69,8 @@ def test_workflow_annotations(
 def test_copy_is_new_and_existing_function_is_not(capsys: pytest.CaptureFixture[str]) -> None:
     old = {("original.ts", ("fn", 1)): (11, 4)}
     new = {**old, ("copy.ts", ("fn", 1)): (11, 4)}
-    assert adapter["complexity"](old, new) == "Cyclomatic regressions: 1; debt: 1 -> 2"
-    assert capsys.readouterr().out == "::warning file=copy.ts,line=4::fn complexity: 0 -> 11\n"
+    assert adapter["complexity"](old, new) == (1, "Cyclomatic regressions: 1; debt: 1 -> 2")
+    assert capsys.readouterr().out == "::error file=copy.ts,line=4::fn complexity: 0 -> 11\n"
 
 
 def test_invalid_report_is_not_a_clean_scan(
@@ -85,3 +86,35 @@ def test_invalid_report_is_not_a_clean_scan(
     monkeypatch.setattr("subprocess.run", invalid_report)
     with pytest.raises(ValueError, match=r"Invalid metrics report: .*broken\.json"):
         adapter["metrics"](tmp_path, out, {})
+
+
+def test_ratchet_is_per_function_not_total_debt() -> None:
+    old = {("a.ts",): (20, 1), ("b.ts",): (11, 2)}
+    new = {("a.ts",): (10, 1), ("b.ts",): (12, 2)}
+    assert adapter["publish"](*adapter["complexity"](old, new)) == 1
+    assert adapter["publish"](*adapter["complexity"](old, old)) == 0
+    assert adapter["publish"](*adapter["complexity"]({}, {("a.ts",): (10, 1)})) == 0
+
+
+def test_clone_exit_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(_args: list[str], *, cwd: Path, check: bool) -> None:
+        assert cwd == tmp_path
+        assert check
+
+    monkeypatch.setattr("subprocess.run", run)
+    report = tmp_path / "jscpd-report.json"
+    report.write_text('{"duplicates":[]}')
+    scan = adapter["duplicates"]
+    assert adapter["publish"](*scan("base", tmp_path, tmp_path)) == 0
+    report.write_text(
+        '{"duplicates":[{"firstFile":{"name":"a.ts","start":1},"secondFile":{"name":"b.ts","start":4}}]}'
+    )
+    assert adapter["publish"](*scan("base", tmp_path, tmp_path)) == 1
+
+
+@pytest.mark.parametrize("tool", ["jscpd", "rust-code-analysis"])
+def test_graph_blocks_on_tool_failure(tool: str) -> None:
+    manifest = json.loads(Path(".quality-graph/manifest.json").read_text())
+    operation = manifest["operations"][tool]
+    assert operation["policy"]["blocking"] is True
+    assert operation["result"]["adapter"] == "exit-code"

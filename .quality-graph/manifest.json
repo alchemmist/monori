@@ -3216,7 +3216,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "14412fcfc34f40250350e71728038d03ef211126a39521b2d16865db62abeb0d",
+  "graphDigest": "b0a1b3472af58b6f62b61e37741be7d5d5fb80107b13260b6d52f1e630c1a112",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3669,7 +3669,7 @@
           "findings": true,
           "node": false
         },
-        "blocking": false,
+        "blocking": true,
         "blockingSeverities": [
           "error"
         ]
@@ -4540,7 +4540,7 @@
           "findings": true,
           "node": false
         },
-        "blocking": false,
+        "blocking": true,
         "blockingSeverities": [
           "error"
         ]
