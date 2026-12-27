@@ -209,6 +209,12 @@ impl Filter {
         Some(id)
     }
     fn matches(&self, row: &Row) -> bool {
+        self.matches_scope(row)
+            && self.matches_currency(row)
+            && self.matches_category(row)
+            && self.matches_text(row)
+    }
+    fn matches_scope(&self, row: &Row) -> bool {
         if self.ids.as_ref().is_some_and(|ids| !ids.contains(&row.id)) {
             return false;
         }
@@ -224,6 +230,9 @@ impl Filter {
         if !self.cards.is_empty() && !self.cards.contains(&row.card) {
             return false;
         }
+        true
+    }
+    fn matches_currency(&self, row: &Row) -> bool {
         if !self.currencies.is_empty() {
             let currency = if row.currency.is_empty() {
                 self.account_currencies
@@ -237,6 +246,9 @@ impl Filter {
                 return false;
             }
         }
+        true
+    }
+    fn matches_category(&self, row: &Row) -> bool {
         if self.uncategorized || !self.categories.is_empty() {
             let unallocated = row.category_id.is_none() && row.splits.is_empty();
             if !(self.uncategorized && unallocated)
@@ -251,6 +263,9 @@ impl Filter {
                 return false;
             }
         }
+        true
+    }
+    fn matches_text(&self, row: &Row) -> bool {
         let contains = |s: &str| s.to_lowercase().contains(&self.query);
         self.query.is_empty()
             || contains(&row.description)
@@ -334,12 +349,7 @@ impl Page {
         Ok(bytes)
     }
     pub fn apply(base: &[u8], delta: &[u8]) -> Result<Vec<u8>, String> {
-        let body = delta.strip_prefix(PATCH).ok_or("unsupported_delta")?;
-        let (patch, rest) =
-            postcard::take_from_bytes::<Delta>(body).map_err(|_| "invalid_delta")?;
-        if !rest.is_empty() || patch.changes.len() > MAX_ROWS {
-            return Err("invalid_delta".into());
-        }
+        let patch = Delta::decode(delta)?;
         let mut old: Vec<_> = Self::load(base)?.rows.into_iter().map(Some).collect();
         let mut rows = Vec::new();
         for change in patch.changes {
@@ -361,5 +371,16 @@ impl Page {
             rows,
         }
         .encode()
+    }
+}
+impl Delta {
+    fn decode(delta: &[u8]) -> Result<Self, String> {
+        let body = delta.strip_prefix(PATCH).ok_or("unsupported_delta")?;
+        let (patch, rest) =
+            postcard::take_from_bytes::<Delta>(body).map_err(|_| "invalid_delta")?;
+        if !rest.is_empty() || patch.changes.len() > MAX_ROWS {
+            return Err("invalid_delta".into());
+        }
+        Ok(patch)
     }
 }

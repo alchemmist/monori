@@ -35,6 +35,7 @@ from monori.server.app.connectors.fns_captcha import (
     _next_answer,
     _requires_checkbox,
     _submit_enabled,
+    _captcha_complete,
 )
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
 from monori.server.app.connectors.playwright import (
@@ -112,12 +113,6 @@ def _browser_failure(error: Exception) -> str:
     return "timeout" if isinstance(error, PlaywrightTimeoutError) else "browser_error"
 
 
-def _captcha_complete(page: sync_api.Page, previous: bytes | None) -> bool:
-    if previous is not None:
-        return False
-    return _submit_enabled(page.locator(_SUBMIT))
-
-
 def _wait_for_captcha(
     page: sync_api.Page,
     checkbox: sync_api.Locator,
@@ -132,7 +127,7 @@ def _wait_for_captcha(
         expired = monotonic() >= deadline
         stage, category = "submit", "missing"
         try:
-            if _captcha_complete(page, previous):
+            if _captcha_complete(page.locator(_SUBMIT), previous):
                 return None
             stage = "frame"
             frames = advanced.count()
