@@ -332,3 +332,16 @@ a {
 .demo-banner__link:hover {
     text-decoration: underline;
 }
+
+.stage-notice {
+    padding: 5px 12px;
+    background: var(--m-text);
+    color: var(--m-bg);
+    font-size: 13px;
+    text-align: center;
+}
+
+.stage-notice_real {
+    background: var(--mantine-color-red-9);
+    color: var(--mantine-color-white);
+}
