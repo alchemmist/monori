@@ -34,28 +34,37 @@ it("defaults ssoOnly to false when the server omits it", async () => {
 });
 
 it("surfaces errors and retries with growing, capped backoff until success", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.spyOn(globalThis.Math, "random").mockReturnValue(0.5);
+    const delays: number[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, delay?: number) => {
+        delays.push(delay ?? 0);
+        return realSetTimeout(fn, 0);
+    }) as typeof setTimeout);
     const fetchMock = vi
         .spyOn(globalThis, "fetch")
-        .mockResolvedValueOnce(new Response("nope", { status: 503 }))
-        .mockResolvedValueOnce(new Response("<html>", { status: 500 }))
-        .mockResolvedValue(ok({ enabled: true, ssoOnly: false }));
+        .mockResolvedValueOnce(new Response("a", { status: 503 }))
+        .mockResolvedValueOnce(new Response("b", { status: 500 }))
+        .mockResolvedValueOnce(new Response("c", { status: 502 }))
+        .mockResolvedValueOnce(new Response("d", { status: 503 }));
     const view = renderHook(() => useLoginPolicy());
-    // delay grows 1000 -> 2000 -> 15000 (capped), each with 500ms of deterministic jitter.
-    await act(async () => vi.advanceTimersByTimeAsync(1249));
+    while (delays.length < 5) {
+        await act(async () => {
+            await new Promise((resolve) => realSetTimeout(resolve, 0));
+        });
+    }
+    // backoff doubles 1000 -> 2000 -> 4000 -> 8000 -> capped 15000, each with 250ms jitter
+    expect(delays.slice(0, 5)).toStrictEqual([1250, 2250, 4250, 8250, 15250]);
     expect(view.result.current).toBe("error");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(fetchMock).toHaveBeenCalledTimes(2);
     fetchMock.mockClear();
-    // third response lands after the doubled 2250ms delay (2000ms + 250ms jitter)
-    await act(async () => vi.advanceTimersByTimeAsync(2249));
-    expect(fetchMock).toHaveBeenCalledTimes(0);
-    await act(async () => vi.advanceTimersByTimeAsync(2));
-    await waitFor(() =>
-        expect(view.result.current).toStrictEqual({ enabled: true, ssoOnly: false }),
-    );
+    fetchMock.mockResolvedValue(ok({ enabled: true, ssoOnly: false }));
+    for (let i = 0; i < 10 && view.result.current === "error"; i += 1) {
+        await act(async () => {
+            await new Promise((resolve) => realSetTimeout(resolve, 0));
+        });
+    }
+    await act(async () => {});
+    expect(view.result.current).toStrictEqual({ enabled: true, ssoOnly: false });
     view.unmount();
 });
 
