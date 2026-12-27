@@ -1,3 +1,6 @@
+mod table;
+pub use table::{Facets, Selection, Table, TableQuery};
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -206,12 +209,6 @@ impl Filter {
         Some(id)
     }
     fn matches(&self, row: &Row) -> bool {
-        self.matches_scope(row)
-            && self.matches_currency(row)
-            && self.matches_category(row)
-            && self.matches_text(row)
-    }
-    fn matches_scope(&self, row: &Row) -> bool {
         if self.ids.as_ref().is_some_and(|ids| !ids.contains(&row.id)) {
             return false;
         }
@@ -227,9 +224,6 @@ impl Filter {
         if !self.cards.is_empty() && !self.cards.contains(&row.card) {
             return false;
         }
-        true
-    }
-    fn matches_currency(&self, row: &Row) -> bool {
         if !self.currencies.is_empty() {
             let currency = if row.currency.is_empty() {
                 self.account_currencies
@@ -243,9 +237,6 @@ impl Filter {
                 return false;
             }
         }
-        true
-    }
-    fn matches_category(&self, row: &Row) -> bool {
         if self.uncategorized || !self.categories.is_empty() {
             let unallocated = row.category_id.is_none() && row.splits.is_empty();
             if !(self.uncategorized && unallocated)
@@ -260,9 +251,6 @@ impl Filter {
                 return false;
             }
         }
-        true
-    }
-    fn matches_text(&self, row: &Row) -> bool {
         let contains = |s: &str| s.to_lowercase().contains(&self.query);
         self.query.is_empty()
             || contains(&row.description)
@@ -346,7 +334,12 @@ impl Page {
         Ok(bytes)
     }
     pub fn apply(base: &[u8], delta: &[u8]) -> Result<Vec<u8>, String> {
-        let patch = Delta::decode(delta)?;
+        let body = delta.strip_prefix(PATCH).ok_or("unsupported_delta")?;
+        let (patch, rest) =
+            postcard::take_from_bytes::<Delta>(body).map_err(|_| "invalid_delta")?;
+        if !rest.is_empty() || patch.changes.len() > MAX_ROWS {
+            return Err("invalid_delta".into());
+        }
         let mut old: Vec<_> = Self::load(base)?.rows.into_iter().map(Some).collect();
         let mut rows = Vec::new();
         for change in patch.changes {
@@ -370,144 +363,3 @@ impl Page {
         .encode()
     }
 }
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TableQuery {
-    filter: Filter,
-    range: [Option<i64>; 2],
-    transfers: bool,
-    #[serde(default)]
-    hidden: Vec<Row>,
-    #[serde(default)]
-    show_hidden: bool,
-    expanded: std::collections::BTreeSet<String>,
-    sort: Option<TableSort>,
-}
-#[derive(Deserialize)]
-struct TableSort {
-    column: Column,
-    direction: Direction,
-}
-#[derive(Deserialize)]
-enum Column {
-    Date,
-    Amount,
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Direction {
-    Ascending,
-    Descending,
-}
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Table {
-    pub count: usize,
-    total: usize,
-    amount_bounds: Option<[i64; 2]>,
-    transfer_count: usize,
-    hidden_count: usize,
-    amount: String,
-    selectable: usize,
-    #[serde(skip)]
-    pub keys: Vec<i64>,
-    pairs: BTreeMap<String, String>,
-}
-#[derive(Serialize)]
-pub struct Facets<'a> {
-    cards: std::collections::BTreeSet<&'a str>,
-    currencies: std::collections::BTreeSet<&'a str>,
-    accounts: std::collections::BTreeSet<i64>,
-    refunds: Vec<&'a Row>,
-}
-impl Ledger {
-    /// Physical positions in newest-first page order, including transfer legs
-    /// which the default table omits.
-    pub fn physical_positions(&self, keys: &[i64]) -> Result<Vec<u32>, String> {
-        keys.as_chunks::<2>()
-            .0
-            .iter()
-            .map(|key| {
-                self.by_id
-                    .get(&key[0])
-                    .map(|pos| *pos as u32)
-                    .ok_or_else(|| "unknown_ledger_row".into())
-            })
-            .collect()
-    }
-    pub fn category_usage(&self) -> Vec<(i64, u32)> {
-        let mut counts = BTreeMap::new();
-        for row in &self.rows {
-            if row.splits.is_empty() {
-                if let Some(id) = row.category_id {
-                    *counts.entry(id).or_default() += 1;
-                }
-            } else {
-                for part in &row.splits {
-                    *counts.entry(part.category_id).or_default() += 1;
-                }
-            }
-        }
-        counts.into_iter().collect()
-    }
-    pub fn facets(&self) -> Facets<'_> {
-        let mut result = Facets {
-            cards: Default::default(),
-            currencies: Default::default(),
-            accounts: Default::default(),
-            refunds: Vec::new(),
-        };
-        for row in &self.rows {
-            if !row.card.is_empty() {
-                result.cards.insert(&row.card);
-            }
-            if row.currency.is_empty() {
-                result.accounts.insert(row.account_id);
-            } else {
-                result.currencies.insert(&row.currency);
-            }
-            if !row.refund_ids.is_empty() || row.refund_of_id.is_some() {
-                result.refunds.push(row);
-            }
-        }
-        result
-    }
-}
-
-#[derive(Serialize)]
-pub struct Selection {
-    amount: String,
-    splittable: bool,
-}
-impl Ledger {
-    pub fn selection(&self, ids: &[i64]) -> Result<Selection, String> {
-        let mut sum = 0i128;
-        let mut splittable = true;
-        for &id in ids {
-            let row = self.lookup(id).ok_or("unknown_ledger_row")?;
-            sum += i128::from(row.amount);
-            splittable &= !row.hidden
-                && row.transfer_id.is_none()
-                && row.amount.unsigned_abs() >= 2
-                && row.refund_of_id.is_none()
-                && row.refund_ids.is_empty();
-        }
-        Ok(Selection {
-            amount: sum.to_string(),
-            splittable,
-        })
-    }
-}
-impl Delta {
-    fn decode(delta: &[u8]) -> Result<Self, String> {
-        let body = delta.strip_prefix(PATCH).ok_or("unsupported_delta")?;
-        let (patch, rest) =
-            postcard::take_from_bytes::<Delta>(body).map_err(|_| "invalid_delta")?;
-        if !rest.is_empty() || patch.changes.len() > MAX_ROWS {
-            return Err("invalid_delta".into());
-        }
-        Ok(patch)
-    }
-}
-mod table;

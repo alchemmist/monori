@@ -14,7 +14,7 @@ from alembic import command
 from alembic.config import Config
 
 import monori.server.app.db as dbmod
-from monori.server.app.db import LEGACY_REVISIONS, SCHEMA_PATH, _alembic_config, connect
+from monori.server.app.db import LEGACY_REVISIONS, _alembic_config, connect, schema_sql
 from monori.server.app.importer import tx_hash
 from monori.server.tests.refund_history import add_part_link, seed_refund_history
 
@@ -168,7 +168,7 @@ def test_bootstrap_recovers_after_schema_creation_before_stamp(
 ) -> None:
     db_path = tmp_path / "interrupted.db"
     raw = sqlite3.connect(db_path)
-    raw.executescript(SCHEMA_PATH.read_text())
+    raw.executescript(schema_sql())
     raw.commit()
     raw.close()
     real_stamp = command.stamp
@@ -217,7 +217,7 @@ def test_adopting_unstamped_schema_clears_only_live_transfer_categories(
 ) -> None:
     path = tmp_path / "unstamped.db"
     with closing(sqlite3.connect(path)) as raw:
-        schema = SCHEMA_PATH.read_text()
+        schema = schema_sql()
         if before_rates:
             schema = schema.partition("ALTER TABLE users ADD COLUMN base_currency")[0]
             assert "exchange_rates" not in schema

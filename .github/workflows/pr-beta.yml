@@ -187,12 +187,18 @@ jobs:
                       else if (previous.body !== link) await github.rest.issues.updateComment({...context.repo, comment_id: previous.id, body: link});
 
     evidence:
-        name: Verify preview workload (advisory)
+        name: Preview E2E ${{ matrix.shard }}/2 (advisory)
         needs: [source, publish, rollout]
         if: needs.source.outputs.sha != '' && needs.source.outputs.pr != ''
         runs-on: ubuntu-latest
-        timeout-minutes: 6
-        continue-on-error: true
+        timeout-minutes: 25
+        strategy:
+            fail-fast: false
+            matrix:
+                shard: [1, 2]
+        concurrency:
+            group: beta-e2e-${{ needs.source.outputs.pr }}-${{ matrix.shard }}
+            cancel-in-progress: true
         permissions:
             contents: read
             pull-requests: read
@@ -217,12 +223,36 @@ jobs:
                   artifact-ids: ${{ needs.publish.outputs.candidate }}
                   merge-multiple: true
                   path: ${{ runner.temp }}/expected
-            - name: Compare live replicas and public HTTPS revision to the published image
+            - name: Prepare the shared Playwright suite from trusted main
               run: |
                   uv sync --locked --only-group ci
+                  bash scripts/prepare-e2e-browser.sh
+            - name: Check ready head before admission
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not) and .head.repo.full_name == .base.repo.full_name) | .head.sha')" = "$SHA"
+            - name: Compare live replicas and public HTTPS revision to the published image
+              run: |
                   bash scripts/observe-preview.sh > "$RUNNER_TEMP/before.json"
                   .venv/bin/python -m monori.ci.quality_graph.checks.e2e_target \
-                      "$RUNNER_TEMP/expected/candidate.json" "$RUNNER_TEMP/before.json" --admit
+                      "$RUNNER_TEMP/expected/candidate.json" "$RUNNER_TEMP/before.json" --admit >> "$GITHUB_ENV"
+            - name: Exercise the deployed application with isolated synthetic users
+              id: browser
+              working-directory: ${{ runner.temp }}/browser
+              env:
+                  SHARD: ${{ matrix.shard }}
+                  E2E_NAMESPACE: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+              run: |
+                  test "${E2E_BASE_URL:?missing admitted origin}" = "https://monori-pr-$PR.kosm.socrat.alchemmist.xyz"
+                  node_modules/.bin/playwright test --shard="$SHARD/2" --workers=2 --reporter=list --trace=off
+            - name: Require a new observer sample after Chromium exits
+              if: ${{ !cancelled() && steps.browser.outcome != 'skipped' }}
+              run: |
+                  finished=$(date +%s%3N)
+                  bash scripts/observe-preview.sh "$finished" > "$RUNNER_TEMP/after.json"
+                  .venv/bin/python -m monori.ci.quality_graph.checks.e2e_target \
+                      "$RUNNER_TEMP/expected/candidate.json" "$RUNNER_TEMP/before.json" --accept "$RUNNER_TEMP/after.json"
             - name: Reject closed, draft or superseded heads
               env:
                   GH_TOKEN: ${{ github.token }}
@@ -230,10 +260,40 @@ jobs:
                   test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not) and .head.repo.full_name == .base.repo.full_name) | .head.sha')" = "$SHA"
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
               with:
-                  name: beta-observation-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}-${{ github.run_attempt }}
-                  path: ${{ runner.temp }}/before.json
+                  name: beta-observation-${{ matrix.shard }}-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}-${{ github.run_attempt }}
+                  path: |
+                      ${{ runner.temp }}/before.json
+                      ${{ runner.temp }}/after.json
                   if-no-files-found: error
                   retention-days: 7
             - name: Report missing evidence
               if: failure()
-              run: echo '::warning::Preview workload not verified. Do not use this run for remote E2E.'
+              run: echo '::warning::Preview E2E or its revision verification failed. See the shard log.'
+
+    report:
+        name: Publish preview E2E status on the tested commit
+        needs: [source, publish, rollout, evidence]
+        if: always() && needs.source.outputs.sha != '' && needs.source.outputs.pr != ''
+        runs-on: ubuntu-latest
+        timeout-minutes: 3
+        permissions:
+            pull-requests: read
+            statuses: write
+        env:
+            PR: ${{ needs.source.outputs.pr }}
+            SHA: ${{ needs.source.outputs.sha }}
+            OUTCOME: ${{ needs.evidence.result }}
+        steps:
+            - uses: actions/github-script@v7
+              with:
+                  script: |
+                      const {PR, SHA, OUTCOME} = process.env;
+                      const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: Number(PR)});
+                      if (pr.draft || pr.state !== 'open' || pr.head.sha !== SHA || pr.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) return;
+                      const passed = OUTCOME === 'success';
+                      await github.rest.repos.createCommitStatus({
+                          ...context.repo, sha: SHA, context: 'Preview E2E (advisory)',
+                          state: passed ? 'success' : 'failure',
+                          description: passed ? 'Both browser shards passed on verified replicas' : 'Preview delivery, verification or browser tests did not pass',
+                          target_url: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}`,
+                      });

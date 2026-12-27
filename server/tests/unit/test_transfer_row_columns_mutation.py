@@ -21,6 +21,7 @@ from typing import ClassVar
 import pytest
 
 from monori.server.app import transfer_service as service
+from monori.server.app.db import schema_sql
 from monori.server.app.db_records import RowTypeError, RowValueError
 from monori.server.app.pg_runtime import Record
 
@@ -337,7 +338,7 @@ def ledger() -> Iterator[sqlite3.Connection]:
     if not schema.is_file():
         message = "schema.sql is not beside the module under test: " + str(schema)
         raise AssertionError(message)
-    connection.executescript(schema.read_text())
+    connection.executescript(schema_sql())
     connection.execute(
         "INSERT INTO users (id, email, email_canonical, password_hash, created_at)"
         " VALUES (?, ?, ?, 'hash', '2026-01-01')",

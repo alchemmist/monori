@@ -32,6 +32,8 @@ DIRECTORY_COPIES = [
     ("ci/lib", "monori/ci/lib"),
     ("ci/quality_graph", "monori/ci/quality_graph"),
     ("server/app", "monori/server/app"),
+    ("server/schema", "monori/server/schema"),
+    ("server/schema", "server/schema"),
     ("server/migrations", "monori/server/migrations"),
     ("server/tests", "server/tests"),
     ("ci/tests", "ci/tests"),
