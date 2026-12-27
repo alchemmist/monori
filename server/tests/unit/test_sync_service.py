@@ -98,6 +98,16 @@ def test_health(client: TestClient) -> None:
     assert client.get("/health").json() == {"ok": True}
 
 
+def test_invalid_receipt_plan_is_rejected_before_login(client: TestClient) -> None:
+    response = client.post(
+        "/runs/1",
+        json={"bank": "fns", "kind": "playwright", "credentials": {}, "receipt_plan": {}},
+    )
+    assert response.status_code == 422
+    assert response.json() == {"detail": "invalid receipt plan"}
+    assert 1 not in sync_service.PENDING
+
+
 def test_otp_flow(client: TestClient) -> None:
     r = client.post("/runs/1", json={"bank": "fake", "kind": "fake", "credentials": CREDS})
     assert r.json() == {

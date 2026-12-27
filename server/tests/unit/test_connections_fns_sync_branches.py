@@ -3,6 +3,7 @@
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -176,13 +177,35 @@ def _armed(
     return c, lease, schedule, matcher
 
 
+@pytest.mark.parametrize(
+    "period",
+    [
+        manual_sync.Incremental(kind="incremental"),
+        manual_sync.NextGap(kind="next_gap", start=date(2020, 1, 1), end=date(2020, 1, 3)),
+    ],
+)
+def test_fns_verified_refresh_still_requires_rollout_flags(
+    monkeypatch: pytest.MonkeyPatch, period: manual_sync.Selection
+) -> None:
+    body = manual_sync.ManualBody(period=period)
+    monkeypatch.delenv("MONORI_MANUAL_PERIODS", raising=False)
+    monkeypatch.delenv("MONORI_VERIFIED_REFRESH", raising=False)
+    with pytest.raises(HTTPException, match="manual periods are disabled") as disabled:
+        manual_sync.capabilities(body, "fns", "playwright", 0)
+    assert disabled.value.status_code == 409
+    monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
+    with pytest.raises(HTTPException, match="verified refresh is disabled") as gated:
+        manual_sync.capabilities(body, "fns", "playwright", 0)
+    assert gated.value.status_code == 409
+
+
 def test_rejects_answer_when_no_login_is_awaiting_confirmation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     c, lease, _, _ = _armed(tmp_path, monkeypatch, ConnectionStatus.CONNECTED, FakeRunner())
     row = _load(c, 1, 1)
     with pytest.raises(HTTPException) as caught:
-        _sync_fns(c, 1, row, answer=SmsBody(code="1234"))
+        _sync_fns(c, 1, row, manual=SmsBody(code="1234"))
     assert caught.value.status_code == 409
     assert caught.value.detail == FNS_SIGN_IN_EXPIRED
     assert not lease.claimed
@@ -222,7 +245,7 @@ def test_resume_completes_an_awaiting_sms_login(
     runner = FakeRunner(result=_result({"sid": 9}))
     c, _, _, _ = _armed(tmp_path, monkeypatch, ConnectionStatus.AWAITING_SMS, runner)
     row = _load(c, 1, 1)
-    response = _sync_fns(c, 1, row, answer=SmsBody(code="42"))
+    response = _sync_fns(c, 1, row, manual=SmsBody(code="42"))
     assert isinstance(response, SyncResponse)
     assert response.status == ConnectionStatus.CONNECTED
     assert runner.resumed == [(1, "42")]
@@ -238,7 +261,7 @@ def test_resume_of_a_missing_login_conflicts(
     c, lease, _, _ = _armed(tmp_path, monkeypatch, ConnectionStatus.AWAITING_SMS, runner)
     row = _load(c, 1, 1)
     with pytest.raises(HTTPException) as caught:
-        _sync_fns(c, 1, row, answer=SmsBody(code="42"))
+        _sync_fns(c, 1, row, manual=SmsBody(code="42"))
     assert caught.value.status_code == 409
     assert caught.value.detail == FNS_SIGN_IN_EXPIRED
     assert lease.released == ["token-1"]

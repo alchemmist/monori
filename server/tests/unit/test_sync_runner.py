@@ -22,6 +22,7 @@ from monori.server.app.connectors.base import (
     SmsRequiredError,
     SyncResult,
 )
+from monori.server.app.connectors.fns import FnsConnector
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
 from monori.server.app.fns import Receipt
 from monori.server.app.sync_protocol import PeriodChallengeError, PeriodResult, Scope
@@ -548,6 +549,16 @@ def scoped(monkeypatch: pytest.MonkeyPatch) -> SyncRequest:
     )
     scope = Scope(user_id=1, account_id=2, attempt_id=uuid4(), plan=plan)
     return SyncRequest(7, "window", "fake", CREDS, None, None, "ask", scope)
+
+
+def test_receipt_plan_rejects_other_selections_and_non_fns_connectors(scoped: SyncRequest) -> None:
+    plan = PullPlan.resolve("last_month", datetime.now(UTC), FnsConnector.capabilities)
+    with pytest.raises(ValueError, match="Cannot combine a receipt period"):
+        replace(scoped, receipt_plan=plan)
+    with pytest.raises(ValueError, match="Cannot combine a receipt period"):
+        replace(scoped, scope=None, since="2024-01-01", receipt_plan=plan)
+    with pytest.raises(ConnectorError, match="Invalid receipt period"):
+        LocalRunner().start(SyncRequest(1, "fake", "fake", CREDS, None, None, receipt_plan=plan))
 
 
 def test_scoped_challenges_freeze_plan_and_rotate_keys(runner: Runner, scoped: SyncRequest) -> None:
