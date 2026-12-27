@@ -18,8 +18,7 @@ SESSION = {"refreshToken": "test-session"}
 PULL = SyncResult(rows=[], session=SESSION, receipts=[ITEM])
 
 
-@pytest.fixture(name="runner")
-def fns_runner(monkeypatch: pytest.MonkeyPatch) -> Mock:
+def setup_fns_runner(monkeypatch: pytest.MonkeyPatch) -> Mock:
     """Replace only the worker boundary, leaving auth, leases and persistence intact."""
     monkeypatch.setenv("MONORI_ENCRYPTION_KEY", Fernet.generate_key().decode())
     for flag in ("SYNC_SCHEDULES", "MANUAL_PERIODS", "VERIFIED_REFRESH", "SYNC_BACKGROUND"):

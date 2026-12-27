@@ -25,10 +25,19 @@ from monori.server.app.routers import connections
 from monori.server.app.routers.connections import _claim_fns, _load
 from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest
 from monori.server.tests.conftest import Api, login_as
-from monori.server.tests.fns_sync_setup import ITEM, LOGIN, PULL, SESSION, URL, _connect, fns_runner
+from monori.server.tests.fns_sync_setup import (
+    ITEM,
+    LOGIN,
+    PULL,
+    SESSION,
+    URL,
+    _connect,
+    setup_fns_runner,
+)
 from monori.server.tests.sync_worker import remote_runner
 
 pytestmark = pytest.mark.integration
+runner_fixture = pytest.fixture(name="runner")(setup_fns_runner)
 
 
 def test_fns_login_and_incremental_sync(client: TestClient, api: Api, runner: Mock) -> None:
