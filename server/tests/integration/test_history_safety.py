@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from monori.common import JsonObject
 from monori.server.app import db, transfer_service
-from monori.server.app.routers import categories, rules
+from monori.server.app.routers import category_history, rules
 from monori.server.app.rules import Engine, load_engine
 from monori.server.app.transfer_service import _detach_transfers
 from monori.server.tests.conftest import Api, TransactionOptions, login_as
@@ -186,7 +186,9 @@ def test_history_reads_one_snapshot(
 
     token = None
     with monkeypatch.context() as patch:
-        patch.setattr(categories if endpoint == "keywords" else rules, "load_engine", interleave)
+        patch.setattr(
+            category_history if endpoint == "keywords" else rules, "load_engine", interleave
+        )
         if endpoint == "keywords":
             url = f"/api/categories/{cat}/keyword-history"
             assert client.post(url, json={}).json()["uncategorized"] == 0
