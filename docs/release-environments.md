@@ -160,3 +160,29 @@ Keep the original candidate and first observation immutable across jobs. Require
 both successful shards and acceptance. Isolated provisioning,
 network restrictions and graph wiring are still prerequisites for remote runs.
 Local `make t-e2e` remains independent.
+
+## Dev gate activation (off until infrastructure validation)
+
+The publisher archives `images.json` and `release.json` once per attempt.
+The latter binds the source SHA, predecessor, train and archive IDs, archive
+digest, publisher run/attempt and per-role image digests. Both Dev and the
+production job fetch that artifact by numeric ID. Neither reads rolling tags.
+
+Leave `MONORI_DEV_GATE` **unset** during rollout. It preserves the former
+production path. An unexpected nonempty value fails closed. When infrastructure
+owners have verified [Dev prerequisites](https://github.com/alchemmist/homelab/blob/main/deploy/monori/stages/README.md),
+provision the main-only `dev` environment with `DEV_GITOPS_KEY` and
+`DEV_ARGO_READ_TOKEN`. Restrict access to Dev. Require automatic sync on the
+onboarded Dev application, reachable Argo read API including workload resources,
+valid public DNS/TLS, a verified separate database, a candidate serving
+`/revision.txt`, working signup, storage limits and an isolated runner path.
+Do not enable on an older queued candidate. Confirm all of this with a
+non-production operator before setting the variable to `enabled`.
+
+`release-dev.yml` locks Dev from the GitOps update through collection of
+`dev-verified-<run>-<attempt>`. Inspect Argo, the public revision, `imageID`
+formats and shard logs on failure. Browser jobs have no stage credentials.
+Do not change the flag during a release. The wider release mutex remains
+until the separate downstream lock, veto and migration contract are proven.
+`Rehearse release queue` uses a separate, secret-free, 60-minute rehearsal
+environment and never writes to the actual deployment applications.
