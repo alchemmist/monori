@@ -50,6 +50,7 @@ class Operation:
     path: str
     path_keys: tuple[str, ...]
     query_keys: tuple[str, ...]
+    read_only: bool
 
 
 def _expand(value: JsonValue, definitions: JsonObject, trail: tuple[str, ...] = ()) -> JsonValue:
@@ -63,6 +64,10 @@ def _expand(value: JsonValue, definitions: JsonObject, trail: tuple[str, ...] = 
             return False
         return _expand(definitions[ref.split("/")[-1]], definitions, (*trail, ref))
     return {key: _expand(item, definitions, trail) for key, item in value.items()}
+
+
+def _read_only(method: str, operation: JsonObject) -> bool:
+    return method == "get" or operation.get("x-mcp-read-only") is True
 
 
 @cache
@@ -83,6 +88,7 @@ def catalogue() -> dict[str, Operation]:
                 if operation["requestBody"].get("required"):
                     required.append("body")
             name = operation["operationId"].split("_api_")[0]
+            read_only = _read_only(method, operation)
             tool = types.Tool(
                 name=name,
                 description=operation["summary"] + ". " + operation.get("description", ""),
@@ -93,7 +99,7 @@ def catalogue() -> dict[str, Operation]:
                     "additionalProperties": False,
                 },
                 annotations=types.ToolAnnotations(
-                    readOnlyHint=method == "get" or operation.get("x-mcp-read-only") is True,
+                    readOnlyHint=read_only,
                     openWorldHint=False,
                 ),
             )
@@ -103,6 +109,7 @@ def catalogue() -> dict[str, Operation]:
                 path,
                 tuple(p["name"] for p in params if p["in"] == "path"),
                 tuple(p["name"] for p in params if p["in"] == "query"),
+                read_only,
             )
     return operations
 
@@ -140,7 +147,7 @@ async def call_tool(name: str, arguments: JsonObject) -> types.CallToolResult:
         result = await client.request(
             op.method.upper(), op.path.format(**ids), params=query, json=arguments.get("body")
         )
-    if result.is_success and op.tool.annotations and not op.tool.annotations.readOnlyHint:
+    if result.is_success and not op.read_only:
         live.publish(principal.get().id)
     return types.CallToolResult(
         isError=not result.is_success,
