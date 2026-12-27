@@ -1,6 +1,8 @@
+import { epochs } from "./store/epochs.js";
+import { clearRefundQueue } from "./store/refunds.js";
+import { createRefundActions, type RefundActions } from "./store/refunds.js";
 import { SessionChangedError } from "./store/context.js";
 import { createCategoryActions, type CategoryActions } from "./store/categories.js";
-import { z } from "zod";
 import { isTracking, createAccountActions, type AccountActions } from "./store/accounts.js";
 import { createTransferActions, type TransferActions } from "./store/transfers.js";
 import { visibilityFailure } from "./hiddenTransactions.js";
@@ -18,11 +20,10 @@ import {
 import { forgetLedger } from "./ledgerCache.js";
 import { endLoad } from "./loadTrace.js";
 import { cursors } from "./live.js";
-import { ensureKernelReady, utility } from "./engine/kernel.js";
+import { ensureKernelReady } from "./engine/kernel.js";
 import { create } from "zustand";
 import { api } from "./api.js";
 import { compareTx, mergeTransactions } from "./mergeTransactions.js";
-import { enqueueRefund, refundMerchantKeys } from "./engine/refunds.js";
 import { loadTabs, saveTabs } from "./ui/tabPersist.js";
 import type {
     BudgetCell,
@@ -53,7 +54,8 @@ const TRANSACTION_PATCH_KEYS = [
     "hidden",
 ] satisfies ReadonlyArray<keyof TransactionPatch>;
 
-export interface StoreState extends CategoryActions, AccountActions, TransferActions {
+export interface StoreState
+    extends RefundActions, CategoryActions, AccountActions, TransferActions {
     sqlFilter: { sql: string; ids: Set<number> } | null;
     cursor: string | null;
     snapshot: Snapshot | null;
@@ -104,18 +106,6 @@ export interface StoreState extends CategoryActions, AccountActions, TransferAct
         txId: Id,
         parts: Array<Omit<TransactionSplit, "id">>,
     ) => Promise<TransactionSplit[] | undefined>;
-    refundSuggestions: (
-        txId: Id,
-        includeAll?: boolean,
-        sourceUid?: string,
-    ) => Promise<Transaction[]>;
-    linkRefund: (
-        txId: Id,
-        originalId: Id,
-        partUid?: string,
-        source?: TransactionSplit,
-    ) => Promise<void>;
-    unlinkRefund: (txId: Id) => Promise<void>;
     bulkTransactions: (
         action: "hide" | "unhide" | "delete",
         ids: Id[],
@@ -194,23 +184,19 @@ export function invalidateWarmedLedger() {
     warming = undefined;
 }
 
-let snapshotReplacementEpoch = {};
-
 /** Each hidden-list read owns its response; session changes invalidate old reads. */
-let hiddenEpoch = {};
 let hiddenRequest: object | null = null;
 let hiddenRevisions = new Map<
     Id,
     { revision: { hidden: boolean; row: Transaction }; confirmedHidden: boolean }
 >();
-let txMutationEpoch = {};
 
 async function rollbackVisibility(
     txId: Id,
     visibility: NonNullable<ReturnType<typeof hiddenRevisions.get>>,
     revision: typeof visibility.revision,
     token: string | null,
-    replacementEpoch: typeof snapshotReplacementEpoch,
+    replacementEpoch: typeof epochs.snapshotReplacement,
     content: () => string,
     rollback?: Transaction,
 ) {
@@ -222,7 +208,7 @@ async function rollbackVisibility(
         return;
     const { snapshot, hiddenTx, loadHiddenTx } = useStore.getState();
     const current = requireSnapshot(snapshot);
-    if (replacementEpoch !== snapshotReplacementEpoch) {
+    if (replacementEpoch !== epochs.snapshotReplacement) {
         useStore.setState(
             visibilityFailure(
                 current,
@@ -317,9 +303,9 @@ function removeTransactions(snapshot: Snapshot, hiddenTx: Transaction[] | null, 
  * PATCH could land last and win — so per-transaction PATCHes are chained. */
 const txPatchChain = new Map<Id, Promise<unknown>>();
 function trackTxMutation<T>(id: Id, next: Promise<T>): Promise<T> {
-    txMutationEpoch = {};
+    epochs.txMutation = {};
     const tracked = next.finally(() => {
-        txMutationEpoch = {};
+        epochs.txMutation = {};
         if (txPatchChain.get(id) === tracked) txPatchChain.delete(id);
     });
     txPatchChain.set(id, tracked);
@@ -335,21 +321,19 @@ function chainedPatchTx(id: Id, patch: TransactionPatch | (() => TransactionPatc
     return trackTxMutation(id, prev ? prev.catch(() => {}).then(send) : send());
 }
 
-const refundMutationChain = new Map<Id, Promise<void>>();
 let budgetOperationTail: Promise<void> = Promise.resolve();
 let nextBudgetRevision = 0;
 const budgetRevisions = new Map<string, number>();
 const failedBudgetWrites = new Map<string, unknown>();
 let budgetBaselines = new Map<string, BudgetCell | undefined>();
-let sessionEpoch = {};
 let budgetSessionToken: string | null = null;
 
 function resetBudgetSession() {
     warming = undefined;
-    sessionEpoch = {};
-    refundMutationChain.clear();
-    hiddenEpoch = {};
-    txMutationEpoch = {};
+    epochs.session = {};
+    clearRefundQueue();
+    epochs.hidden = {};
+    epochs.txMutation = {};
     budgetSessionToken = null;
     nextBudgetRevision = 0;
     budgetRevisions.clear();
@@ -364,11 +348,11 @@ function sessionStamp() {
         resetBudgetSession();
         budgetSessionToken = token;
     }
-    return { epoch: sessionEpoch, token };
+    return { epoch: epochs.session, token };
 }
 
 function currentSession(stamp: ReturnType<typeof sessionStamp>) {
-    return stamp.epoch === sessionEpoch && stamp.token === localStorage.getItem("monori_token");
+    return stamp.epoch === epochs.session && stamp.token === localStorage.getItem("monori_token");
 }
 function assertCurrentSession(stamp: ReturnType<typeof sessionStamp>) {
     if (!currentSession(stamp)) {
@@ -606,13 +590,13 @@ export const useStore = create<StoreState>((set, get) => ({
                 : undefined;
         warming = undefined;
         let pages: Pages | undefined;
-        const mutationEpoch = txMutationEpoch;
+        const mutationEpoch = epochs.txMutation;
         const generation = preserveView ? fillGeneration : (fillGeneration = {});
         // Do not briefly render a prior account's hidden ledger while the new
         // snapshot is loading. The epoch also discards any old hidden request.
         const reloadHidden = get().hiddenTx !== null;
         if (!preserveView) {
-            hiddenEpoch = {};
+            epochs.hidden = {};
             set({ hiddenTx: null, sqlFilter: null });
         }
         try {
@@ -624,7 +608,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 if (request !== loadGeneration || !isDemo()) return null;
                 fillGeneration = {};
                 const snapshot = createDemoView(import.meta.env.MODE);
-                snapshotReplacementEpoch = {};
+                epochs.snapshotReplacement = {};
                 set({
                     snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },
                     kernelPending: false,
@@ -661,11 +645,11 @@ export const useStore = create<StoreState>((set, get) => ({
             if (
                 request !== loadGeneration ||
                 generation !== fillGeneration ||
-                (preserveView && mutationEpoch !== txMutationEpoch)
+                (preserveView && mutationEpoch !== epochs.txMutation)
             )
                 return "Transaction list changed during refresh. Please retry.";
             checkSession();
-            snapshotReplacementEpoch = {};
+            epochs.snapshotReplacement = {};
             const loaded = snapshot.transactions.length;
             const total = snapshot.transactionsTotal ?? loaded;
             // Commit the first rows before paging, even on a cold lazy route.
@@ -957,7 +941,7 @@ export const useStore = create<StoreState>((set, get) => ({
         write.catch((e) => {
             if (
                 !(e instanceof SessionChangedError) &&
-                stamp.epoch === sessionEpoch &&
+                stamp.epoch === epochs.session &&
                 stamp.token === localStorage.getItem("monori_token")
             ) {
                 set({
@@ -967,7 +951,7 @@ export const useStore = create<StoreState>((set, get) => ({
         });
         void write
             .finally(() => {
-                if (stamp.epoch === sessionEpoch && budgetRevisions.get(key) === revision) {
+                if (stamp.epoch === epochs.session && budgetRevisions.get(key) === revision) {
                     budgetBaselines.delete(key);
                 }
             })
@@ -1102,7 +1086,7 @@ export const useStore = create<StoreState>((set, get) => ({
         }
         const tx = { ...row, id };
         const current = requireSnapshot(get().snapshot);
-        txMutationEpoch = {};
+        epochs.txMutation = {};
         set({
             snapshot: {
                 ...current,
@@ -1130,7 +1114,7 @@ export const useStore = create<StoreState>((set, get) => ({
         }
 
         const stamp = sessionStamp();
-        const replacementEpoch = snapshotReplacementEpoch;
+        const replacementEpoch = epochs.snapshotReplacement;
         const snapshot = requireSnapshot(get().snapshot);
         const before = snapshot.transactions.find((t) => t.id === txId);
         if (!before || (local && localTables.has(snapshot))) {
@@ -1190,7 +1174,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 txId,
                 patch.categoryId === null ? { ...patch, categoryId: 0 } : patch,
             );
-            if (stamp.epoch === sessionEpoch && replacementEpoch !== snapshotReplacementEpoch) {
+            if (stamp.epoch === epochs.session && replacementEpoch !== epochs.snapshotReplacement) {
                 const current = requireSnapshot(get().snapshot);
                 const saved = Object.fromEntries(
                     patchKeys
@@ -1215,7 +1199,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
             }
         } catch (e) {
-            if (stamp.epoch !== sessionEpoch) return;
+            if (stamp.epoch !== epochs.session) return;
             set({
                 toast: {
                     title: "Failed to update transaction",
@@ -1223,7 +1207,7 @@ export const useStore = create<StoreState>((set, get) => ({
                     content: String(e),
                 },
             });
-            if (replacementEpoch !== snapshotReplacementEpoch) return;
+            if (replacementEpoch !== epochs.snapshotReplacement) return;
             const cur = requireSnapshot(get().snapshot);
             const undo = Object.fromEntries(
                 patchKeys
@@ -1316,169 +1300,7 @@ export const useStore = create<StoreState>((set, get) => ({
         }
     },
 
-    async refundSuggestions(txId, includeAll = false, sourceUid) {
-        const snapshot = requireSnapshot(get().snapshot);
-        if (!isDemo()) {
-            const result =
-                sourceUid !== undefined
-                    ? await api.refundSuggestions(txId, includeAll, sourceUid)
-                    : await api.refundSuggestions(txId, includeAll);
-            return result.rows;
-        }
-        const refund = snapshot.transactions.find((transaction) => transaction.id === txId);
-        if (
-            !refund ||
-            refund.amount <= 0 ||
-            refund.transferId != null ||
-            (refund.splits?.length ?? 0) > 0
-        )
-            return [];
-        const eligible = refundTargets(snapshot, refund);
-        const [merchant, ...keys] = refundMerchantKeys([
-            refund.description,
-            ...snapshot.transactions.map((t) => t.description),
-        ]);
-        return snapshot.transactions
-            .filter(
-                (transaction, index) =>
-                    eligible[transaction.id] !== undefined &&
-                    (includeAll ||
-                        transaction.id === refund.refundOfId ||
-                        (merchant !== "" && keys[index] === merchant) ||
-                        -transaction.amount === refund.amount),
-            )
-            .map((t) =>
-                t.splits
-                    ? {
-                          ...t,
-                          splits: t.splits.filter((p) =>
-                              eligible[t.id]!.includes(p.uid ?? String(p.id)),
-                          ),
-                      }
-                    : t,
-            )
-            .reverse();
-    },
-
-    async linkRefund(txId, originalId, partUid, source) {
-        const stamp = sessionStamp();
-        const replacementEpoch = snapshotReplacementEpoch;
-        return enqueueRefund(refundMutationChain, txId, async () => {
-            if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
-                return;
-            const before = requireSnapshot(get().snapshot);
-            const refund = before.transactions.find((transaction) => transaction.id === txId);
-            if (!refund) throw new Error("Refund transaction no longer exists");
-            if (source) {
-                if (source.uid == null || isDemo()) throw new Error("Select a saved split part");
-                await api.linkRefund(txId, originalId, partUid, source);
-                if (stamp.epoch !== sessionEpoch) return;
-                const error = await get().load({ preserveView: true });
-                if (error !== null)
-                    get().notify({
-                        title: "Refund saved. Reload to refresh transactions.",
-                        content: error,
-                        theme: "danger",
-                    });
-                return;
-            }
-            let refundOfId = originalId;
-            let refundPartId = partUid ?? null;
-            let categoryId: Id | null;
-            if (isDemo()) {
-                const original = before.transactions.find((t) => t.id === originalId);
-                if (!original) throw new Error("Purchase no longer exists");
-                if (partUid === undefined) categoryId = original.categoryId ?? null;
-                else {
-                    const part = original.splits?.find((p) => (p.uid ?? String(p.id)) === partUid);
-                    if (!part) throw new Error("Split part no longer exists");
-                    categoryId = part.categoryId;
-                }
-                const eligible = refundTargets(before, refund)[originalId];
-                if (eligible?.includes(refundPartId) !== true)
-                    throw new Error("Purchase no longer eligible for this refund");
-            } else {
-                const result =
-                    partUid === undefined
-                        ? await api.linkRefund(txId, originalId)
-                        : await api.linkRefund(txId, originalId, partUid);
-                categoryId = result.categoryId;
-                refundOfId = result.refundOfId;
-                refundPartId = result.refundPartId ?? null;
-            }
-            if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
-                return;
-            set((state) => {
-                const current = requireSnapshot(state.snapshot);
-                const updateRows = (rows: Transaction[]) =>
-                    rows.map((transaction) => {
-                        if (transaction.id === txId)
-                            return {
-                                ...transaction,
-                                refundOfId,
-                                refundPartId,
-                                categoryId,
-                            };
-                        const withoutRefund = (transaction.refundIds ?? []).filter(
-                            (refundId) => refundId !== txId,
-                        );
-                        if (transaction.id === refundOfId)
-                            return { ...transaction, refundIds: [...withoutRefund, txId] };
-                        return withoutRefund.length !== (transaction.refundIds ?? []).length
-                            ? { ...transaction, refundIds: withoutRefund }
-                            : transaction;
-                    });
-                return {
-                    snapshot: {
-                        ...current,
-                        transactions: updateRows(current.transactions),
-                    },
-                    hiddenTx: state.hiddenTx == null ? null : updateRows(state.hiddenTx),
-                };
-            });
-        });
-    },
-
-    async unlinkRefund(txId) {
-        const stamp = sessionStamp();
-        const replacementEpoch = snapshotReplacementEpoch;
-        return enqueueRefund(refundMutationChain, txId, async () => {
-            if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
-                return;
-            const result = isDemo() ? { categoryId: null } : await api.unlinkRefund(txId);
-            if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
-                return;
-            set((state) => {
-                const current = requireSnapshot(state.snapshot);
-                const updateRows = (rows: Transaction[]) =>
-                    rows.map((transaction) =>
-                        transaction.id === txId
-                            ? {
-                                  ...transaction,
-                                  refundOfId: null,
-                                  refundPartId: null,
-                                  categoryId: result.categoryId,
-                              }
-                            : (transaction.refundIds ?? []).includes(txId)
-                              ? {
-                                    ...transaction,
-                                    refundIds: transaction.refundIds!.filter(
-                                        (refundId) => refundId !== txId,
-                                    ),
-                                }
-                              : transaction,
-                    );
-                return {
-                    snapshot: {
-                        ...current,
-                        transactions: updateRows(current.transactions),
-                    },
-                    hiddenTx: state.hiddenTx == null ? null : updateRows(state.hiddenTx),
-                };
-            });
-        });
-    },
-
+    ...createRefundActions({ get, set, isDemo, requireSnapshot, sessionStamp }),
     async bulkTransactions(action, ids, expected) {
         const selected = new Set(ids);
         if (!isDemo()) {
@@ -1546,8 +1368,8 @@ export const useStore = create<StoreState>((set, get) => ({
         const snapshot = requireSnapshot(get().snapshot);
         const gone = snapshot.transactions.find((t) => t.id === txId);
         if (!gone) return false;
-        const epoch = sessionEpoch;
-        const replacement = snapshotReplacementEpoch;
+        const epoch = epochs.session;
+        const replacement = epochs.snapshotReplacement;
         const hiddenBefore = get().hiddenTx;
         set(removeTransactions(snapshot, hiddenBefore, new Set([txId])));
         if (isDemo()) return true;
@@ -1555,7 +1377,8 @@ export const useStore = create<StoreState>((set, get) => ({
             await api.deleteTx(txId);
             return true;
         } catch (e) {
-            if (epoch !== sessionEpoch || replacement !== snapshotReplacementEpoch) return false;
+            if (epoch !== epochs.session || replacement !== epochs.snapshotReplacement)
+                return false;
             set((state) => {
                 const current = requireSnapshot(state.snapshot);
                 const hidden = state.hiddenTx ?? [];
@@ -1625,14 +1448,14 @@ export const useStore = create<StoreState>((set, get) => ({
             return;
         }
         sessionStamp();
-        const epoch = (hiddenRequest = hiddenEpoch = {});
-        const mutationEpoch = txMutationEpoch;
+        const epoch = (hiddenRequest = epochs.hidden = {});
+        const mutationEpoch = epochs.txMutation;
         try {
             let rows: Transaction[] = [];
             for (;;) {
                 const page = await api.hiddenTx(rows.length);
-                if (epoch !== hiddenEpoch) return;
-                if (mutationEpoch !== txMutationEpoch) return await get().loadHiddenTx();
+                if (epoch !== epochs.hidden) return;
+                if (mutationEpoch !== epochs.txMutation) return await get().loadHiddenTx();
                 rows.push(...page.rows);
                 if (rows.length >= page.total || page.rows.length === 0) break;
             }
@@ -1651,7 +1474,7 @@ export const useStore = create<StoreState>((set, get) => ({
             }
             set({ hiddenTx: rows.sort(compareTx) });
         } catch (e) {
-            if (epoch !== hiddenEpoch) return;
+            if (epoch !== epochs.hidden) return;
             set({
                 toast: {
                     title: "Failed to load hidden transactions",
@@ -1666,7 +1489,7 @@ export const useStore = create<StoreState>((set, get) => ({
 
     hideTx(txId, describeError = String) {
         const stamp = sessionStamp();
-        const replacementEpoch = snapshotReplacementEpoch;
+        const replacementEpoch = epochs.snapshotReplacement;
         const { hiddenTx } = get();
         const snapshot = requireSnapshot(get().snapshot);
         const t = snapshot.transactions.find((x) => x.id === txId);
@@ -1716,7 +1539,7 @@ export const useStore = create<StoreState>((set, get) => ({
                         ].sort(compareTx),
                     });
                 } else if (
-                    replacementEpoch !== snapshotReplacementEpoch &&
+                    replacementEpoch !== epochs.snapshotReplacement &&
                     current.transactions.length <
                         (current.transactionsTotal ?? current.transactions.length)
                 ) {
@@ -1752,7 +1575,7 @@ export const useStore = create<StoreState>((set, get) => ({
 
     unhideTx(txId, describeError = String) {
         const stamp = sessionStamp();
-        let replacementEpoch = snapshotReplacementEpoch;
+        let replacementEpoch = epochs.snapshotReplacement;
         const { hiddenTx } = get();
         const snapshot = requireSnapshot(get().snapshot);
         const t = (hiddenTx ?? []).find((x) => x.id === txId);
@@ -1777,7 +1600,7 @@ export const useStore = create<StoreState>((set, get) => ({
         void (async () => {
             try {
                 await chainedPatchTx(txId, () => {
-                    replacementEpoch = snapshotReplacementEpoch;
+                    replacementEpoch = epochs.snapshotReplacement;
                     rollbackRow =
                         requireSnapshot(get().snapshot).transactions.find(
                             (row) => row.id === txId,
@@ -1952,15 +1775,15 @@ export function resetStoreForTests() {
     warming = undefined;
     fillGeneration = {};
     loadGeneration = {};
-    snapshotReplacementEpoch = {};
-    hiddenEpoch = {};
+    epochs.snapshotReplacement = {};
+    epochs.hidden = {};
     txPatchChain.clear();
-    txMutationEpoch = {};
+    epochs.txMutation = {};
     nextTxFieldRevision = 0;
     txFieldRevisions = new Map();
     budgetOperationTail = Promise.resolve();
-    sessionEpoch = {};
-    refundMutationChain.clear();
+    epochs.session = {};
+    clearRefundQueue();
     nextBudgetRevision = 0;
     budgetRevisions.clear();
     failedBudgetWrites.clear();
@@ -1975,31 +1798,6 @@ export function resetStoreForTests() {
         },
         true,
     );
-}
-
-function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, (string | null)[]> {
-    type Target = [Id, string | null, number];
-    const purchases: Target[] = [],
-        linked: Target[] = [];
-    if (refund.transferId != null || (refund.splits?.length ?? 0) > 0) return {};
-    const currencies = new Map(snapshot.accounts.map((a) => [a.id, a.currency]));
-    for (const t of snapshot.transactions) {
-        if (t.id === refund.id) continue;
-        if (t.refundOfId != null) linked.push([t.refundOfId, t.refundPartId ?? null, t.amount]);
-        if (
-            t.transferId != null ||
-            t.date > refund.date ||
-            currencies.get(t.accountId) !== currencies.get(refund.accountId) ||
-            isTracking(snapshot, t.accountId) !== isTracking(snapshot, refund.accountId)
-        )
-            continue;
-        if (t.splits && Boolean(t.splits.length)) {
-            for (const p of t.splits) purchases.push([t.id, p.uid ?? String(p.id), p.amount]);
-        } else purchases.push([t.id, null, t.amount]);
-    }
-    return utility(z.record(z.string(), z.array(z.string().nullable())), {
-        eligible: { credit: refund.amount, purchases, linked },
-    });
 }
 
 export async function refreshLive(current: () => boolean) {
@@ -2026,9 +1824,9 @@ export async function refreshLive(current: () => boolean) {
     }
     const state = useStore.getState();
     warming = undefined;
-    snapshotReplacementEpoch = {};
+    epochs.snapshotReplacement = {};
     fillGeneration = {};
-    const reloadHidden = state.hiddenTx !== null || hiddenRequest === hiddenEpoch;
+    const reloadHidden = state.hiddenTx !== null || hiddenRequest === epochs.hidden;
     useStore.setState({
         snapshot,
         error: null,
