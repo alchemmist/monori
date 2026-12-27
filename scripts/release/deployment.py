@@ -176,9 +176,14 @@ def run(mode):
     current = gitops(raw("alchemmist/homelab", VALUES, "main"))
     latest = current_deployment()
     reviewed_lease = None
-    if mode == "release":
+    if mode in ("release", "hotfix"):
         base = os.environ["BASE_SHA"]
         sha, images = valid_set(os.environ["SOURCE_SHA"], json.loads(Path(sys.argv[2]).read_text()))
+        if mode == "hotfix":
+            require(latest and str(latest["id"]) == os.environ["PREVIOUS"], "Stale approval")
+            require(current[0] == base != sha, "Unexpected hotfix baseline")
+        elif latest:
+            require(latest["payload"]["mode"] != "hotfix", "Reconcile after merging the hotfix")
         require(current[0] == base or current == (sha, images), "Stale deployment base")
         if latest is None:
             print("No production observer enrolled; using GitOps handoff only")
@@ -238,6 +243,10 @@ def run(mode):
         wait_for_rollout(sha, images)
     except (Exception, SystemExit):
         report(number, "failure")
+        if mode == "hotfix" and gitops(raw("alchemmist/homelab", VALUES, "main")) == (sha, images):
+            require(current_deployment()["id"] == number, "Superseded; inspect production")
+            os.environ.update(BASE_SHA=sha, TARGET_ID=os.environ["PREVIOUS"])
+            run("rollback")
         raise
     report(number, "success")
 

@@ -10,6 +10,7 @@ jobs:
     base:
         if: github.ref == 'refs/heads/main'
         runs-on: ubuntu-latest
+        timeout-minutes: 60
         environment: socrat-beta
         permissions:
             contents: read
@@ -44,5 +45,11 @@ jobs:
                       "$ctl" image import "$mirror" "$RUNNER_TEMP/base.tar"
                       digest=$("$ctl" manifest digest "$mirror")
                   fi
-                  "$ctl" image copy "${mirror%:*}@$digest" "$ghbase:$tag"
+                  if [[ "$("$ctl" manifest digest "$ghbase:$tag" 2>/dev/null || true)" != "$digest" ]]; then
+                      if [[ -f "$RUNNER_TEMP/base.tar" ]]; then
+                          "$ctl" image import "$ghbase:$tag" "$RUNNER_TEMP/base.tar"
+                      else
+                          "$ctl" image copy "${mirror%:*}@$digest" "$ghbase:$tag"
+                      fi
+                  fi
                   test "$("$ctl" manifest digest "$ghbase:$tag")" = "$digest"
