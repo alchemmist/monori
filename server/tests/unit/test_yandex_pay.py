@@ -24,14 +24,16 @@ from monori.server.app.connectors.tbank_playwright import (
     PlaywrightTimeoutError,
     TBankPlaywrightConnector,
 )
-from monori.server.app.connectors.yandex_pay import (
+from monori.server.app.connectors.yandex_cards import (
     _CARD_POLL_ATTEMPTS,
+    _detail_card,
+    _wait_for_card,
+)
+from monori.server.app.connectors.yandex_pay import (
     AUTH_REJECTED,
     CODE_RESEND,
     YandexPayConnector,
-    _detail_card,
     _Feed,
-    _wait_for_card,
     history_pilot_capabilities,
     history_years,
     parse_amount,
