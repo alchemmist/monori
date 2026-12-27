@@ -135,7 +135,10 @@ def diagram(tables: Mapping[str, TableInfo]) -> str:
 
 def render() -> str:
     """Render for this module."""
-    return f"{GENERATED_NOTE}\n\n{diagram(introspect(SCHEMA.read_text()))}"
+    parts = SCHEMA.parent / "schema"
+    order = (parts / "order.txt").read_text().splitlines()
+    sql = SCHEMA.read_text() + "".join((parts / name).read_text() for name in order)
+    return f"{GENERATED_NOTE}\n\n{diagram(introspect(sql))}"
 
 
 def splice(doc: str, block: str) -> str:
