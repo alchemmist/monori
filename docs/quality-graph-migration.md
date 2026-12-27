@@ -255,7 +255,6 @@ For exact reproduction substitute the PR base SHA for `origin/main` and the
 PR head SHA for `HEAD`. Both commands resolve the merge base internally.
 Tooling changes also trigger both jobs to exercise the integration.
 
-
 - `jscpd` (via npm) reports new clone fingerprints at 70 tokens and 10 lines.
 - `rust-code-analysis` (install `rust-code-analysis-cli` 0.0.25) reports growth
   above 10 cyclomatic points. Debt sums excess points per function, excluding
