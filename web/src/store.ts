@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { isTracking, createAccountActions, type AccountActions } from "./store/accounts.js";
 import { createTransferActions, type TransferActions } from "./store/transfers.js";
 import { visibilityFailure } from "./hiddenTransactions.js";
 import { localTables, saveTable, restoreTable } from "./engine/localTable.js";
@@ -14,8 +16,7 @@ import {
 import { forgetLedger } from "./ledgerCache.js";
 import { endLoad } from "./loadTrace.js";
 import { cursors } from "./live.js";
-import { z } from "zod";
-import { ensureKernelReady, utility, balances, number as minor } from "./engine/kernel.js";
+import { ensureKernelReady, utility } from "./engine/kernel.js";
 import { create } from "zustand";
 import { api } from "./api.js";
 import { mergeCategories } from "./mergeCategories.js";
@@ -23,9 +24,6 @@ import { compareTx, mergeTransactions } from "./mergeTransactions.js";
 import { enqueueRefund, refundMerchantKeys } from "./engine/refunds.js";
 import { loadTabs, saveTabs } from "./ui/tabPersist.js";
 import type {
-    AccountCreate,
-    AccountPatch,
-    ReconcileEvent,
     BudgetCell,
     CategoryCreate,
     CategoryPatch,
@@ -56,7 +54,7 @@ const TRANSACTION_PATCH_KEYS = [
     "hidden",
 ] satisfies ReadonlyArray<keyof TransactionPatch>;
 
-interface StoreState extends TransferActions {
+export interface StoreState extends AccountActions, TransferActions {
     sqlFilter: { sql: string; ids: Set<number> } | null;
     cursor: string | null;
     snapshot: Snapshot | null;
@@ -129,11 +127,6 @@ interface StoreState extends TransferActions {
     hideTx: (txId: Id, describeError?: (error: unknown) => string) => void;
     unhideTx: (txId: Id, describeError?: (error: unknown) => string) => void;
     setTxAccount: (txId: Id, accountId: Id) => void;
-    createAccount: (body: AccountCreate) => Promise<Id>;
-    patchAccount: (id: Id, patch: AccountPatch) => Promise<void>;
-    deleteAccount: (id: Id, reassignTo?: Id | null) => Promise<void>;
-    reconcileHistory: (id: Id) => Promise<ReconcileEvent[]>;
-    reconcileAccount: (id: Id, actualBalance: number) => Promise<{ delta: number }>;
     createCategory: (body: CategoryCreate) => Promise<Id>;
     patchCategory: (id: Id, patch: CategoryPatch) => Promise<void>;
     archiveGoal: (id: Id) => Promise<void>;
@@ -1877,162 +1870,14 @@ export const useStore = create<StoreState>((set, get) => ({
         void get().updateTransaction(txId, { accountId });
     },
 
-    async createAccount(body) {
-        const stamp = sessionStamp();
-        const id = isDemo()
-            ? Math.max(0, ...requireSnapshot(get().snapshot).accounts.map((a) => a.id)) + 1
-            : (await api.createAccount(body)).id;
-        assertCurrentSession(stamp);
-        const snapshot = requireSnapshot(get().snapshot);
-        if (snapshot.accounts.some((row) => row.id === id)) return id;
-        const accounts = [
-            ...snapshot.accounts,
-            {
-                id,
-                name: body.name,
-                type: body.type ?? "other",
-                offBudget: body.offBudget ?? false,
-                icon: body.icon ?? "wallet",
-                color: body.color ?? "#5b6472",
-                iconImage: body.iconImage == null || body.iconImage === "" ? null : body.iconImage,
-                currency: body.currency ?? "RUB",
-                sort: 1e9,
-                archived: false,
-                openingBalance: body.openingBalance ?? 0,
-                openingDate: body.openingDate ?? null,
-            },
-        ];
-        set({ snapshot: { ...snapshot, accounts } });
-        return id;
-    },
-
-    async patchAccount(id, patch) {
-        const snapshot = requireSnapshot(get().snapshot);
-        if (!isDemo()) await api.patchAccount(id, patch);
-        else if (patch.offBudget !== undefined && isTracking(snapshot, id) !== patch.offBudget) {
-            const transactions = [...snapshot.transactions, ...(get().hiddenTx ?? [])];
-            const txAccounts = new Map<Transaction["refundOfId"], Id>(
-                transactions.map((t) => [t.id, t.accountId]),
-            );
-            for (const refund of transactions) {
-                const purchaseAccount = txAccounts.get(refund.refundOfId);
-                if (purchaseAccount == null || purchaseAccount === refund.accountId) continue;
-                if (purchaseAccount !== id && refund.accountId !== id) continue;
-                const other = purchaseAccount === id ? refund.accountId : purchaseAccount;
-                if (isTracking(snapshot, other) !== patch.offBudget) {
-                    throw new Error(
-                        "Unlink refunds between accounts before changing budget participation",
-                    );
-                }
-            }
-        }
-        const current = requireSnapshot(get().snapshot);
-        const accounts = current.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a));
-        set({ snapshot: { ...current, accounts } });
-    },
-
-    async deleteAccount(id, reassignTo) {
-        const before = requireSnapshot(get().snapshot);
-        if (hasAccountHistory(before, get().hiddenTx, id)) {
-            if (reassignTo == null)
-                throw new Error("Choose an account for the existing transactions");
-            if (isTracking(before, id) !== isTracking(before, reassignTo)) {
-                throw new Error("Cannot reassign transactions across the budget boundary");
-            }
-            if (isDemo()) {
-                const transactions = [...before.transactions, ...(get().hiddenTx ?? [])];
-                const sourceTransfers = new Set(
-                    transactions
-                        .filter((t) => t.accountId === id && t.transferId != null)
-                        .map((t) => t.transferId),
-                );
-                if (
-                    transactions.some(
-                        (t) => t.accountId === reassignTo && sourceTransfers.has(t.transferId),
-                    )
-                ) {
-                    throw new Error("Split transfers between these accounts first");
-                }
-            }
-        }
-        if (!isDemo()) await api.deleteAccount(id, reassignTo);
-        const snapshot = requireSnapshot(get().snapshot);
-        const reassign = (t: Transaction) =>
-            t.accountId === id && reassignTo != null ? { ...t, accountId: reassignTo } : t;
-        set({
-            hiddenTx: get().hiddenTx?.map(reassign) ?? null,
-            snapshot: {
-                ...snapshot,
-                accounts: snapshot.accounts.filter((a) => a.id !== id),
-                transactions: snapshot.transactions.map(reassign),
-            },
-        });
-    },
-
-    async reconcileHistory(id) {
-        if (!isDemo()) return api.reconcileHistory(id);
-        const snapshot = requireSnapshot(get().snapshot);
-        return snapshot.demoReconciles?.[id] ?? [];
-    },
-
-    async reconcileAccount(id, actualBalance) {
-        if (isDemo()) {
-            const snapshot = requireSnapshot(get().snapshot);
-            // The sandbox also supports a first adjustment before account setup.
-            const ledger = snapshot.accounts.some((a) => a.id === id)
-                ? snapshot
-                : { accounts: [{ id, openingBalance: 0 }], transactions: [] };
-            const result = balances(ledger, { [id]: actualBalance })[id];
-            const { accepted, delta: adjustment } = z
-                .object({ accepted: z.string(), delta: z.string() })
-                .parse(result);
-            const balance = minor(accepted);
-            const delta = minor(adjustment);
-            let transactions = snapshot.transactions;
-            let adjustmentTxId: Id | null = null;
-            if (delta !== 0) {
-                const nextId = Math.max(0, ...snapshot.transactions.map((t) => t.id)) + 1;
-                const tx = {
-                    id: nextId,
-                    date: new Date().toISOString().slice(0, 19),
-                    amount: delta,
-                    description: "Reconcile adjustment",
-                    bankCategory: "",
-                    mcc: "",
-                    categoryId: null,
-                    accountId: id,
-                    transferId: null,
-                    comment: "",
-                    source: "adjustment",
-                };
-                transactions = [...transactions, tx];
-                adjustmentTxId = nextId;
-            }
-            const history = snapshot.demoReconciles?.[id] ?? [];
-            const event = {
-                id: (history[0]?.id ?? 0) + 1,
-                createdAt: new Date().toISOString(),
-                computedBalance: balance,
-                actualBalance,
-                delta,
-                adjustmentTxId,
-            };
-            set({
-                snapshot: {
-                    ...snapshot,
-                    transactions,
-                    demoReconciles: {
-                        ...snapshot.demoReconciles,
-                        [id]: [event, ...history].slice(0, 50),
-                    },
-                },
-            });
-            return { delta };
-        }
-        const res = await api.reconcileAccount(id, actualBalance);
-        await get().load();
-        return res;
-    },
+    ...createAccountActions({
+        get,
+        set,
+        isDemo,
+        requireSnapshot,
+        sessionStamp,
+        assertCurrentSession,
+    }),
 
     ...createTransferActions({
         get,
@@ -2343,15 +2188,6 @@ export function resetStoreForTests() {
         },
         true,
     );
-}
-
-function hasAccountHistory(snapshot: Snapshot, hidden: Transaction[] | null, id: Id) {
-    const belongs = (t: Transaction) => t.accountId === id;
-    return snapshot.transactions.some(belongs) || hidden?.some(belongs) === true;
-}
-
-function isTracking(snapshot: Snapshot, id: Id) {
-    return snapshot.accounts.some((account) => account.id === id && account.offBudget === true);
 }
 
 function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, (string | null)[]> {
