@@ -1,9 +1,11 @@
 # Copyright (c) 2026
 """Test FNS authentication boundaries and receipt sync without contacting the provider."""
 
-from datetime import date
+from dataclasses import replace
+from datetime import UTC, date, datetime
 from http import HTTPStatus
 from unittest.mock import ANY, MagicMock, Mock, call
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -17,6 +19,7 @@ from monori.server.app.connectors.base import (
     get_connector_class,
 )
 from monori.server.app.connectors.fns import FnsConnector
+from monori.server.app.connectors.periods import PullPlan, SyncPeriod
 from monori.server.app.connectors.playwright import PlaywrightError, PlaywrightTimeoutError
 
 _SESSION: JsonObject = {"token": "old", "refreshToken": "saved", "sourceDeviceId": "device"}
@@ -114,6 +117,41 @@ def test_invalid_credentials_do_not_touch_fns(
     assert not requests
 
 
+def test_open_history_is_rejected_before_contacting_fns(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests = _responses(monkeypatch)
+    caps = replace(FnsConnector.capabilities, history="verified_end")
+    monkeypatch.setattr(FnsConnector, "capabilities", caps)
+    plan = PullPlan.resolve("all_available", datetime.now(UTC), caps)
+    with pytest.raises(ConnectorError, match="FNS receipt sync failed"):
+        FnsConnector({}, _SESSION).sync_receipts(plan)
+    assert not requests
+
+
+def test_manual_period_covers_both_days_across_overlapping_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests = _responses(
+        monkeypatch,
+        {"receipts": [{"key": "early"}, {"key": "a"}], "hasMore": True},
+        {**_FISCAL, "fiscalSign": "1", "dateTime": "2018-03-31T23:59:59"},
+        {**_FISCAL, "fiscalSign": "2", "dateTime": "2018-04-01T00:00:00"},
+        {"receipts": [{"key": "a"}, {"key": "b"}, {"key": "late"}], "hasMore": False},
+        {**_FISCAL, "fiscalSign": "3", "dateTime": "2018-04-02T23:59:59"},
+        {**_FISCAL, "fiscalSign": "4", "dateTime": "2018-04-03T00:00:00"},
+    )
+    period = SyncPeriod(start=date(2018, 4, 1), end=date(2018, 4, 2))
+    plan = PullPlan.resolve(period, datetime.now(UTC), FnsConnector.capabilities)
+    result = FnsConnector(_CREDENTIALS, _SESSION).sync_receipts(plan)
+    assert result.receipts is not None
+    assert [r.key for r in result.receipts] == ["100:12:2", "100:12:3"]
+    first, second = [decode_json(r.content) for r in requests if r.url.path.endswith("/receipt")]
+    assert isinstance(first, dict)
+    assert first["dateFrom"] == "2018-04-01"
+    assert first["dateTo"] == "2018-04-02"
+    assert first["offset"] == 0
+    assert second == {**first, "offset": 2}
+
+
 def test_paginated_initial_window_deduplicates_before_and_after_details(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -202,15 +240,18 @@ def test_rejected_refresh_stops_after_one_attempt(monkeypatch: pytest.MonkeyPatc
     assert len(requests) == 3
 
 
-def test_cancelled_and_period_sync_do_not_contact_fns(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cancelled_and_invalid_period_sync_do_not_contact_fns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     requests = _responses(monkeypatch)
     connector = FnsConnector({}, _SESSION)
     connector.close()
     with pytest.raises(ConnectorError, match="FNS receipt sync failed"):
         connector.sync()
-    window = Mock()
-    with pytest.raises(ConnectorError, match="FNS receipt sync failed"):
-        FnsConnector({}, _SESSION).pull(Mock(period=window, capabilities=None), window)
+    caps = replace(FnsConnector.capabilities, timezone=ZoneInfo("UTC"))
+    plan = PullPlan.resolve("last_month", datetime.now(UTC), caps)
+    with pytest.raises(PublicConnectorError, match="FNS sync settings differ"):
+        FnsConnector({}, _SESSION).sync_receipts(plan)
     assert not requests
 
 

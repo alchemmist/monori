@@ -23,6 +23,14 @@
         },
         {
           "checkpoint": {},
+          "id": "file-size",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "file-size"
+        },
+        {
+          "checkpoint": {},
           "id": "audit-secrets",
           "needs": [
             "workflow-graph"
@@ -534,6 +542,7 @@
           "needs": [
             "coverage-full",
             "workflow-graph",
+            "file-size",
             "audit-secrets",
             "prettier",
             "lint-md",
@@ -621,6 +630,14 @@
           "id": "workflow-graph",
           "needs": [],
           "operation": "workflow-graph"
+        },
+        {
+          "checkpoint": {},
+          "id": "file-size",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "file-size"
         },
         {
           "checkpoint": {},
@@ -1811,6 +1828,7 @@
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
               "server/tests/**",
+              "server/fixtures/**",
               "scripts/mutmut*",
               "scripts/coverage-tree.*"
             ]
@@ -2475,6 +2493,7 @@
               "server/pyproject.toml",
               "common/**",
               "server/tests/**",
+              "server/fixtures/**",
               "server/schema.sql",
               "server/migrations/**",
               "kernel/**",
@@ -3150,7 +3169,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b",
+  "graphDigest": "c9af388805cff58337eca6404b775b00c0915284674e5cf8c85de8bc3d5fc350",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3425,6 +3444,35 @@
         "run": "make docs-links"
       },
       "title": "Documentation links"
+    },
+    "file-size": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}"
+      },
+      "id": "file-size",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "node",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}"
+        },
+        "run": "node --test ci/tests/file-size.test.mjs\nnode ci/quality_graph/checks/file-size.mjs \"${QG_BASE_SHA:-$BASE}\"\n"
+      },
+      "title": "Source file line limit"
     },
     "flaky-tests": {
       "diffOnly": false,
@@ -5855,6 +5903,6 @@
   },
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@ddfe3d078c5bbc37d824e2a55f96f48e13168480"
+    "action": "alchemmist/quality-graph@be876482dcac45c89411cf3ce9ae6d35794c7a8a"
   }
 }
