@@ -27,15 +27,12 @@ from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.pg_runtime import Record
 from monori.server.app.routers import connections
-from monori.server.app.routers.connections import (
-    ConnectionRow,
-    LinkedAccount,
-    _linked_accounts,
-    _load,
-    _mark_connected,
-    _mark_error,
-    _optional_blob,
-)
+from monori.server.app.routers import sync_runtime as runtime
+from monori.server.app.routers.connection_delivery import _mark_connected, _mark_error
+from monori.server.app.routers.connections import ConnectionRow, LinkedAccount
+from monori.server.app.routers.sync_runtime import linked_accounts as _linked_accounts
+from monori.server.app.routers.sync_runtime import load as _load
+from monori.server.app.routers.sync_runtime import optional_blob as _optional_blob
 
 type Cell = int | float | str | bytes | None
 
@@ -183,7 +180,7 @@ def test_optional_blob_rejects_a_non_blob_column() -> None:
 def test_mark_error_writes_status_message_and_commits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(connections, "_now", lambda: "2026-01-02T03:04:05")
+    monkeypatch.setattr(runtime, "now", lambda: "2026-01-02T03:04:05")
     conn = _FakeConnection()
     _mark_error(_as_db(conn), 11, "bank said no")
     sql, params = conn.cursor.calls[0]
@@ -200,7 +197,7 @@ def test_mark_error_writes_status_message_and_commits(
 def test_mark_connected_writes_status_timestamps_and_commits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(connections, "_now", lambda: "2026-01-02T03:04:05")
+    monkeypatch.setattr(runtime, "now", lambda: "2026-01-02T03:04:05")
     conn = _FakeConnection()
     _mark_connected(_as_db(conn), 5)
     sql, params = conn.cursor.calls[0]
@@ -218,7 +215,7 @@ def test_mark_connected_writes_status_timestamps_and_commits(
 def test_mark_connected_preserves_cursor_when_importing_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(connections, "_now", lambda: "2026-01-02T03:04:05")
+    monkeypatch.setattr(runtime, "now", lambda: "2026-01-02T03:04:05")
     conn = _FakeConnection()
     _mark_connected(_as_db(conn), 5, advance=False)
     sql, params = conn.cursor.calls[0]

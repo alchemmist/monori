@@ -22,13 +22,14 @@ from monori.server.app.db import DatabaseConnection
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED, FNS_SIGN_IN_EXPIRED, Receipt
 from monori.server.app.routers import fns_receipts, manual_sync
+from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.routers.connections import (
     SmsBody,
     SyncResponse,
     SyncStatusResponse,
-    _load,
     _sync_fns,
 )
+from monori.server.app.routers.sync_runtime import load as _load
 from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest
 
 
@@ -163,7 +164,7 @@ def _patch(
     matcher = FakeMatcher()
     monkeypatch.setattr(conns, "sync_lease", lease)
     monkeypatch.setattr(conns, "sync_schedule", schedule)
-    monkeypatch.setattr(conns, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     monkeypatch.setattr(fns_receipts, "match_receipts", matcher)
     return schedule, matcher
 
