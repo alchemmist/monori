@@ -29,15 +29,14 @@ from monori.server.app.connectors.base import (
     SyncRow,
 )
 from monori.server.app.domain_types import ConnectionStatus
+from monori.server.app.routers import connection_delivery as delivery
+from monori.server.app.routers.connection_delivery import _account_since, _fail, _route_rows
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
-    _account_since,
     _creds,
-    _fail,
     _require_account_refs,
     _require_crypto,
-    _route_rows,
     _serialize_connection,
     _validate_credentials,
 )
@@ -368,13 +367,13 @@ def test_fail_sanitizes_internal_errors_but_keeps_public_ones(
     def fake_mark_error(_c: dbmod.DatabaseConnection, cid: int, message: str | None) -> None:
         seen.append((cid, message))
 
-    monkeypatch.setattr(conns, "_mark_error", fake_mark_error)
+    monkeypatch.setattr(delivery, "_mark_error", fake_mark_error)
 
     with pytest.raises(HTTPException) as excinfo:
         _fail(sqlite3.connect(":memory:"), _row(id=42), RuntimeError("raw internal traceback"))
     assert excinfo.value.status_code == 502
-    assert excinfo.value.detail == conns.SYNC_FAILED
-    assert seen == [(42, conns.SYNC_FAILED)]
+    assert excinfo.value.detail == delivery.SYNC_FAILED
+    assert seen == [(42, delivery.SYNC_FAILED)]
 
     seen.clear()
     with pytest.raises(HTTPException) as excinfo:
