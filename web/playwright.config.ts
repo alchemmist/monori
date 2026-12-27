@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { defineConfig, devices } from "@playwright/test";
 
 // e2e against the real stack from deploy/docker-compose.test.yml — run it via
@@ -9,6 +10,7 @@ export default defineConfig({
     expect: { timeout: remote ? 25_000 : 5_000 },
     testDir: "e2e",
     fullyParallel: true,
+    ...(!remote && availableParallelism() > 4 && { workers: 2 }),
     forbidOnly: process.env["CI"] != null && process.env["CI"] !== "",
     retries: process.env["CI"] != null && process.env["CI"] !== "" ? 2 : 0,
     reporter:
