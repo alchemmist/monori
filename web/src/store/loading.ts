@@ -216,38 +216,37 @@ export function createLoadingActions({
                         const problem = await finishBootstrap();
                         if (problem !== null) return problem;
                     }
-                    return staged;
+                    if (snapshot.budgetView) {
+                        function warmPages(snapshot: Snapshot) {
+                            // Give the budget request exclusive priority over speculative ledger reads.
+                            if (
+                                prefetch &&
+                                request === loadGeneration &&
+                                get().snapshot === snapshot &&
+                                sameSession()
+                            )
+                                prefetchLedger(snapshot, ownerToken);
+                        }
+
+                        warmPages(snapshot);
+                        return null;
+                    }
+                    invalidateWarmedLedger();
+                    if (reloadHidden) void get().loadHiddenTx();
+                    if (staged) return null;
+                    return {
+                        fill: get().fillTransactions(restartPaging(), pages, true, retryRevision),
+                    };
                 }
                 const result = await initializeLedger(snapshot);
-                if (typeof result === "string") return result;
-                const staged = result;
-                if (snapshot.budgetView) {
-                    function warmPages(snapshot: Snapshot) {
-                        // Give the budget request exclusive priority over speculative ledger reads.
-                        if (
-                            prefetch &&
-                            request === loadGeneration &&
-                            get().snapshot === snapshot &&
-                            sameSession()
-                        )
-                            prefetchLedger(snapshot, ownerToken);
-                    }
-
-                    warmPages(snapshot);
-                    return null;
-                }
-                invalidateWarmedLedger();
-                if (reloadHidden) void get().loadHiddenTx();
-                if (staged) return null;
+                if (result === null || typeof result === "string") return result;
+                if (!retryRevision) await result.fill;
+                return null;
             } catch (e) {
                 return failLoad(e);
             } finally {
                 request.pendingSnapshot = false;
             }
-            const fill = get().fillTransactions(restartPaging(), pages, true, retryRevision);
-            // A revision retry is part of the original fill, including any edit awaiting it.
-            if (!retryRevision) await fill;
-            return null;
         },
     };
 }

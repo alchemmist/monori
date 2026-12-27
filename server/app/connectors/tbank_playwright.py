@@ -79,7 +79,6 @@ from monori.server.app.sync_protocol import MAX_BATCH_BYTES
 ALL_TIME_START = date(2000, 1, 1)
 OPERATIONS_FAILED = "T-Bank could not open the operations export. Check the linked account."
 EXPORT_FAILED = "T-Bank did not download the CSV statement. Try a shorter period."
-LOGIN_EXPIRED = "T-Bank login session expired. Start bank sync again."
 
 
 def _epoch_ms(instant: datetime) -> int:
