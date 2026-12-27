@@ -59,7 +59,13 @@ actual data directory, disabled TCP listening, database name, ownership and
 schema revision before writing. Do not copy this marker to another server.
 Remote targets including Kosm are intentionally not supported by this adapter.
 
-The seed uses the application write lock, Argon2 hashing, transaction dedup
+Only schema revision `0046` is accepted. When adding a migration, review the
+fixture mapping and update the exact revision in `postgres._verify` alongside
+`server/postgres/revision`. Do not accept unknown future schemas by range.
+The seed explicitly uses `READ COMMITTED` so a concurrent initializer sees the
+committed copy after waiting for the transaction-scoped application write lock.
+
+The seed uses Argon2 hashing, transaction dedup
 hashes, transfer service, revision triggers and snapshot serializer. Account,
 category and transaction IDs in `fixture_copies.lookup` are private creation-time
 references scoped to the copy, not identifiers for public clients. IDs, generated
