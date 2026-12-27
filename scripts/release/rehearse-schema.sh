@@ -28,7 +28,7 @@ for version in old new; do
 done
 (
   cd "$root/old/monori"
-  KOSM_POSTGRES_DSN="$dsn&options=-crole%3Dmonori_owner" "$python" deploy/beta/prepare.py
+  MONORI_SCHEMA_REHEARSAL=1 KOSM_POSTGRES_DSN="$dsn&options=-crole%3Dmonori_owner" "$python" deploy/beta/prepare.py
 )
 probe() {
   env -i PATH="$PATH" HOME="$root" PYTHONPATH="$root/$1" MONORI_DATABASE_URL="$dsn" MONORI_DB="$root/test.db" \
