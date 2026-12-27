@@ -9,7 +9,8 @@ import { useDateField } from "./useDateField.js";
 import { reconciliationDelta } from "../engine/kernel.js";
 import { exactAmountInput, parseExactRub } from "../format.js";
 import { ACCOUNT_ICONS, ACCOUNT_COLORS, DEFAULT_ACCOUNT_COLOR } from "./accountIcons.js";
-import { DEFAULT_CURRENCY, currencyOptions } from "../currencies.js";
+import { DEFAULT_CURRENCY } from "../currencies.js";
+import AccountCurrencySelect from "./AccountCurrencySelect.jsx";
 import AccountBadge from "./AccountBadge.jsx";
 import AppDialog from "../ui/AppDialog.jsx";
 import Tab from "../ui/Tab.jsx";
@@ -90,8 +91,8 @@ export function AccountEditTab({
     const [icon, setIcon] = useState(account.icon ?? "wallet");
     const [color, setColor] = useState(account.color ?? DEFAULT_ACCOUNT_COLOR);
     const [image, setImage] = useState(account.iconImage ?? "");
-    const [currency, setCurrency] = useState(account.currency ?? DEFAULT_CURRENCY);
-    const currencies = useMemo(() => currencyOptions(account.currency), [account.currency]);
+    const [chosenCurrency, setCurrency] = useState<string>();
+    const currency = chosenCurrency ?? account.currency ?? DEFAULT_CURRENCY;
     const [opening, setOpening] = useState(exactAmountInput(account.openingBalance ?? 0));
     const dateField = useDateField(account.openingDate?.slice(0, 10) ?? (isNew ? today() : ""));
     const openingDate = dateField.value;
@@ -260,11 +261,10 @@ export function AccountEditTab({
                         onChange={(event) => void onPickImage(event)}
                     />
                 </div>
-                <FSelect
-                    label="Currency"
+                <AccountCurrencySelect
+                    initial={account.currency}
                     value={currency}
                     onChange={setCurrency}
-                    data={currencies}
                 />
                 <FAmountInput
                     label="Opening balance"
