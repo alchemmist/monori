@@ -23,6 +23,8 @@ from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncPeriod
 from monori.server.app.main import app
 from monori.server.app.pg_runtime import Record, record_factory
 from monori.server.app.routers import connections, manual_sync, sync_progress
+from monori.server.app.routers import sync_execution as execution
+from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.sync_runner import LocalRunner
 from monori.server.tests.conftest import Api, login_as
 from monori.server.tests.cursor_bank import CursorBank, Page
@@ -45,7 +47,7 @@ def path(
     monkeypatch.setattr(manual_sync, "datetime", clock)
     monkeypatch.setitem(base.REGISTRY, (CursorBank.bank, CursorBank.kind), CursorBank)
     runner = remote_runner() if request.param == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(runtime, "get_runner", lambda: runner)
     created = client.post(
         "/api/connections",
         json={"bank": CursorBank.bank, "kind": CursorBank.kind, "credentials": {}},
@@ -390,7 +392,7 @@ def test_schedule_crash_requires_new_consent(
 ) -> None:
     _due(client, scheduled)
     crash = Mock(side_effect=RuntimeError("worker stopped"))
-    monkeypatch.setattr(connections, "_manual_pull", crash)
+    monkeypatch.setattr(execution, "_manual_pull", crash)
     with pytest.raises(RuntimeError, match="worker stopped"):
         connections.schedule_tick()
     connections.schedule_tick()
@@ -422,7 +424,7 @@ def test_full_background_pool_leaves_scheduled_slot_due(
     key = _due(client, scheduled)
     slots = Mock()
     slots.acquire.return_value = False
-    monkeypatch.setattr(connections, "_slots", slots)
+    monkeypatch.setattr(runtime, "slots", slots)
     connections.schedule_tick()
     slots.acquire.assert_called_once_with(blocking=False)
     slots.release.assert_not_called()

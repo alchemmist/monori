@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from monori.server.app.connectors.base import SyncResult
 from monori.server.app.fns import Receipt
 from monori.server.app.routers import connections
+from monori.server.app.routers import sync_runtime as runtime
 
 URL = "/api/connections"
 LOGIN = {"phone": "+70000000000", "consent": "yes"}
@@ -25,7 +26,7 @@ def fns_runner(monkeypatch: pytest.MonkeyPatch) -> Mock:
         monkeypatch.setenv("MONORI_" + flag, "1")
     worker = Mock()
     worker.start.return_value = PULL
-    monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    monkeypatch.setattr(runtime, "get_runner", lambda: worker)
     return worker
 
 

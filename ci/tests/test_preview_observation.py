@@ -119,7 +119,11 @@ def test_advisory_job_uses_trusted_code_and_exact_publisher_artifact() -> None:
     assert job["needs"] == ["source", "publish", "rollout"]
     assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
     assert "environment" not in job
-    assert job["continue-on-error"] is True
+    assert not job.get("continue-on-error", False)
+    assert job["strategy"] == {"fail-fast": False, "matrix": {"shard": [1, 2]}}
+    assert jobs["report"]["permissions"] == {"pull-requests": "read", "statuses": "write"}
+    assert jobs["report"]["env"]["OUTCOME"] == "${{ needs.evidence.result }}"
+    assert "evidence" in jobs["report"]["needs"]
     assert jobs["publish"]["outputs"]["candidate"] == "${{ steps.candidate.outputs.artifact-id }}"
     actions = {step["uses"].split("@")[0]: step["with"] for step in job["steps"] if "uses" in step}
     assert actions["actions/checkout"] == {"ref": "${{ github.sha }}", "persist-credentials": False}
@@ -133,6 +137,51 @@ def test_advisory_job_uses_trusted_code_and_exact_publisher_artifact() -> None:
     ]
     commands = "\n".join(step.get("run", "") for step in job["steps"])
     assert (
-        commands.index("--admit") < commands.index("playwright test") < commands.index("--accept")
+        commands.index("--admit")
+        < commands.index("scripts/run-e2e-shard.sh")
+        < commands.index("--accept")
     )
     assert commands.index("--accept") < commands.rindex("gh api")
+
+
+@pytest.mark.parametrize(
+    ("target", "url", "accepted"),
+    [
+        ("pr-beta", CANDIDATE.origin(), True),
+        ("dev", "https://dev.monori.alchemmist.xyz", True),
+        ("dev", "https://monori.alchemmist.xyz", False),
+        ("dev", "https://prestable.monori.alchemmist.xyz", False),
+        ("pr-beta", "https://monori-pr-825.kosm.socrat.alchemmist.xyz", False),
+        ("dev", CANDIDATE.origin(), False),
+        ("prestable", "https://dev.monori.alchemmist.xyz", False),
+    ],
+)
+def test_shared_shard_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, url: str, *, accepted: bool
+) -> None:
+    browser = tmp_path / "browser/node_modules/.bin/playwright"
+    browser.parent.mkdir(parents=True)
+    browser.write_text(
+        '#!/bin/bash\nset -eu\n[[ -z "${GH_TOKEN:-}${MONORI_DATABASE_URL:-}" ]]\n'
+        'echo "$E2E_BASE_URL $E2E_NAMESPACE $*"\n'
+    )
+    browser.chmod(0o700)
+    for key, value in {
+        "GH_TOKEN": "must-not-reach-browser",
+        "MONORI_DATABASE_URL": "must-not-reach-browser",
+        "PR": "824",
+        "E2E_TARGET": target,
+        "E2E_BASE_URL": url,
+        "SHARD": "2",
+        "GITHUB_RUN_ID": "216",
+        "GITHUB_RUN_ATTEMPT": "3",
+        "RUNNER_TEMP": str(tmp_path),
+    }.items():
+        monkeypatch.setenv(key, value)
+    result = SubprocessExecutor().run(("bash", "scripts/run-e2e-shard.sh"), str(Path.cwd()), 10)
+    assert result.returncode == (0 if accepted else 1)
+    if accepted:
+        assert (
+            result.output.strip()
+            == f"{url} 216-3-2 test --shard=2/2 --workers=2 --reporter=list --trace=off"
+        )

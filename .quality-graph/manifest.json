@@ -1046,7 +1046,8 @@
               ".sqlfluff*",
               "scripts/mutmut*",
               "scripts/coverage-tree.*",
-              "scripts/verify_migration.py"
+              "scripts/verify_migration.py",
+              "scripts/migration_ledger.py"
             ]
           },
           "id": "service-changed",
@@ -1155,6 +1156,7 @@
               "scripts/mutation-*",
               "scripts/flaky-*",
               "scripts/gen_schema_diagram.py",
+              "server/app/sqlite_schema.py",
               "common/**",
               ".github/workflows/**",
               "scripts/install-ci-linters.sh",
@@ -1810,7 +1812,8 @@
               "scripts/pgtests/**",
               "scripts/import_postgres_0021.py",
               "scripts/pg_ledger_receipt.py",
-              "scripts/verify_migration.py"
+              "scripts/verify_migration.py",
+              "scripts/migration_ledger.py"
             ]
           },
           "id": "database-changed",
@@ -1901,7 +1904,8 @@
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
               "docs/data-model.md",
-              "scripts/gen_schema_diagram.py"
+              "scripts/gen_schema_diagram.py",
+              "server/app/sqlite_schema.py"
             ]
           },
           "id": "diagram-changed",
@@ -1943,7 +1947,8 @@
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
               "server/migrations/**",
-              "scripts/verify_migration.py"
+              "scripts/verify_migration.py",
+              "scripts/migration_ledger.py"
             ]
           },
           "id": "migrations-changed",
@@ -2712,7 +2717,8 @@
               "mfk/bindings/python/**",
               "scripts/mutmut*",
               "scripts/coverage-tree.*",
-              "scripts/verify_migration.py"
+              "scripts/verify_migration.py",
+              "scripts/migration_ledger.py"
             ]
           },
           "id": "backend-suite-changed",
@@ -3427,7 +3433,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "f2e8a085430d8fc0a16dc61d093f6b92f845b0517e01ed1d17dc32454e51d19f",
+  "graphDigest": "e01b59109dbcb28232c4054774327ce081a09b9d1d403a5d436c496193c856dc",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3763,9 +3769,7 @@
     },
     "file-size": {
       "diffOnly": false,
-      "env": {
-        "BASE": "${{ github.event.pull_request.base.sha }}"
-      },
+      "env": {},
       "id": "file-size",
       "policy": {
         "approvals": {
@@ -3783,10 +3787,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "env": {
-          "BASE": "${{ github.event.pull_request.base.sha }}"
-        },
-        "run": "node --test ci/tests/file-size.test.mjs\nnode ci/quality_graph/checks/file-size.mjs \"${QG_BASE_SHA:-$BASE}\"\n"
+        "run": "node --test ci/tests/file-size.test.mjs\nnode ci/quality_graph/checks/file-size.mjs\n"
       },
       "title": "Source file line limit"
     },

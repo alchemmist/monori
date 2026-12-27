@@ -41,6 +41,13 @@ body:not(:has(.covering)) #root > .page-loader > .mint {
     animation: mint-appear 150ms ease-out both;
 }
 
+#root > .page-loader {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+}
+
 .layout .page-loader {
     display: grid;
     place-items: center;
