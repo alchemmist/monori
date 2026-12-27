@@ -220,7 +220,7 @@ export default function ConnectionDialog({
     const [draftPeriod, setSelection] = useState<typeof standard>();
     const selection =
         (scoped && draftPeriod?.choice === "standard" ? undefined : draftPeriod) ??
-        (calendar
+        (calendar && !isFns
             ? { choice: "custom" as const, start: calendar.today, end: calendar.today }
             : standard);
     // The local calendar enables editing, not permission to start a scoped sync.
@@ -549,7 +549,7 @@ export default function ConnectionDialog({
             onApply: connect,
             applyProps: {
                 loading: busy,
-                disabled: !connector || !fnsCredentials,
+                disabled: !connector || !fnsCredentials || range === null,
             },
         };
     } else if (step === "credentials") {
@@ -1083,7 +1083,9 @@ export default function ConnectionDialog({
                     <SyncPeriodPicker
                         calendar={calendar}
                         selection={selection}
-                        longHistory={bank === "tbank" || bank === "yandex_pay" || bank === "split"}
+                        longHistory={
+                            isFns || bank === "tbank" || bank === "yandex_pay" || bank === "split"
+                        }
                         archiveSync={archiveSync}
                         verifiedRefresh={Boolean(readyConnector?.verifiedRefresh)}
                         onChange={(value) => {
