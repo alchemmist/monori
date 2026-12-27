@@ -103,7 +103,7 @@ support, runner capacity, isolated network access, Kosm retention and cleanup,
 Argo applications, DNS/TLS and host-specific auth with infrastructure owners.
 No timer shortcut or stop procedure is operational yet.
 
-## Remote E2E evidence contract (not yet wired into deployment)
+## Remote E2E evidence contract (not yet enforced)
 
 The shared [target check](../ci/quality_graph/checks/e2e_target.py) consumes two
 independent sources. Run it from trusted code, never a PR checkout. It checks
@@ -114,6 +114,13 @@ from the browser job. Do not send DB credentials or arbitrary URLs to it.
   previews only, `revision` (full lowercase candidate commit) and `images`
   (`front`, `back`, `sync` mapped to immutable `sha256:` digests). Use the
   published Kosm digest for all three roles in the single-container preview.
+  Find this file in `beta-candidate-<pr>-<sha>-<attempt>` on the trusted
+  [PR beta delivery](../.github/workflows/pr-beta.yml) run for seven days.
+  Select the exact publisher run and attempt, not the newest artifact by PR.
+  The publisher checks the ready head before each import and after resolving
+  the Harbor digest. The artifact records publication only: it can outlive a
+  failed rollout or a subsequent push. Recheck the PR head at admission and
+  acceptance. Never use the artifact as proof of which image is serving.
 - `before.json` and `after.json`: `origin` (HTTPS origin without trailing slash),
   observed `revision` and `images` in the same format, boolean `ready`, positive
   integer `sample` increasing per observation, and `generation` (opaque string
