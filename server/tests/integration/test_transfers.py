@@ -594,3 +594,29 @@ def test_unequal_manual_pair_remains_exportable(api: Api, client: TestClient) ->
     assert linked.status_code == 200
     assert sorted(t.amount for t in legs(api, linked.json()["transfer_id"])) == [-500, 490]
     assert client.get("/api/export/xlsx").status_code == 200
+
+
+@pytest.mark.parametrize("hidden", [(True, False), (False, True), (True, True)])
+def test_projection_omits_transfers_with_hidden_legs(
+    api: Api, client: TestClient, hidden: tuple[bool, bool]
+) -> None:
+    first = api.default_account()
+    second = api.account("Vault")
+    affected = api.transfer(first, second, 5000)
+    visible = api.transfer(first, second, 7000)
+    c = connect()
+    try:
+        c.execute(
+            "UPDATE transactions SET hidden=CASE WHEN amount<0 THEN ? ELSE ? END"
+            " WHERE transfer_id=?",
+            (int(hidden[0]), int(hidden[1]), affected),
+        )
+        c.commit()
+    finally:
+        c.close()
+
+    snapshot = api.snapshot()
+    assert [pair.id for pair in snapshot.transfers] == [visible]
+    assert len(snapshot.transactions) == 4 - sum(hidden)
+    assert len(client.get("/api/transfers").json()["rows"]) == 2
+    assert client.get("/api/budgets/view?floor=2020&year=2026").status_code == 200
