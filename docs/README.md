@@ -23,6 +23,7 @@ end, so there is no floating-point rounding anywhere.
 - [Dashboard & analytics](dashboard-analytics.md) — charts and the annual report.
 - [Connect an MCP agent](mcp.md) — personal tokens, setup and revocation.
 - [REST API](api.md) — every endpoint, request and response shapes, auth.
+- [Currencies](currencies.md) — currency codes, precision and legacy account labels.
 - [Data model](data-model.md) — the SQLite schema and the money representation.
 - [Development](development.md) — the tech stack, the `make` targets, testing.
 
