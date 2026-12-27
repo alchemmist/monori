@@ -9,8 +9,10 @@ import pathlib
 import shutil
 import tarfile
 
+from monori.common import JsonValue
 
-def restore_profile(blob: object, work_dir: str) -> None:
+
+def restore_profile(blob: JsonValue, work_dir: str) -> None:
     """
     Restore the saved Chromium profile.
     """

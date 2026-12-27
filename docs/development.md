@@ -24,7 +24,7 @@
 - FastAPI on Python 3.12, managed with [`uv`](https://docs.astral.sh/uv/).
 - `server/app/main.py` mounts the API routers in `server/app/routers/` and
   serves the built SPA from `server/static` when present.
-- SQLite via `sqlite3` (see `server/schema.sql` and `server/migrations/`) or
+- SQLite via `sqlite3` (see [schema assembly](data-model.md) and `server/migrations/`) or
   PostgreSQL via `server/app/pg_runtime.py` (see `server/postgres/`).
 - Lint/format with Ruff, type-check with mypy, security-scan with bandit +
   semgrep, test with pytest, mutation-test with mutmut.
@@ -67,7 +67,7 @@ one-to-one — there is no separate CI script to drift out of sync.
 | `make fmt-check`      | The same, check-only.                                                                                                                            |
 | `make triple-quotes`  | Reject changed multiline Python strings whose opening or closing delimiter shares a line with content.                                           |
 | `make lint`           | Everything: web (Oxlint), CSS, HTML, server (Ruff), YAML, Markdown, generated docs, GitHub Actions, Dockerfile, shell, and spelling.             |
-| `make schema-diagram` | Regenerates the ER diagram in [data-model.md](data-model.md) from `server/schema.sql`. `make lint` fails if it is stale.                         |
+| `make schema-diagram` | Regenerates the ER diagram in [data-model.md](data-model.md) from the assembled SQLite schema. `make lint` fails if it is stale.                 |
 | `make type`           | Strict mypy for all tracked Python plus TypeScript compiler and type-aware Oxlint checks.                                                        |
 | `make analyze`        | bandit + semgrep security scans, plus Vulture for Python and Knip for JavaScript/TypeScript dead code.                                           |
 | `make audit`          | Dependency + secret scanning (`audit-deps`, `audit-deps-py`, `audit-secrets`).                                                                   |
@@ -486,3 +486,27 @@ An incompatible worker or invalid payload fails closed. Manual calls still
 fail once. Scheduled retries reuse the frozen plan and skip already committed
 sources. The failure journal and retry budget commit together under the
 current lease. A partial source, stream or checkpoint prevents rearming.
+
+### Preview browser layers and publish latency
+
+The main-only browser-base workflow builds the pinned Linux/amd64 runtime once per
+`deploy/beta/Dockerfile.browsers` hash. It stores it in the private Harbor beta
+project and advertises the identical digest in GHCR. When the Playwright lock or
+runtime changes, update the browser recipe and wait for that workflow to finish.
+A failed bootstrap can be resumed on main via **Publish trusted Monori beta browser base**.
+Enable the optimized path with the repository variable `MONORI_BETA_BROWSER_FAST_PATH=1`
+only after bootstrap succeeds. Set it to `0` to roll back without deleting previews.
+The build reads GHCR only, verifies the OCI base digest and layer prefix, then runs
+both browsers and the PostgreSQL smoke checks against the image to be published.
+PR builds never receive a Harbor credential. Older heads without the Bake recipe
+retain their original build. Production images are unaffected.
+
+The publisher mounts base blobs into the per-PR repository, without proxying their
+bodies through the runner. HTTP 201 means mounted, HEAD 200 means already present;
+HTTP 202 is not success. The publisher stops instead of uploading the base again.
+For two ordinary eligible PRs using the same recipe, compare their build outputs,
+`Mounted browser base` digests, reused byte counts and registry import timestamps.
+Verify both public revisions. For a stalled import correlate UTC start/end, PR,
+registry request ID, upload UUID and HTTP method/status across registry and ingress;
+compare bytes received with the expected request length before changing timeouts.
+Never paste Authorization headers, upload state URLs or robot credentials into logs.

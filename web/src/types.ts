@@ -160,6 +160,7 @@ export interface BudgetView {
 }
 
 export interface Snapshot {
+    demoAsOf?: string;
     budgetView?: BudgetView;
     demoReconciles?: Record<Id, ReconcileEvent[]>;
     accounts: Account[];

@@ -25,7 +25,7 @@ def runs(name):
     return [r for r in rows if r["head_repository"]["full_name"] == "alchemmist/monori"]
 
 
-def decision(trains, releases, head, live):
+def decision(trains, releases, head, live, enrolled=None):
     for r in trains + releases:
         if r["status"] != "completed":
             return "inspect", r
@@ -48,8 +48,9 @@ def decision(trains, releases, head, live):
         return "wait", None
     if train and train["conclusion"] == "success" and train["head_sha"] != live:
         return "wait", None
-    if train and train["head_sha"] == head and train["conclusion"] in FAILED:
-        return "failure", train
+    if train and train["conclusion"] in FAILED:
+        if train["head_sha"] == head or (enrolled and train["created_at"] >= enrolled):
+            return "failure", train
     return "dispatch", None
 
 
@@ -96,18 +97,18 @@ def journal():
     if issue["title"] != "Release watchdog journal" or issue["state"] != "open":
         raise RuntimeError("Invalid journal")
     state = json.loads(issue["body"])
-    return state
+    return state, issue["created_at"]
 
 
 def main():
     integrated = os.environ.get("RELEASE_WATCH") == "true"
-    state = journal() if integrated else {}
+    state, enrolled = journal() if integrated else ({}, None)
     if "run" in state:
         return incident(state)
     trains, releases = runs(TRAIN), runs(RELEASE)
     head = api("commits/main")["sha"]
     deployment = api("deployments?environment=production&task=monori-rollout&per_page=1")[0]
-    action, run = decision(trains, releases, head, deployment["sha"])
+    action, run = decision(trains, releases, head, deployment["sha"], enrolled)
     print(f"Candidate {head}: {action}; integrated repair: {integrated}", flush=True)
     if action == "inspect" and integrated:
         if failed_jobs(run):
