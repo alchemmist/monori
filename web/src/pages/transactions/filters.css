@@ -1,0 +1,314 @@
+.budget-toolbar.tx-toolbar {
+    --tx-control-height: 28px;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) auto max-content;
+    align-items: center;
+    gap: 16px 12px;
+    margin-bottom: 16px;
+    container-type: inline-size;
+}
+
+.tx-toolbar :is(.tx-search, .tx-columns, .tx-filter-add, .tx-filter-chip) {
+    height: var(--tx-control-height);
+    border-radius: 6px;
+}
+
+.gsel.tx-columns {
+    position: relative;
+    justify-content: center;
+    width: var(--tx-control-height);
+    padding: 0;
+    grid-column: -2;
+    grid-row: 1;
+}
+
+.tx-columns-dot {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--mantine-color-orange-6);
+}
+
+.tx-actions,
+.tx-filters,
+.tx-count {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.tx-actions {
+    grid-column: 3;
+    min-width: 0;
+}
+
+.tx-search {
+    width: 260px;
+    flex: 1 1 auto;
+    min-width: 140px;
+}
+
+.tx-filter-bar {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    min-width: 0;
+    gap: 6px;
+}
+
+.tx-filters {
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+}
+
+.tx-filters > *,
+.tx-filter-bar > :not(.tx-filters) {
+    flex-shrink: 0;
+}
+
+.tx-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding-right: 4px;
+    background: var(--g-color-line-generic);
+}
+
+.tx-filter-chip > :is(.gsel, .mantine-Button-root) {
+    min-width: 0;
+    max-width: 260px;
+    border-color: transparent;
+    background: transparent;
+    color: inherit;
+}
+
+.tx-filter-chip > button:hover {
+    background: var(--g-color-line-generic);
+}
+
+.tx-filter-add.mantine-Button-root {
+    border: 1px dashed var(--g-color-line-generic-active);
+}
+
+.tx-count {
+    overflow: hidden;
+    white-space: nowrap;
+    gap: 4px;
+}
+
+@container (width < 600px) {
+    .tx-filter-add.mantine-Button-root {
+        width: var(--tx-control-height);
+        padding: 0;
+    }
+
+    .tx-filter-add .mantine-Button-section {
+        margin: 0;
+    }
+
+    .tx-filter-add .mantine-Button-label {
+        display: none;
+    }
+}
+
+@container (width < 640px) {
+    .tx-actions {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        flex-wrap: wrap;
+    }
+
+    .tx-search {
+        width: 140px;
+    }
+}
+
+.tx-ledger {
+    padding-bottom: calc(68px + env(safe-area-inset-bottom));
+}
+
+.glass.tx-summary {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    padding: 3px 6px;
+    border-width: 1px 0 0 1px;
+    border-radius: 6px 0 0;
+    color: var(--m-text-dim);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    line-height: 12px;
+    white-space: nowrap;
+    user-select: text;
+    cursor: text;
+}
+
+.tx-summary span + span {
+    margin-left: 6px;
+    padding-left: 6px;
+    border-left: 1px solid var(--glass-border);
+}
+
+.tx-summary b {
+    margin-left: 2px;
+    color: var(--m-text);
+    font-weight: 500;
+}
+
+.tx-dock {
+    position: fixed;
+    z-index: 20;
+    bottom: calc(20px + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    box-sizing: content-box;
+    overflow: clip;
+    padding: 4px;
+    border-radius: 10px;
+}
+
+.tx-dock-actions {
+    display: flex;
+    width: max-content;
+    align-items: center;
+    gap: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .tx-dock {
+        transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .tx-dock-context > * {
+        animation: dock-action-in 240ms ease-out both;
+    }
+}
+
+@keyframes dock-action-in {
+    from {
+        opacity: 0;
+        transform: translateY(3px) scale(0.84);
+    }
+}
+
+.tx-dock-context button {
+    color: var(--m-text);
+}
+
+.tx-dock-context {
+    display: flex;
+    align-items: center;
+}
+
+.tx-dock-context::before {
+    content: "";
+    height: 16px;
+    margin-inline: 4px 6px;
+    border-left: 1px solid var(--m-border);
+}
+
+.theme-dark .tx-dock-context::before {
+    height: 20px;
+    border-left-color: var(--g-color-line-generic-active);
+}
+
+.tx-search .mi-input__wrap {
+    display: flex;
+    align-items: center;
+}
+
+.tx-search .mi-input__field {
+    flex: 1;
+    min-width: 0;
+    padding-right: 4px;
+}
+
+.tx-search .mi-input__section[data-position="right"] {
+    position: static;
+    flex: none;
+    width: 24px;
+    margin-right: 2px;
+}
+
+/* the range lives in a dropdown so the toolbar keeps one row of equal-height
+   controls; the button above it carries the current selection */
+.tx-amount-filter {
+    max-width: calc(100vw - 24px);
+    padding: 12px 14px 10px;
+}
+
+.tx-filter__fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-block: 12px 20px;
+}
+
+.tx-date-filter .tx-filter__fields {
+    gap: 8px;
+    margin-block: 0 8px;
+}
+
+.tx-filter__error {
+    color: var(--m-expense);
+    font-size: 12px;
+}
+
+/* an active range keeps changing width; tabular figures and a floor on the
+   width keep the toolbar from twitching under the drag */
+.tx-amount-filter__button {
+    min-width: 104px;
+    max-width: 260px;
+    font-variant-numeric: tabular-nums;
+}
+
+.tx-visibility-option {
+    display: grid;
+    grid-template-columns: 14px 1fr;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 4px 8px;
+    border-radius: 4px;
+    color: var(--m-text);
+    font-size: 13px;
+    line-height: 18px;
+}
+
+.tx-visibility-option > span {
+    display: flex;
+}
+
+.tx-visibility-option:hover {
+    background: var(--g-color-base-simple-hover);
+}
+
+.tx-amount-filter__scale,
+.tx-amount-filter__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    color: var(--m-text-dim);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.tx-amount-filter__foot {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--m-border-soft);
+}
+
+/* room for the zero mark that hangs below the track */
+.tx-amount-filter .mantine-RangeSlider-root {
+    margin: 4px 0 18px;
+}
