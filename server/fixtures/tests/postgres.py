@@ -101,6 +101,7 @@ def test_login_and_budget(pg_target: str, password: str) -> None:
 @pytest.fixture
 def repeatable_read(pg_target: str) -> Iterator[None]:
     with psycopg.connect(pg_target, autocommit=True) as db:
+        default = db.execute("SHOW default_transaction_isolation").fetchone()
         db.execute(
             "ALTER DATABASE monori_test SET default_transaction_isolation = 'repeatable read'"
         )
@@ -108,6 +109,8 @@ def repeatable_read(pg_target: str) -> Iterator[None]:
             yield
         finally:
             db.execute("ALTER DATABASE monori_test RESET default_transaction_isolation")
+            with psycopg.connect(pg_target) as fresh:
+                assert fresh.execute("SHOW default_transaction_isolation").fetchone() == default
 
 
 @pytest.mark.usefixtures("repeatable_read")
@@ -173,13 +176,17 @@ def test_legacy_marker_and_version_change(pg_target: str, password: str) -> None
 
 
 def test_unreviewed_schema(pg_target: str, password: str) -> None:
-    with psycopg.connect(pg_target) as db:
-        db.execute("UPDATE alembic_version SET version_num='9999'")
-    with pytest.raises(RefusedError, match="Unsupported PostgreSQL revision"):
-        seed(generate(), password)
-    with psycopg.connect(pg_target) as db:
-        assert db.execute("SELECT to_regclass('public.fixture_copies')").fetchone() == (None,)
-        assert db.execute("SELECT count(*) FROM users").fetchone() == (0,)
+    with psycopg.connect(pg_target, autocommit=True) as db:
+        previous = db.execute("SELECT version_num FROM alembic_version").fetchone()
+        assert previous is not None
+        try:
+            db.execute("UPDATE alembic_version SET version_num='9999'")
+            with pytest.raises(RefusedError, match="Unsupported PostgreSQL revision"):
+                seed(generate(), password)
+            assert db.execute("SELECT to_regclass('public.fixture_copies')").fetchone() == (None,)
+            assert db.execute("SELECT count(*) FROM users").fetchone() == (0,)
+        finally:
+            db.execute("UPDATE alembic_version SET version_num=%s", previous)
 
 
 def test_atomic_failure(pg_target: str, password: str) -> None:
