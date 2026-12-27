@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -17,8 +17,13 @@ test("PR size counts all additions and deletions since the merge base", (t) => {
         git("commit", "--no-gpg-sign", "-qm", "fixture");
     };
     const write = (path, count) => writeFileSync(join(cwd, path), `${path}\n`.repeat(count));
+    const report = join(cwd, ".git", "pr-size.json");
+    const result = () => JSON.parse(readFileSync(report, "utf8"));
     const check = () =>
-        spawnSync(process.execPath, [checker, "main", "feature"], { cwd, encoding: "utf8" });
+        spawnSync(process.execPath, [checker, "main", "feature", report], {
+            cwd,
+            encoding: "utf8",
+        });
     git("init", "-q", "-b", "main");
     git("config", "user.name", "test");
     git("config", "user.email", "test@example.com");
@@ -38,12 +43,15 @@ test("PR size counts all additions and deletions since the merge base", (t) => {
     commit();
     const passing = check();
     assert.equal(passing.status, 0, passing.stderr);
+    assert.equal(result().status, "passed");
     assert.match(passing.stdout, /\+800 -700 = 1500/);
     write("client.generated.ts", 101);
     commit();
     git("checkout", "-q", "main");
     const failing = check();
     assert.equal(failing.status, 1);
+    assert.equal(result().status, "failed");
+    assert.equal(result().failureKind, "quality");
     assert.match(failing.stdout, /\+801 -700 = 1501/);
     assert.match(failing.stderr, /Split this PR/);
 });
