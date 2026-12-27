@@ -1,6 +1,33 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn convert_minor(
+    amount: &str,
+    src_num: &str,
+    src_den: &str,
+    dst_num: &str,
+    dst_den: &str,
+) -> Result<String, String> {
+    fn integer(text: &str) -> Result<i64, String> {
+        text.parse::<i64>()
+            .ok()
+            .filter(|n| n.to_string() == text)
+            .ok_or_else(|| "invalid integer".to_owned())
+    }
+    use mfk::conversion::{self, ConversionError, Rate};
+    let map_error = |error| match error {
+        ConversionError::InvalidRate => "InvalidRate".to_owned(),
+        ConversionError::Overflow => "Overflow".to_owned(),
+    };
+    let amount = integer(amount)?;
+    let source = Rate::new(integer(src_num)?, integer(src_den)?).map_err(map_error)?;
+    let destination = Rate::new(integer(dst_num)?, integer(dst_den)?).map_err(map_error)?;
+    conversion::convert_minor(amount, source, destination)
+        .map(|amount| amount.to_string())
+        .map_err(map_error)
+}
+
+#[wasm_bindgen]
 pub fn calculate(input: &str) -> String {
     mfk::calculate(input)
 }

@@ -319,9 +319,7 @@ def _create(db: Connection, story: Story, email: str, password: str) -> Copy:
     return Copy(uid, ids, created=True)
 
 
-def seed(story: Story, password: str, *, name: str = "demo") -> Copy:
-    """Initialize once, never reset an existing ledger or accept an arbitrary DSN."""
-    root = _cluster()
+def _identity(name: str, password: str) -> str:
     email = canonical_email(f"{name}@example.invalid")
     if (
         not re.fullmatch("[a-z][a-z0-9-]{0,40}", name)
@@ -331,6 +329,13 @@ def seed(story: Story, password: str, *, name: str = "demo") -> Copy:
     ):
         msg = "Expected a non-admin local password identity"
         raise RefusedError(msg)
+    return email
+
+
+def seed(story: Story, password: str, *, name: str = "demo") -> Copy:
+    """Initialize once, never reset an existing ledger or accept an arbitrary DSN."""
+    root = _cluster()
+    email = _identity(name, password)
     url = make_conninfo(host=str(root), port=55442, dbname="monori_test")
     with closing(Connection(url)) as db, db:
         _verify_target(db, root)
