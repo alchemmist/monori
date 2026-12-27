@@ -23,9 +23,10 @@ test("export locations without source, patches or diagnostics", () => {
     assert.ok(!JSON.stringify(report).includes("PRIVATE"));
 });
 test("match Python gate and reject truncated metadata", () => {
-    const counts = { killed: 8, survived: 1, timeout: 1, suspicious: 0 };
-    const result = backend(counts, [["a.py", { a: 0, b: 1, c: null }]]);
+    const counts = { killed: 8, survived: 1, timeout: 1, suspicious: 0, no_tests: 2 };
+    const result = backend(counts, [["a.py", { a: 0, b: 1, c: 5, d: 33 }]]);
     assert.equal(result.score, 80);
-    assert.equal(result.findings.length, 2);
+    assert.equal(result.findings.length, 3);
     assert.throws(() => backend(counts, []));
+    assert.throws(() => backend(counts, [["a.py", { a: null }]]));
 });

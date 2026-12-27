@@ -30,13 +30,15 @@ export function backend(stats, metadata) {
     const findings = [];
     for (const [file, results] of metadata) {
         for (const [id, code] of Object.entries(results)) {
-            if (code === 0 || code === null)
+            if (code === null || code === 2) throw Error("Untested mutant");
+            if ([0, 5, 33].includes(code))
                 findings.push({ file, id, status: code === 0 ? "Survived" : "NoCoverage" });
         }
     }
     const { killed, survived, timeout, suspicious } = stats;
     if (
         stats.check_was_interrupted_by_user ||
+        findings.filter((f) => f.status === "NoCoverage").length !== stats.no_tests ||
         findings.filter((f) => f.status === "Survived").length !== survived
     )
         throw Error("Incomplete mutmut run");
