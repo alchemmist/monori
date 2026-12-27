@@ -27,7 +27,7 @@ group the table omits, and the live-before-archive ordering.
 from openpyxl import Workbook
 
 from monori.server.app.workbook import spec
-from monori.server.app.workbook.parser import (
+from monori.server.app.workbook.catalog import (
     _add_grid_categories,
     _add_stated_categories,
     _CategoryCatalog,
