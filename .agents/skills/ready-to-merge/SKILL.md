@@ -10,8 +10,9 @@ Follow the [contribution conventions](/docs/development.md#conventions)
 and the language rules in [AGENTS.md](/AGENTS.md).
 
 1. **Resolve merge conflicts first.** Before opening a draft or starting any
-   review or CI round, fetch `origin/main` and run `git merge-tree --write-tree
-   HEAD origin/main` on the PR branch. Exit 0 means clean, 1 means conflicts;
+   review or CI round, fetch `origin/main` and run
+   `git merge-tree --write-tree HEAD origin/main` on the PR branch.
+   Exit 0 means clean, 1 means conflicts;
    investigate any other error before proceeding. If conflicts exist, merge
    `origin/main` into the PR branch, reconcile both sides' intended behavior,
    run focused checks, commit and push the resolution to the PR branch. Recheck
