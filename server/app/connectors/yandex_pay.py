@@ -74,52 +74,6 @@ __all__ = [
     "parse_history_html",
     "parse_payment_item",
 ]
-MONTHS = {
-    "января": 1,
-    "февраля": 2,
-    "марта": 3,
-    "апреля": 4,
-    "мая": 5,
-    "июня": 6,
-    "июля": 7,
-    "августа": 8,
-    "сентября": 9,
-    "октября": 10,
-    "ноября": 11,
-    "декабря": 12,
-    "янв.": 1,
-    "февр.": 2,
-    "мар.": 3,
-    "апр.": 4,
-    "июн.": 6,
-    "июл.": 7,
-    "авг.": 8,
-    "сент.": 9,
-    "окт.": 10,
-    "нояб.": 11,
-    "дек.": 12,
-}
-EN_MONTHS = {
-    "january": 1,
-    "february": 2,
-    "march": 3,
-    "april": 4,
-    "may": 5,
-    "june": 6,
-    "july": 7,
-    "august": 8,
-    "september": 9,
-    "october": 10,
-    "november": 11,
-    "december": 12,
-}
-AMOUNT_RE = re.compile(r"([+\-\N{MINUS SIGN}]?\s*[0-9][0-9\u00a0 ]*(?:[,.][0-9]{1,2})?)")
-DATE_RE = re.compile(r"(\d{1,2})\s+([\u0410-\u042f\u0430-\u044fЁё]+)(?:\s+(\d{4}))?")
-EN_DATE_RE = re.compile(r"([A-Za-z]+)\s+(\d{1,2})(?:,\s*(\d{4}))?")
-MONTH_YEAR_RE = re.compile(r"([\u0410-\u042f\u0430-\u044fЁё.]+)\s*[•.\s]+(\d{4})")
-AMOUNT_MISSING = "Yandex Pay transaction amount is missing"
-DATE_MISSING = "Yandex Pay transaction date is missing"
-ITEM_INVALID = "Yandex Pay transaction item has an unexpected structure"
 PHONE_MISSING = "Yandex Pay phone is missing"
 LOGIN_CREDENTIAL_MISSING = "Yandex Pay login credential is missing"
 ACCOUNT_NOT_FOUND = "Yandex could not find the requested account"

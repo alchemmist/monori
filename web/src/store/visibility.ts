@@ -97,12 +97,12 @@ export function createVisibilityActions({
         } else set({ toast });
     }
 
+    function ensureDemoList() {
+        if (!get().hiddenTx) set({ hiddenTx: [] });
+    }
     return {
         async loadHiddenTx() {
-            if (isDemo()) {
-                if (!get().hiddenTx) set({ hiddenTx: [] });
-                return;
-            }
+            if (isDemo()) return ensureDemoList();
             sessionStamp();
             const epoch = (hiddenRequest = epochs.hidden = {});
             const mutationEpoch = epochs.txMutation;
@@ -125,22 +125,15 @@ export function createVisibilityActions({
             }
 
             try {
-                async function readHidden() {
-                    const rows: Transaction[] = [];
-                    for (;;) {
-                        const page = await api.hiddenTx(rows.length);
-                        if (epoch !== epochs.hidden) return;
-                        if (mutationEpoch !== epochs.txMutation) return await get().loadHiddenTx();
-                        rows.push(...page.rows);
-                        if (rows.length >= page.total || page.rows.length === 0) break;
-                    }
-                    return rows;
+                const rows: Transaction[] = [];
+                for (;;) {
+                    const page = await api.hiddenTx(rows.length);
+                    if (epoch !== epochs.hidden) return;
+                    if (mutationEpoch !== epochs.txMutation) return await get().loadHiddenTx();
+                    rows.push(...page.rows);
+                    if (rows.length >= page.total || page.rows.length === 0) break;
                 }
-                const pending = await readHidden();
-                if (!pending) return;
-                let rows = pending;
-                rows = reconcile(rows);
-                set({ hiddenTx: rows.sort(compareTx) });
+                set({ hiddenTx: reconcile(rows).sort(compareTx) });
             } catch (e) {
                 if (epoch !== epochs.hidden) return;
                 set({
@@ -182,16 +175,8 @@ export function createVisibilityActions({
                 return;
             }
             function confirm(hidden: boolean) {
-                if (
-                    stamp.token !== localStorage.getItem("monori_token") ||
-                    hiddenRevisions.get(txId) !== visibility
-                )
-                    return false;
-                visibility.confirmedHidden = hidden;
-                if (visibility.revision !== revision) return false;
-                return true;
+                return confirmRevision(stamp.token, txId, visibility, revision, hidden);
             }
-
             void (async () => {
                 try {
                     await chainedPatchTx(txId, { hidden: true });
@@ -272,16 +257,8 @@ export function createVisibilityActions({
             }
             let rollbackRow = t;
             function confirm(hidden: boolean) {
-                if (
-                    stamp.token !== localStorage.getItem("monori_token") ||
-                    hiddenRevisions.get(txId) !== visibility
-                )
-                    return false;
-                visibility.confirmedHidden = hidden;
-                if (visibility.revision !== revision) return false;
-                return true;
+                return confirmRevision(stamp.token, txId, visibility, revision, hidden);
             }
-
             void (async () => {
                 try {
                     await chainedPatchTx(txId, () => {
@@ -349,4 +326,18 @@ function releaseVisibility(
 ) {
     if (hiddenRevisions.get(txId) === visibility && visibility.revision === revision)
         hiddenRevisions.delete(txId);
+}
+
+function confirmRevision(
+    token: string | null,
+    txId: Id,
+    visibility: NonNullable<ReturnType<typeof hiddenRevisions.get>>,
+    revision: typeof visibility.revision,
+    hidden: boolean,
+) {
+    if (token !== localStorage.getItem("monori_token") || hiddenRevisions.get(txId) !== visibility)
+        return false;
+    visibility.confirmedHidden = hidden;
+    if (visibility.revision !== revision) return false;
+    return true;
 }

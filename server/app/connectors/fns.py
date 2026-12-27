@@ -27,6 +27,7 @@ from monori.server.app.connectors.diagnostics import log
 from monori.server.app.connectors.fns_captcha import (
     _PHONE,
     _REFRESH_NAME,
+    _captcha_complete,
     _captcha_prompt,
     _capture_due,
     _capture_puzzle,
@@ -35,7 +36,6 @@ from monori.server.app.connectors.fns_captcha import (
     _next_answer,
     _requires_checkbox,
     _submit_enabled,
-    _captcha_complete,
 )
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
 from monori.server.app.connectors.playwright import (
