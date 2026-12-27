@@ -23,3 +23,52 @@ While loading or if the request fails, the picker shows the current code
 (RUB for a new account) and is disabled. Other edits can still be saved
 without changing the currency. A failure is shown in the form; reopening it
 retries the request.
+
+## Read-only legacy currency inventory
+
+Before planning any history changes, run this operator command with the server
+installed against a consistent, access-controlled copy. Both `transactions.currency`
+(schema 0038 onward) and `accounts.currency` must exist. It scans the entire
+ledger, including hidden rows, transfer legs and archived accounts with activity.
+
+Set exactly one target: `MONORI_DB` for an existing SQLite file, or
+`MONORI_DATABASE_URL` from a secret for PostgreSQL (use a read-only role with
+access to all relevant rows and verify the server certificate). Unset the other.
+
+```sh
+python -m monori.server.app.legacy_currency_inventory
+```
+
+The command opens SQLite in read-only mode. On PostgreSQL it streams grouped
+results through the `currency_inventory` server-side cursor in a read-only
+transaction. It prints one JSON object. Both `pairs` and `resolution` count
+each transaction once, so each map should sum to `transactions`. Omitted counts
+are zero. Keys in `pairs` describe stored labels as `transaction/current_account`.
+
+- `missing` means SQL NULL, `blank` means empty or whitespace only, and
+  `no_account` means there is no matching account row.
+- `rub` is exactly `RUB`. `foreign` is an exact match for another registry
+  code (including CHF). `noncanonical` matches the registry only after trimming
+  or changing case. `unknown` is any other label. Raw labels are not printed.
+- `conflicts` is a subset of `pairs`, not additional rows. It counts different
+  nonblank literal labels, even if they differ only in case or whitespace.
+  For example, USD on a CHF account counts in `foreign/foreign` in both maps.
+
+The `resolution` counts show which currency source applies to legacy rows:
+
+- `explicit/<label>` preserves every nonblank transaction label, even if it is
+  unknown or disagrees with the account. A USD transaction on a RUB account
+  stays `explicit/foreign` and also appears in `conflicts`.
+- `inferred/<label>` uses the linked financial account (`transactions.account_id`)
+  only for a NULL, empty or whitespace-only transaction currency. A blank row
+  on a USD account is `inferred/foreign`. Recognized but noncanonical account
+  labels stay separate as `inferred/noncanonical`.
+- `unresolved` means the transaction currency is missing or blank and the
+  account is absent or its currency is missing, blank or unknown. Neither the
+  original import account, RUB nor the user's reporting currency is a fallback.
+
+On failure, check the target, read permissions and schema before retrying.
+Keep the counts private and review discrepancies separately. Inference uses
+current account metadata, not a reconstruction of past account settings. This
+report does not rewrite, price or migrate rows, and a successful run is not an
+activation check.
