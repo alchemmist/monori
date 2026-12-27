@@ -19,8 +19,8 @@ def publish(
     digest: str,
     final_head: str,
     *,
-    expected_exit: int,
-) -> Path:
+    failure: str = "",
+) -> tuple[int | None, int]:
     steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["publish"]["steps"]
     command: str = next(step["run"] for step in steps if "manifest digest" in step.get("run", ""))
     monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
@@ -29,37 +29,44 @@ def publish(
     monkeypatch.setenv("GITHUB_REPOSITORY", "alchemmist/monori")
     monkeypatch.setenv("DIGEST", digest)
     monkeypatch.setenv("FINAL_HEAD", final_head)
+    monkeypatch.setenv("FAILURE", failure)
     client = tmp_path / "regctl"
     client.write_text(
         "#!/bin/bash\n"
         'case "$1 $2" in\n'
         '  "registry login") cat >/dev/null ;;\n'
         '  "registry set") exit 0 ;;\n'
-        '  "image import") echo "$3" > imported ;;\n'
-        '  "manifest digest") echo "$3" > resolved; echo "$DIGEST" ;;\n'
+        '  "image import") echo "$3" >> imported; [[ "$FAILURE" != import ]] ;;\n'
+        '  "manifest digest") echo "$3" > resolved\n'
+        '    if [[ "$FAILURE" == digest && ! -f retried ]]; then exit 1; fi\n'
+        '    echo "$DIGEST" ;;\n'
         "  *) exit 1 ;;\n"
         "esac\n"
     )
     client.chmod(0o700)
     stub = (
         'gh() { if [[ -f imported ]]; then echo "$FINAL_HEAD"; else echo "$SHA"; fi; }\n'
-        "sleep() { return 1; }\n"
+        "sleep() { touch retried; }\n"
         "USERNAME=unused PASSWORD=unused\n"
     )
     result = SubprocessExecutor().run(
         ("bash", "-eo", "pipefail", "-c", stub + command), str(tmp_path), 10
     )
     target = f"harbor.socrat.alchemmist.xyz/monori-beta/monori-pr-824:{SHA}"
-    assert (tmp_path / "imported").read_text().strip() == target
-    assert (tmp_path / "resolved").read_text().strip() == target
-    assert result.returncode == expected_exit, result.output
-    return tmp_path / "candidate.json"
+    imports = (tmp_path / "imported").read_text().splitlines()
+    assert set(imports) == {target}
+    if failure == "import":
+        assert not (tmp_path / "resolved").exists()
+    else:
+        assert (tmp_path / "resolved").read_text().strip() == target
+    return result.returncode, len(imports)
 
 
 def test_preview_artifact_matches_validator(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = publish(tmp_path, monkeypatch, DIGEST, SHA, expected_exit=0)
+    assert publish(tmp_path, monkeypatch, DIGEST, SHA) == (0, 1)
+    path = tmp_path / "candidate.json"
     candidate = TypeAdapter(Candidate).validate_json(path.read_bytes())
     assert candidate.origin() == "https://monori-pr-824.kosm.socrat.alchemmist.xyz"
     assert candidate.revision == SHA
@@ -68,9 +75,34 @@ def test_preview_artifact_matches_validator(
 
 @pytest.mark.parametrize(
     ("digest", "head"),
-    [("latest", SHA), (DIGEST + "\nextra", SHA), (DIGEST, "c" * 40), (DIGEST, "")],
+    [
+        ("", SHA),
+        (" ", SHA),
+        ("latest", SHA),
+        (DIGEST + "\nextra", SHA),
+        (DIGEST, "c" * 40),
+        (DIGEST, ""),
+    ],
 )
 def test_no_evidence_for_invalid_digest_or_superseded_head(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, digest: str, head: str
 ) -> None:
-    assert not publish(tmp_path, monkeypatch, digest, head, expected_exit=1).exists()
+    assert publish(tmp_path, monkeypatch, digest, head) == (1, 1)
+    assert not (tmp_path / "candidate.json").exists()
+
+
+@pytest.mark.parametrize(("head", "attempts"), [(SHA, 3), ("c" * 40, 1)])
+def test_failed_import_retries_only_for_current_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, head: str, attempts: int
+) -> None:
+    assert publish(tmp_path, monkeypatch, DIGEST, head, failure="import") == (1, attempts)
+    assert not (tmp_path / "candidate.json").exists()
+
+
+@pytest.mark.parametrize(("head", "attempts"), [(SHA, 2), ("c" * 40, 1)])
+def test_digest_lookup_retry_rechecks_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, head: str, attempts: int
+) -> None:
+    result = publish(tmp_path, monkeypatch, DIGEST, head, failure="digest")
+    assert result == (int(head != SHA), attempts)
+    assert (tmp_path / "candidate.json").exists() == (head == SHA)

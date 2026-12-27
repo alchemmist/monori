@@ -105,6 +105,10 @@ No timer shortcut or stop procedure is operational yet.
 
 ## Remote E2E evidence contract (not yet enforced)
 
+Only `candidate.json` is produced by the preview workflow. No job yet collects
+`before.json` or `after.json`, runs the check or gates a browser result on it.
+The observation fields below specify what the future observer must provide.
+
 The shared [target check](../ci/quality_graph/checks/e2e_target.py) consumes two
 independent sources. Run it from trusted code, never a PR checkout. It checks
 consistency, not authenticity. Neither metadata nor the executable may come
