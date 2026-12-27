@@ -943,6 +943,7 @@
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
               "ci/**",
+              "scripts/maintainability.py",
               "scripts/release/**",
               "scripts/coverage-*",
               "scripts/mutation-*",
@@ -3163,13 +3164,59 @@
           "ports": {
             "audit-perf-changed": true
           }
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/maintainability*.py",
+              ".quality-graph/**",
+              "scripts/check_quality_paths.py",
+              "server/app/**/*.py",
+              "web/src/**/*.ts",
+              "web/src/**/*.tsx",
+              "kernel/src/**/*.rs"
+            ]
+          },
+          "id": "maintainability-changed",
+          "needs": [
+            "workflow-graph"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "jscpd",
+          "needs": [
+            "maintainability-changed"
+          ],
+          "operation": "jscpd",
+          "ports": {
+            "maintainability-changed": true
+          }
+        },
+        {
+          "checkpoint": {},
+          "id": "rust-code-analysis",
+          "needs": [
+            "maintainability-changed"
+          ],
+          "operation": "rust-code-analysis",
+          "ports": {
+            "maintainability-changed": true
+          }
         }
       ],
       "presentation": "github-pr",
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "c84b1604f25b49f6d59700dd6543a7c25c6ee669587dc92fca2dda1488baa8d3",
+  "graphDigest": "14412fcfc34f40250350e71728038d03ef211126a39521b2d16865db62abeb0d",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3372,7 +3419,7 @@
       "step": {
         "run": "PYTEST_ADDOPTS=\"--cov=ci --cov-report= --cov-fail-under=0\" make t-ci-unit\nuv run --locked --group test coverage report --include=\"ci/*\" --fail-under=90\n"
       },
-      "title": "CI tests and coverage"
+      "title": "Python pytest - workflows and quality gates (with coverage)"
     },
     "coverage-full": {
       "diffOnly": false,
@@ -3609,6 +3656,35 @@
         "run": "uv run --locked --group quality-graph --group ci python -m monori.ci.quality_graph.checks.hardcoded_colors --base \"${QG_BASE_SHA:-$BASE}\""
       },
       "title": "Hardcoded color gate"
+    },
+    "jscpd": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}"
+      },
+      "id": "jscpd",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": false,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "node",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}"
+        },
+        "run": "python3 scripts/maintainability.py jscpd \"$BASE\" \"${{ github.event.pull_request.head.sha }}\""
+      },
+      "title": "jscpd"
     },
     "lint-actions": {
       "diffOnly": false,
@@ -4451,6 +4527,35 @@
         "run": "make clippy"
       },
       "title": "Rust Clippy"
+    },
+    "rust-code-analysis": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}"
+      },
+      "id": "rust-code-analysis",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": false,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "minimal",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}"
+        },
+        "run": "curl -fsSL https://github.com/mozilla/rust-code-analysis/releases/download/v0.0.25/rust-code-analysis-linux-cli-x86_64.tar.gz -o \"$RUNNER_TEMP/rca.tar.gz\"\necho \"9ec2a217b8ff191e02dab5d5f2eee6158b63fd975c532b2c5d67c2e6c7249894  $RUNNER_TEMP/rca.tar.gz\" | sha256sum -c -\ntar xzf \"$RUNNER_TEMP/rca.tar.gz\" -C \"$RUNNER_TEMP\" rust-code-analysis-cli\ntest -x \"$RUNNER_TEMP/rust-code-analysis-cli\"\nPATH=\"$RUNNER_TEMP:$PATH\" python3 scripts/maintainability.py rust-code-analysis \"$BASE\" \"${{ github.event.pull_request.head.sha }}\"\n"
+      },
+      "title": "rust-code-analysis"
     },
     "rust-fmt": {
       "diffOnly": false,
@@ -5903,6 +6008,6 @@
   },
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@ddfe3d078c5bbc37d824e2a55f96f48e13168480"
+    "action": "alchemmist/quality-graph@be876482dcac45c89411cf3ce9ae6d35794c7a8a"
   }
 }

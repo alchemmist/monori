@@ -1,4 +1,5 @@
 import { createTransferActions, type TransferActions } from "./store/transfers.js";
+import { visibilityFailure } from "./hiddenTransactions.js";
 import { localTables, saveTable, restoreTable } from "./engine/localTable.js";
 import { stopReports, addReportPage } from "./engine/reportWorker.js";
 import {
@@ -227,6 +228,65 @@ let hiddenRevisions = new Map<
 >();
 let txMutationEpoch = {};
 
+async function rollbackVisibility(
+    txId: Id,
+    visibility: NonNullable<ReturnType<typeof hiddenRevisions.get>>,
+    revision: typeof visibility.revision,
+    token: string | null,
+    replacementEpoch: typeof snapshotReplacementEpoch,
+    content: () => string,
+    rollback?: Transaction,
+) {
+    if (!(
+        hiddenRevisions.get(txId) === visibility &&
+        visibility.revision === revision &&
+        token === localStorage.getItem("monori_token")
+    ))
+        return;
+    const { snapshot, hiddenTx, loadHiddenTx } = useStore.getState();
+    const current = requireSnapshot(snapshot);
+    if (replacementEpoch !== snapshotReplacementEpoch) {
+        useStore.setState(
+            visibilityFailure(
+                current,
+                hiddenTx,
+                txId,
+                visibility.confirmedHidden,
+                content(),
+                rollback,
+            ),
+        );
+        hiddenRevisions.delete(txId);
+        await loadHiddenTx();
+        return;
+    }
+    const toast = {
+        title: rollback ? "Failed to unhide transaction" : "Failed to hide transaction",
+        theme: "danger" as const,
+        content: content(),
+    };
+    if (rollback && visibility.confirmedHidden) {
+        useStore.setState({
+            snapshot: {
+                ...current,
+                transactions: current.transactions.filter((row) => row.id !== txId),
+                transactionsTotal: Math.max(0, (current.transactionsTotal ?? 1) - 1),
+            },
+            hiddenTx: [...(hiddenTx ?? []), { ...rollback, hidden: true }].sort(compareTx),
+            toast,
+        });
+    } else if (!rollback && !visibility.confirmedHidden) {
+        useStore.setState({
+            snapshot: {
+                ...current,
+                transactions: mergeTransactions(current.transactions, [revision.row]),
+                transactionsTotal: (current.transactionsTotal ?? 0) + 1,
+            },
+            hiddenTx: (hiddenTx ?? []).filter((row) => row.id !== txId),
+            toast,
+        });
+    } else useStore.setState({ toast });
+}
 function removeTransactions(snapshot: Snapshot, hiddenTx: Transaction[] | null, ids: Set<Id>) {
     const removeRelationships = (rows: Transaction[]) =>
         rows
@@ -1709,51 +1769,14 @@ export const useStore = create<StoreState>((set, get) => ({
                 }
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
             } catch (e) {
-                if (
-                    hiddenRevisions.get(txId) === visibility &&
-                    visibility.revision === revision &&
-                    stamp.token === localStorage.getItem("monori_token")
-                ) {
-                    const current = requireSnapshot(get().snapshot);
-                    if (replacementEpoch !== snapshotReplacementEpoch) {
-                        const hidden = get().hiddenTx;
-                        set({
-                            hiddenTx:
-                                hidden === null
-                                    ? null
-                                    : current.transactions.some(
-                                            (transaction) => transaction.id === txId,
-                                        ) || !visibility.confirmedHidden
-                                      ? hidden.filter((transaction) => transaction.id !== txId)
-                                      : hidden,
-                            toast: {
-                                title: "Failed to hide transaction",
-                                theme: "danger",
-                                content: describeError(e),
-                            },
-                        });
-                        hiddenRevisions.delete(txId);
-                        await get().loadHiddenTx();
-                        return;
-                    }
-                    set({
-                        ...(!visibility.confirmedHidden
-                            ? {
-                                  snapshot: {
-                                      ...current,
-                                      transactions: mergeTransactions(current.transactions, [t]),
-                                      transactionsTotal: (current.transactionsTotal ?? 0) + 1,
-                                  },
-                                  hiddenTx: (get().hiddenTx ?? []).filter((row) => row.id !== txId),
-                              }
-                            : {}),
-                        toast: {
-                            title: "Failed to hide transaction",
-                            theme: "danger",
-                            content: describeError(e),
-                        },
-                    });
-                }
+                await rollbackVisibility(
+                    txId,
+                    visibility,
+                    revision,
+                    stamp.token,
+                    replacementEpoch,
+                    () => describeError(e),
+                );
             } finally {
                 if (hiddenRevisions.get(txId) === visibility && visibility.revision === revision)
                     hiddenRevisions.delete(txId);
@@ -1834,61 +1857,15 @@ export const useStore = create<StoreState>((set, get) => ({
                 }
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
             } catch (e) {
-                if (
-                    hiddenRevisions.get(txId) === visibility &&
-                    visibility.revision === revision &&
-                    stamp.token === localStorage.getItem("monori_token")
-                ) {
-                    const current = requireSnapshot(get().snapshot);
-                    if (replacementEpoch !== snapshotReplacementEpoch) {
-                        const hidden = get().hiddenTx;
-                        set({
-                            hiddenTx:
-                                hidden === null
-                                    ? null
-                                    : current.transactions.some(
-                                            (transaction) => transaction.id === txId,
-                                        ) || !visibility.confirmedHidden
-                                      ? hidden
-                                      : mergeTransactions(hidden, [
-                                            { ...rollbackRow, hidden: true },
-                                        ]),
-                            toast: {
-                                title: "Failed to unhide transaction",
-                                theme: "danger",
-                                content: describeError(e),
-                            },
-                        });
-                        hiddenRevisions.delete(txId);
-                        await get().loadHiddenTx();
-                        return;
-                    }
-                    set({
-                        ...(visibility.confirmedHidden
-                            ? {
-                                  snapshot: {
-                                      ...current,
-                                      transactions: current.transactions.filter(
-                                          (row) => row.id !== txId,
-                                      ),
-                                      transactionsTotal: Math.max(
-                                          0,
-                                          (current.transactionsTotal ?? 1) - 1,
-                                      ),
-                                  },
-                                  hiddenTx: [
-                                      ...(get().hiddenTx ?? []),
-                                      { ...rollbackRow, hidden: true },
-                                  ].sort(compareTx),
-                              }
-                            : {}),
-                        toast: {
-                            title: "Failed to unhide transaction",
-                            theme: "danger",
-                            content: describeError(e),
-                        },
-                    });
-                }
+                await rollbackVisibility(
+                    txId,
+                    visibility,
+                    revision,
+                    stamp.token,
+                    replacementEpoch,
+                    () => describeError(e),
+                    rollbackRow,
+                );
             } finally {
                 if (hiddenRevisions.get(txId) === visibility && visibility.revision === revision)
                     hiddenRevisions.delete(txId);
