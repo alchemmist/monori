@@ -633,6 +633,14 @@
         },
         {
           "checkpoint": {},
+          "id": "pr-size",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "pr-size"
+        },
+        {
+          "checkpoint": {},
           "id": "file-size",
           "needs": [
             "workflow-graph"
@@ -3216,7 +3224,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "b0a1b3472af58b6f62b61e37741be7d5d5fb80107b13260b6d52f1e630c1a112",
+  "graphDigest": "b014c72a3dd88ae9d22f4778669338f2fec7c8259d45a705f577755bc0e0dac8",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3987,6 +3995,37 @@
         "run": "pg_bin=$(pg_config --bindir)\nexport PATH=\"$pg_bin:$PATH\"\nbash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace'\n"
       },
       "title": "Postgres finance"
+    },
+    "pr-size": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}",
+        "HEAD_SHA": "${{ github.event.pull_request.head.sha }}"
+      },
+      "id": "pr-size",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "node",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}",
+          "HEAD_SHA": "${{ github.event.pull_request.head.sha }}"
+        },
+        "run": "node --test ci/tests/pr-size.test.mjs\nnode ci/quality_graph/checks/pr-size.mjs \"$BASE\" \"$HEAD_SHA\"\n"
+      },
+      "title": "Pull request line limit"
     },
     "prettier": {
       "diffOnly": false,
