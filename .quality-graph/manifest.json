@@ -3433,7 +3433,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "e01b59109dbcb28232c4054774327ce081a09b9d1d403a5d436c496193c856dc",
+  "graphDigest": "9e6c53266906e16d6a3e7a0aaeaace206464b09a30a4430f09e573d553d19476",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3456,7 +3456,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3485,7 +3485,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3512,7 +3512,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3536,7 +3536,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3560,7 +3560,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3584,7 +3584,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3608,7 +3608,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3680,7 +3680,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3704,7 +3704,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3751,7 +3751,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3775,7 +3775,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3801,7 +3801,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3829,7 +3829,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": false,
         "blockingSeverities": [
@@ -3937,7 +3937,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3964,7 +3964,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -3990,7 +3990,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4017,7 +4017,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4041,7 +4041,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4065,7 +4065,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4089,7 +4089,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4113,7 +4113,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4137,7 +4137,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4161,7 +4161,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4194,7 +4194,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4218,7 +4218,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4244,7 +4244,7 @@
         "approvals": {
           "files": true,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4271,7 +4271,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4298,7 +4298,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4307,14 +4307,15 @@
       },
       "profile": "node",
       "result": {
-        "adapter": "exit-code"
+        "adapter": "native",
+        "path": "reports/pr-size.json"
       },
       "step": {
         "env": {
           "BASE": "${{ github.event.pull_request.base.sha }}",
           "HEAD_SHA": "${{ github.event.pull_request.head.sha }}"
         },
-        "run": "node --test ci/tests/pr-size.test.mjs\nnode ci/quality_graph/checks/pr-size.mjs \"$BASE\" \"$HEAD_SHA\"\n"
+        "run": "node --test ci/tests/pr-size.test.mjs\nnode ci/quality_graph/checks/pr-size.mjs \"$BASE\" \"$HEAD_SHA\" reports/pr-size.json\n"
       },
       "title": "Pull request line limit"
     },
@@ -4326,7 +4327,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4350,7 +4351,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4376,7 +4377,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4433,7 +4434,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4487,7 +4488,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4511,7 +4512,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4547,7 +4548,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4587,7 +4588,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4611,7 +4612,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4635,7 +4636,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4661,7 +4662,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4688,7 +4689,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4750,7 +4751,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4796,7 +4797,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4823,7 +4824,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4847,7 +4848,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4871,7 +4872,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4897,7 +4898,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4924,7 +4925,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4948,7 +4949,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4972,7 +4973,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -4996,7 +4997,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5020,7 +5021,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5044,7 +5045,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5068,7 +5069,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5094,7 +5095,7 @@
         "approvals": {
           "files": true,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5123,7 +5124,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5152,7 +5153,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5179,7 +5180,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5205,7 +5206,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5234,7 +5235,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5261,7 +5262,7 @@
         "approvals": {
           "files": true,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5285,7 +5286,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": false,
         "blockingSeverities": [
@@ -5320,7 +5321,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5357,7 +5358,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5414,7 +5415,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5438,7 +5439,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5462,7 +5463,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5516,7 +5517,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5540,7 +5541,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5564,7 +5565,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5588,7 +5589,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5612,7 +5613,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5648,7 +5649,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [
@@ -5684,7 +5685,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [

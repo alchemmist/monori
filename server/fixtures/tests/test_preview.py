@@ -2,12 +2,14 @@
 """Check disposable Kosm admission without needing a platform secret or network."""
 
 import secrets
+import socket
 
 import pytest
+from cryptography.fernet import Fernet, InvalidToken
 from psycopg.conninfo import make_conninfo
 
 from monori.server.fixtures.postgres import RefusedError
-from monori.server.fixtures.preview import _binding, binding
+from monori.server.fixtures.preview import _binding, binding, connection_key
 
 _POD = "monori-pr-822-aaa8f63b-579866d598-22z6d"
 _ROLE = "kosm_" + "b" * 32
@@ -70,3 +72,17 @@ def test_no_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     for mode, host in [("production", _POD), ("kosm-pr", "monori-api"), ("internal-smoke", _POD)]:
         with pytest.raises(RefusedError):
             _binding(url, mode, host)
+
+
+def test_connection_key_survives_replacement(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MONORI_FIXTURE_TARGET", "kosm-pr")
+    monkeypatch.setenv("KOSM_POSTGRES_DSN", _kosm(secrets.token_hex(32)))
+    monkeypatch.setattr(socket, "gethostname", lambda: _POD)
+    key = connection_key()
+    assert key != binding()[2]
+    token = Fernet(key).encrypt(b"session")
+    monkeypatch.setattr(socket, "gethostname", lambda: _POD + "a")
+    assert Fernet(connection_key()).decrypt(token) == b"session"
+    monkeypatch.setenv("KOSM_POSTGRES_DSN", _kosm(secrets.token_hex(32)))
+    with pytest.raises(InvalidToken):
+        Fernet(connection_key()).decrypt(token)
