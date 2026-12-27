@@ -99,6 +99,8 @@ def test_move_leg_keeps_the_hash_when_account_does_not_change(ledger: sqlite3.Co
     record = TransactionRecord.from_row(
         ledger.execute("SELECT * FROM transactions WHERE id=21").fetchone()
     )
+    before = ledger.total_changes
     _move_leg(ledger, record, 12)
+    assert ledger.total_changes == before
     stored = ledger.execute("SELECT hash FROM transactions WHERE id=21").fetchone()
     assert stored["hash"] == "hash-1-21"

@@ -1,5 +1,5 @@
 # Copyright (c) 2026
-"""commit_rows must keep honoring the saved rules engine on every source."""
+"""commit_rows must keep honoring the saved rules engine on sync."""
 
 import json
 import sqlite3
@@ -32,7 +32,7 @@ def _db(tmp_path: Path) -> tuple[sqlite3.Connection, int, int, int]:
     )
     group = c.execute("SELECT id FROM category_groups").fetchone()[0]
     c.execute(
-        "INSERT INTO categories (group_id, name, keywords, sort) VALUES (?, 'Food', 'lenta', 1)",
+        "INSERT INTO categories (group_id, name, keywords, sort) VALUES (?, 'Food', '', 1)",
         (group,),
     )
     cat = c.execute("SELECT id FROM categories").fetchone()[0]
@@ -66,7 +66,7 @@ def _db(tmp_path: Path) -> tuple[sqlite3.Connection, int, int, int]:
     return c, uid, acct, cat
 
 
-def test_commit_rows_applies_saved_rules_to_every_source(tmp_path: Path) -> None:
+def test_commit_rows_applies_saved_rules_to_sync(tmp_path: Path) -> None:
     c, _uid, acct, cat = _db(tmp_path)
     row = SyncRow("2026-01-01T00:00:00", -5000, "LENTA Market", "", "", "")
     inserted, skipped = commit_rows(c, acct, [row], source=TransactionSource.SYNC)
@@ -74,6 +74,13 @@ def test_commit_rows_applies_saved_rules_to_every_source(tmp_path: Path) -> None
     assert (inserted, skipped) == (1, 0)
     stored = c.execute("SELECT category_id, comment FROM transactions").fetchone()
     assert stored["category_id"] == cat
+
+
+def test_import_commit_preserves_the_reviewed_category(tmp_path: Path) -> None:
+    c, _uid, acct, _cat = _db(tmp_path)
+    row = ImportRow("2026-01-01T00:00:00", -5000, "LENTA Market", "", "", "")
+    assert commit_rows(c, acct, [row], source=TransactionSource.IMPORT) == (1, 0)
+    assert c.execute("SELECT category_id FROM transactions").fetchone()[0] is None
 
 
 def test_commit_rows_leaves_uncategorized_rows_without_comment(tmp_path: Path) -> None:

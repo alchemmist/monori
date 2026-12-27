@@ -97,35 +97,6 @@ known-first-party = ["monori"]
   "D100", "S105", "D107", "D105", "D104", "F401"
 ]
 "server/tests/unit/test_workbook_parser_seam_balance.py" = ["SLF001"]
-"server/tests/unit/test_pg_runtime_mutation.py" = [
-  "SLF001",
-  "ANN001",
-  "ANN401",
-  "ARG001",
-  "ARG002",
-  "ARG005",
-  "B018",
-  "N801",
-  "PLC0415",
-  "RUF012",
-  "TRY301",
-]
-"server/tests/unit/test_load_trace_mutation.py" = [
-  "SLF001",
-  "ANN001",
-  "ANN201",
-  "ARG001",
-  "ARG002",
-  "PLC0415",
-  "TRY301",
-]
-"server/tests/unit/test_sync_preview_contract_mutation.py" = [
-  "ANN001",
-  "ARG001",
-  "ARG002",
-  "EM101",
-  "TRY003",
-]
 "server/tests/integration/test_tbank_dom.py" = ["SLF001"]
 "server/tests/integration/test_yandex_card_dom.py" = ["SLF001"]
 "server/migrations/**/*.py" = ["S101", "INP001"]

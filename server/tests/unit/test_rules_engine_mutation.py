@@ -16,7 +16,7 @@ from monori.server.app.domain_types import TransactionSource
 from monori.server.app.rules import Condition, Engine, Facts, Group, Rule, Rules, load_engine
 
 
-def facts(**overrides: object) -> Facts:
+def facts(**overrides: str | int | None) -> Facts:
     values: dict[str, Any] = {
         "description": "Coffee Shop",
         "amount": -1500,
@@ -30,7 +30,7 @@ def facts(**overrides: object) -> Facts:
     return Facts(**values)
 
 
-def condition(**overrides: object) -> Condition:
+def condition(**overrides: str | int | None) -> Condition:
     values: dict[str, Any] = {"field": "description", "op": "contains", "value": "coffee"}
     values.update(overrides)
     return Condition(**values)
@@ -62,14 +62,14 @@ def engine(document: Rules, signs: dict[int, int], keywords: list[tuple[int, lis
         ({"op": "above", "value": "9007199254740993"}, ValidationError),
         ({"op": "above", "value": "-1"}, ValidationError),
         ({"op": "above", "value": "1.5"}, ValidationError),
-        ({"op": "above", "value": "１"}, ValidationError),  # noqa: RUF001
+        ({"op": "above", "value": "\uff11"}, ValidationError),
         ({"op": "between", "value": "1000", "end": "0999"}, ValidationError),
         ({"op": "above", "value": "9007199254740991"}, None),
         ({"op": "above", "value": "0"}, None),
     ],
 )
 def test_amount_conditions_only_accept_bounded_ascii_integers(
-    overrides: dict, expected: object
+    overrides: dict, expected: type[ValidationError] | None
 ) -> None:
     overrides["field"] = "amount"
     with (
@@ -140,7 +140,6 @@ def test_account_ids_include_disabled_and_nested_terms() -> None:
             Rule(id="off", name="off", enabled=False, when=nested, category=4),
         ],
     )
-    # Paused rules still contribute so re-enabling one never targets a reused ID.
     assert document.account_ids() == {9}
 
 
@@ -198,7 +197,6 @@ def test_engine_action_uses_provided_diagnostics() -> None:
     doc = engine(document, {3: -1, 4: -1}, [])
     row = facts()
     assert doc.action(row, hits=doc.hits(row))[0] == 3
-    # An explicitly empty diagnostics list means no rule hit.
     assert doc.action(row, hits=[])[0] is None
     assert doc.action(row, hits=[])[1] == ""
 
@@ -261,7 +259,7 @@ def catalog() -> Iterator[sqlite3.Connection]:
     )
     c.executemany(
         "INSERT INTO category_groups (id, user_id, name, sort, type_id) VALUES (?, 1, ?, 0, ?)",
-        [(60, "Transfer-like", 5)],
+        [(60, "Expenses", 2)],
     )
     c.execute(
         "INSERT INTO categories (id, group_id, name, sort, keywords)"
@@ -275,11 +273,8 @@ def catalog() -> Iterator[sqlite3.Connection]:
 
 def test_load_engine_only_keeps_keywords_of_transaction_types(catalog: sqlite3.Connection) -> None:
     loaded = load_engine(catalog, 1)
-    # Category 31 has keywords but its group type 'weird' is not a
-    # transaction type, so its keywords must not become fallbacks.
     keyword_categories = {cid for cid, _ in loaded.keywords}
-    assert 31 not in keyword_categories
-    assert 61 in keyword_categories or keyword_categories == set()
+    assert keyword_categories == {61}
 
 
 def test_load_engine_reads_the_saved_document_and_account_ids(
