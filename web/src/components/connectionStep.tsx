@@ -416,9 +416,16 @@ export function connectionStep(
             body = isFns ? <FnsSyncResult result={result} /> : resultBody(result, scoped, account);
         } else {
             body = (
-                <Txt tone="danger" caption>
-                    {error}
-                </Txt>
+                <>
+                    <Txt tone="danger" caption>
+                        {error}
+                    </Txt>
+                    {isFns && connId !== null && (
+                        <Button variant="subtle" disabled={busy} onClick={actions.reenterFns}>
+                            Re-enter FNS credentials
+                        </Button>
+                    )}
+                </>
             );
             footer = {
                 apply: "Retry",
@@ -444,10 +451,14 @@ export function connectionStep(
             body = error ? (
                 <div role="alert">{error}</div>
             ) : (
-                <FnsCredentials value={credentials} onChange={setCredentials} />
+                <FnsCredentials
+                    replacing={connId !== null}
+                    value={credentials}
+                    onChange={setCredentials}
+                />
             );
             footer = {
-                apply: "Connect & sync",
+                apply: connId !== null ? "Update & sync" : "Connect & sync",
                 onApply: connect,
                 applyProps: {
                     loading: busy,

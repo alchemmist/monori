@@ -235,3 +235,32 @@ it("keeps FNS out of the bank picker and auto-selects the sole bank", async () =
     expect(await screen.findByText(/Connects to Demo Bank/)).toBeVisible();
     expect(screen.queryByLabelText("Phone number")).toBeNull();
 });
+
+it("repairs an unreadable FNS login in place with fresh consent", async () => {
+    const state = useStore.getState();
+    const create = vi.spyOn(state, "createConnection");
+    const update = vi.spyOn(state, "updateCredentials").mockResolvedValue({ id: 8 });
+    const sync = vi
+        .spyOn(state, "syncConnection")
+        .mockRejectedValueOnce(new Error("Saved connection data cannot be decrypted."))
+        .mockResolvedValueOnce(complete);
+    const { user } = renderUI(
+        <ConnectionDialog account={null} connection={connection} onClose={vi.fn()} />,
+    );
+    await user.click(screen.getByText("Sync now"));
+    await user.click(await screen.findByText("Re-enter FNS credentials"));
+    expect(screen.getByText(/turns off automatic sync/)).toBeVisible();
+    await user.type(await screen.findByLabelText("Phone number"), "+70000000000");
+    const save = screen.getByRole("button", { name: "Update & sync" });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /I consent to FNS/ }));
+    await user.click(save);
+    expect(await screen.findByText("2 new receipts · 3 skipped")).toBeVisible();
+    expect(update).toHaveBeenCalledExactlyOnceWith(8, {
+        phone: "+70000000000",
+        consent: "yes",
+        auto_link: "no",
+    });
+    expect(create).not.toHaveBeenCalled();
+    expect(sync).toHaveBeenNthCalledWith(2, 8);
+});

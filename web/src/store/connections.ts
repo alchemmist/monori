@@ -10,6 +10,7 @@ export interface ConnectionActions {
         kind: string;
         credentials: Record<string, string>;
     }) => Promise<{ id: Id }>;
+    updateCredentials: typeof api.updateCredentials;
     deleteConnection: (id: Id) => Promise<void>;
     backgroundSync: typeof api.backgroundSync;
     syncConnection: typeof api.syncConnection;
@@ -42,6 +43,13 @@ export function createConnectionActions({
         async createConnection(body) {
             if (isDemo()) throw new Error("Bank sync is not available in the demo");
             const conn = await api.createConnection(body);
+            await get().load();
+            return conn;
+        },
+
+        async updateCredentials(id, credentials) {
+            if (isDemo()) throw new Error("Bank sync is not available in the demo");
+            const conn = await api.updateCredentials(id, credentials);
             await get().load();
             return conn;
         },

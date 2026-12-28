@@ -18,6 +18,7 @@ export function useConnectionActions(
 ) {
     const {
         createConnection,
+        updateCredentials,
         syncConnection,
         backgroundSync,
         submitConnectionSms,
@@ -178,7 +179,9 @@ export function useConnectionActions(
         setError("");
         try {
             let id: Id;
-            if (pendingLink !== null) {
+            if (fnsCredentials && form.connId !== null) {
+                id = (await updateCredentials(form.connId, fnsCredentials)).id;
+            } else if (pendingLink !== null) {
                 id = pendingLink;
             } else if (loginChoice.startsWith("pay:")) {
                 if (!payLogin) throw new Error("Select an available Yandex Pay login.");
@@ -363,6 +366,11 @@ export function useConnectionActions(
         stop,
         runSync,
         fnsCredentials,
+        reenterFns: () => {
+            form.setCredentials({});
+            setError("");
+            setStep("credentials");
+        },
         connect,
         confirmSms,
         refDirty,
