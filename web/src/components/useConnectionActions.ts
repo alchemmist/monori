@@ -2,6 +2,7 @@ import { CAPTCHA_REFRESH, RESEND_DELAY_SECONDS, type SignIn } from "./SyncCode.j
 import { useEffect } from "react";
 import { standard, submission } from "./syncPeriod.js";
 import { RUN_CHANGED, type TrackedRun } from "./useSyncProgress.js";
+import { ApiConflict } from "../apiTransport.js";
 import { api } from "../api.js";
 import type { Id, SyncResult, SyncCommand } from "../types.js";
 
@@ -134,6 +135,24 @@ export function useConnectionActions(
         }
     };
 
+    const reenterFns = () => {
+        form.setCredentials({});
+        setError("");
+        setStep("credentials");
+    };
+    const syncFailed = (error: unknown) => {
+        if (
+            isFns &&
+            error instanceof ApiConflict &&
+            error.message.startsWith("Saved connection data cannot be decrypted.")
+        ) {
+            setCode("");
+            reenterFns();
+            return;
+        }
+        setError(String(error));
+        setStep("error");
+    };
     const runSync = async (id: Id) => {
         const captureKey = previews ? requestKey : undefined;
         setPreviewRequestKey(captureKey);
@@ -157,8 +176,7 @@ export function useConnectionActions(
                   : await syncConnection(id);
             showResult(res, id, "foreground");
         } catch (e) {
-            setError(String(e));
-            setStep("error");
+            syncFailed(e);
         } finally {
             setBusy(false);
         }
@@ -275,8 +293,7 @@ export function useConnectionActions(
                 setStep("done");
             }
         } catch (e) {
-            setError(String(e));
-            setStep("error");
+            syncFailed(e);
         } finally {
             setBusy(false);
         }
@@ -371,11 +388,7 @@ export function useConnectionActions(
         stop,
         runSync,
         fnsCredentials,
-        reenterFns: () => {
-            form.setCredentials({});
-            setError("");
-            setStep("credentials");
-        },
+        reenterFns,
         connect,
         confirmSms,
         refDirty,
