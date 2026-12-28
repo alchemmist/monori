@@ -37,7 +37,7 @@ from monori.server.app.connectors.fns_captcha import (
     _requires_checkbox,
     _submit_enabled,
 )
-from monori.server.app.connectors.fns_tls import api_tls, browser_environment
+from monori.server.app.connectors.fns_tls import api_client, browser_environment
 from monori.server.app.connectors.fns_validation import browser_failure, validation_suffix
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
 from monori.server.app.connectors.playwright import (
@@ -74,11 +74,13 @@ _DIGIT = 'input[type="tel"][maxlength="1"]'
 _SUBMIT = 'button[type="submit"]'
 _CAPTCHA = 'iframe[src^="https://captcha-api.yandex.ru/"][title="SmartCaptcha {}"]:visible'
 _SMS_LENGTH = 6
-_STORAGE = """() => {
+_STORAGE = """
+() => {
     const read = key => localStorage.getItem(key) || sessionStorage.getItem(key);
     return {token: read('auth.token'), refreshToken: read('refresh.token'),
             sourceDeviceId: read('sourceDeviceId')};
-}"""
+}
+"""
 
 
 def _phone(credentials: JsonObject) -> str:
@@ -434,12 +436,7 @@ class FnsConnector(PlaywrightConnector):
         try:
             if self.credentials:
                 _phone(self.credentials)
-            with httpx.Client(
-                base_url=_API,
-                verify=api_tls(),
-                headers={"Origin": _ORIGIN, "Referer": _ORIGIN + "/", "User-Agent": USER_AGENT},
-                timeout=30,
-            ) as client:
+            with api_client(_ORIGIN, _API, USER_AGENT) as client:
                 receipts = self._receipts(client, request)
             result = SyncResult(
                 rows=[],
