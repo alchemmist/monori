@@ -31,7 +31,7 @@ class HotfixPublishTest(unittest.TestCase):
         stub.write_text("""#!/bin/bash
 set -eu
 case "$1 $2" in
-  'registry set') [[ "$4 $5 $6 $7" == '--blob-max 4194304 --blob-chunk 4194304' ]] ;;
+  'registry set') [[ "$4 $5 $6 $7 $8" == '--blob-max 4194304 --blob-chunk 4194304 --skip-check' ]] ;;
   'registry login') cat >/dev/null ;;
   'image digest') [[ -f "${3##*:}" ]] && echo "sha256:${3##*-}" ;;
   'image import')

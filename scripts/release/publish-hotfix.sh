@@ -18,7 +18,7 @@ auth=$(mktemp -d)
 trap 'rm -rf "$auth"' EXIT
 export REGCTL_CONFIG="$auth/config.json"
 # Limit the duration of a single ingress request even on a slow runner link.
-regctl registry set "$registry" --blob-max 4194304 --blob-chunk 4194304
+regctl registry set "$registry" --blob-max 4194304 --blob-chunk 4194304 --skip-check
 printf '%s' "$PASSWORD" | regctl registry login "$registry" --user "$USERNAME" --pass-stdin
 unset PASSWORD USERNAME
 
