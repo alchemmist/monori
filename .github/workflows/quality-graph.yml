@@ -4744,7 +4744,7 @@ jobs:
           node-id: wasm-build
       - run: scripts/setup-mfk.sh
         if: steps.quality-gate.outputs.avoid != 'true'
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: mfk-wasm
           path: web/mfk
@@ -5478,7 +5478,7 @@ jobs:
 
           '
         if: steps.quality-gate.outputs.avoid != 'true'
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: python-pytest-unit
           path: coverage-parts/unit.cov
@@ -5594,7 +5594,7 @@ jobs:
 
           '
         if: steps.quality-gate.outputs.avoid != 'true'
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: python-pytest-integration
           path: coverage-parts/integration.cov
@@ -5712,7 +5712,7 @@ jobs:
         if: steps.quality-gate.outputs.avoid != 'true'
       - run: make BASE="${QG_BASE_SHA:-$BASE}" coverage-backend-diff
         if: steps.quality-gate.outputs.avoid != 'true'
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: python-coverage-summary
           path: server/coverage.json
@@ -5899,7 +5899,7 @@ jobs:
           node-id: web-vitest-unit
       - run: make vitest-unit VITEST_ARGS="--coverage --reporter=default --reporter=blob --outputFile.blob=blobs/unit.json"
         if: steps.quality-gate.outputs.avoid != 'true'
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: web-vitest-unit
           path: web/blobs/unit.json
@@ -6002,7 +6002,7 @@ jobs:
           node-id: web-vitest-components
       - run: make vitest-components VITEST_ARGS="--coverage --reporter=default --reporter=blob --outputFile.blob=blobs/components.json"
         if: steps.quality-gate.outputs.avoid != 'true'
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: web-vitest-components
           path: web/blobs/components.json
@@ -6121,7 +6121,7 @@ jobs:
         if: steps.quality-gate.outputs.avoid != 'true'
       - run: make BASE="${QG_BASE_SHA:-$BASE}" coverage-frontend-diff
         if: steps.quality-gate.outputs.avoid != 'true'
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: web-coverage-summary
           path: web/coverage/coverage-summary.json
@@ -6307,7 +6307,7 @@ jobs:
           node-id: visual-regression
       - run: "if ! make t-visual; then\n    echo \"::warning::Visual regression suite failed. See the Playwright artifact for details.\"\n    test -s web/test-results/visual.xml\nfi\n"
         if: steps.quality-gate.outputs.avoid != 'true'
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: visual-regression-${{ github.run_attempt }}
           path: 'web/playwright-report/
@@ -6518,7 +6518,7 @@ jobs:
           node-id: build
       - run: npm run build --prefix web
         if: steps.quality-gate.outputs.avoid != 'true'
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: web-dist
           path: web/dist

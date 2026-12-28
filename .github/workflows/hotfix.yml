@@ -83,7 +83,7 @@ jobs:
                   labels: org.opencontainers.image.revision=${{ needs.check.outputs.sha }}
                   # Restoring the Rust toolchain from GHA can take longer than a cold build.
                   cache-from: ${{ matrix.role != 'front' && format('type=gha,scope=hotfix-{0}', matrix.role) || '' }}
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: hotfix-${{ matrix.role }}-${{ needs.check.outputs.sha }}
                   overwrite: true
@@ -122,7 +122,7 @@ jobs:
                   mkdir -p "$RUNNER_TEMP/images"
                   cd "$RUNNER_TEMP/images"
                   PATH="$RUNNER_TEMP:$PATH" bash "$GITHUB_WORKSPACE/scripts/release/publish-hotfix.sh"
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: pins-${{ needs.check.outputs.sha }}-${{ needs.check.outputs.previous }}
                   overwrite: true
