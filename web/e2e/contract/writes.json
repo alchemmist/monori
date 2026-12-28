@@ -1,41 +1,13 @@
 {
     "fixtures/fixtures.ts": {
         "kind": "harness",
-        "reason": "Registration and ordinary auth plus existing temporary setup helpers. Each caller is audited separately.",
-        "calls": [
-            "post:4f0c2cb6662d574e49b4",
-            "put:f70313a3cac0427817c5",
-            "post:6d64588a4d51bfa18e74",
-            "post:984eec6910995c7776ad",
-            "post:590b99fff0e3a157f953",
-            "post:95a5f3eb85aa47e4b9c6",
-            "put:a63acded092b6700474b",
-            "post:154db2794bf8447b41ce",
-            "post:ca1fe266738c8355d95f"
-        ]
+        "reason": "Registration for empty-state journeys and ordinary password sign-in only.",
+        "calls": ["post:154db2794bf8447b41ce", "post:ca1fe266738c8355d95f"]
     },
     "sqlite-opfs.household.ts": {
         "kind": "action",
         "reason": "A concurrent write after the first page is cached is the stale OPFS invalidation stimulus.",
         "calls": ["post:da60fd18890da8b4a804"]
-    },
-    "sync-browser.spec.ts": {
-        "kind": "legacy",
-        "reason": "Isolated fake provider and long account name for offline challenge keyboard coverage.",
-        "calls": ["createAccount:b1fa3459262da1f4080c"]
-    },
-    "visual/screens.visual.ts": {
-        "kind": "legacy",
-        "reason": "Pinned screenshot ledger pending visual baseline review.",
-        "calls": [
-            "createAccount:61b496033fd2839bde38",
-            "createGroup:ac4929495340eaa49581",
-            "createGroup:ac8698e1f5411a83209e",
-            "createCategory:16625c82e7f00de41960",
-            "setBudget:7df8a876495a8c7d8194",
-            "addTransaction:e563c22190f3d244d01b",
-            "addTransaction:9ab86f14cf07b8657f0a"
-        ]
     },
     "budget.household.ts": {
         "kind": "action",
