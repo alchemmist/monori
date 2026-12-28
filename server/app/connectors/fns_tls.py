@@ -25,7 +25,7 @@ def api_tls() -> ssl.SSLContext:
 
 
 @contextmanager
-def browser_environment() -> Iterator[dict[str, str] | None]:
+def browser_environment() -> Iterator[dict[str, str | float | bool] | None]:
     """Give only the sync image's FNS browser a private copy of the NSS issuer cache."""
     if not _NSS.is_file():
         yield None

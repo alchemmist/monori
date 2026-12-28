@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from cryptography.fernet import Fernet
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -398,3 +399,20 @@ def test_fns_private_worker_failure(
     assert "try again" in response.text
     assert "bank=fns stage=worker" in caplog.text
     assert "private-worker-message" not in response.text + caplog.text
+
+
+def test_fns_reentry_after_key_loss_preserves_receipts(
+    client: TestClient, runner: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Repair the existing connection without sending stale credentials to the worker."""
+    url = _connect(client)
+    assert client.post(url + "/sync").json()["inserted"] == 1
+    monkeypatch.setenv("MONORI_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    assert client.post(url + "/sync").status_code == 409
+    assert runner.start.call_count == 1
+    assert client.patch(url, json={"credentials": LOGIN}).is_success
+    repaired = client.post(url + "/sync")
+    assert repaired.status_code == 200
+    assert repaired.json()["skipped"] == 1
+    assert runner.start.call_args.args[0].session is None
+    assert runner.start.call_args.args[0].credentials == LOGIN

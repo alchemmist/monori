@@ -30,6 +30,7 @@ def test_browser_uses_disposable_nss_copy(tmp_path: Path, monkeypatch: pytest.Mo
     with fns_tls.browser_environment() as env:
         assert env is not None
         assert env["HOME"] != os.environ.get("HOME")
+        assert isinstance(env["XDG_DATA_HOME"], str)
         db = Path(env["XDG_DATA_HOME"]) / "pki/nssdb/cert9.db"
         assert db.read_bytes() == seed.read_bytes()
         db.write_bytes(b"modified")
