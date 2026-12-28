@@ -174,3 +174,17 @@ substituting any rows. To run just those two cases after a production build:
 ```sh
 bash scripts/pgtests/run.sh --browser history.household -g 'ledger rows|ledger bottom'
 ```
+
+### Historical transfer matrix (#820)
+
+`visibility.household.ts` uses four additional isolated pools, two copies each
+(one initial attempt plus one retry). They are created only on the private local
+PostgreSQL target. Never mutate the PR preview or public artifact to reproduce
+these states. The June ATM pair transfers 1,000 RUB from Everyday card to Wallet.
+The visible debit reduces the card balance, the visible credit raises the wallet
+balance, neither is ordinary spending, and the grocery category remains unchanged.
+The dashboard excludes the unassigned 321 RUB flower debit from accepted balances.
+For all four visibility combinations check both dashboard and budget after a hard
+reload. For each, the PostgreSQL suite independently checks snapshot membership,
+management rows, the ledger revision and strict native packet validation. Restoring
+a filtered pair to a partial set of legs must yield `missing_leg`, never a silent fix.
