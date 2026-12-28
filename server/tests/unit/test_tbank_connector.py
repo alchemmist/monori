@@ -1974,7 +1974,8 @@ def test_all_time_statement_uses_archive_detail(
     plan = PullPlan.resolve(period, SNAPSHOT, pilot)
     connector = TBankConnector(CREDS, account_ref="fixture")
     page = FakePage(scenario="logged_in", csv=RANGE_HEADER + DEBIT + CREDIT)
-    ref = "tbank:detail:99:1709240399000"
+    stamp = int(datetime(2024, 2, 29, 20, 59, 59, tzinfo=UTC).timestamp()) * 1000
+    ref = f"tbank:detail:99:{stamp}"
     refund = SyncRow("2024-02-29T23:59:59", 500, "Refund", "", "", "", bank_operation=ref)
     monkeypatch.setattr(tbank_mod, "archive_links", lambda *_: nullcontext(lambda: (refund,)))
 
