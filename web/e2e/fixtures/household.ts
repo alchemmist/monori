@@ -15,8 +15,10 @@ const record = z.strictObject({
     }),
 });
 
-async function claim(baseURL: string | undefined) {
-    const pool = process.env["E2E_HOUSEHOLDS"];
+export type Visibility = "visible" | "debit-hidden" | "credit-hidden" | "both-hidden";
+async function claim(baseURL: string | undefined, visibility: Visibility | null) {
+    const root = process.env["E2E_HOUSEHOLDS"];
+    const pool = root != null && visibility != null ? join(root, visibility) : root;
     if (pool == null || pool === "" || baseURL == null || baseURL === "")
         throw new Error(
             "Run scripts/pgtests/run.sh --browser or supply a fresh private E2E_HOUSEHOLDS pool",
@@ -54,11 +56,16 @@ async function claim(baseURL: string | undefined) {
 }
 
 export const test = base.extend<{
-    household: Pick<TestUser, "token"> & { ids: z.infer<typeof record>["ids"] };
+    visibility: Visibility | null;
+    household: Pick<TestUser, "token"> & {
+        snapshot: TestUser["api"]["snapshot"];
+        ids: z.infer<typeof record>["ids"];
+    };
 }>({
-    household: async ({ baseURL, request }, provide) => {
-        const copy = await claim(baseURL);
+    visibility: [null, { option: true }],
+    household: async ({ baseURL, request, visibility }, provide) => {
+        const copy = await claim(baseURL, visibility);
         const user = await signIn(request, copy.email, copy.password);
-        await provide({ token: user.token, ids: copy.ids });
+        await provide({ token: user.token, snapshot: () => user.api.snapshot(), ids: copy.ids });
     },
 });
