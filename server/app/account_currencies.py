@@ -1,10 +1,13 @@
 # Copyright (c) 2026
 """Look up account and reporting currencies and value individual amounts."""
 
+from datetime import datetime
+
 from .currencies import normalize
 from .db_records import row_str
 from .db_types import DatabaseConnection
 from .rates import convert
+from .value_types import validate_transaction_date
 
 
 def account_currency(c: DatabaseConnection, account_id: int) -> str:
@@ -39,9 +42,10 @@ def base_currency_of_account(c: DatabaseConnection, account_id: int) -> str:
 
 def to_base(c: DatabaseConnection, amount: int, currency: str, base: str, date: str) -> int:
     """Value an amount on its own date; zero needs no exchange rate."""
+    day = datetime.fromisoformat(validate_transaction_date(date)).date()
     if amount == 0:
         return 0
-    return convert(c, amount, currency, base, date)
+    return convert(c, amount, currency, base, day.isoformat())
 
 
 def resolve_currency(c: DatabaseConnection, account_id: int, requested: str | None) -> str:
