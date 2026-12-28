@@ -35,3 +35,13 @@ def browser_environment() -> Iterator[dict[str, str | float | bool] | None]:
         directory.mkdir(parents=True)
         shutil.copyfile(_NSS, directory / "cert9.db")
         yield {**os.environ, "HOME": home, "XDG_DATA_HOME": str(Path(home) / ".local/share")}
+
+
+def api_client(origin: str, api: str, user_agent: str) -> httpx.Client:
+    """Use the same verified certificate chain for receipt and session requests."""
+    return httpx.Client(
+        base_url=api,
+        verify=api_tls(),
+        headers={"Origin": origin, "Referer": origin + "/", "User-Agent": user_agent},
+        timeout=30,
+    )

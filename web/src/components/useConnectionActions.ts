@@ -173,15 +173,31 @@ export function useConnectionActions(
         return { fnsCredentials };
     }
     const { fnsCredentials } = taxLogin();
+    async function saveLogin(source: NonNullable<typeof connector>): Promise<Id> {
+        if (fnsCredentials && form.connId !== null) {
+            return (await updateCredentials(form.connId, fnsCredentials)).id;
+        }
+        const conn = await createConnection({
+            bank: source.bank,
+            kind: source.kind,
+            credentials:
+                fnsCredentials ??
+                Object.fromEntries(
+                    source.connectionParams.map((p) => [
+                        p.name,
+                        String(credentials[p.name] ?? "").trim(),
+                    ]),
+                ),
+        });
+        return conn.id;
+    }
     const connect = async () => {
         if (!connector || (isFns && !fnsCredentials)) return;
         setBusy(true);
         setError("");
         try {
             let id: Id;
-            if (fnsCredentials && form.connId !== null) {
-                id = (await updateCredentials(form.connId, fnsCredentials)).id;
-            } else if (pendingLink !== null) {
+            if (pendingLink !== null) {
                 id = pendingLink;
             } else if (loginChoice.startsWith("pay:")) {
                 if (!payLogin) throw new Error("Select an available Yandex Pay login.");
@@ -194,19 +210,7 @@ export function useConnectionActions(
                     })
                 ).id;
             } else if (needsCredentials) {
-                const conn = await createConnection({
-                    bank: connector.bank,
-                    kind: connector.kind,
-                    credentials:
-                        fnsCredentials ??
-                        Object.fromEntries(
-                            connector.connectionParams.map((p) => [
-                                p.name,
-                                String(credentials[p.name] ?? "").trim(),
-                            ]),
-                        ),
-                });
-                id = conn.id;
+                id = await saveLogin(connector);
             } else {
                 id = Number(loginChoice);
             }
