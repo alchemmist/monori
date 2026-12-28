@@ -136,6 +136,7 @@ export function useConnectionActions(
     };
 
     const reenterFns = () => {
+        form.renewRequestKey();
         form.setCredentials({});
         setError("");
         setStep("credentials");
