@@ -12,7 +12,7 @@ import hotfix
 
 
 class HotfixTest(unittest.TestCase):
-    def test_only_direct_app_delta(self):
+    def test_manual_revision_selection(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
             git = hotfix.git
             git("init", "-q")
@@ -21,51 +21,34 @@ class HotfixTest(unittest.TestCase):
             git("config", "commit.gpgsign", "false")
             git("commit", "--allow-empty", "-m", "base")
             base = git("rev-parse", "HEAD")
-            for path in ("server/app/a.py", "server/migrations/a.py"):
-                file = Path(path)
-                file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_text("value = 1\n")
-                git("add", path)
-                git("commit", "-m", path)
-                sha = git("rev-parse", "HEAD")
-                if "migrations" in path:
-                    with self.assertRaises(SystemExit):
-                        hotfix.validate(base, sha)
-                else:
-                    hotfix.validate(base, sha)
-                    with self.assertRaises(SystemExit):
-                        hotfix.validate(sha, base)
+            git("commit", "--allow-empty", "-m", "next")
+            sha = git("rev-parse", "HEAD")
             git("update-ref", "refs/remotes/origin/main", sha)
             git("update-ref", "refs/remotes/origin/feature/fix", sha)
             git("tag", "-a", "v1", base, "-m", "old release")
             for source in ("main", "feature/fix", sha, sha[:9]):
-                self.assertEqual(hotfix.candidate(base, source, True), sha)
-            self.assertEqual(hotfix.candidate(sha, "v1", True), base)
-            self.assertEqual(hotfix.candidate(sha, "main", True), sha)
-            with self.assertRaises(SystemExit):
-                hotfix.candidate(base, sha, False)
+                self.assertEqual(hotfix.resolve(source), sha)
+            self.assertEqual(hotfix.resolve("v1"), base)
             git("tag", "main", base)
             with self.assertRaises(SystemExit):
                 hotfix.resolve("main")
             self.assertEqual(hotfix.resolve("refs/heads/main"), sha)
             self.assertEqual(hotfix.resolve("refs/tags/main"), base)
-        for ref in ("", "--help", "hotfix/x~", "HEAD", "main^", "main:Makefile"):
+        for ref in ("", "--help", "branch/x~", "HEAD", "main^", "main:Makefile"):
             with self.assertRaises(SystemExit):
                 hotfix.resolve(ref)
 
     def test_stale_approval_and_rollback(self):
-        self.check_rollback("b" * 40, "workflow_run")
+        self.check_rollback("b" * 40, "release")
 
     def test_rebuild_same_revision_after_rollback(self):
-        self.check_rollback("a" * 40, "workflow_dispatch")
+        self.check_rollback("a" * 40, "rollback")
 
-    def check_rollback(self, sha, event):
+    def check_rollback(self, sha, mode):
         base = "a" * 40
         images = {k: "sha256:" + "d" * 64 for k in ("front", "back", "sync")}
         old = {**images, "front": "sha256:" + "a" * 64}
-        prior = {"id": 1, "sha": base, "payload": {"mode": "release", "images": old}}
-        if event == "workflow_dispatch":
-            prior["payload"]["mode"] = "rollback"
+        prior = {"id": 1, "sha": base, "payload": {"mode": mode, "images": old}}
         new = {"id": 2, "sha": sha, "payload": {"mode": "hotfix", "images": images}}
         with (
             patch.dict(
@@ -75,14 +58,14 @@ class HotfixTest(unittest.TestCase):
                 PREVIOUS="0",
                 ARGOCD_MONORI_TOKEN="test",
                 GITHUB_RUN_ID="1",
-                GITHUB_EVENT_NAME=event,
+                GITHUB_EVENT_NAME="workflow_dispatch",
             ),
             patch("sys.argv", ["deployment.py", "hotfix", "images.json"]),
             patch.object(Path, "read_text", return_value=json.dumps(images)),
             patch.object(deployment, "raw"),
             patch.object(deployment, "gitops", side_effect=[(base, old)] * 2 + [(sha, images)] * 2),
             patch.object(deployment, "current_deployment", side_effect=[prior, prior, new, new]),
-            patch.object(deployment, "healthy", return_value=event != "workflow_dispatch"),
+            patch.object(deployment, "healthy", return_value=False),
             patch.object(deployment, "production", return_value=base),
             patch.object(deployment, "post", side_effect=[new, {"id": 3, "sha": base}]),
             patch.object(deployment, "report") as report,

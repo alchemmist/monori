@@ -193,13 +193,17 @@ def run(mode):
         base = os.environ["BASE_SHA"]
         sha, images = valid_set(os.environ["SOURCE_SHA"], json.loads(Path(sys.argv[2]).read_text()))
         if mode == "hotfix":
+            require(
+                os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
+                "Manual dispatch required",
+            )
             require(latest and str(latest["id"]) == os.environ["PREVIOUS"], "Stale approval")
             require(current[0] == base, "Unexpected hotfix baseline")
         elif latest:
             require(latest["payload"]["mode"] != "hotfix", "Reconcile after merging the hotfix")
         require(current[0] == base or current == (sha, images), "Stale deployment base")
         require(latest is not None, "Missing production observer")
-        fast = mode == "hotfix" and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+        fast = mode == "hotfix"
         require(
             fast or latest["payload"]["mode"] != "rollback", "Release train held after rollback"
         )
