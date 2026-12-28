@@ -5,18 +5,20 @@ import artifact from "../../src/demo/household.json" with { type: "json" };
 import { signIn, test as base, type TestUser } from "./fixtures.js";
 
 const record = z.strictObject({
+    case: z.string().nullable(),
     origin: z.string(),
     email: z.string().regex(/^browser-[a-f0-9]{24}@example\.invalid$/),
     password: z.string().min(32),
     fingerprint: z.string(),
-    ids: z.strictObject({
-        "purchase.pending": z.number().positive().int(),
-        "groceries.2026-06-15": z.number().positive().int(),
-    }),
+    ids: z.record(z.string(), z.number().positive().int()),
+});
+const handles = z.strictObject({
+    "purchase.pending": z.number().positive().int(),
+    "groceries.2026-06-15": z.number().positive().int(),
 });
 
 export type Visibility = "visible" | "debit-hidden" | "credit-hidden" | "both-hidden";
-async function claim(baseURL: string | undefined, visibility: Visibility | null) {
+export async function claim(baseURL: string | undefined, visibility: Scenario | Visibility | null) {
     const root = process.env["E2E_HOUSEHOLDS"];
     const pool = root != null && visibility != null ? join(root, visibility) : root;
     if (pool == null || pool === "" || baseURL == null || baseURL === "")
@@ -44,6 +46,7 @@ async function claim(baseURL: string | undefined, visibility: Visibility | null)
             if (
                 !input.success ||
                 input.data.origin !== baseURL ||
+                input.data.case !== visibility ||
                 input.data.fingerprint !== artifact.fingerprint
             )
                 throw new Error("Wrong browser origin or household revision");
@@ -59,13 +62,46 @@ export const test = base.extend<{
     visibility: Visibility | null;
     household: Pick<TestUser, "token"> & {
         snapshot: TestUser["api"]["snapshot"];
-        ids: z.infer<typeof record>["ids"];
+        ids: z.infer<typeof handles>;
     };
 }>({
     visibility: [null, { option: true }],
     household: async ({ baseURL, request, visibility }, provide) => {
         const copy = await claim(baseURL, visibility);
         const user = await signIn(request, copy.email, copy.password);
-        await provide({ token: user.token, snapshot: () => user.api.snapshot(), ids: copy.ids });
+        await provide({
+            token: user.token,
+            snapshot: () => user.api.snapshot(),
+            ids: handles.parse(copy.ids),
+        });
     },
 });
+
+export type Scenario =
+    | "goal"
+    | "chart"
+    | "statement"
+    | "rule-history"
+    | "rule-selection"
+    | "keywords"
+    | "split"
+    | "refund"
+    | "workbook"
+    | "destination"
+    | "template"
+    | "activity"
+    | "opening"
+    | "unused"
+    | "filters"
+    | "bounds";
+export function scenario(name: Scenario) {
+    return base.extend<{
+        prepared: Pick<TestUser, "token"> & { snapshot: TestUser["api"]["snapshot"] };
+    }>({
+        prepared: async ({ baseURL, request }, provide) => {
+            const copy = await claim(baseURL, name);
+            const user = await signIn(request, copy.email, copy.password);
+            await provide({ token: user.token, snapshot: () => user.api.snapshot() });
+        },
+    });
+}

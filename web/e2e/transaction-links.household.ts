@@ -45,11 +45,19 @@ test("a linked transfer leg stays independent in a group and focused on its own"
 }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const before = await household.snapshot();
-    const { outTxId, inTxId } = before.transfers[0]!;
+    const withdrawal = before.transactions.find(
+        (t) => t.date.startsWith("2026-06-01") && t.description === "ATM" && t.amount < 0,
+    )!;
+    const { outTxId, inTxId } = before.transfers.find((pair) => pair.outTxId === withdrawal.id)!;
     const purchase = household.ids["groceries.2026-06-15"];
     await openApp(page, household);
     await page.goto("/transactions?transfers=1");
-    await page.getByLabel("Show both transactions").first().click();
+    await page
+        .locator(".tx-row_transfer")
+        .filter({ hasText: "Wallet" })
+        .first()
+        .getByLabel("Show both transactions")
+        .click();
     const leg = page.getByLabel(`Select transaction ${outTxId}`, { exact: true });
     await leg.check();
     await reopenSelection(page);

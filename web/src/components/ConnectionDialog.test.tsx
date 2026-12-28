@@ -1426,6 +1426,7 @@ describe("Manual sync", () => {
         expect(show()).toBeDisabled();
         expect(screen.getByText(/Choose both dates/)).toBeVisible();
         await user.click(screen.getByRole("button", { name: "Open calendar" }));
+        await act(() => vi.dynamicImportSettled());
         expect(await screen.findByRole("button", { name: "7 March 2024" })).toBeDisabled();
         await user.click(screen.getByRole("button", { name: "1 March 2024" }));
         await user.click(screen.getByRole("button", { name: "6 March 2024" }));
