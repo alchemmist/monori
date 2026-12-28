@@ -221,3 +221,27 @@ uses a separate domain of the same Kosm binding secret for saved connections.
 Pod replacements preserve credentials and sessions; rotating the binding or
 moving from an old pod-local key requires re-entering credentials once. Never
 print the derived key or pass it to the browser worker.
+
+## Schema and row coverage
+
+Run `make fixtures-report` for an inventory or `make fixtures-report REPORT_FLAGS=--json`
+for the same policy with per-column meaningful-value counts, exceptions, violations and
+the input fingerprint. Both return nonzero on violations. No credentials, ledger samples
+or URLs are printed. The pgtests harness also runs this gate before exporting the demo;
+`make fixtures-check` exercises the negative PostgreSQL probes before Chromium.
+
+1. Review the **migrated** public schema, including the private marker. Add each table to
+   `policy.TABLES` and spell out every column. `?` denotes a nullable database column,
+   not a waiver of coverage. Record an explicit row scope and expected count, or justify
+   an empty, isolated, runtime or infrastructure table. `shared` counts the global
+   group type catalog only. Household counts follow ownership joins, not database totals.
+2. A populated column needs a non-null, nonzero, nonempty value. Document a narrow
+   exception in `policy.EXCEPTIONS` only if the column must stay empty/default. Both a
+   stale exception and an unexpected populated value fail. These generic checks do not
+   infer business intent or all custom defaults: add scenario assertions for semantics.
+3. Review PostgreSQL CHECK definitions in `policy.py`, primary, foreign and unique
+   constraints in `keys.py` and enum decisions in `catalog.py`. A new PostgreSQL enum is
+   refused until its label coverage is modeled. `pg_get_constraintdef` is a PostgreSQL
+   rendering; review differences when upgrading the engine, never refresh blindly.
+4. Add a negative case in `tests/postgres_catalog.py` when adding a new policy class.
+   Never exempt a whole table from column inventory, including empty connector tables.
