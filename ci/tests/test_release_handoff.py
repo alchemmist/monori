@@ -143,7 +143,8 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert jobs["promote"]["needs"] == ["candidate", "publish", "dev", "prestable", "soak"]
     assert "needs.dev.result == 'success'" in jobs["promote"]["if"]
     gate = jobs["promote"]["if"]
-    assert "||" not in gate and "skipped" not in gate
+    assert "||" not in gate
+    assert "skipped" not in gate
     for flag in ("MONORI_DEV_GATE", "MONORI_STAGED"):
         assert f"vars.{flag} == 'enabled'" in gate
     assert "github.run_attempt == 1" in gate
