@@ -9,21 +9,21 @@ from pathlib import Path
 import pytest
 
 from monori.server.app import db
-from monori.server.app.db_types import DatabaseConnection
-from monori.server.app.money import (
+from monori.server.app.account_currencies import (
     account_currency,
     base_currency,
     base_currency_of_account,
     resolve_currency,
     to_base,
 )
+from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.pg_runtime import Record
 from monori.server.app.rates import RateUnavailableError, store_rates
 
 
 @pytest.fixture
 def ledger(tmp_path: Path) -> Iterator[DatabaseConnection]:
-    with closing(db.connect(tmp_path / "money.db")) as c:
+    with closing(db.connect(tmp_path / "account_currencies.db")) as c:
         c.execute(
             "INSERT INTO users (id, email, email_canonical, password_hash,"
             " created_at, base_currency)"
