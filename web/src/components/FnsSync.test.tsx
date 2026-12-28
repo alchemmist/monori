@@ -58,9 +58,13 @@ it.each([
         });
         await waitFor(() => expect(result.current.form.connector).toBeDefined());
         act(() => result.current.form.setCode("123456"));
+        const originalKey = result.current.form.requestKey;
         await act(() => result.current.actions.runSync(login.id));
         expect(result.current.form.step).toBe(step);
-        if (step === "credentials") expect(result.current.form.code).toBe("");
+        if (step === "credentials") {
+            expect(result.current.form.code).toBe("");
+            expect(result.current.form.requestKey).not.toBe(originalKey);
+        } else expect(result.current.form.requestKey).toBe(originalKey);
     },
 );
 

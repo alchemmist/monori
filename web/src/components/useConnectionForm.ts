@@ -223,9 +223,9 @@ export function useConnectionForm(
         return { needsPreview };
     }
     const { needsPreview } = requiresDates();
-    const [requestKey] = useState(() =>
-        typeof crypto.randomUUID === "function" ? crypto.randomUUID() : undefined,
-    );
+    const newRequestKey = () =>
+        typeof crypto.randomUUID === "function" ? crypto.randomUUID() : undefined;
+    const [requestKey, setRequestKey] = useState(newRequestKey);
 
     function browserEnabled() {
         const previews = !isFns && (localPreview || source?.browserPreview === true);
@@ -325,6 +325,7 @@ export function useConnectionForm(
         setPreview,
         needsPreview,
         requestKey,
+        renewRequestKey: () => setRequestKey(newRequestKey()),
         previews,
         previewRequestKey,
         setPreviewRequestKey,
