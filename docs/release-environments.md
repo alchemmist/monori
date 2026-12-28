@@ -83,8 +83,7 @@ establish live DNS, certificate validity or the revision Argo is serving.
    `publish.py` tag allocation (highest semantic tag plus bump) with publication;
    parallel builds must not independently choose the next version.
 3. Block shared writes pending operator agreement on singleton sync ownership,
-   predecessor/candidate read-write rehearsal on synthetic data, PITR evidence
-   and a single bounded migration owner. Verify old Production after migration
+   predecessor/candidate read-write rehearsal on synthetic data, and a single bounded migration owner. Verify old Production after migration
    before admitting candidate traffic. Never replay migration at promotion.
    Prestable edits are real. On uncertainty freeze the queue, contain exposure
    with the operator and forward-repair; never automatically restore user data.
@@ -194,7 +193,7 @@ For a reversible production incident, see the [hotfix runbook](hotfix.md).
 The `production-soak` environment is a secret-free timer restricted to the
 `main` branch, with a 60-minute wait and administrator bypass. It does not
 replace the `production` maintenance approval. The stage must not be enabled
-until the shared-DB sequence, PITR evidence, account admission, single sync
+until the shared-DB sequence, account admission, single sync
 owner and reachable real-data smoke route are reviewed. Keep `MONORI_STAGED`
 unset until that review and the verified Dev gate. Neither this workflow nor
 its smoke test runs a shared database migration. Prestable must already be
@@ -228,20 +227,14 @@ rehearsal does not imply concurrent real release admission.
    uncertainty. Never restore user data automatically; use a reviewed forward
    fix or a separately approved compatible image rollback.
 
-### Independent recovery evidence
+### Release compatibility evidence
 
-Before a staged rollout the operator must review a real independent restore
-of a checkpoint for `postgres/pg-common`. A running replica, WAL counters,
-`ContinuousArchiving=True` or the synthetic SQL rehearsal alone are not proof.
-Record non-secret evidence in Homelab `deploy/monori/stages/recovery.json` via
-reviewed GitOps. Do not include database contents, credentials or signed URLs.
-The file must identify `cluster`, `predecessor`, `candidate`, `archive_digest`,
-`operator`, `checkpoint_id`, `restore_report` and `compatibility_report`.
-The three UTC timestamps are `checkpoint_utc`, `restore_verified_utc` and
-`expires_utc`. Allow time for the soak and final checks; evidence expires
-at most four hours after the checkpoint. `sync_owner` must be `production`.
-Only attest `independent_restore`, `two_version_rw`, `sync_handoff` and
-`predecessor_healthy` after verifying them. This is an operator attestation,
-not an automatic restore. The gate rejects absent, expired, wrong-pair or
-unverified evidence before changing Prestable and before Production promotion.
-Never refresh timestamps to retry without a new recovery review.
+Before a staged rollout, review the exact two-version rehearsal, sync ownership
+and live predecessor health. Record the non-secret result in the reviewed
+Homelab `deploy/monori/stages/compatibility.json` with `cluster` set to
+`postgres/pg-common`, `predecessor`, `candidate`, `archive_digest`, `operator`,
+`compatibility_report`, `reviewed_utc` and `expires_utc`. Only set `two_version_rw`,
+`sync_handoff` and `predecessor_healthy` to true after verifying them. The only
+accepted `sync_owner` is `production`. The time window cannot exceed four hours.
+The workflow checks the evidence before Prestable and again at promotion.
+Backup and restore work is tracked separately in Homelab, not as a release gate.

@@ -10,7 +10,7 @@ from pathlib import Path
 from candidate import main as verify_manifest
 from deployment import healthy
 from observe_stage import collect
-from recovery import check_recovery
+from compatibility import check_compatibility
 from train import (
     API,
     DEPLOYMENTS,
@@ -60,7 +60,7 @@ def check_run(release, *, committing=False):
         os.environ["APPROVED_PAIR"] == f"{release['base']}:{release['revision']}",
         "Missing predecessor compatibility approval",
     )
-    check_recovery(release)
+    check_compatibility(release)
     check_timer()
     record = current_deployment()
     require(record is not None, "Missing production observer")

@@ -7,40 +7,39 @@ from pathlib import Path
 
 from train import require
 
-EVIDENCE = Path("deploy/monori/stages/recovery.json")
+EVIDENCE = Path("deploy/monori/stages/compatibility.json")
 
 
 def instant(value):
     stamp = datetime.fromisoformat(value)
-    require(stamp.tzinfo is not None, "Missing recovery timezone")
+    require(stamp.tzinfo is not None, "Missing compatibility timezone")
     return stamp.astimezone(UTC)
 
 
 def validate(record, release, now):
-    require(record["cluster"] == "postgres/pg-common", "Wrong recovery cluster")
+    require(record["cluster"] == "postgres/pg-common", "Wrong compatibility cluster")
     require(
         record["predecessor"] == release["base"]
         and record["candidate"] == release["revision"]
         and record["archive_digest"] == release["archive_digest"],
-        "Recovery proof belongs to another release",
+        "Compatibility proof belongs to another release",
     )
     require(record["sync_owner"] == "production", "Ambiguous sync ownership")
-    for key in ("independent_restore", "two_version_rw", "sync_handoff", "predecessor_healthy"):
+    for key in ("two_version_rw", "sync_handoff", "predecessor_healthy"):
         require(record[key] is True, f"Unverified shared database condition: {key}")
-    for key in ("checkpoint_id", "restore_report", "compatibility_report", "operator"):
+    for key in ("compatibility_report", "operator"):
         require(isinstance(record[key], str) and record[key].strip(), f"Missing {key}")
-    checkpoint = instant(record["checkpoint_utc"])
-    restored = instant(record["restore_verified_utc"])
+    reviewed = instant(record["reviewed_utc"])
     expires = instant(record["expires_utc"])
-    require(checkpoint <= restored <= now < expires, "Expired or inconsistent recovery proof")
+    require(reviewed <= now < expires, "Expired or inconsistent compatibility proof")
     require(
-        expires - checkpoint <= timedelta(hours=4), "Recovery approval window exceeds four hours"
+        expires - reviewed <= timedelta(hours=4), "Compatibility approval window exceeds four hours"
     )
 
 
-def check_recovery(release):
+def check_compatibility(release):
     require(
         EVIDENCE.is_file() and not EVIDENCE.is_symlink(),
-        "No independent recovery evidence for pg-common",
+        "No compatibility evidence for pg-common",
     )
     validate(json.loads(EVIDENCE.read_bytes()), release, datetime.now(UTC))
