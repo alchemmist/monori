@@ -134,7 +134,7 @@ WASM toolchain and Playwright Chromium installed. To use an already built produc
 or `--repeat-each=2` after `--browser` as usual. For example:
 
 ```sh
-E2E_COPIES=18 bash scripts/pgtests/run.sh --browser --repeat-each=2 --retries=0
+E2E_COPIES=36 bash scripts/pgtests/run.sh --browser --repeat-each=2 --retries=0
 ```
 
 This is an explicit suite, not a fallback for a missing development deployment.
@@ -152,7 +152,7 @@ reviewer or the cluster path. Every test attempt atomically claims and deletes a
 separate private credential file, signs in through the usual token endpoint and
 receives only a token and named transaction handles. No registration, ledger setup
 requests or per-test resets. Provision at least `tests × repeats × (1 + retries)`
-copies (default 18, maximum 64). Pool exhaustion, foreign origins, stale story
+copies (default 36, maximum 64). Pool exhaustion, foreign origins, stale story
 digests and unsafe directory modes fail the suite. Never publish the directory or
 turn on token-bearing traces. The runner removes the app, cluster and pool on exit.
 
@@ -174,3 +174,37 @@ substituting any rows. To run just those two cases after a production build:
 ```sh
 bash scripts/pgtests/run.sh --browser history.household -g 'ledger rows|ledger bottom'
 ```
+
+### Historical transfer matrix (#820)
+
+`visibility.household.ts` uses four additional isolated pools, two copies each
+(one initial attempt plus one retry). They are created only on the private local
+PostgreSQL target. Never mutate the PR preview or public artifact to reproduce
+these states. The June ATM pair transfers 1,000 RUB from Everyday card to Wallet.
+The visible debit reduces the card balance, the visible credit raises the wallet
+balance, neither is ordinary spending, and the grocery category remains unchanged.
+The dashboard excludes the unassigned 321 RUB flower debit from accepted balances.
+For all four visibility combinations check both dashboard and budget after a hard
+reload. For each, the PostgreSQL suite independently checks snapshot membership,
+management rows, the ledger revision and strict native packet validation. Restoring
+a filtered pair to a partial set of legs must yield `missing_leg`, never a silent fix.
+
+## Setup write review
+
+`make fixtures-check` runs `node web/e2e/contract/setup.js` before provisioning.
+The TypeScript AST inventory covers spec and helper sources under `web/e2e`, not
+comments or assertions on network events. The reviewed `contract/writes.json`
+distinguishes migration debt, auth and harness internals, and actual test stimuli
+(such as a concurrent mutation after warming the OPFS cache). A site is identified
+by source path, enclosing test or helper, and printed call. Duplicates, moved or
+changed writes, stale exceptions and missing rationale fail. Removing old setup
+also requires removing its entry. Never regenerate the baseline in CI.
+
+For a new test, prefer `household` with named handles or a genuine empty state.
+For a real second-client write, explain the precondition, the operation under
+test and the assertion in review. Inspect `inventory(file, source)` from the
+checker module to identify the individual call. Do not copy a file-wide waiver.
+This check is not interprocedural: input values stored in other variables, new
+indirect wrappers, dynamically imported modules and the purpose of an action
+still require review. Include the capability → scenario → expected outcome in
+the PR description, or explain why a fixture change is not applicable.

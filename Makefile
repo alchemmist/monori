@@ -359,6 +359,8 @@ fixtures-export:
 	@bash scripts/pgtests/run.sh --export-demo
 
 fixtures-check:
+	node --test web/e2e/contract/setup.test.js
+	node web/e2e/contract/setup.js
 	uv run --locked --group test pytest -q server/fixtures/tests
 	bash scripts/pgtests/run.sh --fixtures-only
 	$(MAKE) t-household

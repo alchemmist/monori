@@ -1,9 +1,5 @@
 # Copyright (c) 2026
-"""
-Compare reviewed coverage with a private migrated PostgreSQL household.
-
-Dispositions are explicit so additions to Python enums also require review.
-"""
+"""Compare reviewed coverage with a private migrated PostgreSQL household."""
 
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
