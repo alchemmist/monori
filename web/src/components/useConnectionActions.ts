@@ -174,20 +174,21 @@ export function useConnectionActions(
     }
     const { fnsCredentials } = taxLogin();
     async function saveLogin(source: NonNullable<typeof connector>): Promise<Id> {
-        if (fnsCredentials && form.connId !== null) {
-            return (await updateCredentials(form.connId, fnsCredentials)).id;
+        const { bank, kind, connectionParams } = source;
+        if (fnsCredentials) {
+            const conn =
+                form.connId === null
+                    ? await createConnection({ bank, kind, credentials: fnsCredentials })
+                    : await updateCredentials(form.connId, fnsCredentials);
+            form.setCredentials({});
+            return conn.id;
         }
         const conn = await createConnection({
-            bank: source.bank,
-            kind: source.kind,
-            credentials:
-                fnsCredentials ??
-                Object.fromEntries(
-                    source.connectionParams.map((p) => [
-                        p.name,
-                        String(credentials[p.name] ?? "").trim(),
-                    ]),
-                ),
+            bank,
+            kind,
+            credentials: Object.fromEntries(
+                connectionParams.map((p) => [p.name, String(credentials[p.name] ?? "").trim()]),
+            ),
         });
         return conn.id;
     }
@@ -211,7 +212,6 @@ export function useConnectionActions(
                 ).id;
             } else if (needsCredentials) {
                 id = await saveLogin(connector);
-                if (fnsCredentials) form.setCredentials({});
             } else {
                 id = Number(loginChoice);
             }
