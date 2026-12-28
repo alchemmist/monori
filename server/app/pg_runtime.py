@@ -34,7 +34,6 @@ IDENTITIES = {
     "category_groups",
     "category_group_types",
     "import_batches",
-    "recurring_transactions",
     "splits",
     "transactions",
     "users",
