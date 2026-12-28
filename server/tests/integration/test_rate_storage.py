@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Exercise the same quote upserts on SQLite and the disposable PostgreSQL backend."""
+"""
+Exercise the same quote upserts on SQLite and the disposable PostgreSQL backend.
+"""
 
 from contextlib import closing
 
