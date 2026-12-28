@@ -79,7 +79,7 @@ def test_store_rates_filters_without_losing_later_quotes(quotes: DatabaseConnect
     assert [row["code"] for row in quotes.execute("SELECT code FROM exchange_rates")] == ["EUR"]
 
 
-@pytest.mark.parametrize("value", [(95, 0), (), (95,), (95, 1, 1)])
+@pytest.mark.parametrize("value", [(95, 0), (), (95,), (95, 1, 1), None])
 def test_invalid_quote_does_not_truncate_batch_or_rate_table(
     quotes: DatabaseConnection, value: tuple[int, int]
 ) -> None:
@@ -90,7 +90,8 @@ def test_invalid_quote_does_not_truncate_batch_or_rate_table(
 
 
 @pytest.mark.parametrize(
-    "value", [(0, 1), (1, 0), (-1, 1), (1, -1), (2**63, 1), (1, 2**63), (True, 1), (1, 1.5)]
+    "value",
+    [(0, 1), (1, 0), (-1, 1), (1, -1), (2**63, 1), (1, 2**63), (True, 1), (1, True), (1, 1.5)],
 )
 def test_invalid_manual_quote_does_not_replace_a_rate(
     quotes: DatabaseConnection, value: tuple[int, int]

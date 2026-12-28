@@ -19,7 +19,6 @@ SOURCE_CBR = "cbr"
 SOURCE_MANUAL = "manual"
 
 type Rate = tuple[int, int]
-_RATE_ARITY = 2
 
 
 class RateUnavailableError(Exception):
@@ -42,6 +41,18 @@ def _calendar_day(day: str) -> date:
     return parsed
 
 
+def _valid_component(value: int) -> bool:
+    return type(value) is int and 0 < value < 2**63
+
+
+def _valid_rate(rate: tuple[int, ...]) -> bool:
+    match rate:
+        case numerator, denominator:
+            return _valid_component(numerator) and _valid_component(denominator)
+        case _:
+            return False
+
+
 def store_rates(
     c: DatabaseConnection,
     day: str,
@@ -55,9 +66,7 @@ def store_rates(
         code = normalize(raw_code, "")
         if code not in CURRENCIES or code == PIVOT_CURRENCY:
             continue
-        if len(rate) != _RATE_ARITY or not all(
-            type(part) is int and 0 < part < 2**63 for part in rate
-        ):
+        if not _valid_rate(rate):
             continue
         c.execute(
             "INSERT INTO exchange_rates (day, code, numerator, denominator, source)"
