@@ -126,7 +126,7 @@ export function compare(file: string, source: string, policy?: Policy) {
     if (allowed.length) errors.push(`${file}: remove ${allowed.length} stale setup exceptions`);
     return errors;
 }
-export function sources() {
+function sources() {
     const root = fileURLToPath(new URL("../", import.meta.url));
     return new Map(
         readdirSync(root, { recursive: true, encoding: "utf8" })
