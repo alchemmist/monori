@@ -8,6 +8,10 @@ registry alone does not convert amounts or change reporting totals.
 Lookup trims whitespace and uppercases codes. Unknown historical labels remain
 readable by code, while the server registry validator rejects unsupported codes.
 
+`account_currencies` uses an explicit transaction denomination when supplied,
+otherwise the account currency. A missing account, user or account owner
+raises `LookupError` on lookup. Only existing records can supply a default.
+
 ## Dated exchange rates
 
 RUB is the permanent pivot, always quoted at 1/1, regardless of the user's

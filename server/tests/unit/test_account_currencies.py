@@ -61,19 +61,31 @@ def test_account_valuation_with_case_sensitive_postgres_columns(ledger: Database
     assert to_base(ledger, 300, currency, base, day) == 100
 
 
-def test_missing_rows_fall_back_to_rubles(ledger: DatabaseConnection) -> None:
-    assert account_currency(ledger, 99) == "RUB"
-    assert base_currency(ledger, 99) == "RUB"
-    assert base_currency_of_account(ledger, 99) == "RUB"
+def test_missing_account_has_no_currency(ledger: DatabaseConnection) -> None:
+    with pytest.raises(LookupError, match=r"^account 99 not found$"):
+        account_currency(ledger, 99)
 
 
-def test_resolve_currency_prefers_explicit_then_account_then_default(
-    ledger: DatabaseConnection,
+def test_missing_user_has_no_reporting_currency(ledger: DatabaseConnection) -> None:
+    with pytest.raises(LookupError, match=r"^user 99 not found$"):
+        base_currency(ledger, 99)
+
+
+@pytest.mark.parametrize("account_id", [13, 99])
+def test_missing_account_or_owner_has_no_reporting_currency(
+    ledger: DatabaseConnection, account_id: int
 ) -> None:
+    ledger.execute("INSERT INTO accounts (id, name) VALUES (13, 'Unowned')")
+    with pytest.raises(LookupError, match=rf"^owner of account {account_id} not found$"):
+        base_currency_of_account(ledger, account_id)
+
+
+def test_resolve_currency_prefers_explicit_then_account(ledger: DatabaseConnection) -> None:
     assert resolve_currency(ledger, 12, " usd ") == "USD"
     assert resolve_currency(ledger, 12, " ") == "GEL"
     assert resolve_currency(ledger, 12, None) == "GEL"
-    assert resolve_currency(ledger, 99, None) == "RUB"
+    with pytest.raises(LookupError, match=r"^account 99 not found$"):
+        resolve_currency(ledger, 99, None)
 
 
 def test_to_base_uses_the_transaction_date(ledger: DatabaseConnection) -> None:
