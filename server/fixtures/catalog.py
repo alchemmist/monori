@@ -200,4 +200,44 @@ def inspect_coverage(db: Connection, uid: int) -> Coverage:
             _check_table(db, name, policy, report)
     for key in sorted(EXCEPTIONS.keys() - report.fields.keys()):
         report.errors.append(f"{key}: stale field exception")
+    if not report.errors:
+        _financial_checks(db, uid, report)
     return report
+
+
+def _financial_checks(db: Connection, uid: int, report: Coverage) -> None:
+    """Check persisted minor units independently of the generator and its ID map."""
+    transfers = db.execute(
+        "SELECT credit.amount, count(*) FROM transfers t "
+        "JOIN transactions debit ON debit.id=t.out_tx_id "
+        "JOIN transactions credit ON credit.id=t.in_tx_id "
+        "JOIN accounts src ON src.id=debit.account_id AND src.user_id=t.user_id "
+        "JOIN accounts dst ON dst.id=credit.account_id AND dst.user_id=t.user_id "
+        "WHERE t.user_id=? AND src.id<>dst.id AND debit.amount=-credit.amount "
+        "AND debit.transfer_id=t.id AND credit.transfer_id=t.id "
+        "GROUP BY credit.amount ORDER BY credit.amount",
+        (uid,),
+    ).fetchall()
+    if transfers != [(100000, 36), (3500000, 36)]:
+        report.errors.append("transfers: expected 36 balanced ATM and 36 savings pairs")
+    refunds = db.execute(
+        "SELECT p.amount,count(*),sum(r.amount),p.amount+sum(r.amount) "
+        "FROM refund_links l JOIN transactions p ON p.id=l.original_tx_id "
+        "JOIN transactions r ON r.id=l.refund_tx_id "
+        "JOIN accounts a ON a.id=r.account_id JOIN accounts b ON b.id=p.account_id "
+        "WHERE a.user_id=? AND b.user_id=a.user_id AND r.amount>0 "
+        "GROUP BY p.id ORDER BY p.amount",
+        (uid,),
+    ).fetchall()
+    if refunds != [(-850000, 2, 150000, -700000), (-120000, 1, 120000, 0)]:
+        report.errors.append("refund_links: expected net coat -700000 and fully refunded atlas")
+    picnic = db.execute(
+        "SELECT p.amount,sum(s.amount),min(s.amount),max(s.amount) "
+        "FROM splits s JOIN transactions p ON p.id=s.transaction_id "
+        "JOIN accounts a ON a.id=p.account_id JOIN categories c ON c.id=s.category_id "
+        "JOIN category_groups g ON g.id=c.group_id "
+        "WHERE a.user_id=? AND g.user_id=a.user_id GROUP BY p.id",
+        (uid,),
+    ).fetchall()
+    if picnic != [(-100001, -100001, -60001, -40000)]:
+        report.errors.append("splits: picnic must conserve -100001 across books and food")
