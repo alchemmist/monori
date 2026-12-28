@@ -161,6 +161,22 @@ def test_process_uses_local_calendar_date(
     assert len(api.snapshot().transactions) == expected
 
 
+@pytest.mark.parametrize("zone", ["Invalid/Zone", "../UTC", ""])
+def test_invalid_zone_leaves_due_schedule_untouched(
+    api: Api, client: TestClient, zone: str
+) -> None:
+    client.post(PATH, json=rent_schedule(api)).raise_for_status()
+    before = client.get(PATH).json()
+    with closing(db.connect()) as c:
+        c.execute("UPDATE users SET time_zone=? WHERE email='tester@example.com'", (zone,))
+        c.commit()
+    response = client.post(PROCESS)
+    assert response.status_code == 409
+    assert response.json()["detail"] == "invalid account time zone"
+    assert client.get(PATH).json() == before
+    assert api.snapshot().transactions == []
+
+
 def test_round_trip_preserves_original_day_after_short_month(api: Api, client: TestClient) -> None:
     body = {**rent_schedule(api), "startDate": "2024-01-30", "endDate": "2024-02-29", "interval": 1}
     schedule_id = client.post(PATH, json=body).json()["id"]

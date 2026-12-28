@@ -544,7 +544,8 @@ processes due dates.
 
 `GET /api/recurring` is read-only. `POST /api/recurring/process` handles up to
 200 occurrences per request through today's date in `users.time_zone` (IANA,
-default UTC). Retry while `materializationTruncated` is true. Both modes require
+default UTC). An invalid stored zone returns HTTP 409 without processing any
+occurrences. Retry while `materializationTruncated` is true. Both modes require
 a nonzero amount because its sign determines the category direction. A scheduled
 category and its group cannot change direction while referenced.
 Monthly and yearly schedules preserve the original day or month-end.
