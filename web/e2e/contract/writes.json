@@ -28,18 +28,6 @@
             "createAccount:b1fa3459262da1f4080c"
         ]
     },
-    "tx-filters.spec.ts": {
-        "kind": "legacy",
-        "reason": "Boundary amounts, transfer and recent date scenarios not covered by the historical baseline.",
-        "calls": [
-            "createAccount:d3f50cc4b41ac02a688e",
-            "createGroup:0066edaad64ac5368c53",
-            "createCategory:3f24123ba67a4dacffe7",
-            "createCategory:55e5675c065c707a3e30",
-            "addTransaction:a153d6300b80d74d6149",
-            "addTransaction:f65840fb520e87ca268d"
-        ]
-    },
     "visual/screens.visual.ts": {
         "kind": "legacy",
         "reason": "Pinned screenshot ledger pending visual baseline review.",
