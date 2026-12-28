@@ -229,7 +229,6 @@ CHECKS = {
     "exchange_rates.exchange_rates_numerator_check": "CHECK ((numerator > 0))",
 }
 
-# Populated fields require a meaningful value unless listed explicitly here.
 EXCEPTIONS = {
     "accounts.opening_date": "Balances predate the story and have no explicit opening day.",
     "accounts.icon_image": "Built-in account icons require no uploaded image.",
