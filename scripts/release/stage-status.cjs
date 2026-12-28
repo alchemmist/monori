@@ -13,6 +13,19 @@ module.exports = async function stageStatus({ github, context }, env) {
     const api = github.rest.repos;
     const payload = { runId, runAttempt, manifest };
     const start = id === undefined;
+    if (prestable && start) {
+        if (runAttempt !== 1) throw Error("Prestable does not accept reruns");
+        const { data } = await api.listDeployments({
+            ...repo,
+            sha,
+            task,
+            environment,
+            per_page: 1,
+        });
+        if (!Array.isArray(data) || data.length !== 0) {
+            throw Error("Prestable already attempted this SHA; submit a reviewed forward fix");
+        }
+    }
     const result = start
         ? await api.createDeployment({
               ...repo,
@@ -35,7 +48,7 @@ module.exports = async function stageStatus({ github, context }, env) {
         record.payload?.runAttempt !== runAttempt ||
         record.payload?.manifest !== manifest
     )
-        throw Error("Unexpected Dev deployment identity");
+        throw Error("Unexpected stage deployment identity");
     const state = start ? "in_progress" : env.RESULT === "success" ? "success" : "failure";
     await api.createDeploymentStatus({
         ...repo,
