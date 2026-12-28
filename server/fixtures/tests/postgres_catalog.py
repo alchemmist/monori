@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Mutation probes run only on a fresh PostgreSQL test database."""
 
+import json
 from contextlib import closing
 from dataclasses import replace
 
@@ -102,4 +103,30 @@ def test_amount_drift_with_unchanged_coverage(pg_target: str, password: str) -> 
             "UPDATE transactions SET amount=amount+1 WHERE id=(SELECT min(in_tx_id) FROM transfers)"
         )
         errors = inspect_coverage(db, copy.user_id).errors
-    assert {error.split(":")[0] for error in errors} == {"transfers", "refund_links", "splits"}
+    assert {error.split(":")[0] for error in errors} == {
+        "transfers",
+        "refund_links",
+        "splits",
+        "transactions",
+    }
+
+
+def test_lookup_must_resolve_owned_facts(pg_target: str, password: str) -> None:
+    copy = seed(generate(), password)
+    other = seed(generate(), password, name="other")
+    key = "purchase.pending"
+    with closing(Connection(pg_target)) as db:
+        report = inspect_coverage(db, copy.user_id)
+        assert not report.errors
+        assert report.resolved == {"accounts": 5, "categories": 10, "goals": 3, "transactions": 961}
+        for lookup, expected in (
+            ('{"key":1,"key":2}', "duplicate keys"),
+            (json.dumps({"untrusted": 1}), "missing or unexpected"),
+            (json.dumps(copy.ids | {key: other.ids[key]}), key),
+            (json.dumps(copy.ids | {key: copy.ids["purchase.coat"]}), key),
+        ):
+            db.execute("UPDATE fixture_copies SET lookup=? WHERE user_id=?", (lookup, copy.user_id))
+            errors = inspect_coverage(db, copy.user_id).errors
+            assert len(errors) == 1
+            assert expected in errors[0]
+            assert "untrusted" not in errors[0]
