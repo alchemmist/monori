@@ -208,6 +208,34 @@ def test_fns_nested_text_puzzle(tag: str) -> None:
         assert _capture_puzzle(advanced, None) == "unrecognized_media"
 
 
+def test_fns_unlabelled_text_challenge_requires_unique_media_and_input() -> None:
+    with (
+        pytest.importorskip("playwright.sync_api").sync_playwright() as runtime,
+        runtime.chromium.launch() as browser,
+    ):
+        page = browser.new_page()
+        page.set_content("<iframe></iframe>")
+        frame = page.frames[1]
+        frame.set_content("""
+            <img alt="Logo" width="20" height="20">
+            <img width="180" height="60"
+                src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E">
+            <input type="text" hidden>
+        """)
+        advanced = page.locator("iframe")
+        assert _capture_puzzle(advanced, None) == "unrecognized_media"
+        frame.locator("input").evaluate("el => el.hidden = false")
+        result = _capture_puzzle(advanced, None)
+        assert isinstance(result, bytes)
+        assert struct.unpack(">II", result[16:24]) == (180, 60)
+        assert _capture_puzzle(advanced, result) == "unchanged"
+        frame.locator("input").evaluate("el => el.after(el.cloneNode())")
+        assert _capture_puzzle(advanced, None) == "unrecognized_media"
+        frame.locator("input").last.evaluate("el => el.remove()")
+        frame.locator("img").last.evaluate("el => el.after(el.cloneNode())")
+        assert _capture_puzzle(advanced, None) == "unrecognized_media"
+
+
 def test_fns_moving_phone_over_the_puzzle_is_not_a_refresh() -> None:
     with (
         pytest.importorskip("playwright.sync_api").sync_playwright() as runtime,
