@@ -24,11 +24,15 @@ type Quote = tuple[Rate, str, str]
 
 
 class RateUnavailableError(Exception):
-    """Raised when no rate is known for a currency on the requested day."""
+    """
+    Raised when no rate is known for a currency on the requested day.
+    """
 
 
 def today_iso() -> str:
-    """Return today's UTC calendar date."""
+    """
+    Return today's UTC calendar date.
+    """
     return datetime.now(UTC).date().isoformat()
 
 
@@ -57,7 +61,9 @@ def _valid_rate(rate: tuple[int, ...]) -> bool:
 
 @dataclass(frozen=True)
 class StoreStats:
-    """Count submitted entries and their mutually exclusive upsert outcomes."""
+    """
+    Count submitted entries and their mutually exclusive upsert outcomes.
+    """
 
     submitted: int
     written: int
@@ -71,7 +77,9 @@ def store_rates(
     rates: Mapping[str, Rate],
     source: str = SOURCE_CBR,
 ) -> StoreStats:
-    """Write valid quotes and report writes, protected manual rows and invalid entries."""
+    """
+    Write valid quotes and report writes, protected manual rows and invalid entries.
+    """
     publication = _calendar_day(day)
     written = protected = invalid = 0
     for raw_code, rate in rates.items():
@@ -95,7 +103,9 @@ def store_rates(
 
 
 def stored_rate(c: DatabaseConnection, code: str, day: str) -> DatabaseRow | None:
-    """Return the latest stored publication on or before the requested day."""
+    """
+    Return the latest stored publication on or before the requested day.
+    """
     return _stored_rate(c, code, _calendar_day(day))
 
 
@@ -118,7 +128,9 @@ def _pivot(day: date) -> Quote:
 
 
 def rate_on(c: DatabaseConnection, code: str, day: str) -> Quote:
-    """Return rubles per unit, publication day and source, without looking ahead."""
+    """
+    Return rubles per unit, publication day and source, without looking ahead.
+    """
     return _rate_on(c, normalize(code), _calendar_day(day))
 
 
@@ -133,7 +145,9 @@ def _rate_on(c: DatabaseConnection, code: str, day: date) -> Quote:
 
 
 def convert(c: DatabaseConnection, amount: int, src: str, dst: str, day: str) -> int:
-    """Resolve the two dated quotes and delegate minor-unit conversion to MFK."""
+    """
+    Resolve the two dated quotes and delegate minor-unit conversion to MFK.
+    """
     requested = _calendar_day(day)
     src = normalize(src)
     dst = normalize(dst)
@@ -145,7 +159,9 @@ def convert(c: DatabaseConnection, amount: int, src: str, dst: str, day: str) ->
 
 
 def rate_table(c: DatabaseConnection, day: str | None = None) -> list[dict[str, str | bool]]:
-    """List available quotes with lossless JSON components in registry order."""
+    """
+    List available quotes with lossless JSON components in registry order.
+    """
     requested = _calendar_day(today_iso() if day is None else day)
     rows = c.execute(
         "WITH latest AS ("

@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Account and reporting currency lookups and dated valuation."""
+"""
+Account and reporting currency lookups and dated valuation.
+"""
 
 import sqlite3
 from collections.abc import Iterator

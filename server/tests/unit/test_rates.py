@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Dated quote storage and minor-unit conversion without a feed."""
+"""
+Dated quote storage and minor-unit conversion without a feed.
+"""
 
 import sqlite3
 from collections.abc import Iterator
