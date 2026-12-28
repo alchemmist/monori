@@ -19,6 +19,21 @@ _CAPTCHA_IMAGE = (
     ":is(img, canvas).AdvancedCaptcha-Image:visible, "
     ":is(.AdvancedCaptcha-Image, .AdvancedCaptcha-ImageWrapper) :is(img, canvas):visible"
 )
+_TEXT_PUZZLE = """
+media => {
+    const fields = document.querySelectorAll('input[type="text"], input:not([type])');
+    const visible = [...fields].filter(field => field.getClientRects().length &&
+        getComputedStyle(field).visibility === 'visible' && !field.disabled && !field.readOnly);
+    if (visible.length !== 1) return null;
+    const candidates = media.filter(el => {
+        const {width, height} = el.getBoundingClientRect();
+        return width >= 100 && height >= 32 && width > height &&
+            !el.closest('a, button, [role="button"], [role="banner"]') &&
+            !/logo|логотип/i.test(el.getAttribute('alt') || '');
+    });
+    return candidates.length === 1 ? media.indexOf(candidates[0]) : null;
+}
+"""
 _PUZZLE_READY = """
 el => {
     if (el instanceof HTMLImageElement) return el.complete && el.naturalWidth > 0;
@@ -56,8 +71,13 @@ def _capture_puzzle(
     count = image.count()
     if count == 0:
         media = advanced.content_frame.locator("img:visible, canvas:visible")
-        return "unrecognized_media" if media.count() else "missing"
-    if count > 1:
+        if not media.count():
+            return "missing"
+        index = media.evaluate_all(_TEXT_PUZZLE)
+        if index is None:
+            return "unrecognized_media"
+        image = media.nth(index)
+    elif count > 1:
         return "multiple"
     if not image.evaluate(_PUZZLE_READY, timeout=500):
         return "not_loaded"
