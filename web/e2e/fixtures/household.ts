@@ -1,0 +1,64 @@
+import { readFile, readdir, rename, unlink, lstat } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
+import artifact from "../../src/demo/household.json" with { type: "json" };
+import { signIn, test as base, type TestUser } from "./fixtures.js";
+
+const record = z.strictObject({
+    origin: z.string(),
+    email: z.string().regex(/^browser-[a-f0-9]{24}@example\.invalid$/),
+    password: z.string().min(32),
+    fingerprint: z.string(),
+    ids: z.strictObject({
+        "purchase.pending": z.number().positive().int(),
+        "groceries.2026-06-15": z.number().positive().int(),
+    }),
+});
+
+async function claim(baseURL: string | undefined) {
+    const pool = process.env["E2E_HOUSEHOLDS"];
+    if (pool == null || pool === "" || baseURL == null || baseURL === "")
+        throw new Error(
+            "Run scripts/pgtests/run.sh --browser or supply a fresh private E2E_HOUSEHOLDS pool",
+        );
+    const dir = await lstat(pool);
+    if (!dir.isDirectory() || (dir.mode & 0o077) !== 0 || dir.uid !== process.getuid?.())
+        throw new Error("Expected a private browser pool");
+    for (const name of (await readdir(pool)).sort()) {
+        if (!/^\d{4}\.json$/.test(name)) continue;
+        const path = join(pool, name);
+        const claimed = join(pool, crypto.randomUUID());
+        try {
+            await rename(path, claimed);
+        } catch (error) {
+            if (error instanceof Error && "code" in error && error.code === "ENOENT") continue;
+            throw error;
+        }
+        try {
+            const file = await lstat(claimed);
+            if (!file.isFile() || (file.mode & 0o077) !== 0)
+                throw new Error("Expected private credentials");
+            const input = record.safeParse(JSON.parse(await readFile(claimed, "utf8")));
+            if (
+                !input.success ||
+                input.data.origin !== baseURL ||
+                input.data.fingerprint !== artifact.fingerprint
+            )
+                throw new Error("Wrong browser origin or household revision");
+            return input.data;
+        } finally {
+            await unlink(claimed);
+        }
+    }
+    throw new Error("No unused household left; provision a larger fresh pool with E2E_COPIES");
+}
+
+export const test = base.extend<{
+    household: Pick<TestUser, "token"> & { ids: z.infer<typeof record>["ids"] };
+}>({
+    household: async ({ baseURL, request }, provide) => {
+        const copy = await claim(baseURL);
+        const user = await signIn(request, copy.email, copy.password);
+        await provide({ token: user.token, ids: copy.ids });
+    },
+});

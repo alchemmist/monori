@@ -215,3 +215,9 @@ non-admin identity, ledger counts, lack of connectors and a versioned marker
 with a positive ledger revision. `bash scripts/pgtests/run.sh --fixtures-only`
 exercises migration, concurrent initializers, restart, legacy upgrade, connector
 refusal and accidental-target rejection without needing cluster credentials.
+
+The preview API uses `MONORI_ENCRYPTION_KEY` if supplied. Otherwise beta startup
+uses a separate domain of the same Kosm binding secret for saved connections.
+Pod replacements preserve credentials and sessions; rotating the binding or
+moving from an old pod-local key requires re-entering credentials once. Never
+print the derived key or pass it to the browser worker.

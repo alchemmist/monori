@@ -176,28 +176,37 @@ def run(mode):
     current = gitops(raw("alchemmist/homelab", VALUES, "main"))
     latest = current_deployment()
     reviewed_lease = None
-    if mode == "release":
+    if mode in ("release", "hotfix"):
         base = os.environ["BASE_SHA"]
         sha, images = valid_set(os.environ["SOURCE_SHA"], json.loads(Path(sys.argv[2]).read_text()))
+        if mode == "hotfix":
+            require(latest and str(latest["id"]) == os.environ["PREVIOUS"], "Stale approval")
+            require(current[0] == base, "Unexpected hotfix baseline")
+        elif latest:
+            require(latest["payload"]["mode"] != "hotfix", "Reconcile after merging the hotfix")
         require(current[0] == base or current == (sha, images), "Stale deployment base")
         if latest is None:
             print("No production observer enrolled; using GitOps handoff only")
             promote(base, sha, images)
             return
-        require(latest["payload"]["mode"] != "rollback", "Release train held after rollback")
+        fast = mode == "hotfix" and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+        require(
+            fast or latest["payload"]["mode"] != "rollback", "Release train held after rollback"
+        )
         if current != (sha, images):
             require(
                 latest["sha"] == base and latest["payload"]["images"] == current[1],
                 "Baseline changed",
             )
-            require(production() == base, "Deployment superseded or paused")
-            require(healthy(current[1]), "Current Argo application is not healthy")
+            require(production(allow_rollback=fast) == base, "Deployment superseded or paused")
+            if not fast:
+                require(healthy(current[1]), "Current Argo application is not healthy")
     else:
         base = os.environ["BASE_SHA"]
         require(current[0] == base, "Expected current GitOps SHA changed")
         if mode == "rollback":
             sha, images = rollback(os.environ["TARGET_ID"])
-            require(sha != base, "Already at target")
+            require((sha, images) != current, "Already at target")
         else:
             require(mode == "reconcile", "Invalid mode")
             sha, images = current
@@ -238,6 +247,14 @@ def run(mode):
         wait_for_rollout(sha, images)
     except (Exception, SystemExit):
         report(number, "failure")
+        if (
+            mode == "hotfix"
+            and current != (sha, images)
+            and gitops(raw("alchemmist/homelab", VALUES, "main")) == (sha, images)
+        ):
+            require(current_deployment()["id"] == number, "Superseded; inspect production")
+            os.environ.update(BASE_SHA=sha, TARGET_ID=os.environ["PREVIOUS"])
+            run("rollback")
         raise
     report(number, "success")
 

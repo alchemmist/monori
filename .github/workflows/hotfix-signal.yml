@@ -1,0 +1,11 @@
+name: Hotfix request
+"on":
+    push:
+        branches: ["hotfix/*"]
+permissions: {}
+jobs:
+    request:
+        if: "!github.event.deleted"
+        runs-on: ubuntu-latest
+        steps:
+            - run: echo 'The protected main workflow will validate this revision.'

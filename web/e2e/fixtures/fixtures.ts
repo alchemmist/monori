@@ -136,7 +136,16 @@ export async function makeUser(request: APIRequestContext, tag = "u"): Promise<T
     const reg = await request.post("/api/auth/register", { data: { email, password } });
     expect(reg.ok(), `register -> ${reg.status()}`).toBeTruthy();
     await parseJson(reg, userSchema);
+    return signIn(request, email, password);
+}
+
+export async function signIn(
+    request: APIRequestContext,
+    email: string,
+    password: string,
+): Promise<TestUser> {
     const tok = await request.post("/api/auth/token", {
+        maxRedirects: 0,
         form: { username: email, password },
     });
     expect(tok.ok(), `token -> ${tok.status()}`).toBeTruthy();
@@ -177,7 +186,7 @@ export async function expectPath(page: Page, pathname: string) {
 // Programmatic login: pin the clock, drop the real token into localStorage and
 // land in the authed app. Specs other than auth.spec use this so their setup
 // does not re-test the login form.
-export async function openApp(page: Page, user: TestUser) {
+export async function openApp(page: Page, user: Pick<TestUser, "token">) {
     await page.clock.install({ time: FIXED_NOW });
     await page.addInitScript((token) => localStorage.setItem("monori_token", token), user.token);
     await page.goto("/");
