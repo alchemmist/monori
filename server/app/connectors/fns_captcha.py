@@ -16,7 +16,8 @@ _CAPTCHA_IMAGE = (
     ":is(img, canvas).AdvancedCaptcha-Image:visible, "
     ":is(.AdvancedCaptcha-Image, .AdvancedCaptcha-ImageWrapper) :is(img, canvas):visible"
 )
-_PUZZLE_READY = """el => {
+_PUZZLE_READY = """
+el => {
     if (el instanceof HTMLImageElement) return el.complete && el.naturalWidth > 0;
     const fields = document.querySelectorAll('input[type="text"], input:not([type])');
     if (![...fields].some(field => field.getClientRects().length)) return false;
@@ -25,7 +26,8 @@ _PUZZLE_READY = """el => {
     blank.width = el.width;
     blank.height = el.height;
     return el.toDataURL() !== blank.toDataURL();
-}"""
+}
+"""
 _REFRESH_NAME = re.compile(
     r"^(?:Another code|Refresh(?: CAPTCHA)?|Reload(?: CAPTCHA)?|New challenge|"
     r"Другое задание|Другой код|Обновить(?: задание| картинку| капчу)?)$",
