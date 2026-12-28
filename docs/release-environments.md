@@ -188,3 +188,42 @@ until the separate downstream lock, veto and migration contract are proven.
 environment and never writes to the actual deployment applications.
 
 For a reversible production incident, see the [hotfix runbook](hotfix.md).
+
+## Staged promotion runbook (not activated)
+
+The `production-soak` environment is a secret-free timer restricted to the
+`main` branch, with a 60-minute wait and administrator bypass. It does not
+replace the `production` maintenance approval. The stage must not be enabled
+until the shared-DB sequence, PITR evidence, account admission, single sync
+owner and reachable real-data smoke route are reviewed. Keep `MONORI_STAGED`
+unset until that review and the verified Dev gate. Neither this workflow nor
+its smoke test runs a shared database migration. Prestable must already be
+compatible with the schema and enforce the intended client restrictions.
+
+When enrolled, `MONORI_DEV_GATE` and `MONORI_STAGED` must both be `enabled`.
+The reviewed predecessor and candidate must match `MONORI_COMPATIBLE_PAIR`
+(`<40-char-base>:<40-char-candidate>`). This is a conservative per-pair stop,
+not automated evidence of migration safety. `prestable` needs its own GitOps
+key, an Argo read token (`PRESTABLE_ARGO_READ_TOKEN`) and read-only production
+health access. The production writer also needs read-only Prestable health.
+Verify environment rule read permission for the workflow token before cutover.
+The release-wide lock currently serializes Dev too; the independent queue
+rehearsal does not imply concurrent real release admission.
+
+1. Inspect the Release run summary, published SHA and `monori-prestable`
+   deployment. **Prestable edits are real.** The soak begins after health,
+   three image identities and the public revision pass, not at GitOps push.
+2. **Stop:** Cancel workflow on that exact Release run before GitOps promotion.
+   Verify the final job did not push and Production still serves the predecessor.
+   Do not rerun: the staged path rejects subsequent attempts. Record the veto
+   and remove the candidate from compatibility approval before further admission.
+   Functional rejection leaves Prestable serving the candidate. A security or
+   data-integrity issue requires immediate operator containment instead.
+3. **Accelerate:** only an authorized administrator on the verified run may use
+   Start all waiting jobs, select only `production-soak`, and record the reason.
+   If absent, wait. Never bypass maintenance or quality checks. The shortcut
+   cannot skip deployment, integrity checks or the current candidate comparison.
+4. Check production deployment status and GitOps after the timer. A cancellation
+   racing a completed Git push is not a rollback. Freeze further admissions on
+   uncertainty. Never restore user data automatically; use a reviewed forward
+   fix or a separately approved compatible image rollback.
