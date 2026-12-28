@@ -9,12 +9,8 @@ from pathlib import Path
 import pytest
 
 from monori.server.app import db, rates
-from monori.server.app.currencies import CURRENCIES
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.rates import (
-    BUNDLED_DAY,
-    BUNDLED_RATES,
-    SOURCE_BUNDLED,
     SOURCE_CBR,
     SOURCE_MANUAL,
     RateUnavailableError,
@@ -88,29 +84,26 @@ def test_rate_on_uses_latest_publication_not_later_than_the_day(quotes: Database
         rate_on(quotes, "USD", "2020-06-30")
 
 
-def test_rate_on_pivot_is_exactly_one_even_before_snapshot(quotes: DatabaseConnection) -> None:
+def test_rate_on_pivot_is_exactly_one_without_stored_quotes(quotes: DatabaseConnection) -> None:
     assert rate_on(quotes, " rub ", "2020-07-01T10:00:00") == ((1, 1), "2020-07-01", "pivot")
 
 
-def test_bundled_fallback_respects_its_publication_day(quotes: DatabaseConnection) -> None:
-    assert BUNDLED_RATES.keys() == CURRENCIES.keys()
-    assert BUNDLED_RATES["RUB"] == (1, 1)
-    assert BUNDLED_RATES["USD"] == (196321, 2500)
-    assert BUNDLED_RATES["KZT"] == (150903, 1000000)
-    assert BUNDLED_DAY == "2025-07-01"
-    store_rates(quotes, "2025-07-10", {"USD": (80, 1)})
-    with pytest.raises(RateUnavailableError):
-        rate_on(quotes, "USD", "2025-06-30T23:59:59")
-    bundled = (BUNDLED_RATES["USD"], BUNDLED_DAY, "bundled")
-    assert rate_on(quotes, "USD", BUNDLED_DAY) == bundled
-    assert rate_on(quotes, "USD", "2025-07-09") == bundled
-    assert rate_on(quotes, "GEL", "2026-01-01") == (
-        BUNDLED_RATES["GEL"],
-        BUNDLED_DAY,
-        SOURCE_BUNDLED,
-    )
-    with pytest.raises(RateUnavailableError, match=r"^no exchange rate for XYZ$"):
-        rate_on(quotes, "XYZ", "2026-01-01")
+def test_only_the_pivot_is_available_without_stored_quotes(quotes: DatabaseConnection) -> None:
+    day = "2026-01-01"
+    with pytest.raises(RateUnavailableError, match=r"^no exchange rate for USD$"):
+        rate_on(quotes, "USD", day)
+    assert [row["code"] for row in rate_table(quotes, day)] == ["RUB"]
+    assert convert(quotes, 42, "USD", "USD", day) == 42
+
+
+def test_cross_rate_requires_both_stored_legs(quotes: DatabaseConnection) -> None:
+    day = "2026-01-01"
+    store_rates(quotes, day, {"USD": (80, 1)})
+    store_rates(quotes, "2026-01-02", {"EUR": (95, 1)})
+    with pytest.raises(RateUnavailableError, match=r"^no exchange rate for EUR$"):
+        convert(quotes, 100, "USD", "EUR", day)
+    with pytest.raises(RateUnavailableError, match=r"^no exchange rate for EUR$"):
+        convert(quotes, 100, "EUR", "USD", day)
 
 
 def test_rub_is_always_the_pivot_even_if_a_quote_exists(quotes: DatabaseConnection) -> None:
@@ -213,7 +206,8 @@ def test_rate_table_defaults_to_utc_near_local_midnight(
 
     monkeypatch.setattr(rates, "datetime", Clock)
     assert today_iso() == "2026-01-01"
+    store_rates(quotes, "2025-12-31", {"GEL": (30, 1)})
     table = {row["code"]: row for row in rate_table(quotes)}
     assert table["RUB"]["day"] == "2026-01-01"
-    assert table["GEL"]["day"] == BUNDLED_DAY
+    assert table["GEL"]["day"] == "2025-12-31"
     assert table["GEL"]["stale"] is True

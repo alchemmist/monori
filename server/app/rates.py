@@ -1,5 +1,10 @@
 # Copyright (c) 2026
-"""Resolve dated ruble quotes for the financial kernel without network access."""
+"""
+Resolve stored ruble quotes for the financial kernel.
+
+The source label ``cbr`` identifies the Central Bank of the Russian Federation
+(Bank of Russia). This module does not fetch quotes.
+"""
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -12,27 +17,9 @@ from .db_types import DatabaseConnection, DatabaseRow
 
 SOURCE_CBR = "cbr"
 SOURCE_MANUAL = "manual"
-SOURCE_BUNDLED = "bundled"
 
 type Rate = tuple[int, int]
 _RATE_ARITY = 2
-
-BUNDLED_DAY = "2025-07-01"
-BUNDLED_RATES: dict[str, Rate] = {
-    "RUB": (1, 1),
-    "USD": (196321, 2500),
-    "EUR": (57667, 625),
-    "GBP": (1077017, 10000),
-    "CHF": (196887, 2000),
-    "KZT": (150903, 1000000),
-    "BYN": (13239, 500),
-    "GEL": (144163, 5000),
-    "AMD": (204251, 1000000),
-    "TRY": (24677, 12500),
-    "AED": (53457, 2500),
-    "CNY": (54649, 5000),
-    "RSD": (157239, 200000),
-}
 
 
 class RateUnavailableError(Exception):
@@ -91,8 +78,6 @@ def rate_on(c: DatabaseConnection, code: str, day: str) -> tuple[Rate, str, str]
     if row is not None:
         rate = row_int(row, "numerator"), row_int(row, "denominator")
         return rate, row_str(row, "day"), row_str(row, "source")
-    if code in BUNDLED_RATES and day[:10] >= BUNDLED_DAY:
-        return BUNDLED_RATES[code], BUNDLED_DAY, SOURCE_BUNDLED
     message = f"no exchange rate for {code}"
     raise RateUnavailableError(message)
 
