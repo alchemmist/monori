@@ -8,7 +8,6 @@ No meaningful runtime performance regression was detected.
 | --- | ---: | ---: | ---: | --- |
 | LCP | 1.00 s | 1.00 s | 0 ms (+0.0%) | ✔ No regressions |
 
-
 <details>
 <summary>Blocking standards</summary>
 
