@@ -83,8 +83,7 @@ establish live DNS, certificate validity or the revision Argo is serving.
    `publish.py` tag allocation (highest semantic tag plus bump) with publication;
    parallel builds must not independently choose the next version.
 3. Block shared writes pending operator agreement on singleton sync ownership,
-   predecessor/candidate read-write rehearsal on synthetic data, PITR evidence
-   and a single bounded migration owner. Verify old Production after migration
+   predecessor/candidate read-write rehearsal on synthetic data, and a single bounded migration owner. Verify old Production after migration
    before admitting candidate traffic. Never replay migration at promotion.
    Prestable edits are real. On uncertainty freeze the queue, contain exposure
    with the operator and forward-repair; never automatically restore user data.
@@ -168,8 +167,10 @@ The latter binds the source SHA, predecessor, train and archive IDs, archive
 digest, publisher run/attempt and per-role image digests. Both Dev and the
 production job fetch that artifact by numeric ID. Neither reads rolling tags.
 
-Leave `MONORI_DEV_GATE` **unset** during rollout. It preserves the former
-production path. An unexpected nonempty value fails closed. When infrastructure
+Leave `MONORI_DEV_GATE` **unset** during rollout. Automatic production
+promotion is blocked until both gates are enabled and all stages succeed on
+the first attempt. Missing flags never restore direct promotion. Maintenance
+remains separately protected. When infrastructure
 owners have verified [Dev prerequisites](https://github.com/alchemmist/homelab/blob/main/deploy/monori/stages/README.md),
 provision the main-only `dev` environment with `DEV_GITOPS_KEY` and
 `DEV_ARGO_READ_TOKEN`. Restrict access to Dev. Require automatic sync on the
@@ -188,3 +189,54 @@ until the separate downstream lock, veto and migration contract are proven.
 environment and never writes to the actual deployment applications.
 
 For a reversible production incident, see the [hotfix runbook](hotfix.md).
+
+## Staged promotion runbook (not activated)
+
+The `production-soak` environment is a secret-free timer restricted to the
+`main` branch, with a 60-minute wait and administrator bypass. It does not
+replace the `production` maintenance approval. The stage must not be enabled
+until the shared-DB sequence, account admission, single sync
+owner and reachable real-data smoke route are reviewed. Keep `MONORI_STAGED`
+unset until that review and the verified Dev gate. Neither this workflow nor
+its smoke test runs a shared database migration. Prestable must already be
+compatible with the schema and enforce the intended client restrictions.
+
+When enrolled, `MONORI_DEV_GATE` and `MONORI_STAGED` must both be `enabled`.
+The reviewed predecessor and candidate must match `MONORI_COMPATIBLE_PAIR`
+(`<40-char-base>:<40-char-candidate>`). This is a conservative per-pair stop,
+not automated evidence of migration safety. `prestable` needs its own GitOps
+key, an Argo read token (`PRESTABLE_ARGO_READ_TOKEN`) and read-only production
+health access. The production writer also needs read-only Prestable health.
+Verify environment rule read permission for the workflow token before cutover.
+The release-wide lock currently serializes Dev too; the independent queue
+rehearsal does not imply concurrent real release admission.
+
+1. Inspect the Release run summary, published SHA and `monori-prestable`
+   deployment. **Prestable edits are real.** The soak begins after health,
+   three image identities and the public revision pass, not at GitOps push.
+2. **Stop:** Cancel workflow on that exact Release run before GitOps promotion.
+   Verify the final job did not push and Production still serves the predecessor.
+   Do not rerun: the staged path rejects subsequent attempts. Record the veto
+   and remove the candidate from compatibility approval before further admission.
+   Functional rejection leaves Prestable serving the candidate. A security or
+   data-integrity issue requires immediate operator containment instead.
+3. **Accelerate:** only an authorized administrator on the verified run may use
+   Start all waiting jobs, select only `production-soak`, and record the reason.
+   If absent, wait. Never bypass maintenance or quality checks. The shortcut
+   cannot skip deployment, integrity checks or the current candidate comparison.
+4. Check production deployment status and GitOps after the timer. A cancellation
+   racing a completed Git push is not a rollback. Freeze further admissions on
+   uncertainty. Never restore user data automatically; use a reviewed forward
+   fix or a separately approved compatible image rollback.
+
+### Release compatibility evidence
+
+Before a staged rollout, review the exact two-version rehearsal, sync ownership
+and live predecessor health. Record the non-secret result in the reviewed
+Homelab `deploy/monori/stages/compatibility.json` with `cluster` set to
+`postgres/pg-common`, `predecessor`, `candidate`, `archive_digest`, `operator`,
+`compatibility_report`, `reviewed_utc` and `expires_utc`. Only set `two_version_rw`,
+`sync_handoff` and `predecessor_healthy` to true after verifying them. The only
+accepted `sync_owner` is `production`. The time window cannot exceed four hours.
+The workflow checks the evidence before Prestable and again at promotion.
+Backup and restore work is tracked separately in Homelab, not as a release gate.

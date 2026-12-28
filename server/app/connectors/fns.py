@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import base64
 import logging
 import re
 from datetime import datetime, timedelta
@@ -26,11 +25,17 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.diagnostics import log
 from monori.server.app.connectors.fns_captcha import (
-    _CHECKBOX_CLICK,
     _PHONE,
     _REFRESH_NAME,
+    _captcha_complete,
+    _captcha_prompt,
+    _capture_due,
     _capture_puzzle,
     _click_checkbox,
+    _frame_status,
+    _next_answer,
+    _requires_checkbox,
+    _submit_enabled,
 )
 from monori.server.app.connectors.fns_validation import browser_failure, validation_suffix
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
@@ -105,10 +110,6 @@ def _fail_captcha(stage: str, category: str, *, refresh: bool = False) -> Never:
     raise PublicConnectorError(FNS_TIMEOUT if category == "timeout" else _UNSUPPORTED) from None
 
 
-def _submit_enabled(submit: sync_api.Locator) -> bool:
-    return submit.is_visible() and submit.is_enabled(timeout=500)
-
-
 def _wait_for_captcha(
     page: sync_api.Page,
     checkbox: sync_api.Locator,
@@ -123,20 +124,19 @@ def _wait_for_captcha(
         expired = monotonic() >= deadline
         stage, category = "submit", "missing"
         try:
-            if previous is None and _submit_enabled(page.locator(_SUBMIT)):
+            if _captcha_complete(page.locator(_SUBMIT), previous):
                 return None
             stage = "frame"
             frames = advanced.count()
-            if frames > 1:
-                category = "multiple"
-            elif frames == 1:
-                stage = "image_capture"
-                result = _capture_puzzle(advanced, previous)
-                if isinstance(result, bytes):
-                    return True, result
-                category = result
-            elif previous is None and checkbox.is_visible():
-                if not clicked or expired:
+            if frames:
+                stage, category = _frame_status(frames)
+                if frames == 1:
+                    result = _capture_puzzle(advanced, previous)
+                    if isinstance(result, bytes):
+                        return True, result
+                    category = result
+            elif _requires_checkbox(stage, category, previous, checkbox):
+                if _capture_due(clicked=clicked, expired=expired):
                     stage = "checkbox_capture"
                     return False, checkbox.screenshot(
                         mask=[page.locator(_PHONE)], scale="css", timeout=1000
@@ -214,20 +214,10 @@ class FnsConnector(PlaywrightConnector):
                 if capture is None:
                     return
                 puzzle, image = capture
-                widget = advanced if puzzle else checkbox
+
                 clicked = False
                 previous = None
-                answer = self.ask_sms(
-                    ConnectorChallenge(
-                        kind="captcha" if puzzle else "captcha_checkbox",
-                        prompt=(
-                            "Enter the characters exactly as shown."
-                            if puzzle
-                            else "Click the FNS CAPTCHA checkbox."
-                        ),
-                        image_url="data:image/png;base64," + base64.b64encode(image).decode(),
-                    )
-                )
+                answer = self.ask_sms(_captcha_prompt(image, puzzle=puzzle))
                 self.journey.mark("fns_captcha")
                 _require_origin(page)
                 refresh = puzzle and answer == CAPTCHA_REFRESH
@@ -235,11 +225,9 @@ class FnsConnector(PlaywrightConnector):
                 if _submit_enabled(submit):
                     return
                 stage = "frame"
-                if not widget.is_visible():
+                if not _next_answer(advanced, checkbox, answer, puzzle=puzzle):
                     continue
                 if puzzle:
-                    if _CHECKBOX_CLICK.fullmatch(answer):
-                        continue
                     stage = "refresh_click" if refresh else "text_answer"
                     _answer_captcha(advanced, answer)
                     if refresh:
@@ -253,7 +241,7 @@ class FnsConnector(PlaywrightConnector):
                 _fail_captcha(stage, browser_failure(error), refresh=refresh)
         _fail_captcha("challenge", "attempt_limit", refresh=previous is not None)
 
-    def _sign_in(self, page: sync_api.Page, phone: str) -> JsonObject:
+    def _prepare_phone(self, page: sync_api.Page, phone: str) -> None:
         self._login_step = "navigate"
         response = page.goto(_LOGIN, wait_until="domcontentloaded")
         _require_origin(page)
@@ -270,6 +258,9 @@ class FnsConnector(PlaywrightConnector):
             page.locator('label:has(input[type="checkbox"])').click()
         if not checkbox.is_checked():
             raise PublicConnectorError(_LOGIN_FAILED)
+
+    def _sign_in(self, page: sync_api.Page, phone: str) -> JsonObject:
+        self._prepare_phone(page, phone)
         self._captcha(page)
         self.journey.mark("fns_sms")
         page.locator(_SUBMIT).click()
@@ -430,12 +421,8 @@ class FnsConnector(PlaywrightConnector):
                     continue
                 seen.add(key)
                 receipt = self._receipt(client, key, row)
-                if isinstance(request, PullPlan) and not request.period.contains(
-                    datetime.fromisoformat(receipt.issued).date()
-                ):
-                    continue
-                if receipts.setdefault(receipt.key, receipt) != receipt:
-                    raise PublicConnectorError(FNS_PROCESSING_FAILED)
+                _store_receipt(receipts, receipt, request)
+
             if page["hasMore"] is False:
                 return list(receipts.values())
             if page["hasMore"] is not True or len(seen) == previous:
@@ -496,3 +483,15 @@ class FnsConnector(PlaywrightConnector):
             signing_in = self.journey.last in {"login", "fns_sms"}
             return FNS_CONFIRMATION_REQUIRED if signing_in else FNS_PROCESSING_FAILED
         return FNS_SYNC_FAILED
+
+
+def _store_receipt(
+    receipts: dict[str, Receipt], receipt: Receipt, request: str | PullPlan | None
+) -> None:
+
+    if isinstance(request, PullPlan) and not request.period.contains(
+        datetime.fromisoformat(receipt.issued).date()
+    ):
+        return
+    if receipts.setdefault(receipt.key, receipt) != receipt:
+        raise PublicConnectorError(FNS_PROCESSING_FAILED)

@@ -138,6 +138,7 @@ def promote(base, sha, images):
     env = dict(os.environ, IMAGE_SET=json.dumps(images))
     env.pop("ARGOCD_MONORI_TOKEN", None)
     env.pop("GH_TOKEN", None)
+    env.pop("STAGE_ARGO_TOKEN", None)
     for _ in range(3):
         subprocess.run(["git", "fetch", "origin", "main"], check=True)
         subprocess.run(["git", "reset", "--hard", "FETCH_HEAD"], check=True)
@@ -163,6 +164,16 @@ def promote(base, sha, images):
             ],
             check=True,
         )
+        if os.environ.get("MONORI_STAGED") == "enabled":
+            subprocess.run(
+                [
+                    "python3",
+                    "../source/scripts/release/soak.py",
+                    "commit",
+                    os.environ["MANIFEST_DIR"],
+                ],
+                check=True,
+            )
         if subprocess.run(["git", "push", "origin", "HEAD:main"]).returncode == 0:
             require(
                 gitops(raw("alchemmist/homelab", VALUES, "main")) == (sha, images),
@@ -173,6 +184,8 @@ def promote(base, sha, images):
 
 
 def run(mode):
+    if mode == "release":
+        require(os.environ.get("MONORI_STAGED") == "enabled", "Staged release required")
     current = gitops(raw("alchemmist/homelab", VALUES, "main"))
     latest = current_deployment()
     reviewed_lease = None
@@ -180,16 +193,17 @@ def run(mode):
         base = os.environ["BASE_SHA"]
         sha, images = valid_set(os.environ["SOURCE_SHA"], json.loads(Path(sys.argv[2]).read_text()))
         if mode == "hotfix":
+            require(
+                os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
+                "Manual dispatch required",
+            )
             require(latest and str(latest["id"]) == os.environ["PREVIOUS"], "Stale approval")
             require(current[0] == base, "Unexpected hotfix baseline")
         elif latest:
             require(latest["payload"]["mode"] != "hotfix", "Reconcile after merging the hotfix")
         require(current[0] == base or current == (sha, images), "Stale deployment base")
-        if latest is None:
-            print("No production observer enrolled; using GitOps handoff only")
-            promote(base, sha, images)
-            return
-        fast = mode == "hotfix" and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+        require(latest is not None, "Missing production observer")
+        fast = mode == "hotfix"
         require(
             fast or latest["payload"]["mode"] != "rollback", "Release train held after rollback"
         )
@@ -242,6 +256,8 @@ def run(mode):
     try:
         require(deployment["sha"] == sha, "Unexpected deployment SHA")
         report(number, "in_progress")
+        if mode == "release":
+            os.environ["PRODUCTION_ID"] = str(number)
         if mode != "reconcile":
             promote(base, sha, images)
         wait_for_rollout(sha, images)

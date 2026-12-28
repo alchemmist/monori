@@ -36,13 +36,17 @@ export async function ledgerCache(url: string, token: string | null, expected?: 
             const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
             if (current()) await cache.put(address, new Response(new Blob([iv, encrypted])));
         };
-        if (!cache) {
+        async function cachedPage() {
             const stored = await sqlitePage(address, current, key);
             if (stored && expected !== undefined && stored.revision === expected && current())
                 return { save, data: stored.data, verified: expected };
             const data = stored?.data;
             update = data !== undefined;
             return data ? { save, data, etag: await pageTag(data) } : { save };
+        }
+
+        if (!cache) {
+            return await cachedPage();
         }
         const payload = await (await cache.match(address))?.arrayBuffer();
         if (payload) {

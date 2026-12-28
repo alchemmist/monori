@@ -1,7 +1,7 @@
-const environment = "dev";
-const task = "monori-dev-e2e";
-
 module.exports = async function stageStatus({ github, context }, env) {
+    const prestable = env.RELEASE_STAGE === "prestable";
+    const environment = prestable ? "prestable" : "dev";
+    const task = prestable ? "monori-prestable" : "monori-dev-e2e";
     const { SOURCE_SHA: sha, MANIFEST_ID: manifest, DEPLOYMENT_ID: id } = env;
     if (!/^[0-9a-f]{40}$/.test(sha) || !/^[1-9][0-9]*$/.test(manifest)) {
         throw Error("Missing release identity");
@@ -41,13 +41,19 @@ module.exports = async function stageStatus({ github, context }, env) {
         ...repo,
         deployment_id: record.id,
         state,
-        environment_url: "https://dev.monori.alchemmist.xyz/",
+        environment_url: `https://${environment}.monori.alchemmist.xyz/`,
         log_url: log,
         auto_inactive: state === "success",
         description: {
-            in_progress: "Rolling out the verified manifest and running Chromium",
-            success: "Both shards passed; replicas and public revision reverified",
-            failure: "Dev rollout, browser tests or final verification did not pass",
+            in_progress: prestable
+                ? "Verifying Prestable deployment"
+                : "Rolling out the verified manifest and running Chromium",
+            success: prestable
+                ? "Prestable verified. Edits affect real production data."
+                : "Both shards passed; replicas and public revision reverified",
+            failure: prestable
+                ? "Prestable rollout or smoke failed"
+                : "Dev rollout, browser tests or final verification did not pass",
         }[state],
     });
     return String(record.id);

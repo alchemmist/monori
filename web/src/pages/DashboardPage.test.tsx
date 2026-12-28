@@ -9,11 +9,13 @@ vi.mock("@mantine/charts", () => {
     const serialize = (testid: string) =>
         function Chart({
             data,
+            series,
             xAxisProps,
             withDots,
             connectNulls,
             rightYAxisProps,
         }: {
+            series?: { label?: string }[];
             data: Array<{ x?: string }>;
             xAxisProps?: { tickFormatter?: (key: string) => string };
             withDots?: boolean;
@@ -23,6 +25,7 @@ vi.mock("@mantine/charts", () => {
             return (
                 <div
                     data-testid={testid}
+                    data-label={series?.[0]?.label}
                     data-series={JSON.stringify(data)}
                     data-x={
                         testid === "area-chart" && data[1]?.x != null
@@ -498,6 +501,16 @@ describe("DashboardPage", () => {
             g2: 120,
             g3: 450,
         });
+    });
+
+    it("falls back to a generic spending label when the selected category disappears", () => {
+        seed();
+        renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        expect(screen.getAllByTestId("bar-chart")[0]).toHaveAttribute("data-label", "Groceries");
+        act(() => {
+            seed({ categories: [] });
+        });
+        expect(screen.getAllByTestId("bar-chart")[0]).toHaveAttribute("data-label", "Spent");
     });
 
     it("adds category spending to its calendar month only", () => {

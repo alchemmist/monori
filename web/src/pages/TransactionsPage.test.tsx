@@ -137,8 +137,11 @@ describe("TransactionsPage", () => {
         vi.spyOn(body, "getBoundingClientRect").mockReturnValue(
             DOMRect.fromRect({ y: -50 * first.closest("tr")!.getBoundingClientRect().height }),
         );
-        fireEvent.scroll(window);
-        await waitFor(() => expect(first).not.toBeInTheDocument());
+        await act(async () => {
+            fireEvent.scroll(window);
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        });
+        expect(first).not.toBeInTheDocument();
         expect(screen.getAllByLabelText(/^Select transaction /)[0]).toBeChecked();
         expect(copy()).toBe(csv);
     });

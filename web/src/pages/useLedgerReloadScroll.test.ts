@@ -47,7 +47,15 @@ it.each([true, false])("cancels on keyboard input before restoration (loading: %
 });
 it("rejects a stale URL and malformed storage", () => {
     reload();
-    for (const value of ["{", JSON.stringify({ href: location.href + "?q=x", top: 10 })]) {
+    for (const value of [
+        "{",
+        "null",
+        "false",
+        JSON.stringify({ href: location.href }),
+        JSON.stringify({ href: location.href, top: "120" }),
+        `{"href":${JSON.stringify(location.href)},"top":1e999}`,
+        JSON.stringify({ href: location.href + "?q=x", top: 10 }),
+    ]) {
         sessionStorage.setItem(key, value);
         const hook = renderHook(() => useLedgerReloadScroll(false));
         expect(hook.result.current).toBe(false);

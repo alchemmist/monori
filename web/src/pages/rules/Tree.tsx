@@ -82,13 +82,60 @@ export default function Tree({
                         </div>
                     );
                 const magnitude = (v: string) => (v.trim() === "" ? "" : String(parseExactRub(v)));
-                const problem = issue(
-                    n.field === "amount"
-                        ? { ...n, value: magnitude(n.value), end: magnitude(n.end ?? "") }
-                        : n,
-                );
+                const validateAmount = () => {
+                    return issue(
+                        n.field === "amount"
+                            ? { ...n, value: magnitude(n.value), end: magnitude(n.end ?? "") }
+                            : n,
+                    );
+                };
+
+                const problem = validateAmount();
                 const change = (value: string) => update(i, { ...n, value });
                 const changeEnd = (end: string) => update(i, { ...n, end });
+                const renderValue = () => {
+                    return n.field === "account" || n.field === "direction" ? (
+                        <InlineSelect
+                            value={n.value}
+                            data={
+                                n.field === "account"
+                                    ? accounts.map((a) => ({
+                                          label: a.name,
+                                          value: String(a.id),
+                                      }))
+                                    : ["income", "expense"]
+                            }
+                            onChange={change}
+                        />
+                    ) : n.field === "amount" ? (
+                        <FAmountInput placeholder="Amount" value={n.value} onChange={change} />
+                    ) : n.op === "month" ? (
+                        <InlineSelect
+                            data={Array.from({ length: 12 }, (_, i) => ({
+                                value: String(i + 1).padStart(2, "0"),
+                                label: new Date(2026, i, 1).toLocaleString("en-US", {
+                                    month: "long",
+                                }),
+                            }))}
+                            value={n.value}
+                            onChange={change}
+                        />
+                    ) : n.field === "date" && n.op !== "year" ? (
+                        <TransactionDateCell
+                            label={n.op === "between" ? "Start date" : "Date"}
+                            value={n.value}
+                            onChange={change}
+                            onInvalid={change}
+                        />
+                    ) : (
+                        <FTextInput
+                            placeholder={n.op === "year" ? "YYYY" : "Value"}
+                            value={n.value}
+                            maxLength={256}
+                            onChange={(e) => change(e.currentTarget.value)}
+                        />
+                    );
+                };
                 return (
                     <div className="line" key={i}>
                         <InlineSelect
@@ -117,47 +164,7 @@ export default function Tree({
                                 });
                             }}
                         />
-                        {n.field === "account" || n.field === "direction" ? (
-                            <InlineSelect
-                                value={n.value}
-                                data={
-                                    n.field === "account"
-                                        ? accounts.map((a) => ({
-                                              label: a.name,
-                                              value: String(a.id),
-                                          }))
-                                        : ["income", "expense"]
-                                }
-                                onChange={change}
-                            />
-                        ) : n.field === "amount" ? (
-                            <FAmountInput placeholder="Amount" value={n.value} onChange={change} />
-                        ) : n.op === "month" ? (
-                            <InlineSelect
-                                data={Array.from({ length: 12 }, (_, i) => ({
-                                    value: String(i + 1).padStart(2, "0"),
-                                    label: new Date(2026, i, 1).toLocaleString("en-US", {
-                                        month: "long",
-                                    }),
-                                }))}
-                                value={n.value}
-                                onChange={change}
-                            />
-                        ) : n.field === "date" && n.op !== "year" ? (
-                            <TransactionDateCell
-                                label={n.op === "between" ? "Start date" : "Date"}
-                                value={n.value}
-                                onChange={change}
-                                onInvalid={change}
-                            />
-                        ) : (
-                            <FTextInput
-                                placeholder={n.op === "year" ? "YYYY" : "Value"}
-                                value={n.value}
-                                maxLength={256}
-                                onChange={(e) => change(e.currentTarget.value)}
-                            />
-                        )}
+                        {renderValue()}
                         {n.op === "between" &&
                             (n.field === "amount" ? (
                                 <FAmountInput
