@@ -48,8 +48,7 @@ def test_pinned_cli_step_starts_on_its_own_line() -> None:
     prepare = next(
         step
         for step in jobs["qg-admit"]["steps"]
-        if step.get("name")
-        == "Prepare pinned GitHub CLI without checking out candidate code"
+        if step.get("name") == "Prepare pinned GitHub CLI without checking out candidate code"
     )
     run = prepare["run"]
     assert run.startswith("set -euo pipefail\n")
