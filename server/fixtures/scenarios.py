@@ -3,12 +3,13 @@
 
 import json
 
+from monori.common import JsonValue
 from monori.server.app.db_records import db_int, db_str
 from monori.server.app.pg_runtime import Connection
 from monori.server.fixtures.story import generate
 
 
-def _unique(pairs: list[tuple[str, object]]) -> dict[str, int]:
+def _unique(pairs: list[tuple[str, JsonValue]]) -> dict[str, int]:
     values = {key: value for key, value in pairs if type(value) is int}
     if len(values) != len(pairs):
         msg = "Expected unique integer handles"
@@ -33,7 +34,7 @@ def inspect_handles(db: Connection, uid: int, counts: dict[str, int]) -> list[st
         return ["fixture_copies: missing or unexpected lookup keys; check postgres.py"]
     errors: list[str] = []
 
-    def compare(name: str, query: str, expected: dict[str, tuple[object, ...]]) -> None:
+    def compare(name: str, query: str, expected: dict[str, tuple[str | int | bool, ...]]) -> None:
         owned = {db_int(row[0]): row[1:] for row in db.execute(query, (uid,)).fetchall()}
         failed = [key for key, fact in expected.items() if owned.get(ids[key]) != fact]
         counts[name] = len(expected) - len(failed)
