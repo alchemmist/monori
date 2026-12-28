@@ -13,15 +13,7 @@ function reloadPosition(): number | null {
         )
             return null;
         const saved: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
-        if (
-            saved === null ||
-            typeof saved !== "object" ||
-            !("href" in saved) ||
-            saved.href !== location.href ||
-            !("top" in saved)
-        )
-            return null;
-        return typeof saved.top === "number" && Number.isFinite(saved.top) ? saved.top : null;
+        return savedPosition(saved);
     } catch {
         return null;
     }
@@ -114,4 +106,16 @@ export function useLedgerReloadScroll(loading: boolean, incomplete = false) {
         };
     }, [loading, incomplete]);
     return initial !== null;
+}
+
+function savedPosition(saved: unknown) {
+    if (
+        saved === null ||
+        typeof saved !== "object" ||
+        !("href" in saved) ||
+        saved.href !== location.href ||
+        !("top" in saved)
+    )
+        return null;
+    return typeof saved.top === "number" && Number.isFinite(saved.top) ? saved.top : null;
 }

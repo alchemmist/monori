@@ -23,7 +23,7 @@ export default defineConfig({
             : {}),
     },
     test: {
-        ...(process.env["RUNNER_ENVIRONMENT"] === "self-hosted" ? { maxWorkers: 2 } : {}),
+        maxWorkers: process.env["RUNNER_ENVIRONMENT"] === "self-hosted" ? 2 : 4,
         // e2e/ holds Playwright specs with their own runner — vitest must not
         // pick them up
         include: ["src/**/*.{test,spec}.{ts,tsx}"],

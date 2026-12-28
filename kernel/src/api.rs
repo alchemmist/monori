@@ -301,20 +301,7 @@ fn distribute(
     start: Period,
     months: Option<u8>,
 ) -> Result<()> {
-    let invalid = || err("invalid_distribution", &category.0);
-    let c = state
-        .categories
-        .iter()
-        .find(|c| c.id == category)
-        .ok_or_else(invalid)?;
-    let target = minor(c.goal.as_deref().ok_or_else(invalid)?, &category.0)?;
-    let count = match months {
-        Some(n) => i32::from(n),
-        None => horizon(start, c.deadline.as_deref().ok_or_else(invalid)?)?,
-    };
-    if !(1..=120).contains(&count) || target <= 0 || start.0 + count > 120000 {
-        return Err(invalid());
-    }
+    let (target, count) = distribution_window(state, &category, start, months)?;
     let mut left = i128::from(target);
     for cell in &state.assignments {
         if cell.category == category && Period::parse(&cell.period)? < start {
@@ -335,4 +322,29 @@ fn distribute(
         });
     }
     Ok(())
+}
+fn distribution_window(
+    state: &State,
+    category: &CategoryId,
+    start: Period,
+    months: Option<u8>,
+) -> Result<(i64, i32)> {
+    let invalid = || err("invalid_distribution", &category.0);
+    let c = state
+        .categories
+        .iter()
+        .find(|c| &c.id == category)
+        .ok_or_else(invalid)?;
+    let target = minor(c.goal.as_deref().ok_or_else(invalid)?, &category.0)?;
+    let count = match months {
+        Some(n) => i32::from(n),
+        None => horizon(start, c.deadline.as_deref().ok_or_else(invalid)?)?,
+    };
+    if !valid_window(target, start, count) {
+        return Err(invalid());
+    }
+    Ok((target, count))
+}
+fn valid_window(target: i64, start: Period, count: i32) -> bool {
+    (1..=120).contains(&count) && target > 0 && start.0 + count <= 120000
 }

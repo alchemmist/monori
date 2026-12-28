@@ -8,6 +8,18 @@ import watch
 
 
 class WatchTest(unittest.TestCase):
+    def test_hotfix_prevents_dispatch_without_opening_repair(self):
+        with (
+            patch.dict(watch.os.environ, RELEASE_WATCH="true"),
+            patch.object(watch, "journal", return_value=({}, None)),
+            patch.object(watch, "runs", side_effect=[[], [], [{"status": "waiting"}]]) as runs,
+            patch.object(watch, "api", side_effect=[{"sha": "b" * 40}, [{"sha": "a" * 40}]]),
+            patch.object(watch, "save") as save,
+        ):
+            watch.main()
+            runs.assert_called_with("hotfix.yml")
+            save.assert_not_called()
+
     def test_decisions(self):
         run = dict(status="completed", head_sha="new", conclusion="failure", created_at="1")
         for trains, releases, head, expected in [

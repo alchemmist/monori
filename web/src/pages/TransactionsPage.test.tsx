@@ -137,8 +137,11 @@ describe("TransactionsPage", () => {
         vi.spyOn(body, "getBoundingClientRect").mockReturnValue(
             DOMRect.fromRect({ y: -50 * first.closest("tr")!.getBoundingClientRect().height }),
         );
-        fireEvent.scroll(window);
-        await waitFor(() => expect(first).not.toBeInTheDocument());
+        await act(async () => {
+            fireEvent.scroll(window);
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        });
+        expect(first).not.toBeInTheDocument();
         expect(screen.getAllByLabelText(/^Select transaction /)[0]).toBeChecked();
         expect(copy()).toBe(csv);
     });
@@ -165,15 +168,29 @@ describe("TransactionsPage", () => {
         expect(csv).not.toContain("tx 3");
     });
 
-    it("offers nearby actions only on the first checkbox click", async () => {
+    it("offers nearby actions on hover only while nothing is selected", async () => {
         seed({ accounts, transactions: [tx(1), tx(2)] });
         const { user } = renderUI(<TransactionsPage />);
         const first = screen.getByLabelText("Select transaction 1");
         const second = screen.getByLabelText("Select transaction 2");
-        await user.click(first);
-        const menu = within(screen.getByRole("menu"));
+        await user.hover(first);
+        const menu = within(await screen.findByRole("menu"));
+        expect(first).not.toBeChecked();
         expect(menu.getByText("Split transaction")).toBeVisible();
         expect(menu.getByText("Delete transaction")).toBeVisible();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            fireEvent.pointerOut(first);
+            fireEvent.pointerOver(menu.getByText("Split transaction"));
+            act(() => {
+                vi.advanceTimersByTime(200);
+            });
+            expect(menu.getByText("Split transaction")).toBeVisible();
+        } finally {
+            vi.useRealTimers();
+        }
+        await user.click(first);
+        expect(screen.queryByRole("menu")).toBeNull();
         await user.click(second);
         expect(screen.queryByRole("menu")).toBeNull();
         await user.click(second);
@@ -209,13 +226,14 @@ describe("TransactionsPage", () => {
         const incoming = screen.getByLabelText("Select transaction 2");
         const pair = screen.getByLabelText("Select transfer a");
         expect(pair).not.toBeChecked();
-        await user.click(out);
-        expect(pair).toBePartiallyChecked();
+        await user.hover(out);
         expect(
             within(await screen.findByRole("menu")).getByRole("menuitem", {
                 name: /Open transaction in T-Bank/,
             }),
         ).toHaveAttribute("href", debit);
+        await user.click(out);
+        expect(pair).toBePartiallyChecked();
         expect(dock.getByRole("link")).toHaveAttribute("href", debit);
         expect(dock.queryByRole("button", { name: /Delete|Unmerge|Split/ })).toBeNull();
         await user.click(incoming);
@@ -698,6 +716,7 @@ describe("TransactionsPage", () => {
             await user.keyboard(text);
         };
         await user.click(row.getByRole("button", { name: "Choose date" }));
+        await act(() => vi.dynamicImportSettled());
         expect(await screen.findByRole("button", { name: "4 March 2025" })).toHaveAttribute(
             "data-selected",
         );

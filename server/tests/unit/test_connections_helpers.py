@@ -32,7 +32,12 @@ from monori.server.app.connectors.base import (
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.routers import connection_delivery as delivery
 from monori.server.app.routers.connection_context import ConnectionRow, LinkedAccount
-from monori.server.app.routers.connection_delivery import _account_since, _fail, _route_rows
+from monori.server.app.routers.connection_delivery import (
+    _account_since,
+    _fail,
+    _require_active,
+    _route_rows,
+)
 from monori.server.app.routers.connection_fns import _creds
 from monori.server.app.routers.connection_settings import (
     _require_crypto,
@@ -464,3 +469,8 @@ def test_account_since_reuses_cursor_only_after_a_prior_sync(tmp_path: Path) -> 
     assert _account_since(c, 1, 2, "2026-01-01T00:00:00") == "2026-01-01T00:00:00"
     assert _account_since(c, 1, 99, "2026-01-01T00:00:00") is None
     c.close()
+
+
+def test_delivery_rejects_an_account_removed_since_sync_started() -> None:
+    with pytest.raises(PublicConnectorError, match="no longer active"):
+        _require_active(1, CardRoutes(currencies={2: "RUB"}))

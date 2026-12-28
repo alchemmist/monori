@@ -1408,7 +1408,10 @@ describe("CategoriesPage", () => {
         fireEvent.pointerUp(window);
     });
 
-    it("colours the dragged column clone tag by its kind", () => {
+    it.each([
+        ["goal", "tag_info"],
+        ["expense", "tag_danger"],
+    ] as const)("colours the dragged %s column clone tag by its kind", (kind, theme) => {
         vi.stubGlobal("requestAnimationFrame", () => 1);
         vi.stubGlobal("cancelAnimationFrame", vi.fn());
         Object.defineProperty(HTMLElement.prototype, "animate", {
@@ -1417,7 +1420,7 @@ describe("CategoriesPage", () => {
         });
         seed({
             groups: [
-                { id: 3, name: "Goals", kind: "goal", sort: 1 },
+                { id: 3, name: "Goals", kind, sort: 1 },
                 { id: 2, name: "Spending", kind: "expense", sort: 2 },
             ],
             categories: [],
@@ -1445,8 +1448,8 @@ describe("CategoriesPage", () => {
         fireEvent.pointerMove(window, { pointerType: "mouse", clientX: 40, clientY: 20 });
 
         const clone = container.querySelector<HTMLElement>(".kb-col_clone")!;
-        expect(clone.querySelector<HTMLElement>(".tag")!).toHaveTextContent("goal");
-        expect(clone.querySelector<HTMLElement>(".tag")!).toHaveClass("tag_info");
+        expect(clone.querySelector<HTMLElement>(".tag")!).toHaveTextContent(kind);
+        expect(clone.querySelector<HTMLElement>(".tag")!).toHaveClass(theme);
         fireEvent.pointerUp(window);
     });
 

@@ -44,21 +44,20 @@ export function selectedRange(
     if (!calendar) return null;
     if (choice === "all_available") return archiveSync ? { kind: choice } : null;
     if (choice === "incremental") return { kind: choice };
-    const explicit = choice === "custom" || choice === "next_gap";
-    const start = explicit ? selection.start : calendar[choice];
-    const end = explicit
-        ? selection.end
-        : choice === "last_month"
-          ? calendar.last_month_end
-          : calendar.today;
-    if (
-        !validDay(start) ||
-        !validDay(end) ||
-        start < "0001-01-01" ||
-        start > end ||
-        end > calendar.today
-    )
-        return null;
+    const calendarBounds = () => {
+        const explicit = choice === "custom" || choice === "next_gap";
+        const start = explicit ? selection.start : calendar[choice];
+        const end = explicit
+            ? selection.end
+            : choice === "last_month"
+              ? calendar.last_month_end
+              : calendar.today;
+
+        return { start, end };
+    };
+
+    const { start, end } = calendarBounds();
+    if (!validRange(start, end, calendar.today)) return null;
     return { kind: choice === "next_gap" ? choice : "custom", start, end };
 }
 
@@ -76,4 +75,11 @@ export function previewRequest(
     if (refDirty || !calendar || (range?.kind !== "incremental" && range?.kind !== "next_gap"))
         return null;
     return { period: range, timezone: calendar.timezone };
+}
+
+function validRange(start: string, end: string, today: string) {
+    if (!validDay(start) || !validDay(end) || start < "0001-01-01" || start > end || end > today)
+        return false;
+
+    return true;
 }

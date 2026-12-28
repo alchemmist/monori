@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "@testing-library/react";
 import AddTxTab from "./AddTxTab.jsx";
 import { atDemo, renderUI, resetStore, screen, seed, waitFor } from "../test/render.jsx";
 import { useStore } from "../store.js";
@@ -35,6 +36,7 @@ describe("AddTxTab", () => {
         await user.clear(date);
         await user.type(date, "10032025");
         await user.click(screen.getByRole("button", { name: "Choose Date" }));
+        await act(() => vi.dynamicImportSettled());
         await user.click(await screen.findByRole("button", { name: "20 March 2025" }));
         expect(date).toHaveValue("20.03.2025");
         expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
@@ -62,6 +64,22 @@ describe("AddTxTab", () => {
         await user.clear(screen.getByLabelText("Amount"));
         await fillAmount(user, "10");
         expect(add).not.toBeDisabled();
+    });
+
+    it("blocks partial currency and card entries independently", async () => {
+        const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
+        await fillAmount(user);
+        const button = screen.getByRole("button", { name: "Add" });
+        const currency = screen.getByLabelText("Currency");
+        const card = screen.getByLabelText("Card (last 4 digits)");
+        await user.type(currency, "us");
+        expect(button).toBeDisabled();
+        await user.type(currency, "d");
+        expect(button).toBeEnabled();
+        await user.type(card, "123");
+        expect(button).toBeDisabled();
+        await user.type(card, "4");
+        expect(button).toBeEnabled();
     });
 
     it("posts an expense and echoes it back, clearing amount but keeping date and account", async () => {

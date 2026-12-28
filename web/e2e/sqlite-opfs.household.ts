@@ -1,18 +1,19 @@
-import { expect, gotoSection, test } from "./fixtures/fixtures.js";
+import { test } from "./fixtures/household.js";
+import { expect, gotoSection } from "./fixtures/fixtures.js";
 
 test("validates SQLite pages after reload and drops the private directory on logout", async ({
     page,
-    user,
+    household,
+    request,
 }) => {
-    const accountId = (await user.api.snapshot()).accounts[0]!.id;
-    for (let i = 0; i < 101; i++)
-        await user.api.addTransaction({ accountId, amount: -500, description: "OPFS purchase" });
-    const oldest = (await user.api.snapshot()).transactions[0]!.id;
+    const before = await household.snapshot();
+    const accountId = before.accounts.find((a) => a.name === "Everyday card")!.id;
+    const oldest = before.transactions.find((t) => t.description === "Graduation dinner")!.id;
     await page.goto("/login");
     await page.evaluate((token) => {
         localStorage.setItem("monori_token", token);
         localStorage.setItem("monori_ledger_storage", "sqlite");
-    }, user.token);
+    }, household.token);
     const statuses: number[] = [];
     page.on("response", (response) => {
         if (new URL(response.url()).pathname === "/api/transactions")
@@ -56,24 +57,29 @@ test("validates SQLite pages after reload and drops the private directory on log
         if (msg.text().startsWith("sqlite-")) requests.push(msg.text());
     });
     await page.goto("/transactions");
-    await expect(page.locator(".tx-count")).toHaveText("101 transactions");
+    await expect(page.locator(".tx-count")).toHaveText("816 transactions");
     await expect.poll(exists).toBe(true);
     await page.evaluate(() =>
         navigator.locks.request("monori-encrypted-ledger-v1", () => undefined),
     );
     requests.length = 0;
     await page.reload();
-    await expect(page.locator(".tx-count")).toHaveText("101 transactions");
+    await expect(page.locator(".tx-count")).toHaveText("816 transactions");
     expect(statuses).toEqual([200]);
     expect(requests).toEqual(["sqlite-table"]);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await expect.poll(() => requests).toContain("sqlite-window");
-    await expect(page.locator(".tx-count")).toHaveText("101 transactions");
+    await expect(page.locator(".tx-count")).toHaveText("816 transactions");
     await expect(page.locator(`[data-transaction-id="${oldest}"]`)).toBeInViewport();
     expect(requests).not.toContain("sqlite-page");
-    await user.api.addTransaction({ accountId, amount: -650, description: "New purchase" });
+    // A second client writes after the cache is warm: a stale SQLite page must not win.
+    const created = await request.post("/api/transactions", {
+        headers: { authorization: `Bearer ${household.token}` },
+        data: { accountId, date: "2026-06-15", amount: -650, description: "New purchase" },
+    });
+    expect(created.ok()).toBeTruthy();
     await page.reload();
-    await expect(page.locator(".tx-count")).toHaveText("102 transactions");
+    await expect(page.locator(".tx-count")).toHaveText("817 transactions");
     expect(statuses).toEqual([200, 200]);
     await gotoSection(page, "Settings");
     await page.getByRole("button", { name: "Log out" }).click();
