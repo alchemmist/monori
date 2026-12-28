@@ -15,6 +15,7 @@ from monori.server.app.rates import (
     SOURCE_CBR,
     SOURCE_MANUAL,
     RateUnavailableError,
+    StoreStats,
     convert,
     rate_on,
     rate_table,
@@ -74,7 +75,7 @@ def test_store_rates_rejects_trailing_data_before_first_write(quotes: DatabaseCo
 
 def test_store_rates_filters_without_losing_later_quotes(quotes: DatabaseConnection) -> None:
     batch = {"JPY": (1, 1), " rub ": (1, 1), "": (99, 1), " eur ": (95, 1)}
-    assert store_rates(quotes, "2020-07-01", batch, SOURCE_MANUAL) == 1
+    assert store_rates(quotes, "2020-07-01", batch, SOURCE_MANUAL) == StoreStats(4, 1, 0, 3)
     assert rate_on(quotes, "EUR", "2020-07-01") == ((95, 1), "2020-07-01", "manual")
     assert [row["code"] for row in quotes.execute("SELECT code FROM exchange_rates")] == ["EUR"]
 
@@ -85,7 +86,7 @@ def test_invalid_quote_does_not_truncate_batch_or_rate_table(
 ) -> None:
     day = "2020-07-01"
     batch = {"USD": (80, 1), "EUR": value, "GBP": (110, 1)}
-    assert store_rates(quotes, day, batch) == 2
+    assert store_rates(quotes, day, batch) == StoreStats(3, 2, 0, 1)
     assert [row["code"] for row in rate_table(quotes, day)] == ["RUB", "USD", "GBP"]
 
 
@@ -97,7 +98,9 @@ def test_invalid_manual_quote_does_not_replace_a_rate(
     quotes: DatabaseConnection, value: tuple[int, int]
 ) -> None:
     store_rates(quotes, "2026-01-01", {"USD": (90, 1)}, SOURCE_MANUAL)
-    assert store_rates(quotes, "2026-01-01", {"USD": value}, SOURCE_MANUAL) == 0
+    assert store_rates(quotes, "2026-01-01", {"USD": value}, SOURCE_MANUAL) == StoreStats(
+        1, 0, 0, 1
+    )
     assert rate_on(quotes, "USD", "2026-01-01") == ((90, 1), "2026-01-01", SOURCE_MANUAL)
 
 
@@ -109,7 +112,8 @@ def test_manual_override_applies_only_to_that_publication(quotes: DatabaseConnec
     store_rates(quotes, day, {"USD": (80, 1)}, SOURCE_MANUAL)
     assert rate_on(quotes, "USD", day) == ((80, 1), day, SOURCE_MANUAL)
     store_rates(quotes, day, {"USD": (81, 1)}, SOURCE_MANUAL)
-    store_rates(quotes, day, {"USD": (82, 1), "EUR": (94, 1)})
+    result = store_rates(quotes, day, {"USD": (82, 1), "EUR": (94, 1)})
+    assert result == StoreStats(submitted=2, written=1, protected=1, invalid=0)
     store_rates(quotes, "2025-07-03", {"USD": (83, 1)})
     assert rate_on(quotes, "USD", "2025-07-02") == ((81, 1), day, SOURCE_MANUAL)
     assert rate_on(quotes, "EUR", day) == ((94, 1), day, SOURCE_CBR)

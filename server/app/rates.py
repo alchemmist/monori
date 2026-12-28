@@ -7,6 +7,7 @@ The source label ``cbr`` identifies the Central Bank of the Russian Federation
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 import monori_mfk
@@ -53,22 +54,31 @@ def _valid_rate(rate: tuple[int, ...]) -> bool:
             return False
 
 
+@dataclass(frozen=True)
+class StoreStats:
+    """Count submitted entries and their mutually exclusive upsert outcomes."""
+
+    submitted: int
+    written: int
+    protected: int
+    invalid: int
+
+
 def store_rates(
     c: DatabaseConnection,
     day: str,
     rates: Mapping[str, Rate],
     source: str = SOURCE_CBR,
-) -> int:
-    """Count valid quotes submitted, preserving manual overrides for the same day."""
+) -> StoreStats:
+    """Write valid quotes and report writes, protected manual rows and invalid entries."""
     publication = _calendar_day(day)
-    kept = 0
+    written = protected = invalid = 0
     for raw_code, rate in rates.items():
         code = normalize(raw_code, "")
-        if code not in CURRENCIES or code == PIVOT_CURRENCY:
+        if code not in CURRENCIES or code == PIVOT_CURRENCY or not _valid_rate(rate):
+            invalid += 1
             continue
-        if not _valid_rate(rate):
-            continue
-        c.execute(
+        cursor = c.execute(
             "INSERT INTO exchange_rates (day, code, numerator, denominator, source)"
             " VALUES (?, ?, ?, ?, ?) ON CONFLICT(day, code) DO UPDATE SET"
             " numerator=excluded.numerator, denominator=excluded.denominator,"
@@ -76,8 +86,11 @@ def store_rates(
             " WHERE exchange_rates.source <> 'manual' OR excluded.source = 'manual'",
             (publication.isoformat(), code, *rate, source),
         )
-        kept += 1
-    return kept
+        if cursor.rowcount:
+            written += 1
+        else:
+            protected += 1
+    return StoreStats(len(rates), written, protected, invalid)
 
 
 def stored_rate(c: DatabaseConnection, code: str, day: str) -> DatabaseRow | None:
