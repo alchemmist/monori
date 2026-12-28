@@ -17,6 +17,7 @@ import threading
 import types
 from collections import Counter
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -1964,6 +1965,23 @@ def test_archive_uses_whole_statement_and_preserves_resolved_details(
     assert [row.amount for row in batch.rows] == [-200, -200, 500]
     assert [row.bank_operation for row in batch.rows] == [None, None, ref]
     assert page.url == connector.operations_url(plan)
+
+
+def test_all_time_statement_uses_archive_detail(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    period = SyncPeriod(start=tbank_mod.ALL_TIME_START, end=LEAP_DAY.end)
+    plan = PullPlan.resolve(period, SNAPSHOT, pilot)
+    connector = TBankConnector(CREDS, account_ref="fixture")
+    page = FakePage(scenario="logged_in", csv=RANGE_HEADER + DEBIT + CREDIT)
+    ref = "tbank:detail:99:1709240399000"
+    refund = SyncRow("2024-02-29T23:59:59", 500, "Refund", "", "", "", bank_operation=ref)
+    monkeypatch.setattr(tbank_mod, "archive_links", lambda *_: nullcontext(lambda: (refund,)))
+
+    batch = connector.download_period(page, plan)
+
+    assert batch.window == period
+    assert [row.bank_operation for row in batch.rows] == [None, ref]
 
 
 def test_detail_deadline_exports_large_history_once(
