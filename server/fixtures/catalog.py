@@ -1,5 +1,6 @@
 # Copyright (c) 2026
-"""Compare reviewed coverage with a private migrated PostgreSQL household.
+"""
+Compare reviewed coverage with a private migrated PostgreSQL household.
 
 Dispositions are explicit so additions to Python enums also require review.
 """

@@ -1,5 +1,6 @@
 # Copyright (c) 2026
-"""Reviewed inventory. A trailing question mark means nullable in PostgreSQL.
+"""
+Reviewed inventory. A trailing question mark means nullable in PostgreSQL.
 
 Populated fields require a meaningful value unless listed explicitly here.
 """
