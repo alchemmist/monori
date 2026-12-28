@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Test FNS authentication boundaries and receipt sync without contacting the provider."""
 
+from typing import cast
 from unittest.mock import ANY, MagicMock, Mock, call
 
 import pytest
@@ -307,6 +308,40 @@ def test_fns_ignores_stale_human_actions_when_captcha_advances(login_page: Magic
         assert sms.value.challenge.kind == "code"
     finally:
         connector.close()
+
+
+@pytest.mark.parametrize(
+    ("step", "category"),
+    [
+        ("launch", "browser_error"),
+        ("new_page", "browser_error"),
+        ("navigate", "network"),
+        ("phone", "timeout"),
+        ("consent", "browser_error"),
+    ],
+)
+def test_login_logs_only_safe_browser_diagnostics(
+    login_page: MagicMock, caplog: pytest.LogCaptureFixture, step: str, category: str
+) -> None:
+    private = "https://example.org/?token=private +70000000000"
+    if step in {"launch", "new_page"}:
+        factory = cast("MagicMock", fns.load_sync_playwright())
+        launch = factory.return_value.__enter__.return_value.chromium.launch
+        action = launch if step == "launch" else launch.return_value.__enter__.return_value.new_page
+        action.side_effect = PlaywrightError(private)
+    elif step == "navigate":
+        login_page.goto.side_effect = PlaywrightError(
+            f"Page.goto: net::ERR_CONNECTION_RESET {private}"
+        )
+    elif step == "phone":
+        login_page.locator(_PHONE).fill.side_effect = PlaywrightTimeoutError(private)
+    else:
+        login_page.locator(_CONSENT).is_checked.side_effect = PlaywrightError(private)
+    with pytest.raises(PublicConnectorError) as caught:
+        FnsConnector(_CREDENTIALS).sync()
+    assert f"step={step} category={category}" in caplog.text
+    for secret in ("private", "example.org", "70000000000"):
+        assert secret not in caplog.text + str(caught.value)
 
 
 @pytest.mark.parametrize("reason", ["offsite", "mask", "consent", "browser"])
