@@ -9,7 +9,6 @@
             "post:984eec6910995c7776ad",
             "post:590b99fff0e3a157f953",
             "post:95a5f3eb85aa47e4b9c6",
-            "put:134868c555cdab1e8014",
             "put:a63acded092b6700474b",
             "post:154db2794bf8447b41ce",
             "post:ca1fe266738c8355d95f"
@@ -27,29 +26,6 @@
         "reason": "Isolated fake provider and long account name for offline challenge keyboard coverage.",
         "calls": [
             "createAccount:b1fa3459262da1f4080c"
-        ]
-    },
-    "transaction-split-journey.spec.ts": {
-        "kind": "legacy",
-        "reason": "Exact initial allocations and competing refund destinations need dedicated copies.",
-        "calls": [
-            "createGroup:97893662b9123d287968",
-            "createCategory:1c1119c424e9dfb6d2d0",
-            "createCategory:3ba492d71df4bd6b0fb5",
-            "createCategory:7532d2f5ee798c1f85c6",
-            "createGroup:17f5b1645ad330c43ab8",
-            "createCategory:06c76f5a4f087a6c4206",
-            "createCategory:79ca87547e0d6b333ab9",
-            "setBudget:96e99b65827135d017d2",
-            "setBudget:d4298ebdb4948781cb00",
-            "addTransaction:5271afa5b34e502ffa4e",
-            "addTransaction:df6b108e904c633c045a",
-            "createGroup:1e37fbe3033190bcfa03",
-            "createCategory:d16024964153d24e7be8",
-            "createCategory:078359d26667fd0cbe7f",
-            "addTransaction:2c5f64aff812797d8c07",
-            "replaceSplits:fb2ff15a3f3b065e669c",
-            "addTransaction:e23313c1cbcec6c38494"
         ]
     },
     "tx-filters.spec.ts": {
