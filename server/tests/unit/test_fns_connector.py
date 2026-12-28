@@ -13,6 +13,7 @@ from monori.server.app.connectors.base import (
     get_connector_class,
 )
 from monori.server.app.connectors.fns import FnsConnector
+from monori.server.app.connectors.fns_captcha import _PUZZLE_READY
 from monori.server.app.connectors.playwright import PlaywrightError, PlaywrightTimeoutError
 from monori.server.tests.fns_responses import _CREDENTIALS, _EMPTY, _FISCAL, _SESSION, _responses
 
@@ -292,9 +293,7 @@ def test_fns_ignores_stale_human_actions_when_captcha_advances(login_page: Magic
         checkbox.click.assert_not_called()
         assert puzzle.value.challenge.kind == "captcha"
         assert puzzle.value.challenge.prompt == "Enter the characters exactly as shown."
-        control.evaluate.assert_called_once_with(
-            "img => img.complete && img.naturalWidth > 0", timeout=500
-        )
+        control.evaluate.assert_called_once_with(_PUZZLE_READY, timeout=500)
         with pytest.raises(SmsRequiredError) as repeated:
             connector.resume_sync("click:23:15")
         assert repeated.value.challenge == puzzle.value.challenge
