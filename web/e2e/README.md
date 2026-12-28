@@ -134,7 +134,7 @@ WASM toolchain and Playwright Chromium installed. To use an already built produc
 or `--repeat-each=2` after `--browser` as usual. For example:
 
 ```sh
-E2E_COPIES=18 bash scripts/pgtests/run.sh --browser --repeat-each=2 --retries=0
+E2E_COPIES=36 bash scripts/pgtests/run.sh --browser --repeat-each=2 --retries=0
 ```
 
 This is an explicit suite, not a fallback for a missing development deployment.
@@ -152,7 +152,7 @@ reviewer or the cluster path. Every test attempt atomically claims and deletes a
 separate private credential file, signs in through the usual token endpoint and
 receives only a token and named transaction handles. No registration, ledger setup
 requests or per-test resets. Provision at least `tests × repeats × (1 + retries)`
-copies (default 18, maximum 64). Pool exhaustion, foreign origins, stale story
+copies (default 36, maximum 64). Pool exhaustion, foreign origins, stale story
 digests and unsafe directory modes fail the suite. Never publish the directory or
 turn on token-bearing traces. The runner removes the app, cluster and pool on exit.
 
