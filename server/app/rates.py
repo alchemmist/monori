@@ -20,6 +20,7 @@ SOURCE_CBR = "cbr"
 SOURCE_MANUAL = "manual"
 
 type Rate = tuple[int, int]
+type Quote = tuple[Rate, str, str]
 
 
 class RateUnavailableError(Exception):
@@ -107,18 +108,26 @@ def _stored_rate(c: DatabaseConnection, code: str, day: date) -> DatabaseRow | N
     return row
 
 
-def rate_on(c: DatabaseConnection, code: str, day: str) -> tuple[Rate, str, str]:
+def _quote(row: DatabaseRow) -> Quote:
+    rate = row_int(row, "numerator"), row_int(row, "denominator")
+    return rate, row_str(row, "day"), row_str(row, "source")
+
+
+def _pivot(day: date) -> Quote:
+    return (1, 1), day.isoformat(), "pivot"
+
+
+def rate_on(c: DatabaseConnection, code: str, day: str) -> Quote:
     """Return rubles per unit, publication day and source, without looking ahead."""
     return _rate_on(c, normalize(code), _calendar_day(day))
 
 
-def _rate_on(c: DatabaseConnection, code: str, day: date) -> tuple[Rate, str, str]:
+def _rate_on(c: DatabaseConnection, code: str, day: date) -> Quote:
     if code == PIVOT_CURRENCY:
-        return (1, 1), day.isoformat(), "pivot"
+        return _pivot(day)
     row = _stored_rate(c, code, day)
     if row is not None:
-        rate = row_int(row, "numerator"), row_int(row, "denominator")
-        return rate, row_str(row, "day"), row_str(row, "source")
+        return _quote(row)
     message = f"no exchange rate for {code}"
     raise RateUnavailableError(message)
 
@@ -138,12 +147,20 @@ def convert(c: DatabaseConnection, amount: int, src: str, dst: str, day: str) ->
 def rate_table(c: DatabaseConnection, day: str | None = None) -> list[dict[str, str | bool]]:
     """List available quotes with lossless JSON components in registry order."""
     requested = _calendar_day(today_iso() if day is None else day)
+    rows = c.execute(
+        "WITH latest AS ("
+        " SELECT code, MAX(day) AS day FROM exchange_rates WHERE day<=? GROUP BY code"
+        ") SELECT code, day, numerator, denominator, source"
+        " FROM latest JOIN exchange_rates USING (code, day)",
+        (requested.isoformat(),),
+    )
+    quotes = {row_str(row, "code"): _quote(row) for row in rows}
+    quotes[PIVOT_CURRENCY] = _pivot(requested)
     table: list[dict[str, str | bool]] = []
     for code in CURRENCIES:
-        try:
-            (numerator, denominator), on, source = _rate_on(c, code, requested)
-        except RateUnavailableError:
+        if code not in quotes:
             continue
+        (numerator, denominator), on, source = quotes[code]
         table.append(
             {
                 "code": code,
