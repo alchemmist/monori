@@ -240,3 +240,25 @@ Homelab `deploy/monori/stages/compatibility.json` with `cluster` set to
 accepted `sync_owner` is `production`. The time window cannot exceed four hours.
 The workflow checks the evidence before Prestable and again at promotion.
 Backup and restore work is tracked separately in Homelab, not as a release gate.
+
+### Production route and endpoint verification
+
+Automatic releases require an exact `GET /revision.txt` response (the candidate
+SHA and one newline) as well as the existing homepage, Argo and GitOps checks.
+Maintenance can still restore older images without this endpoint. A single
+public request cannot prove that all replicas have converged.
+
+From a trusted operator checkout, check the exact successful predecessor
+before cutover and the candidate deployment after rollout:
+
+```sh
+gh api "repos/alchemmist/monori/deployments/${DEPLOYMENT_ID:?}" |
+    python3 scripts/release/audit_endpoints.py /dev/stdin
+```
+
+Compare the printed SHA to the intended deployment. The check joins production
+EndpointSlices to Pod UIDs, including targets outside Argo ownership. It does
+not grant Kubernetes access to Actions or verify deployment status. Block
+activation if any serving deployment is outside the rollout plan, even when
+its current digest matches. A single sync endpoint does not prove scheduler
+exclusivity. Never paste verbose Kubernetes responses into issues.
