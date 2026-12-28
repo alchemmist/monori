@@ -1,5 +1,37 @@
 # Production hotfix
 
+## Fast deploy: any branch, tag or commit
+
+Open [Production hotfix](https://github.com/alchemmist/monori/actions/workflows/hotfix.yml)
+→ **Run workflow**. Leave **Use workflow from** at `main` (trusted deployment
+code). In **Version to deploy** enter the application version, default `main`.
+No other input, local checkout, worktree or Harbor login is required.
+
+```sh
+gh workflow run hotfix.yml --ref main -f source=main
+```
+
+Replace `main` after `source=` with a branch, a tag or a SHA. Use `refs/heads/name`
+or `refs/tags/name` for collisions. Short SHAs must be unique (7+ hex digits).
+The check summary pins the resolved commit. Moving the branch after resolution
+does not change what you approve. A rebuild of the live revision is allowed.
+
+- This deploys the **entire selected tree**, including merges and migrations.
+  Review the diff, the source's trustworthiness and database compatibility in both
+  directions before approving **production**. Do not approve irreversible writes.
+- GitHub builds the selected revision's front, back and sync Dockerfiles in
+  parallel, verifies revision labels, and publishes unique Harbor tags in parallel.
+  The revision must support this three-image contract. Manual runs skip the unit
+  and container smoke suites, Dev and Prestable. Production rollout checks remain.
+- To reuse an already published set, enter the same SHA and original successful
+  publisher's run ID in `existing`. This requires the same confirmed production
+  deployment and available artifacts and digests. Leave blank for a fresh build.
+- A confirmed rollback or an unhealthy current application does not prevent
+  a manual repair. A changed deployment invalidates approval; restart the run.
+  Resolve unconfirmed deployments or GitOps drift before proceeding.
+
+## Optional: automatic small patches
+
 Use this only for an urgent, reversible application change. The shared GitOps
 contract requires one revision for front, back and sync. No local registry
 credentials or images are needed. Start from a clean, up-to-date `main` with
@@ -17,35 +49,23 @@ git push -u origin HEAD
 The new worktree starts at the confirmed production SHA, not `main`. For an
 older release without the request workflow, the helper stages the exact
 main-branch signal file; pushing it needs permission to update workflow files.
-Alternatively use a plain branch from production and launch
-[Production hotfix](https://github.com/alchemmist/monori/actions/workflows/hotfix.yml)
-from **main** with `hotfix/name` or a reachable full SHA and an incident reason.
-Do not launch a second run if the push already triggered one.
 
-## Approval
+Only this push path requires a direct production delta of 1–20 app/test files,
+without merges or migration/build changes. It also runs server and frontend
+unit tests and container checks. Approve the exact SHA in the production gate.
 
-1. Review the exact base-to-candidate comparison in the check summary. Only
-   1–20 files in application/test paths are eligible. No merges, migrations,
-   dependency, infrastructure or build changes. Confirm writes remain compatible
-   with the old binaries. Reject obsolete attempts and incompatible changes.
-2. GitHub builds three images in parallel, runs server unit tests, frontend
-   unit tests and container checks, then publishes unique tags to Harbor.
-   No Dev or Prestable promotion. Review the published digests before approving
-   **production**. Only this approval authorizes the GitOps write.
-3. For an already published set, dispatch on main with the same source SHA
-   and the original **run ID** in `existing`. This reuses the manifest only
-   while the exact previous production deployment is current and artifacts
-   and Harbor digests remain available. Arbitrary registry tags are not inputs.
-4. Check Argo health and the public endpoint. A failed rollout attempts a
-   rollback only if GitOps and the latest deployment still identify this fix.
-   Cancellation, API failures or a runner loss may require manual recovery:
-   use [Release](https://github.com/alchemmist/monori/actions/workflows/github-release.yml)
-   → `rollback`, current full GitOps SHA, previous successful deployment ID,
-   and the compatibility confirmation. Never assume a failed run recovered.
+## Recovery
+
+Check Argo health and the public endpoint. A failed rollout attempts a
+rollback only if GitOps and the latest deployment still identify this fix.
+Cancellation, API failures or a runner loss may require manual recovery:
+use [Release](https://github.com/alchemmist/monori/actions/workflows/github-release.yml)
+→ `rollback`, current full GitOps SHA, previous successful deployment ID,
+and the compatibility confirmation. Never assume a failed run recovered.
 
 ## Resume regular releases
 
-Regular promotion is held after a hotfix or rollback. Open a PR into `main`
+Regular promotion is held after a hotfix or rollback. If needed, open a PR into `main`
 from the fix branch (or cherry-pick the application changes if the branch
 has diverged). Include every still-live stacked fix. Wait for Quality Graph
 and merge. GitHub disallows automatic PR creation by `GITHUB_TOKEN` here.

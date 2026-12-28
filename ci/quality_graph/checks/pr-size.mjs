@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 const limit = 1500;
-const [base, head = "HEAD"] = process.argv.slice(2);
+const [base, head = "HEAD", report] = process.argv.slice(2);
 if (!base || !head) throw new Error("Expected a base and head revision");
 
 // Without -z Git quotes tabs and newlines in filenames. Only the first two fields matter.
@@ -21,7 +23,14 @@ for (const row of stats.split("\n")) {
 }
 const total = additions + deletions;
 if (!Number.isSafeInteger(total)) throw new Error("Invalid git diff --numstat output");
-console.log(`PR size: +${additions} -${deletions} = ${total} changed lines (limit: ${limit}).`);
+const summary = `PR size: +${additions} -${deletions} = ${total} changed lines (limit: ${limit}).`;
+console.log(summary);
+if (report) {
+    mkdirSync(dirname(report), { recursive: true });
+    const result =
+        total > limit ? { status: "failed", failureKind: "quality" } : { status: "passed" };
+    writeFileSync(report, JSON.stringify({ reportVersion: 0, summary, ...result }));
+}
 if (total > limit) {
     console.error("Split this PR into smaller, independently reviewable changes.");
     process.exitCode = 1;
