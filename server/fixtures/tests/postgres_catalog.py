@@ -1,0 +1,91 @@
+# Copyright (c) 2026
+"""Mutation probes run only on a fresh PostgreSQL test database."""
+
+from contextlib import closing
+from dataclasses import replace
+
+import pytest
+
+from monori.server.app.pg_runtime import Connection
+from monori.server.fixtures.catalog import inspect_coverage
+from monori.server.fixtures.policy import EXCEPTIONS, TABLES
+from monori.server.fixtures.postgres import seed
+from monori.server.fixtures.story import generate
+
+
+def test_catalog_drift(pg_target: str, password: str) -> None:
+    copy = seed(generate(), password)
+    with closing(Connection(pg_target)) as db:
+        assert not inspect_coverage(db, copy.user_id).errors
+        db.execute("CREATE TABLE recurring_payments (active boolean)")
+        db.execute("CREATE TABLE unclassified_empty ()")
+        db.execute("ALTER TABLE budgets ADD COLUMN recurring boolean")
+        db.execute("ALTER TABLE transactions ALTER COLUMN description DROP NOT NULL")
+        db.execute("ALTER TABLE accounts DROP CONSTRAINT accounts_type_check")
+        db.execute("ALTER TABLE accounts DROP CONSTRAINT accounts_user_id_fkey")
+        db.execute("ALTER TABLE transfers ADD CONSTRAINT new_check CHECK (id IS NOT NULL)")
+        db.execute("CREATE TYPE billing_state AS ENUM ('scheduled','paused')")
+        db.execute("ALTER TABLE feature_usage DROP COLUMN count")
+        db.execute("ALTER TABLE transfer_rejections RENAME TO former_rejections")
+        errors = "\n".join(inspect_coverage(db, copy.user_id).errors)
+    for key in (
+        "recurring_payments",
+        "unclassified_empty",
+        "recurring?",
+        "description?",
+        "accounts_type_check",
+        "accounts_user_id_fkey",
+        "new_check",
+        "billing_state.paused",
+        "feature_usage",
+        "transfer_rejections: stale table policy",
+    ):
+        assert key in errors
+
+
+def test_no_cross_tenant_credit(pg_target: str, password: str) -> None:
+    target = seed(generate(), password)
+    seed(generate(), password, name="other")
+    with closing(Connection(pg_target)) as db:
+        assert not inspect_coverage(db, target.user_id).errors
+        db.execute("DELETE FROM budgets WHERE category_id=?", (target.ids["rent"],))
+        db.execute("UPDATE accounts SET off_budget=0 WHERE user_id=?", (target.user_id,))
+        db.execute(
+            "UPDATE categories SET goal_status='active' WHERE id=?", (target.ids["goal.bike"],)
+        )
+        db.execute(
+            "UPDATE transactions SET comment='' WHERE account_id=?", (target.ids["account.main"],)
+        )
+        db.execute("DELETE FROM dashboard_layouts WHERE user_id=?", (target.user_id,))
+        db.execute("DELETE FROM fns_receipts WHERE user_id=?", (target.user_id,))
+        db.execute("UPDATE users SET is_admin=1 WHERE id=?", (target.user_id,))
+        db.execute("INSERT INTO mcp_tokens(user_id,digest) VALUES (?,'test')", (target.user_id,))
+        errors = "\n".join(inspect_coverage(db, target.user_id).errors)
+    for key in (
+        "budgets: expected 259",
+        "accounts.off_budget",
+        "categories.goal_status",
+        "transactions.comment",
+        "dashboard_layouts: expected 1",
+        "fns_receipts: expected 4",
+        "users.is_admin",
+        "mcp_tokens: expected empty",
+    ):
+        assert key in errors
+    assert password not in errors
+
+
+def test_unjustified_exceptions(
+    pg_target: str, password: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copy = seed(generate(), password)
+    monkeypatch.setitem(EXCEPTIONS, "users.last_login", "TODO")
+    monkeypatch.setitem(EXCEPTIONS, "accounts.removed", "No longer in the schema.")
+    monkeypatch.setitem(
+        TABLES, "sync_schedules", replace(TABLES["sync_schedules"], expected="skip")
+    )
+    with closing(Connection(pg_target)) as db:
+        errors = "\n".join(inspect_coverage(db, copy.user_id).errors)
+    assert "users.last_login: stale or unjustified" in errors
+    assert "accounts.removed: stale field" in errors
+    assert "sync_schedules: justified exception" in errors
