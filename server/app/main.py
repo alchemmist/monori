@@ -53,7 +53,6 @@ from monori.server.app.routers import (
     imports,
     mcp_access,
     oidc,
-    recurring,
     rules,
     transaction_links,
     transactions,
@@ -189,7 +188,6 @@ for _router in (
     transfers.router,
     budgets.router,
     imports.router,
-    recurring.router,
     connections.router,
     export.router,
 ):

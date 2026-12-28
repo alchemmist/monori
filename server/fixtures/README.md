@@ -191,6 +191,12 @@ remain separate. Startup never resets an existing reviewer, including after a
 manual edit. A conflicting identity, changed fingerprint or rotated binding
 secret fails closed. Provision a new isolated preview instead of deleting rows.
 
+Only the preview upgrader recognizes the earlier recurring `0047` from `a6bf587d`.
+It checks the schema before applying the missing exchange-rate migration and
+upgrading the schedules in place. Pending reminders had no historical snapshots:
+the upgrade captures the current schedule with the original due date, so earlier
+edits cannot be reconstructed.
+
 ### Reviewer access
 
 Only an authorized operator with exec access to the intended preview should
