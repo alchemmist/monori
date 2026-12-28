@@ -270,6 +270,7 @@ describe("store demo mutations", () => {
         await expect(
             store.createConnection({ bank: "tbank", kind: "api", credentials: {} }),
         ).rejects.toThrow(/not available/i);
+        await expect(store.updateCredentials(1, {})).rejects.toThrow(/not available/i);
         await expect(store.syncConnection(1)).rejects.toThrow(/not available/i);
         await expect(store.submitConnectionSms(1, "1234")).rejects.toThrow(/not available/i);
         await expect(store.deleteConnection(1)).resolves.toBeUndefined();
@@ -811,6 +812,14 @@ describe("store remote mutations", () => {
         ];
         await expect(useStore.getState().commitImport(rows)).resolves.toEqual({ inserted: 1 });
         expect(commit).toHaveBeenCalledExactlyOnceWith(rows);
+        expect(refreshCount()).toBe(1);
+    });
+
+    it("updates FNS credentials on the existing connection and reloads", async () => {
+        const update = vi.spyOn(api, "updateCredentials").mockResolvedValue({ id: 7 });
+        const login = { phone: "+70000000000", consent: "yes" };
+        await expect(useStore.getState().updateCredentials(7, login)).resolves.toEqual({ id: 7 });
+        expect(update).toHaveBeenCalledExactlyOnceWith(7, login);
         expect(refreshCount()).toBe(1);
     });
 
