@@ -6,7 +6,7 @@ from contextlib import closing
 import pytest
 
 from monori.server.app import db
-from monori.server.app.rates import SOURCE_MANUAL, rate_on, store_rates
+from monori.server.app.rates import SOURCE_MANUAL, convert, rate_on, rate_table, store_rates
 
 pytestmark = pytest.mark.integration
 
@@ -26,3 +26,19 @@ def test_store_rates_distinguishes_updates_and_inserts_from_skips() -> None:
         assert rate_on(c, "USD", day) == ((80, 1), day, "manual")
         assert rate_on(c, "EUR", day) == ((94, 1), day, "cbr")
         assert rate_on(c, "GBP", day) == ((110, 1), day, "cbr")
+
+
+@pytest.mark.usefixtures("anon")
+def test_rate_table_and_conversion_use_exact_dated_components() -> None:
+    day = "2026-01-02"
+    with closing(db.connect()) as c:
+        store_rates(c, "2026-01-01", {"USD": (1, 1), "EUR": (2, 1)})
+        store_rates(c, day, {"USD": (2**53 + 1, 2**53)}, SOURCE_MANUAL)
+        store_rates(c, "2026-01-03", {"EUR": (3, 1)})
+        table = rate_table(c, day)
+        assert [row["code"] for row in table] == ["RUB", "USD", "EUR"]
+        assert table[1]["numerator"] == "9007199254740993"
+        assert table[1]["source"] == "manual"
+        assert table[2]["day"] == "2026-01-01"
+        assert table[2]["stale"] is True
+        assert convert(c, 1, "USD", "EUR", day) == 1

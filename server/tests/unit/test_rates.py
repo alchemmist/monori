@@ -208,6 +208,26 @@ def test_convert_uses_signed_i64_not_javascript_bounds(
         convert(quotes, amount, "USD", "RUB", day)
 
 
+def test_rate_table_reads_latest_per_code_in_one_query(quotes: DatabaseConnection) -> None:
+    store_rates(quotes, "2025-01-01", {"USD": (75, 1), "EUR": (95, 1)})
+    store_rates(quotes, "2025-01-02", {"USD": (80, 1)}, SOURCE_MANUAL)
+    store_rates(quotes, "2025-01-03", {"USD": (85, 1), "GBP": (110, 1)})
+    quotes.execute(
+        "INSERT INTO exchange_rates (day, code, numerator, denominator)"
+        " VALUES ('2025-01-02', 'RUB', 42, 1), ('2025-01-02', 'XYZ', 99, 1)"
+    )
+    assert isinstance(quotes, sqlite3.Connection)
+    statements: list[str] = []
+    quotes.set_trace_callback(statements.append)
+    table = rate_table(quotes, "2025-01-02")
+    assert len(statements) == 1
+    assert [row["code"] for row in table] == ["RUB", "USD", "EUR"]
+    assert [row["numerator"] for row in table] == ["1", "80", "95"]
+    assert [row["source"] for row in table] == ["pivot", "manual", "cbr"]
+    assert [row["day"] for row in table] == ["2025-01-02", "2025-01-02", "2025-01-01"]
+    assert [row["stale"] for row in table] == [False, False, True]
+
+
 def test_rate_table_omits_missing_codes_and_shows_actual_publication(
     quotes: DatabaseConnection,
 ) -> None:
