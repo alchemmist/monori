@@ -144,7 +144,7 @@ actual data directory, disabled TCP listening, database name, ownership and
 schema revision before writing. Do not copy this marker to another server.
 Remote targets including Kosm are intentionally not supported by this adapter.
 
-Only schema revision `0047` is accepted. When adding a migration, review the
+Only schema revision `0048` is accepted. When adding a migration, review the
 fixture mapping and update the exact revision in `postgres._verify_schema` alongside
 `server/postgres/revision`. Do not accept unknown future schemas by range.
 The seed explicitly uses `READ COMMITTED` so a concurrent initializer sees the
@@ -190,6 +190,12 @@ The earlier disabled `preview@example.invalid` and any manually registered users
 remain separate. Startup never resets an existing reviewer, including after a
 manual edit. A conflicting identity, changed fingerprint or rotated binding
 secret fails closed. Provision a new isolated preview instead of deleting rows.
+
+Only the preview upgrader recognizes the earlier recurring `0047` from `a6bf587d`.
+It checks the schema before applying the missing exchange-rate migration and
+upgrading the schedules in place. Pending reminders had no historical snapshots:
+the upgrade captures the current schedule with the original due date, so earlier
+edits cannot be reconstructed.
 
 ### Reviewer access
 
