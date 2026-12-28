@@ -81,7 +81,8 @@ jobs:
                   tags: candidate:latest
                   build-args: SOURCE_REVISION=${{ needs.check.outputs.sha }}
                   labels: org.opencontainers.image.revision=${{ needs.check.outputs.sha }}
-                  cache-from: type=gha,scope=hotfix-${{ matrix.role }}
+                  # Restoring the Rust toolchain from GHA can take longer than a cold build.
+                  cache-from: ${{ matrix.role != 'front' && format('type=gha,scope=hotfix-{0}', matrix.role) || '' }}
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
               with:
                   name: hotfix-${{ matrix.role }}-${{ needs.check.outputs.sha }}

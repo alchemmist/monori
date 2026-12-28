@@ -50,10 +50,17 @@ publish() {
   return 1
 }
 
-# Avoid competing with the large browser layers for ingress bandwidth.
-publish sync
-publish back
-publish front
+# Start the largest image first. Never emit pins if any worker fails.
+pids=()
+for role in sync back front; do
+  publish "$role" &
+  pids+=("$!")
+done
+failed=0
+for pid in "${pids[@]}"; do
+  wait "$pid" || failed=1
+done
+if ((failed)); then exit 1; fi
 jq -n --arg front "$(cat front.digest)" --arg back "$(cat back.digest)" \
   --arg sync "$(cat sync.digest)" '{$front,$back,$sync}' >images.json
 cat images.json >>"$GITHUB_STEP_SUMMARY"

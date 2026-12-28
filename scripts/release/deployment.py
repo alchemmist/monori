@@ -67,10 +67,36 @@ def healthy(images):
     client = urllib.request.build_opener(NoRedirect())
     request = urllib.request.Request(ARGO, headers={"Authorization": f"Bearer {token}"})
     with client.open(request, timeout=12) as response:
-        if not synced(json.load(response), images):
+        app = json.load(response)
+        if not synced(app, images):
+            status = app["status"]
+            operation = status.get("operationState") or {}
+            live = set(status.get("summary", {}).get("images", []))
+            missing = [role for role, digest in images.items() if REGISTRY + digest not in live]
+            hooks = [
+                item.get("name")
+                for item in (operation.get("syncResult") or {}).get("resources", [])
+                if item.get("hookPhase") in ("Running", "Pending")
+            ]
+            print(
+                "Waiting for Argo CD:",
+                json.dumps(
+                    {
+                        "sync": status.get("sync", {}).get("status"),
+                        "health": status.get("health", {}).get("status"),
+                        "phase": operation.get("phase"),
+                        "hooks": hooks,
+                        "missing_images": missing,
+                    }
+                ),
+                flush=True,
+            )
             return False
     with client.open(APP, timeout=12) as response:
-        return response.status == 200 and b"kernel-preload" in response.read(65536)
+        ready = response.status == 200 and b"kernel-preload" in response.read(65536)
+        if not ready:
+            print("Waiting for public application readiness", flush=True)
+        return ready
 
 
 def public_revision(sha):
@@ -93,9 +119,10 @@ def wait_for_rollout(sha, images, *, check_revision=False):
         except urllib.error.HTTPError as error:
             if error.code in (401, 403):
                 raise
-        except (OSError, ValueError):
-            pass
-        time.sleep(20)
+            print(f"Rollout probe HTTP {error.code}", flush=True)
+        except (OSError, ValueError) as error:
+            print(f"Rollout probe failed: {type(error).__name__}", flush=True)
+        time.sleep(10)
     raise SystemExit("No matching healthy rollout within 15 minutes")
 
 
