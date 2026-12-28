@@ -178,6 +178,17 @@ describe("TransactionsPage", () => {
         expect(first).not.toBeChecked();
         expect(menu.getByText("Split transaction")).toBeVisible();
         expect(menu.getByText("Delete transaction")).toBeVisible();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            fireEvent.pointerOut(first);
+            fireEvent.pointerOver(menu.getByText("Split transaction"));
+            act(() => {
+                vi.advanceTimersByTime(200);
+            });
+            expect(menu.getByText("Split transaction")).toBeVisible();
+        } finally {
+            vi.useRealTimers();
+        }
         await user.click(first);
         expect(screen.queryByRole("menu")).toBeNull();
         await user.click(second);
