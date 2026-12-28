@@ -49,13 +49,13 @@ establish live DNS, certificate validity or the revision Argo is serving.
 - `qg.yaml` and `scripts/release/render.py` generate the scheduled/manual
   train. `github-release.yml` accepts successful first attempts on main,
   checks provenance and uses `workflow_run.head_sha`, not the listener's tip.
-  The workflow-wide `monori-release` group (`queue: max`) also serializes
-  maintenance. Release jobs suppress implicit deployments. A historical
+  The `monori-production-write` queue covers the entire downstream call,
+  maintenance and hotfix promotion. Release jobs suppress implicit deployments. A historical
   `deploy` on `production-auto` is not evidence that production is live.
 - `scripts/release/deployment.py` checks the GitOps base or identical target,
   guards against rollback holds and reports `monori-rollout` on `production`
-  via API with the candidate ref. Without observer enrollment it can hand off
-  to GitOps alone. That path cannot certify rollout. Reconcile checks current
+  via API with the candidate ref. Automatic promotion requires
+  an enrolled production observer. Reconcile checks current
   health; rollback selects a prior deployment, not a database restore.
 - Homelab `deploy/monori/values.yaml` and `charts/monori/templates` configure
   Traefik TLS via cert-manager, ingress to `monori:80`, `monori-back`, a schema
@@ -208,8 +208,12 @@ not automated evidence of migration safety. `prestable` needs its own GitOps
 key, an Argo read token (`PRESTABLE_ARGO_READ_TOKEN`) and read-only production
 health access. The production writer also needs read-only Prestable health.
 Verify environment rule read permission for the workflow token before cutover.
-The release-wide lock currently serializes Dev too; the independent queue
-rehearsal does not imply concurrent real release admission.
+Dev owns `monori-release-dev` through browser acceptance. Only then does
+`release-downstream.yml` acquire the shared write slot through Prestable,
+soak, production verification and release publication. Manual notes use the
+same slot. The train coordinator still defers admission during an active
+release: separate locks alone do not prove concurrent candidate eligibility.
+A changed predecessor still blocks promotion rather than reusing old evidence.
 
 1. Inspect the Release run summary, published SHA and `monori-prestable`
    deployment. **Prestable edits are real.** The soak begins after health,
