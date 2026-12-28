@@ -17,7 +17,7 @@ const setters = new Set([
     "seedSecondPage",
 ]);
 const verbs = new Set(["post", "put", "patch", "delete", "fetch", "sendBeacon"]);
-function property(expression) {
+function property(expression: ts.Expression) {
     if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
     if (
         ts.isElementAccessExpression(expression) &&
@@ -26,9 +26,9 @@ function property(expression) {
         return expression.argumentExpression.text;
     if (ts.isIdentifier(expression)) return expression.text;
 }
-function mutates(node) {
+function mutates(node: ts.CallExpression) {
     const expr = node.expression;
-    const method = property(expr);
+    const method = property(expr) ?? "";
     if (setters.has(method)) return true;
     if (
         ts.isElementAccessExpression(expr) &&
@@ -41,24 +41,29 @@ function mutates(node) {
         method === "delete" &&
         ts.isPropertyAccessExpression(expr) &&
         ts.isNewExpression(expr.expression) &&
-        ["Map", "Set"].includes(property(expr.expression.expression))
+        ["Map", "Set"].includes(property(expr.expression.expression) ?? "")
     )
         return false;
     if (
         method === "fetch" &&
         node.arguments.length === 1 &&
+        node.arguments[0] &&
         ts.isStringLiteralLike(node.arguments[0])
     )
         return false;
     return true;
 }
-export function inventory(file, source) {
+export function inventory(file: string, source: string) {
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-    if (tree.parseDiagnostics.length)
+    if (
+        !("parseDiagnostics" in tree) ||
+        !Array.isArray(tree.parseDiagnostics) ||
+        tree.parseDiagnostics.length
+    )
         throw new Error(`${file}: cannot verify browser setup in invalid source`);
-    const entries = [];
+    const entries: { line: number; method: string; hash: string }[] = [];
     const printer = ts.createPrinter({ removeComments: true });
-    function walk(node, scope) {
+    function walk(node: ts.Node, scope: string) {
         if (ts.isMethodDeclaration(node) || ts.isFunctionDeclaration(node))
             scope = node.name?.getText() ?? scope;
         if (ts.isBindingElement(node) && setters.has((node.propertyName ?? node.name).getText())) {
@@ -66,7 +71,7 @@ export function inventory(file, source) {
         }
         if (
             (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
-            setters.has(property(node)) &&
+            setters.has(property(node) ?? "") &&
             !(ts.isCallExpression(node.parent) && node.parent.expression === node)
         ) {
             throw new Error(`${file}: do not alias setup helpers`);
@@ -77,7 +82,7 @@ export function inventory(file, source) {
             /\/src\/(?:api|demo\/seedDemo|[a-zA-Z]+Api)(?:\.js)?$/.test(
                 node.moduleSpecifier.text,
             ) &&
-            !node.importClause?.isTypeOnly
+            node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
         ) {
             throw new Error(`${file}: do not import application write clients`);
         }
@@ -103,13 +108,12 @@ export function inventory(file, source) {
     walk(tree, "module");
     return entries;
 }
-export function compare(file, source, policy) {
+type Policy = { kind: string; reason: string; calls: string[] };
+
+export function compare(file: string, source: string, policy?: Policy) {
     const allowed = [...(policy?.calls ?? [])];
     const errors = [];
-    if (
-        policy &&
-        (!policy.reason?.trim() || !["legacy", "action", "harness"].includes(policy.kind))
-    )
+    if (policy && (!policy.reason.trim() || !["legacy", "action", "harness"].includes(policy.kind)))
         errors.push(`${file}: missing reviewed setup policy`);
     for (const entry of inventory(file, source)) {
         const index = allowed.indexOf(`${entry.method}:${entry.hash}`);
@@ -125,20 +129,21 @@ export function compare(file, source, policy) {
 export function sources() {
     const root = fileURLToPath(new URL("../", import.meta.url));
     return new Map(
-        readdirSync(root, { recursive: true })
+        readdirSync(root, { recursive: true, encoding: "utf8" })
             .filter(
                 (file) =>
                     /\.[cm]?[jt]sx?$/.test(file) &&
-                    !["contract/setup.js", "contract/setup.test.js"].includes(file),
+                    !["contract/setup.ts", "contract/setup.test.ts"].includes(file),
             )
             .sort()
             .map((file) => [file, readFileSync(join(root, file), "utf8")]),
     );
 }
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-    const policy = JSON.parse(readFileSync(new URL("./writes.json", import.meta.url), "utf8"));
+if (process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url) {
+    const { default: policy } = await import("./writes.json", { with: { type: "json" } });
+    const policies: Record<string, Policy> = policy;
     const files = sources();
-    const errors = [...files].flatMap(([file, text]) => compare(file, text, policy[file]));
+    const errors = [...files].flatMap(([file, text]) => compare(file, text, policies[file]));
     for (const file of Object.keys(policy))
         if (!files.has(file)) errors.push(`${file}: remove stale file policy`);
     if (errors.length) {
