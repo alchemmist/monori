@@ -1,20 +1,4 @@
 {
-    "budget.spec.ts": {
-        "kind": "legacy",
-        "reason": "Budget edits, refresh and opening-balance reconciliation still require exact small starting balances.",
-        "calls": [
-            "createGroup:82dcd95174bc91e7d13c",
-            "createCategory:94136874e4c5a666c526",
-            "createGroup:f1860e696e038f103dad",
-            "createCategory:7e0eebdd4c75213d177d",
-            "setBudget:fa84a124396f17a48f92",
-            "addTransaction:0d589bc481c0613e06b6",
-            "setBudget:94db21ccae3cab1f5511",
-            "createGroup:9a7393aa8f72dbac27a7",
-            "createCategory:83a0b956f291789d9060",
-            "setBudget:ca8bf7cc2d27f4385684"
-        ]
-    },
     "fixtures/fixtures.ts": {
         "kind": "harness",
         "reason": "Registration and ordinary auth plus existing temporary setup helpers. Each caller is audited separately.",
@@ -91,6 +75,13 @@
             "setBudget:7df8a876495a8c7d8194",
             "addTransaction:e563c22190f3d244d01b",
             "addTransaction:9ab86f14cf07b8657f0a"
+        ]
+    },
+    "budget.household.ts": {
+        "kind": "action",
+        "reason": "A second client edits the June plan after the first render, so refresh must fetch the new balance.",
+        "calls": [
+            "put:11115c3b39cbc2c71bb5"
         ]
     }
 }
