@@ -28,7 +28,9 @@ class HotfixPublishTest(unittest.TestCase):
             GITHUB_STEP_SUMMARY="summary",
         )
         stub = self.root / "regctl"
-        stub.write_text("""#!/bin/bash
+        stub.write_text(
+            "#!/bin/bash"
+            """
 set -eu
 case "$1 $2" in
   'registry set') [[ "$4 $5 $6 $7 $8" == '--blob-max 4194304 --blob-chunk 4194304 --skip-check' ]] ;;
@@ -41,7 +43,8 @@ case "$1 $2" in
   'image inspect') printf '{"os":"linux","architecture":"amd64","config":{"Labels":{"org.opencontainers.image.revision":"%s"}}}' "$SHA" ;;
   *) exit 2 ;;
 esac
-""")
+"""
+        )
         stub.chmod(0o755)
         sleep = self.root / "sleep"
         sleep.write_text("#!/bin/bash\\nexit 0\\n")
