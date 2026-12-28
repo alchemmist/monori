@@ -72,3 +72,18 @@ and merge. GitHub disallows automatic PR creation by `GITHUB_TOKEN` here.
 Only after checking that main preserves the live fixes and outstanding release
 candidates are safe, use **Release → reconcile** with the current live SHA.
 Reconcile is an operator acknowledgment, not proof of patch equivalence.
+
+## Retry a failed upload
+
+Use **Re-run failed jobs** within three days. Archives are scoped to this run,
+component and resolved SHA, not the attempt number. The publisher checks the
+complete set, sends large layers in 4 MiB chunks and verifies each remote
+manifest and source label. A retry skips matching published manifests. After
+archive expiry, rebuild with a fresh dispatch using the original full SHA.
+Runs created before this change retain the old workflow and need a new dispatch.
+
+For a registry-only check, select `publish_only` and leave `existing` empty.
+No deployment job will run. To deploy those verified images, start another
+run with the same full SHA and the successful run ID in `existing` while the
+production baseline is unchanged. Manual rebuilds read cache without blocking
+on cache export.
