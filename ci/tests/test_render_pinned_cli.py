@@ -27,7 +27,7 @@ FIXTURE = textwrap.dedent(
       qg-verified:
         steps: []
     """
-)
+).strip("\n")
 
 
 def load_render() -> ModuleType:
@@ -45,8 +45,14 @@ def load_render() -> ModuleType:
 def test_pinned_cli_step_starts_on_its_own_line() -> None:
     rendered = load_render().bind(FIXTURE)
     jobs = yaml.safe_load(rendered)["jobs"]
-    prepare, *_ = jobs["qg-admit"]["steps"]
-    assert prepare["name"] == "Prepare pinned GitHub CLI without checking out candidate code"
-    assert prepare["run"].startswith("set -euo pipefail\n")
-    assert '"""set' not in prepare["run"]
-    assert prepare["run"].rstrip().endswith('>> "$GITHUB_PATH"')
+    prepare = next(
+        step
+        for step in jobs["qg-admit"]["steps"]
+        if step.get("name")
+        == "Prepare pinned GitHub CLI without checking out candidate code"
+    )
+    run = prepare["run"]
+    assert run.startswith("set -euo pipefail\n")
+    assert '"""set' not in run
+    assert 'cd "$RUNNER_TEMP"\ncurl ' in run
+    assert run.rstrip().endswith('>> "$GITHUB_PATH"')
