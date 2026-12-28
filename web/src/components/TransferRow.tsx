@@ -47,32 +47,41 @@ export default function TransferRow({
         </button>
     );
     const fallbackToggle = !visible.includes("Description") && toggle;
+    function renderAccounts() {
+        return (
+            <>
+                {visible.includes("Date") && (
+                    <td style={{ textAlign: "left" }} className="num tx-date">
+                        {fallbackToggle}
+                        {fmtDate(item.out.date)}
+                        {!sameDay && (
+                            <span className="tx-transfer__second-date">
+                                {fmtDate(item.in.date)}
+                            </span>
+                        )}
+                    </td>
+                )}
+                {visible.includes("Description") && (
+                    <td style={{ textAlign: "left" }}>
+                        {toggle}
+                        <ArrowRightArrowLeft className="tx-transfer__icon" width={14} height={14} />
+                        <span className="tx-transfer__route">
+                            <span className="tx-transfer__account">{from}</span>
+                            <span className="tx-transfer__arrow" aria-label="to">
+                                →
+                            </span>
+                            <span className="tx-transfer__account">{to}</span>
+                        </span>
+                        {note && <span className="tx-transfer__note">{note}</span>}
+                    </td>
+                )}
+            </>
+        );
+    }
     return (
         <tr className="cat-row tx-row_transfer">
             <td className="tx-selection">{selection}</td>
-            {visible.includes("Date") && (
-                <td style={{ textAlign: "left" }} className="num tx-date">
-                    {fallbackToggle}
-                    {fmtDate(item.out.date)}
-                    {!sameDay && (
-                        <span className="tx-transfer__second-date">{fmtDate(item.in.date)}</span>
-                    )}
-                </td>
-            )}
-            {visible.includes("Description") && (
-                <td style={{ textAlign: "left" }}>
-                    {toggle}
-                    <ArrowRightArrowLeft className="tx-transfer__icon" width={14} height={14} />
-                    <span className="tx-transfer__route">
-                        <span className="tx-transfer__account">{from}</span>
-                        <span className="tx-transfer__arrow" aria-label="to">
-                            →
-                        </span>
-                        <span className="tx-transfer__account">{to}</span>
-                    </span>
-                    {note && <span className="tx-transfer__note">{note}</span>}
-                </td>
-            )}
+            {renderAccounts()}
             {visible.includes("Amount") && (
                 <td>
                     {!visible.includes("Date") && fallbackToggle}

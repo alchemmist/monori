@@ -3,13 +3,14 @@
 
 import contextlib
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Never
 from uuid import UUID
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from pydantic import ValidationError
 
+from monori.common import JsonValue
 from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
     CONNECTOR_CHALLENGE_ADAPTER,
@@ -38,6 +39,7 @@ from monori.server.app.sync_protocol import (
     BatchAck,
     NoPendingLoginError,
     PeriodChallengeError,
+    PeriodReply,
     PeriodResult,
     Scope,
     StreamClose,
@@ -112,14 +114,7 @@ class RemoteRunner:
 
     @staticmethod
     def _unpack(response: httpx.Response) -> SyncResult:
-        try:
-            payload = response.json()
-        except ValueError as e:
-            msg = "sync service returned an invalid response"
-            raise ConnectorError(msg) from e
-        if not isinstance(payload, dict):
-            msg = "sync service returned an invalid response"
-            raise ConnectorError(msg)
+        payload = _response_object(response)
         status = payload.get("status")
         if status == "done":
             return SYNC_RESULT_ADAPTER.validate_python(
@@ -157,47 +152,26 @@ class RemoteRunner:
             raise ConnectorError(msg) from None
         if reply.attempt != attempt:
             raise ConnectorError(msg)
-        if reply.retry_after is not None:
-            if (
-                stream_id is not None
-                or reply.status != "temporary_read"
-                or any(
-                    value is not None
-                    for value in (
-                        reply.stream_id,
-                        reply.key,
-                        reply.batch,
-                        reply.session,
-                        reply.challenge,
-                        reply.checkpoint,
-                        reply.message,
-                    )
-                )
-            ):
-                raise ConnectorError(msg)
-            raise connectors.TemporaryReadError(retry_after=reply.retry_after)
+        _validate_retry(reply, stream_id)
         if (
             reply.status == ("done" if stream_id is None else "batch")
             and reply.batch is not None
             and reply.stream_id == stream_id
         ):
             return PeriodResult(reply.batch, reply.session)
-        if (
-            reply.status == "awaiting_sms"
-            and reply.challenge
-            and reply.key
-            and reply.key.attempt_id == attempt
-            and reply.key.stream_id == stream_id
-        ):
-            challenge = PeriodChallengeError(SmsRequiredError(reply.challenge), reply.key)
-            challenge.checkpoint = reply.checkpoint
-            raise challenge
-        if reply.status not in (PUBLIC_ERROR_STATUS, "error"):
+        return _raise_period_error(reply, attempt, stream_id)
+
+    def _check_protocol(self, scope: Scope) -> None:
+
+        if scope.stream_id is not None:
+            stream = self._client.get("/v3/capabilities")
+            if stream.status_code != httpx.codes.OK or stream.json() != {"protocol": 3}:
+                msg = "Streaming requires worker protocol v3"
+                raise ConnectorError(msg)
+        version = self._client.get("/v2/capabilities")
+        if version.status_code != httpx.codes.OK or version.json() != {"protocol": 2}:
+            msg = "Period sync requires worker protocol v2"
             raise ConnectorError(msg)
-        error = PublicConnectorError if reply.status == PUBLIC_ERROR_STATUS else ConnectorError
-        failure = error(reply.message or "sync failed")
-        failure.checkpoint = reply.checkpoint
-        raise failure
 
     def start(self, request: SyncRequest) -> SyncResult:
         """Never send a scoped request to a legacy route, even on mixed deployments."""
@@ -216,15 +190,7 @@ class RemoteRunner:
         path = f"/runs/{request.connection_id}"
         try:
             if request.scope is not None:
-                if request.scope.stream_id is not None:
-                    stream = self._client.get("/v3/capabilities")
-                    if stream.status_code != httpx.codes.OK or stream.json() != {"protocol": 3}:
-                        msg = "Streaming requires worker protocol v3"
-                        raise ConnectorError(msg)
-                version = self._client.get("/v2/capabilities")
-                if version.status_code != httpx.codes.OK or version.json() != {"protocol": 2}:
-                    msg = "Period sync requires worker protocol v2"
-                    raise ConnectorError(msg)
+                self._check_protocol(request.scope)
                 path = "/v2" + path
                 body["scope"] = JSON_OBJECT_ADAPTER.validate_json(SCOPE.dump_json(request.scope))
             r = self._client.post(path, json=body)
@@ -299,3 +265,60 @@ class RemoteRunner:
         """Handle cancel."""
         with contextlib.suppress(httpx.HTTPError):
             self._client.post(f"/runs/{cid}/cancel", timeout=httpx.Timeout(5, connect=2))
+
+
+def _response_object(response: httpx.Response) -> dict[str, JsonValue]:
+
+    try:
+        payload = response.json()
+    except ValueError as e:
+        msg = "sync service returned an invalid response"
+        raise ConnectorError(msg) from e
+    if not isinstance(payload, dict):
+        msg = "sync service returned an invalid response"
+        raise ConnectorError(msg)
+
+    return payload
+
+
+def _validate_retry(reply: PeriodReply, stream_id: UUID | None) -> None:
+    msg = "Invalid period sync response"
+    if reply.retry_after is not None:
+        if (
+            stream_id is not None
+            or reply.status != "temporary_read"
+            or any(
+                value is not None
+                for value in (
+                    reply.stream_id,
+                    reply.key,
+                    reply.batch,
+                    reply.session,
+                    reply.challenge,
+                    reply.checkpoint,
+                    reply.message,
+                )
+            )
+        ):
+            raise ConnectorError(msg)
+        raise connectors.TemporaryReadError(retry_after=reply.retry_after)
+
+
+def _raise_period_error(reply: PeriodReply, attempt: UUID, stream_id: UUID | None) -> Never:
+    msg = "Invalid period sync response"
+    if (
+        reply.status == "awaiting_sms"
+        and reply.challenge
+        and reply.key
+        and reply.key.attempt_id == attempt
+        and reply.key.stream_id == stream_id
+    ):
+        challenge = PeriodChallengeError(SmsRequiredError(reply.challenge), reply.key)
+        challenge.checkpoint = reply.checkpoint
+        raise challenge
+    if reply.status not in (PUBLIC_ERROR_STATUS, "error"):
+        raise ConnectorError(msg)
+    error = PublicConnectorError if reply.status == PUBLIC_ERROR_STATUS else ConnectorError
+    failure = error(reply.message or "sync failed")
+    failure.checkpoint = reply.checkpoint
+    raise failure

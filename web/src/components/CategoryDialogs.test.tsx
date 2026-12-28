@@ -30,6 +30,18 @@ describe("category and group dialogs", () => {
         });
     });
 
+    it("requires a positive target when creating a goal", async () => {
+        const goals = [{ id: 3, name: "Goals", kind: "goal", sort: 3 }];
+        const { user } = renderUI(
+            <CategoryEditDialog category={{ groupId: 3 }} groups={goals} onClose={vi.fn()} />,
+        );
+        await user.type(screen.getByLabelText("Name"), "Trip");
+        const create = screen.getByRole("button", { name: "Create" });
+        expect(create).toBeDisabled();
+        await user.type(screen.getByLabelText("Target, ₽"), "150");
+        expect(create).toBeEnabled();
+    });
+
     it("creates a category from the edit form", async () => {
         const create = vi.spyOn(useStore.getState(), "createCategory").mockResolvedValue(4);
         const close = vi.fn();
@@ -355,6 +367,40 @@ describe("category and group dialogs", () => {
         await waitFor(() => expect(remove).toHaveBeenCalledWith(2));
     });
 
+    it.each([0, 2])(
+        "explains a merge with %i budget months and overlapping keywords",
+        async (months) => {
+            seed({
+                groups,
+                categories: [food, rent],
+                budgets: Array.from({ length: months }, (_, i) => ({
+                    categoryId: 2,
+                    year: 2026,
+                    month: i + 1,
+                    amount: 100,
+                })),
+            });
+            const source = { ...food, keywords: "cafe" };
+            const { user } = renderUI(
+                <CategoryDeleteDialog
+                    category={source}
+                    categories={[source, rent]}
+                    txCount={3}
+                    onClose={vi.fn()}
+                />,
+            );
+            if (months)
+                expect(screen.getByText("Budgets for 2 months are removed")).toBeInTheDocument();
+            await user.click(screen.getByRole("button", { name: /leave uncategorized/i }));
+            await user.click(screen.getByText("Rent"));
+            expect(screen.getByText("3 transactions move to Rent")).toBeInTheDocument();
+            expect(screen.getByText(/No new keywords/)).toBeInTheDocument();
+            expect(
+                screen.getByText(months ? /Budgets for 2 months are added/ : /No budgets to carry/),
+            ).toBeInTheDocument();
+        },
+    );
+
     it("merges into a same-kind target and spells out carried data", async () => {
         const merge = vi.spyOn(useStore.getState(), "mergeCategory").mockResolvedValue();
         const { user } = renderUI(
@@ -368,6 +414,7 @@ describe("category and group dialogs", () => {
         await user.click(screen.getByRole("button", { name: /leave uncategorized/i }));
         await user.click(screen.getByText("Rent"));
         expect(screen.getByText(/1 transaction moves to Rent/)).toBeInTheDocument();
+        expect(screen.getByText(/Budgets for 1 month are added/)).toBeInTheDocument();
         // "cafe" is already on Rent, so the irreversible merge adds "shop" and nothing else
         expect(screen.getByText("Keywords added to Rent: shop")).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Delete" }));
@@ -395,6 +442,7 @@ describe("category and group dialogs", () => {
         await user.click(screen.getByRole("button", { name: /leave uncategorized/i }));
         expect(screen.queryByRole("option", { name: "Salary" })).not.toBeInTheDocument();
         expect(screen.getByText("No budget history to remove")).toBeInTheDocument();
+        expect(screen.queryByText(/transactions are left/)).toBeNull();
     });
 
     it("edits groups and blocks deletion while categories remain", async () => {

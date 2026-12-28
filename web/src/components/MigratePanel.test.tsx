@@ -39,6 +39,7 @@ describe("MigratePanel", () => {
             groupsCreated: 2,
             categoriesCreated: 3,
             budgetsWritten: 5,
+            cardTailsBound: 2,
         });
         const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
         const { container, user } = renderUI(<MigratePanel onClose={vi.fn()} />);
@@ -61,6 +62,7 @@ describe("MigratePanel", () => {
         await waitFor(() =>
             expect(commit).toHaveBeenCalledWith(file, { Main: 1, Savings: 2 }, "skip", true),
         );
+        expect(screen.getByText(/2 card numbers remembered/)).toBeInTheDocument();
         expect(load).toHaveBeenCalled();
         expect(await screen.findByText(/Imported 4 transactions/)).toBeInTheDocument();
     });
