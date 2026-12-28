@@ -18,7 +18,7 @@
         "@mantine/charts": "9.9.0",
         "@mantine/core": "9.9.0",
         "@mantine/dates": "9.9.0",
-        "@mantine/hooks": "9.9.0",
+        "@mantine/hooks": "9.9.2",
         "@mantine/notifications": "9.9.0",
         "@sqlite.org/sqlite-wasm": "3.55.0-build1",
         "dayjs": "^1.11.23",
