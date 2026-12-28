@@ -32,7 +32,7 @@ from monori.server.app.connectors.fns_captcha import (
     _capture_puzzle,
     _click_checkbox,
 )
-from monori.server.app.connectors.fns_validation import validation_suffix
+from monori.server.app.connectors.fns_validation import browser_failure, validation_suffix
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     USER_AGENT,
@@ -105,10 +105,6 @@ def _fail_captcha(stage: str, category: str, *, refresh: bool = False) -> Never:
     raise PublicConnectorError(FNS_TIMEOUT if category == "timeout" else _UNSUPPORTED) from None
 
 
-def _browser_failure(error: Exception) -> str:
-    return "timeout" if isinstance(error, PlaywrightTimeoutError) else "browser_error"
-
-
 def _submit_enabled(submit: sync_api.Locator) -> bool:
     return submit.is_visible() and submit.is_enabled(timeout=500)
 
@@ -148,7 +144,7 @@ def _wait_for_captcha(
             else:
                 clicked = False
         except PlaywrightError as error:
-            category = _browser_failure(error)
+            category = browser_failure(error)
         if expired:
             _fail_captcha(stage, category, refresh=previous is not None)
         page.wait_for_timeout(100)
@@ -190,6 +186,7 @@ def _json(response: httpx.Response) -> JsonObject:
 class FnsConnector(PlaywrightConnector):
     """Keep the browser only for a human login; cache tokens in Monori's encrypted session."""
 
+    _login_step = "launch"
     bank = "fns"
     kind = "playwright"
     label = "FNS My Receipts"
@@ -253,18 +250,21 @@ class FnsConnector(PlaywrightConnector):
                     stage = "checkbox_click"
                     clicked = _click_checkbox(checkbox, answer)
             except PlaywrightError as error:
-                _fail_captcha(stage, _browser_failure(error), refresh=refresh)
+                _fail_captcha(stage, browser_failure(error), refresh=refresh)
         _fail_captcha("challenge", "attempt_limit", refresh=previous is not None)
 
     def _sign_in(self, page: sync_api.Page, phone: str) -> JsonObject:
+        self._login_step = "navigate"
         response = page.goto(_LOGIN, wait_until="domcontentloaded")
         _require_origin(page)
         if response and not response.ok:
             raise _FnsResponseError(response.status)
+        self._login_step = "phone"
         field = page.locator(_PHONE)
         field.fill(phone)
         if re.sub(r"\D", "", field.input_value()) != "7" + phone:
             raise PublicConnectorError(_LOGIN_FAILED)
+        self._login_step = "consent"
         checkbox = page.locator('input[type="checkbox"]')
         if not checkbox.is_checked():
             page.locator('label:has(input[type="checkbox"])').click()
@@ -303,6 +303,7 @@ class FnsConnector(PlaywrightConnector):
         if not self.credentials:
             raise PublicConnectorError(FNS_CONFIRMATION_REQUIRED)
         phone = _phone(self.credentials)
+        self._login_step = "launch"
         self.journey.mark("login")
         with (
             load_sync_playwright()() as runtime,
@@ -310,6 +311,7 @@ class FnsConnector(PlaywrightConnector):
                 headless=self.headless()
             ) as browser,
         ):
+            self._login_step = "new_page"
             page = browser.new_page(user_agent=USER_AGENT)
             page.set_default_timeout(self.LOGIN_TIMEOUT_MS)
             return self._sign_in(page, phone)
@@ -477,7 +479,7 @@ class FnsConnector(PlaywrightConnector):
                 self.journey.last,
                 type(error).__name__,
                 status,
-                validation_suffix(error, self.journey.last),
+                validation_suffix(error, self.journey.last, self._login_step),
             )
             self.from_worker.put(("public_error", self._failure_message(error, status)))
 

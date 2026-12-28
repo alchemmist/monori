@@ -1,17 +1,28 @@
 # Copyright (c) 2026
-"""Expose only known receipt filter names from provider validation errors."""
+"""Restrict FNS failure diagnostics to known fields and browser categories."""
 
 from http import HTTPStatus
 
 import httpx
 
 from monori.common import decode_json
+from monori.server.app.connectors.playwright import PlaywrightError, PlaywrightTimeoutError
 
 _FIELDS = ("limit", "offset", "dateFrom", "dateTo", "orderBy", "inn", "kktOwner")
 
 
-def validation_suffix(error: Exception, stage: str | None) -> str:
-    """Append a safe field label only for rejected receipt list requests."""
+def browser_failure(error: Exception) -> str:
+    """Classify browser failures without exposing provider or user data."""
+    return "timeout" if isinstance(error, PlaywrightTimeoutError) else "browser_error"
+
+
+def validation_suffix(error: Exception, stage: str | None, login_step: str = "launch") -> str:
+    """Label browser login errors and rejected receipt filters without logging raw input."""
+    if stage == "login" and isinstance(error, PlaywrightError):
+        category = browser_failure(error)
+        if category != "timeout" and "net::ERR_" in str(error):
+            category = "network"
+        return f" step={login_step} category={category}"
     if stage != "fns_receipts" or not isinstance(error, httpx.HTTPStatusError):
         return ""
     if error.response.status_code != HTTPStatus.UNPROCESSABLE_ENTITY:
