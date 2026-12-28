@@ -414,6 +414,7 @@ describe("category and group dialogs", () => {
         await user.click(screen.getByRole("button", { name: /leave uncategorized/i }));
         await user.click(screen.getByText("Rent"));
         expect(screen.getByText(/1 transaction moves to Rent/)).toBeInTheDocument();
+        expect(screen.getByText(/Budgets for 1 month are added/)).toBeInTheDocument();
         // "cafe" is already on Rent, so the irreversible merge adds "shop" and nothing else
         expect(screen.getByText("Keywords added to Rent: shop")).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Delete" }));
@@ -441,6 +442,7 @@ describe("category and group dialogs", () => {
         await user.click(screen.getByRole("button", { name: /leave uncategorized/i }));
         expect(screen.queryByRole("option", { name: "Salary" })).not.toBeInTheDocument();
         expect(screen.getByText("No budget history to remove")).toBeInTheDocument();
+        expect(screen.queryByText(/transactions are left/)).toBeNull();
     });
 
     it("edits groups and blocks deletion while categories remain", async () => {

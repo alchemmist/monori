@@ -150,7 +150,7 @@ describe("TransferSuggestions", () => {
         );
         expect(screen.getByText("Cash")).toBeInTheDocument();
         expect(screen.getByText("2 days apart", { exact: false })).toBeInTheDocument();
-        expect(screen.getByText("ATM out → ATM in")).toBeInTheDocument();
+        expect(screen.getByText("ATM out → ATM in")).toHaveClass("t-secondary");
     });
 
     it("reports how many pairs a scan merged unasked", async () => {

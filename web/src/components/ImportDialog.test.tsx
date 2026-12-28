@@ -60,6 +60,8 @@ describe("ImportDialog", () => {
         });
         await user.upload(input, file);
         expect(await screen.findByText("Comment: Ticket")).toBeInTheDocument();
+        expect(screen.getByText("uncategorized")).toBeInTheDocument();
+        expect(screen.queryByText(/Remember card/)).toBeNull();
         expect(container.querySelector(".money_pos")).toBeInTheDocument();
     });
 
@@ -98,6 +100,7 @@ describe("ImportDialog", () => {
                         date: "2026-07-02",
                         card: "*2947",
                         description: "Old",
+                        comment: "Not imported",
                         amount: -100,
                         duplicate: true,
                     },
@@ -116,6 +119,15 @@ describe("ImportDialog", () => {
         expect(screen.getByText("1 new")).toBeInTheDocument();
         expect(screen.getByText("1 duplicates skipped")).toBeInTheDocument();
         expect(screen.getByText("Bank card")).toBeInTheDocument();
+        const duplicate = screen.getByText("Old").closest("tr");
+        const fresh = screen.getByText("Coffee").closest("tr");
+        expect(duplicate).toHaveStyle({ opacity: "0.4" });
+        expect(fresh).toHaveStyle({ opacity: "1" });
+        expect(duplicate).toHaveTextContent("duplicate");
+        expect(fresh).toHaveTextContent("Groceries");
+        expect(fresh?.querySelector(".money_pos")).toBeNull();
+        expect(screen.queryByText(/Comment:/)).toBeNull();
+        expect(screen.queryByText(/unparsed lines/)).toBeNull();
 
         await user.click(screen.getByRole("button", { name: "Import 1" }));
         await waitFor(() =>
@@ -189,7 +201,7 @@ describe("ImportDialog", () => {
                     duplicate: false,
                 },
             ],
-            errors: [{ line: 4, error: "bad date" }],
+            errors: Array.from({ length: 6 }, (_, i) => ({ line: 4 + i, error: "bad date" })),
         });
         const commit = vi
             .spyOn(useStore.getState(), "commitImport")
@@ -198,7 +210,8 @@ describe("ImportDialog", () => {
         const { user } = renderUI(<ImportDialog onClose={vi.fn()} />);
         await user.type(screen.getByPlaceholderText(/03\.07\.2026/), "statement");
         await user.click(screen.getByRole("button", { name: "Preview" }));
-        expect(await screen.findByText("1 unparsed lines")).toBeInTheDocument();
+        expect(await screen.findByText("6 unparsed lines")).toBeInTheDocument();
+        expect(screen.getAllByText(/bad date/)).toHaveLength(5);
         expect(screen.getByText("line 4: bad date")).toBeInTheDocument();
         await user.click(screen.getByLabelText("Remember card *8181 for Card"));
         await user.click(screen.getByRole("button", { name: "Import 1" }));
