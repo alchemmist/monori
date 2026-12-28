@@ -8,7 +8,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = textwrap.dedent(
-    """\
+    """
     jobs:
       qg-admit:
         steps:
@@ -34,6 +34,9 @@ def load_render() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
         "render_pinned_cli", ROOT / "scripts/release/render.py"
     )
+    if spec is None or spec.loader is None:
+        msg = "Cannot load the release renderer"
+        raise ImportError(msg)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
