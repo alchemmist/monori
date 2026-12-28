@@ -351,7 +351,24 @@ t-front:
 t-back:
 	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests scripts/test_legacy_currency_inventory.py
 
-.PHONY: t-household
+.PHONY: t-household fixtures-check fixtures-export fixtures-report fixtures-seed
+
+fixtures-seed: mfk-web
+	cd web && ./node_modules/.bin/vite build
+	bash scripts/pgtests/run.sh --browser --manual
+fixtures-report:
+	@bash scripts/pgtests/run.sh --report $(REPORT_FLAGS)
+
+fixtures-export:
+	@bash scripts/pgtests/run.sh --export-demo
+
+fixtures-check:
+	node --test web/e2e/contract/setup.test.ts
+	node web/e2e/contract/setup.ts
+	uv run --locked --group test pytest -q server/fixtures/tests
+	bash scripts/pgtests/run.sh --fixtures-only
+	$(MAKE) t-household
+
 t-household: mfk-web
 	cd web && ./node_modules/.bin/vite build
 	bash scripts/pgtests/run.sh --browser
@@ -647,7 +664,3 @@ coverage-frontend-diff: coverage-frontend-merge
 	uv run --locked --group ci python -m monori.ci.lib.coverage_diff normalize-lcov --input web/coverage/lcov.info --output coverage-report/frontend.lcov
 	uv run --locked --group ci diff-cover coverage-report/frontend.lcov --compare-branch "$(BASE)" --include 'web/src/**' --fail-under=100 --total-percent-float
 	uv run --locked --group ci python -m monori.ci.lib.coverage_diff check-total frontend web/coverage/coverage-summary.json --base "$(BASE)"
-
-.PHONY: hotfix
-hotfix:
-	@python3 scripts/release/hotfix.py --create "$$name"

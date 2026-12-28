@@ -102,33 +102,16 @@ def plan(c: DatabaseConnection, statement: Statement) -> list[tuple[int, int]]:
         if row is not None:
             debits[purchase] = row_int(row, "debit")
             groups[purchase].append((refund, row_int(row, "amount")))
+    return _links(c, groups, debits)
+
+
+def _links(
+    c: DatabaseConnection, groups: dict[int, list[tuple[int, int]]], debits: dict[int, int]
+) -> list[tuple[int, int]]:
     links: list[tuple[int, int]] = []
     for purchase, refunds in groups.items():
-        linked = [
-            row_int(row, "credit")
-            for row in c.execute(
-                """
-                SELECT r.amount AS credit FROM refund_links l
-                JOIN transactions r ON r.id=l.refund_tx_id WHERE l.original_tx_id=?
-                """,
-                (purchase,),
-            )
-        ]
-        request = {
-            "reserve": {
-                "purchases": [(purchase, debits[purchase], linked)],
-                "requests": [(amount, [purchase]) for _, amount in refunds],
-            }
-        }
-        result = json.loads(monori_mfk.calculate(json.dumps(request)))
-        if "error" in result:
-            reason = result["error"]["code"]
-        elif result["value"]["targets"] != [purchase] * len(refunds):
-            reason = "insufficient_capacity"
-        else:
+        if _reserve(c, purchase, debits[purchase], refunds):
             links.extend((refund, purchase) for refund, _ in refunds)
-            continue
-        sys.stderr.write(f"Skipped refund group {purchase}: {reason}\n")
     return links
 
 
@@ -168,6 +151,38 @@ def main() -> None:
     with closing(c):
         count = migrate(c, statement, apply=args.apply)
     sys.stdout.write(f"{'Linked' if args.apply else 'Would link'}: {count}\n")
+
+
+def _reserve(
+    c: DatabaseConnection, purchase: int, debit: int, refunds: list[tuple[int, int]]
+) -> bool:
+
+    linked = [
+        row_int(row, "credit")
+        for row in c.execute(
+            """
+            SELECT r.amount AS credit FROM refund_links l
+            JOIN transactions r ON r.id=l.refund_tx_id WHERE l.original_tx_id=?
+            """,
+            (purchase,),
+        )
+    ]
+    request = {
+        "reserve": {
+            "purchases": [(purchase, debit, linked)],
+            "requests": [(amount, [purchase]) for _, amount in refunds],
+        }
+    }
+    result = json.loads(monori_mfk.calculate(json.dumps(request)))
+    if "error" in result:
+        reason = result["error"]["code"]
+    elif result["value"]["targets"] != [purchase] * len(refunds):
+        reason = "insufficient_capacity"
+    else:
+        return True
+    sys.stderr.write(f"Skipped refund group {purchase}: {reason}\n")
+
+    return False
 
 
 if __name__ == "__main__":

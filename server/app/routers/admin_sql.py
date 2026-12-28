@@ -15,7 +15,7 @@ import os
 import sqlite3
 import time
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Never
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ConfigDict, Field
@@ -161,26 +161,7 @@ def run_sql(
     try:
         started = time.perf_counter()
         before = c.total_changes
-        deadline = time.monotonic() + QUERY_TIMEOUT_S
-        try:
-            try:
-                c.set_progress_handler(
-                    lambda: 1 if time.monotonic() > deadline else 0,
-                    PROGRESS_INSTRUCTIONS,
-                )
-                c.execute("BEGIN")
-
-                cur = c.execute(sql)
-                columns = [d[0] for d in cur.description] if cur.description else []
-                rows = (
-                    [[cell(v) for v in r] for r in cur.fetchmany(ROW_LIMIT + 1)] if columns else []
-                )
-            finally:
-                c.set_progress_handler(None, 0)
-        except sqlite3.Error as e:
-            c.rollback()
-            _audit(c, uid, "admin_sql_failed", sql)
-            raise HTTPException(400, str(e)) from e
+        cur, columns, rows = _execute_sqlite(c, uid, sql)
         elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
 
         changed = c.total_changes - before
@@ -190,24 +171,10 @@ def run_sql(
         if body.dry_run:
             c.rollback()
             _audit(c, uid, "admin_sql_dry_run", sql)
-            return SqlDryResponse(
-                kind="dry",
-                would_write=is_write,
-                columns=columns,
-                rows=rows[:ROW_LIMIT],
-                row_count=write_rows if is_write else min(len(rows), ROW_LIMIT),
-                truncated=not is_write and len(rows) > ROW_LIMIT,
-                elapsed_ms=elapsed_ms,
-            )
+            return _dry_summary(columns, rows, write_rows, elapsed_ms, is_write=is_write)
 
         if is_write and not body.confirm_write:
-            c.rollback()
-            _audit(c, uid, "admin_sql_rejected", sql)
-            raise HTTPException(
-                400,
-                f"write statement ({leading_keyword(sql) or 'statement'}) needs confirmation;"
-                f" it would have affected {write_rows} row{'' if write_rows == 1 else 's'}",
-            )
+            _reject_write(c, uid, sql, write_rows)
 
         if is_write:
             c.commit()
@@ -244,3 +211,60 @@ def _audit(c: DatabaseConnection, uid: int, kind: str, sql: str) -> None:
             (uid, kind, datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S"), sql[:AUDIT_MAX_CHARS]),
         )
         c.commit()
+
+
+def _execute_sqlite(
+    c: sqlite3.Connection, uid: int, sql: str
+) -> tuple[sqlite3.Cursor, list[str], list[list[SqlCell]]]:
+
+    deadline = time.monotonic() + QUERY_TIMEOUT_S
+    try:
+        try:
+            c.set_progress_handler(
+                lambda: 1 if time.monotonic() > deadline else 0,
+                PROGRESS_INSTRUCTIONS,
+            )
+            c.execute("BEGIN")
+
+            cur = c.execute(sql)
+            columns = [d[0] for d in cur.description] if cur.description else []
+            rows = [[cell(v) for v in r] for r in cur.fetchmany(ROW_LIMIT + 1)] if columns else []
+        finally:
+            c.set_progress_handler(None, 0)
+    except sqlite3.Error as e:
+        c.rollback()
+        _audit(c, uid, "admin_sql_failed", sql)
+        raise HTTPException(400, str(e)) from e
+
+    return cur, columns, rows
+
+
+def _dry_summary(
+    columns: list[str],
+    rows: list[list[SqlCell]],
+    write_rows: int,
+    elapsed_ms: float,
+    *,
+    is_write: bool,
+) -> SqlDryResponse:
+
+    return SqlDryResponse(
+        kind="dry",
+        would_write=is_write,
+        columns=columns,
+        rows=rows[:ROW_LIMIT],
+        row_count=write_rows if is_write else min(len(rows), ROW_LIMIT),
+        truncated=not is_write and len(rows) > ROW_LIMIT,
+        elapsed_ms=elapsed_ms,
+    )
+
+
+def _reject_write(c: sqlite3.Connection, uid: int, sql: str, write_rows: int) -> Never:
+
+    c.rollback()
+    _audit(c, uid, "admin_sql_rejected", sql)
+    raise HTTPException(
+        400,
+        f"write statement ({leading_keyword(sql) or 'statement'}) needs confirmation;"
+        f" it would have affected {write_rows} row{'' if write_rows == 1 else 's'}",
+    )

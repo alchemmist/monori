@@ -30,7 +30,14 @@ done
   echo 'Local API failed to start' >&2
   exit 1
 }
-MONORI_FIXTURE_TARGET=private-pgtests .venv/bin/python -m monori.server.fixtures.browser "$creds/pool" "$origin" "${E2E_COPIES:-10}"
+if [[ ${1:-} == --manual ]]; then
+  MONORI_FOCUSED_COPIES=0 MONORI_HISTORICAL_COPIES=0 MONORI_FIXTURE_TARGET=private-pgtests \
+    .venv/bin/python -m monori.server.fixtures.browser "$creds/pool" "$origin" 1
+  printf 'Open %s\nPrivate login file: %s\nPress Enter to discard the database and login.\n' "$origin" "$creds/pool/0000.json"
+  read -r _ || true
+  exit 0
+fi
+MONORI_FOCUSED_COPIES="${E2E_ATTEMPTS:-2}" MONORI_HISTORICAL_COPIES="${E2E_ATTEMPTS:-2}" MONORI_FIXTURE_TARGET=private-pgtests .venv/bin/python -m monori.server.fixtures.browser "$creds/pool" "$origin" "${E2E_COPIES:-36}"
 cd web
-env -i PATH="$PATH" HOME="$HOME" E2E_BASE_URL="$origin" E2E_HOUSEHOLDS="$creds/pool" \
+env -i E2E_PRIVATE_HISTORY=1 PATH="$PATH" HOME="$HOME" E2E_BASE_URL="$origin" E2E_HOUSEHOLDS="$creds/pool" \
   node_modules/.bin/playwright test --config playwright.household.config.ts "$@"

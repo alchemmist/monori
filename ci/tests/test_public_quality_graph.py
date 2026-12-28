@@ -78,6 +78,9 @@ def _routing_repository(
         monkeypatch.delenv(key, raising=False)
     git("init", "--quiet")
     paths = {
+        "server/fixtures/story.py",
+        "web/playwright.household.config.ts",
+        "web/e2e/ledger.household.ts",
         "README.md",
         "docs/design.md",
         "server/app/api.py",
@@ -174,6 +177,7 @@ def selected(tmp_path_factory: pytest.TempPathFactory) -> StringSetFunction:
 
 def test_css_selects_tests_and_delivery_without_code_gates(selected: StringSetFunction) -> None:
     expected = {
+        "fixture-contract",
         "workflow-graph",
         "file-size",
         "pr-size",
@@ -538,3 +542,17 @@ def test_every_operation_allows_whole_node_approval() -> None:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     for name, operation in graph["operations"].items():
         assert operation["policy"]["approvals"]["node"] is True, name
+
+
+def test_fixture_contract_routing(selected: StringSetFunction) -> None:
+    for path in (
+        "server/fixtures/story.py",
+        "web/playwright.household.config.ts",
+        "web/e2e/ledger.household.ts",
+        "scripts/pgtests/run.sh",
+        "server/postgres/data.sql",
+    ):
+        assert "fixture-contract" in selected(path)
+    assert "fixture-contract" not in selected("README.md")
+    graph = yaml.safe_load(Path("qg.yaml").read_text())
+    assert "fixture-contract" in graph["dags"]["production"]

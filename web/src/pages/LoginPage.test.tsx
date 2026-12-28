@@ -47,6 +47,33 @@ describe("LoginPage", () => {
         vi.restoreAllMocks();
         resetStore();
     });
+    it.each([null, "error"] as const)("reports policy state %s before sign-in", (state) => {
+        vi.mocked(useLoginPolicy).mockReturnValueOnce(state);
+        renderLogin();
+        expect(
+            screen.getByText(state === null ? /Loading sign-in/ : /Sign-in is unavailable/),
+        ).toBeVisible();
+    });
+
+    it.each([
+        { enabled: false, ssoOnly: false },
+        { enabled: true, ssoOnly: false },
+        { enabled: false, ssoOnly: true },
+        { enabled: true, ssoOnly: true },
+    ])("shows exactly the available methods for %j", (policy) => {
+        vi.mocked(useLoginPolicy).mockReturnValueOnce(policy);
+        renderLogin();
+        expect(screen.queryByRole("status")).toBeNull();
+        expect(Boolean(screen.queryByRole("alert"))).toBe(policy.ssoOnly && !policy.enabled);
+        expect(Boolean(screen.queryByRole("button", { name: "Sign in with SSO" }))).toBe(
+            policy.enabled,
+        );
+        expect(Boolean(screen.queryByText(/organization’s identity provider/))).toBe(
+            policy.enabled && policy.ssoOnly,
+        );
+        expect(Boolean(screen.queryByPlaceholderText("Password"))).toBe(!policy.ssoOnly);
+    });
+
     it("offers only the SSO action for restricted installations", () => {
         vi.mocked(useLoginPolicy).mockReturnValueOnce({ enabled: true, ssoOnly: true });
         renderLogin();
@@ -68,10 +95,22 @@ describe("LoginPage", () => {
 
     it("switches to register mode when Register is clicked", async () => {
         const { user } = renderLogin();
+        expect(screen.getByPlaceholderText("Password")).toHaveAttribute(
+            "autocomplete",
+            "current-password",
+        );
+        expect(screen.getByRole("button", { name: "Show password" })).toHaveAttribute(
+            "tabindex",
+            "-1",
+        );
+        expect(document.querySelector(".login__error")).toBeNull();
         const switchButton = screen.getByRole("button", { name: "Register" });
         await user.click(switchButton);
         expect(screen.getByText(/Start counting/, { exact: false })).toBeInTheDocument();
-        expect(screen.getByPlaceholderText("Password (min 8 characters)")).toBeInTheDocument();
+        expect(screen.getByPlaceholderText("Password (min 8 characters)")).toHaveAttribute(
+            "autocomplete",
+            "new-password",
+        );
         expect(screen.getByRole("button", { name: "Create account" })).toBeInTheDocument();
     });
 
@@ -138,6 +177,8 @@ describe("LoginPage", () => {
         });
 
         expect(emailInput).toHaveAttribute("aria-invalid");
+        expect(emailInput).toHaveClass("login__input--bad");
+        expect(passwordInput).not.toHaveClass("login__input--bad");
 
         loginSpy.mockRestore();
     });
@@ -162,6 +203,8 @@ describe("LoginPage", () => {
         });
 
         expect(passwordInput).toHaveAttribute("aria-invalid");
+        expect(passwordInput).toHaveClass("login__input--bad");
+        expect(emailInput).not.toHaveClass("login__input--bad");
 
         loginSpy.mockRestore();
     });

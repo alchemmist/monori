@@ -67,17 +67,50 @@ def healthy(images):
     client = urllib.request.build_opener(NoRedirect())
     request = urllib.request.Request(ARGO, headers={"Authorization": f"Bearer {token}"})
     with client.open(request, timeout=12) as response:
-        if not synced(json.load(response), images):
+        app = json.load(response)
+        if not synced(app, images):
+            status = app["status"]
+            operation = status.get("operationState") or {}
+            live = set(status.get("summary", {}).get("images", []))
+            missing = [role for role, digest in images.items() if REGISTRY + digest not in live]
+            hooks = [
+                item.get("name")
+                for item in (operation.get("syncResult") or {}).get("resources", [])
+                if item.get("hookPhase") in ("Running", "Pending")
+            ]
+            print(
+                "Waiting for Argo CD:",
+                json.dumps(
+                    {
+                        "sync": status.get("sync", {}).get("status"),
+                        "health": status.get("health", {}).get("status"),
+                        "phase": operation.get("phase"),
+                        "hooks": hooks,
+                        "missing_images": missing,
+                    }
+                ),
+                flush=True,
+            )
             return False
     with client.open(APP, timeout=12) as response:
-        return response.status == 200 and b"kernel-preload" in response.read(65536)
+        ready = response.status == 200 and b"kernel-preload" in response.read(65536)
+        if not ready:
+            print("Waiting for public application readiness", flush=True)
+        return ready
 
 
-def wait_for_rollout(sha, images):
+def public_revision(sha):
+    client = urllib.request.build_opener(NoRedirect())
+    url = f"{APP}revision.txt?sample={time.time_ns()}"
+    with client.open(url, timeout=12) as response:
+        return response.status == 200 and response.read(64) == (sha + "\n").encode()
+
+
+def wait_for_rollout(sha, images, *, check_revision=False):
     deadline = time.monotonic() + 900
     while time.monotonic() < deadline:
         try:
-            if healthy(images):
+            if healthy(images) and (not check_revision or public_revision(sha)):
                 require(
                     gitops(raw("alchemmist/homelab", VALUES, "main")) == (sha, images),
                     "GitOps changed",
@@ -86,9 +119,10 @@ def wait_for_rollout(sha, images):
         except urllib.error.HTTPError as error:
             if error.code in (401, 403):
                 raise
-        except (OSError, ValueError):
-            pass
-        time.sleep(20)
+            print(f"Rollout probe HTTP {error.code}", flush=True)
+        except (OSError, ValueError) as error:
+            print(f"Rollout probe failed: {type(error).__name__}", flush=True)
+        time.sleep(10)
     raise SystemExit("No matching healthy rollout within 15 minutes")
 
 
@@ -138,6 +172,7 @@ def promote(base, sha, images):
     env = dict(os.environ, IMAGE_SET=json.dumps(images))
     env.pop("ARGOCD_MONORI_TOKEN", None)
     env.pop("GH_TOKEN", None)
+    env.pop("STAGE_ARGO_TOKEN", None)
     for _ in range(3):
         subprocess.run(["git", "fetch", "origin", "main"], check=True)
         subprocess.run(["git", "reset", "--hard", "FETCH_HEAD"], check=True)
@@ -163,6 +198,16 @@ def promote(base, sha, images):
             ],
             check=True,
         )
+        if os.environ.get("MONORI_STAGED") == "enabled":
+            subprocess.run(
+                [
+                    "python3",
+                    "../source/scripts/release/soak.py",
+                    "commit",
+                    os.environ["MANIFEST_DIR"],
+                ],
+                check=True,
+            )
         if subprocess.run(["git", "push", "origin", "HEAD:main"]).returncode == 0:
             require(
                 gitops(raw("alchemmist/homelab", VALUES, "main")) == (sha, images),
@@ -173,6 +218,8 @@ def promote(base, sha, images):
 
 
 def run(mode):
+    if mode == "release":
+        require(os.environ.get("MONORI_STAGED") == "enabled", "Staged release required")
     current = gitops(raw("alchemmist/homelab", VALUES, "main"))
     latest = current_deployment()
     reviewed_lease = None
@@ -180,16 +227,17 @@ def run(mode):
         base = os.environ["BASE_SHA"]
         sha, images = valid_set(os.environ["SOURCE_SHA"], json.loads(Path(sys.argv[2]).read_text()))
         if mode == "hotfix":
+            require(
+                os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
+                "Manual dispatch required",
+            )
             require(latest and str(latest["id"]) == os.environ["PREVIOUS"], "Stale approval")
             require(current[0] == base, "Unexpected hotfix baseline")
         elif latest:
             require(latest["payload"]["mode"] != "hotfix", "Reconcile after merging the hotfix")
         require(current[0] == base or current == (sha, images), "Stale deployment base")
-        if latest is None:
-            print("No production observer enrolled; using GitOps handoff only")
-            promote(base, sha, images)
-            return
-        fast = mode == "hotfix" and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+        require(latest is not None, "Missing production observer")
+        fast = mode == "hotfix"
         require(
             fast or latest["payload"]["mode"] != "rollback", "Release train held after rollback"
         )
@@ -242,9 +290,11 @@ def run(mode):
     try:
         require(deployment["sha"] == sha, "Unexpected deployment SHA")
         report(number, "in_progress")
+        if mode == "release":
+            os.environ["PRODUCTION_ID"] = str(number)
         if mode != "reconcile":
             promote(base, sha, images)
-        wait_for_rollout(sha, images)
+        wait_for_rollout(sha, images, check_revision=mode == "release")
     except (Exception, SystemExit):
         report(number, "failure")
         if (

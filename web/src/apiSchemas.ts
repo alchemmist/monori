@@ -425,12 +425,6 @@ export const adminSqlResultSchema = z.union([
 ]);
 export const deletedCountResponseSchema = z.strictObject({ deleted: nonnegativeInt });
 
-export const e2eMutationResponseSchema = z.union([
-    entitySchema,
-    okResponseSchema,
-    splitsResponseSchema,
-]);
-
 export const parseJson = async <Schema extends z.ZodType>(
     source: { json(): Promise<unknown> },
     schema: Schema,
