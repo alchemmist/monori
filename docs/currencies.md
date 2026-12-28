@@ -26,17 +26,22 @@ retries the request.
 
 ## Read-only legacy currency inventory
 
-Before planning any history changes, run this operator command with the server
-installed against a consistent, access-controlled copy. Both `transactions.currency`
-(schema 0038 onward) and `accounts.currency` must exist. It scans the entire
-ledger, including hidden rows, transfer legs and archived accounts with activity.
+Before planning any history changes, take a consistent, access-controlled copy
+of the ledger. Both `transactions.currency` (schema 0038 onward) and
+`accounts.currency` must exist. The inventory scans the entire copy, including
+hidden rows, transfer legs and archived accounts with activity.
+
+Run from the repository root with `uv`, Python 3.12 or later and the
+[finance kernel toolchain](development.md#finance-kernel-toolchain). The
+`runtime` group installs the backend package, including the currency registry,
+and the PostgreSQL driver into the project environment.
 
 Set exactly one target: `MONORI_DB` for an existing SQLite file, or
 `MONORI_DATABASE_URL` from a secret for PostgreSQL (use a read-only role with
 access to all relevant rows and verify the server certificate). Unset the other.
 
 ```sh
-python -m monori.server.app.legacy_currency_inventory
+uv run --locked --group runtime python scripts/legacy_currency_inventory.py
 ```
 
 The command opens SQLite in read-only mode. On PostgreSQL it streams grouped
@@ -69,6 +74,7 @@ The `resolution` counts show which currency source applies to legacy rows:
 
 On failure, check the target, read permissions and schema before retrying.
 Keep the counts private and review discrepancies separately. Inference uses
-current account metadata, not a reconstruction of past account settings. This
-report does not rewrite, price or migrate rows, and a successful run is not an
-activation check.
+current account metadata. If an account changed currency, an older transaction
+with a blank label may have used a different currency. Inferred counts alone
+do not authorize automatic backfill. This report does not rewrite, price or
+migrate rows, and a successful run is not an activation check.
