@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import ts from "typescript";
+import focused from "../../../server/fixtures/focused.json" with { type: "json" };
 
 // A frozen migration inventory, not an exemption by filename. Fingerprint each
 // operation and its nearest named test/helper, excluding comments and formatting.
@@ -126,6 +127,67 @@ export function compare(file: string, source: string, policy?: Policy) {
     if (allowed.length) errors.push(`${file}: remove ${allowed.length} stale setup exceptions`);
     return errors;
 }
+export function checkScenarios(file: string, source: string) {
+    const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    const errors: string[] = [];
+    const imports = new Set<string>();
+    let tests = 0;
+    for (const statement of tree.statements) {
+        if (
+            !ts.isImportDeclaration(statement) ||
+            !ts.isStringLiteral(statement.moduleSpecifier) ||
+            statement.moduleSpecifier.text !== "./fixtures/household.js"
+        )
+            continue;
+        const bindings = statement.importClause?.namedBindings;
+        if (bindings && ts.isNamedImports(bindings))
+            for (const item of bindings.elements)
+                if (!item.propertyName) imports.add(item.name.text);
+    }
+    function walk(node: ts.Node) {
+        if (ts.isCallExpression(node)) {
+            const callee = node.expression;
+            const name = callee.getText();
+            if (name === "scenario" || name === "claim") {
+                const key = node.arguments[name === "claim" ? 1 : 0];
+                if (
+                    !imports.has(name) ||
+                    !key ||
+                    !ts.isStringLiteral(key) ||
+                    !Object.hasOwn(focused, key.text)
+                )
+                    errors.push(
+                        `${file}: use a literal ${name} key from server/fixtures/focused.json: ${node.getText()}`,
+                    );
+            }
+            const selected =
+                ts.isCallExpression(callee) && callee.expression.getText() === "scenario";
+            if (name === "test" || selected) {
+                tests++;
+                const required = selected ? "prepared" : "household";
+                const callback = node.arguments.at(-1);
+                const binding =
+                    callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))
+                        ? callback.parameters[0]?.name
+                        : undefined;
+                if (
+                    (!selected && !imports.has("test")) ||
+                    !binding ||
+                    !ts.isObjectBindingPattern(binding) ||
+                    !binding.elements.some((e) => (e.propertyName ?? e.name).getText() === required)
+                )
+                    errors.push(
+                        `${file}: ${node.arguments[0]?.getText()} must request ${required} from fixtures/household.js`,
+                    );
+            }
+        }
+        ts.forEachChild(node, walk);
+    }
+    walk(tree);
+    if (!tests) errors.push(`${file}: declare a household test or focused scenario`);
+    return errors;
+}
+
 function sources() {
     const root = fileURLToPath(new URL("../", import.meta.url));
     return new Map(
@@ -144,6 +206,8 @@ if (process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === imp
     const policies: Record<string, Policy> = policy;
     const files = sources();
     const errors = [...files].flatMap(([file, text]) => compare(file, text, policies[file]));
+    for (const [file, text] of files)
+        if (file.endsWith(".household.ts")) errors.push(...checkScenarios(file, text));
     for (const file of Object.keys(policy))
         if (!files.has(file)) errors.push(`${file}: remove stale file policy`);
     if (errors.length) {
