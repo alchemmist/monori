@@ -205,7 +205,7 @@ a filtered pair to a partial set of legs must yield `missing_leg`, never a silen
 
 ## Setup write review
 
-`make fixtures-check` runs `node web/e2e/contract/setup.js` before provisioning.
+`make fixtures-check` runs `node web/e2e/contract/setup.ts` before provisioning.
 The TypeScript AST inventory covers spec and helper sources under `web/e2e`, not
 comments or assertions on network events. The reviewed `contract/writes.json`
 distinguishes migration debt, auth and harness internals, and actual test stimuli
