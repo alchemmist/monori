@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ApiConflict } from "../apiTransport.js";
 import { api } from "../api.js";
 import { syncResultSchema } from "../apiSchemas.js";
 import { useStore } from "../store.js";
@@ -280,14 +281,19 @@ it("repairs an unreadable FNS login in place with fresh consent", async () => {
     const update = vi.spyOn(state, "updateCredentials").mockResolvedValue({ id: 8 });
     const sync = vi
         .spyOn(state, "syncConnection")
-        .mockRejectedValueOnce(new Error("Saved connection data cannot be decrypted."))
+        .mockRejectedValueOnce(
+            new ApiConflict(
+                "Saved connection data cannot be decrypted. Re-enter your credentials and retry.",
+            ),
+        )
         .mockResolvedValueOnce(complete);
     const { user } = renderUI(
         <ConnectionDialog account={null} connection={connection} onClose={vi.fn()} />,
     );
     await user.click(screen.getByText("Sync now"));
-    await user.click(await screen.findByText("Re-enter FNS credentials"));
-    expect(screen.getByText(/turns off automatic sync/)).toBeVisible();
+    expect(await screen.findByText(/turns off automatic sync/)).toBeVisible();
+    expect(screen.queryByText("Retry")).toBeNull();
+    expect(update).not.toHaveBeenCalled();
     await user.type(await screen.findByLabelText("Phone number"), "+70000000000");
     const save = screen.getByRole("button", { name: "Update & sync" });
     expect(save).toBeDisabled();

@@ -20,8 +20,8 @@ export function FnsCredentials({
             </Txt>
             {replacing && (
                 <Txt caption>
-                    Updating this login clears its saved session and turns off automatic sync.
-                    Existing receipts are kept.
+                    Re-enter your phone number to sign in again. Updating this login clears its
+                    saved session and turns off automatic sync. Existing receipts are kept.
                 </Txt>
             )}
             <FTextInput
