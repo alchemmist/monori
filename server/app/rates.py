@@ -7,7 +7,7 @@ The source label ``cbr`` identifies the Central Bank of the Russian Federation
 """
 
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import monori_mfk
 
@@ -31,6 +31,17 @@ def today_iso() -> str:
     return datetime.now(UTC).date().isoformat()
 
 
+def _calendar_day(day: str) -> date:
+    message = "expected a valid YYYY-MM-DD date"
+    try:
+        parsed = date.fromisoformat(day)
+    except ValueError as error:
+        raise ValueError(message) from error
+    if parsed.isoformat() != day:
+        raise ValueError(message)
+    return parsed
+
+
 def store_rates(
     c: DatabaseConnection,
     day: str,
@@ -38,6 +49,7 @@ def store_rates(
     source: str = SOURCE_CBR,
 ) -> int:
     """Count valid quotes submitted, preserving manual overrides for the same day."""
+    publication = _calendar_day(day)
     kept = 0
     for raw_code, rate in rates.items():
         code = normalize(raw_code, "")
@@ -53,7 +65,7 @@ def store_rates(
             " numerator=excluded.numerator, denominator=excluded.denominator,"
             " source=excluded.source"
             " WHERE exchange_rates.source <> 'manual' OR excluded.source = 'manual'",
-            (day[:10], code, *rate, source),
+            (publication.isoformat(), code, *rate, source),
         )
         kept += 1
     return kept
@@ -61,20 +73,27 @@ def store_rates(
 
 def stored_rate(c: DatabaseConnection, code: str, day: str) -> DatabaseRow | None:
     """Return the latest stored publication on or before the requested day."""
+    return _stored_rate(c, code, _calendar_day(day))
+
+
+def _stored_rate(c: DatabaseConnection, code: str, day: date) -> DatabaseRow | None:
     row: DatabaseRow | None = c.execute(
         "SELECT day, numerator, denominator, source FROM exchange_rates"
         " WHERE code=? AND day<=? ORDER BY day DESC LIMIT 1",
-        (code, day[:10]),
+        (code, day.isoformat()),
     ).fetchone()
     return row
 
 
 def rate_on(c: DatabaseConnection, code: str, day: str) -> tuple[Rate, str, str]:
     """Return rubles per unit, publication day and source, without looking ahead."""
-    code = normalize(code)
+    return _rate_on(c, normalize(code), _calendar_day(day))
+
+
+def _rate_on(c: DatabaseConnection, code: str, day: date) -> tuple[Rate, str, str]:
     if code == PIVOT_CURRENCY:
-        return (1, 1), day[:10], "pivot"
-    row = stored_rate(c, code, day)
+        return (1, 1), day.isoformat(), "pivot"
+    row = _stored_rate(c, code, day)
     if row is not None:
         rate = row_int(row, "numerator"), row_int(row, "denominator")
         return rate, row_str(row, "day"), row_str(row, "source")
@@ -84,22 +103,23 @@ def rate_on(c: DatabaseConnection, code: str, day: str) -> tuple[Rate, str, str]
 
 def convert(c: DatabaseConnection, amount: int, src: str, dst: str, day: str) -> int:
     """Resolve the two dated quotes and delegate minor-unit conversion to MFK."""
+    requested = _calendar_day(day)
     src = normalize(src)
     dst = normalize(dst)
     if src == dst:
         return monori_mfk.convert_minor(amount, 1, 1, 1, 1)
-    src_rate, _, _ = rate_on(c, src, day)
-    dst_rate, _, _ = rate_on(c, dst, day)
+    src_rate, _, _ = _rate_on(c, src, requested)
+    dst_rate, _, _ = _rate_on(c, dst, requested)
     return monori_mfk.convert_minor(amount, *src_rate, *dst_rate)
 
 
 def rate_table(c: DatabaseConnection, day: str | None = None) -> list[dict[str, str | bool]]:
     """List available quotes with lossless JSON components in registry order."""
-    day = (day or today_iso())[:10]
+    requested = _calendar_day(today_iso() if day is None else day)
     table: list[dict[str, str | bool]] = []
     for code in CURRENCIES:
         try:
-            (numerator, denominator), on, source = rate_on(c, code, day)
+            (numerator, denominator), on, source = _rate_on(c, code, requested)
         except RateUnavailableError:
             continue
         table.append(
@@ -109,7 +129,7 @@ def rate_table(c: DatabaseConnection, day: str | None = None) -> list[dict[str, 
                 "denominator": str(denominator),
                 "day": on,
                 "source": source,
-                "stale": on != day,
+                "stale": on != requested.isoformat(),
             }
         )
     return table

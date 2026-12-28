@@ -14,6 +14,12 @@ raises `LookupError` on lookup. Only existing records can supply a default.
 
 ## Dated exchange rates
 
+Rate reads, writes and conversions require a real calendar date in `YYYY-MM-DD`
+form. Invalid dates raise `ValueError` before database access, even for an
+empty batch or an identity conversion. `to_base` also accepts a validated
+transaction timestamp and uses its local calendar day without timezone
+conversion. It validates the date even when the amount is zero.
+
 RUB is the permanent pivot, always quoted at 1/1, regardless of the user's
 reporting currency. The backend looks up the latest stored quote on or before
 the transaction's calendar date, never a later quote. For a supported non-pivot

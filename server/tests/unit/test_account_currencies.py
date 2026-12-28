@@ -91,7 +91,19 @@ def test_resolve_currency_prefers_explicit_then_account(ledger: DatabaseConnecti
 def test_to_base_uses_the_transaction_date(ledger: DatabaseConnection) -> None:
     store_rates(ledger, "2020-07-01", {"GEL": (30, 1), "EUR": (90, 1)})
     store_rates(ledger, "2020-07-03", {"GEL": (35, 1), "EUR": (95, 1)})
-    assert to_base(ledger, -10000, "GEL", "EUR", "2020-07-02T10:00:00") == -3333
+    assert to_base(ledger, -10000, "GEL", "EUR", "2020-07-02T23:30:00-03:00") == -3333
+
+
+@pytest.mark.parametrize(
+    "day", ["2025-2-01", "2025-02-29", "2025-02-01junk", "2025-02-01T25:00:00"]
+)
+def test_to_base_validates_transaction_dates_even_for_zero(
+    ledger: DatabaseConnection, day: str
+) -> None:
+    with pytest.raises(ValueError, match="ISO 8601"):
+        to_base(ledger, 0, "USD", "EUR", day)
+    with pytest.raises(ValueError, match="ISO 8601"):
+        to_base(ledger, 1, "USD", "RUB", day)
 
 
 def test_to_base_only_skips_missing_quotes_for_zero_or_identity(ledger: DatabaseConnection) -> None:

@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Dated quote storage and minor-unit conversion without a feed."""
 
+import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
@@ -29,9 +30,51 @@ def quotes(tmp_path: Path) -> Iterator[DatabaseConnection]:
         yield c
 
 
+@pytest.mark.parametrize(
+    "day",
+    [
+        "2025-2-01",
+        "2025-02-29",
+        "2025-02-01junk",
+        "2025-02-01T10:00:00",
+        "20250201",
+        "2025-W05-6",
+        "",
+    ],
+)
+def test_invalid_days_are_rejected_before_any_sql(quotes: DatabaseConnection, day: str) -> None:
+    store_rates(quotes, "2025-12-31", {"USD": (90, 1)})
+    assert isinstance(quotes, sqlite3.Connection)
+    statements: list[str] = []
+    quotes.set_trace_callback(statements.append)
+    with pytest.raises(ValueError, match=r"^expected a valid YYYY-MM-DD date$"):
+        stored_rate(quotes, "USD", day)
+    with pytest.raises(ValueError, match=r"^expected a valid YYYY-MM-DD date$"):
+        rate_on(quotes, "USD", day)
+    with pytest.raises(ValueError, match=r"^expected a valid YYYY-MM-DD date$"):
+        rate_on(quotes, "RUB", day)
+    with pytest.raises(ValueError, match=r"^expected a valid YYYY-MM-DD date$"):
+        rate_table(quotes, day)
+    with pytest.raises(ValueError, match=r"^expected a valid YYYY-MM-DD date$"):
+        convert(quotes, 100, "USD", "RUB", day)
+    with pytest.raises(ValueError, match=r"^expected a valid YYYY-MM-DD date$"):
+        convert(quotes, 100, "USD", "USD", day)
+    with pytest.raises(ValueError, match=r"^expected a valid YYYY-MM-DD date$"):
+        store_rates(quotes, day, {"USD": (80, 1), "EUR": (95, 1)})
+    with pytest.raises(ValueError, match=r"^expected a valid YYYY-MM-DD date$"):
+        store_rates(quotes, day, {})
+    assert statements == []
+
+
+def test_store_rates_rejects_trailing_data_before_first_write(quotes: DatabaseConnection) -> None:
+    with pytest.raises(ValueError, match=r"^expected a valid YYYY-MM-DD date$"):
+        store_rates(quotes, "2024-02-29junk", {"USD": (80, 1), "EUR": (95, 1)})
+    assert stored_rate(quotes, "USD", "2024-02-29") is None
+
+
 def test_store_rates_filters_without_losing_later_quotes(quotes: DatabaseConnection) -> None:
     batch = {"JPY": (1, 1), " rub ": (1, 1), "": (99, 1), " eur ": (95, 1)}
-    assert store_rates(quotes, "2020-07-01T12:00:00", batch, SOURCE_MANUAL) == 1
+    assert store_rates(quotes, "2020-07-01", batch, SOURCE_MANUAL) == 1
     assert rate_on(quotes, "EUR", "2020-07-01") == ((95, 1), "2020-07-01", "manual")
     assert [row["code"] for row in quotes.execute("SELECT code FROM exchange_rates")] == ["EUR"]
 
@@ -77,7 +120,7 @@ def test_rate_on_uses_latest_publication_not_later_than_the_day(quotes: Database
     store_rates(quotes, "2020-07-10", {"USD": (80, 1)})
     store_rates(quotes, "2020-07-03", {"EUR": (90, 1)})
     assert rate_on(quotes, " usd ", "2020-07-05") == ((157, 2), "2020-07-01", SOURCE_CBR)
-    assert rate_on(quotes, "USD", "2020-07-10T00:00:00") == ((80, 1), "2020-07-10", SOURCE_CBR)
+    assert rate_on(quotes, "USD", "2020-07-10") == ((80, 1), "2020-07-10", SOURCE_CBR)
     assert rate_on(quotes, "USD", "2026-01-01") == ((80, 1), "2020-07-10", SOURCE_CBR)
     assert stored_rate(quotes, "USD", "2020-06-30") is None
     with pytest.raises(RateUnavailableError, match=r"^no exchange rate for USD$"):
@@ -85,7 +128,7 @@ def test_rate_on_uses_latest_publication_not_later_than_the_day(quotes: Database
 
 
 def test_rate_on_pivot_is_exactly_one_without_stored_quotes(quotes: DatabaseConnection) -> None:
-    assert rate_on(quotes, " rub ", "2020-07-01T10:00:00") == ((1, 1), "2020-07-01", "pivot")
+    assert rate_on(quotes, " rub ", "2020-07-01") == ((1, 1), "2020-07-01", "pivot")
 
 
 def test_only_the_pivot_is_available_without_stored_quotes(quotes: DatabaseConnection) -> None:
@@ -143,7 +186,7 @@ def test_convert_passes_both_exact_quotes_to_mfk(quotes: DatabaseConnection) -> 
 def test_convert_propagates_invalid_rate_from_mfk(
     quotes: DatabaseConnection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(rates, "rate_on", lambda *_: ((1, 0), "2020-01-01", "manual"))
+    monkeypatch.setattr(rates, "_rate_on", lambda *_: ((1, 0), "2020-01-01", "manual"))
     with pytest.raises(ValueError, match="invalid rate"):
         convert(quotes, 1, "USD", "EUR", "2020-01-01")
 
@@ -165,7 +208,7 @@ def test_rate_table_omits_missing_codes_and_shows_actual_publication(
 ) -> None:
     store_rates(quotes, "2020-07-01", {"USD": (2**63 - 1, 2**63 - 2)}, SOURCE_MANUAL)
     store_rates(quotes, "2020-07-02", {"EUR": (95, 1)})
-    assert rate_table(quotes, "2020-07-02T10:00:00") == [
+    assert rate_table(quotes, "2020-07-02") == [
         {
             "code": "RUB",
             "numerator": "1",
