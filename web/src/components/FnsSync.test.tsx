@@ -1,3 +1,4 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiConflict } from "../apiTransport.js";
 import { api } from "../api.js";
@@ -6,6 +7,8 @@ import { useStore } from "../store.js";
 import { fireEvent, renderUI, resetStore, screen, seed } from "../test/render.jsx";
 import ConnectionDialog from "./ConnectionDialog.jsx";
 import TabHost from "./TabHost.jsx";
+import { useConnectionActions } from "./useConnectionActions.js";
+import { useConnectionForm } from "./useConnectionForm.js";
 
 const fns = {
     bank: "fns",
@@ -36,6 +39,30 @@ beforeEach(() => {
     vi.spyOn(api, "connectionsAvailable").mockResolvedValue([bank, fns]);
 });
 afterEach(() => vi.restoreAllMocks());
+
+const unreadable = "Saved connection data cannot be decrypted.";
+it.each([
+    [null, new ApiConflict(unreadable), "credentials"],
+    [null, new ApiConflict("Another conflict"), "error"],
+    [null, new Error(unreadable), "error"],
+    [{ id: 1, name: "Card", bankRef: "old-ref" }, new ApiConflict(unreadable), "error"],
+] as const)(
+    "limits credential recovery to unreadable FNS logins (%#)",
+    async (account, error, step) => {
+        vi.spyOn(useStore.getState(), "syncConnection").mockRejectedValue(error);
+        const login = { ...connection, bank: account ? bank.bank : fns.bank };
+        const { result } = renderHook(() => {
+            const form = useConnectionForm(account, login);
+            const actions = useConnectionActions(form, account, login, vi.fn());
+            return { form, actions };
+        });
+        await waitFor(() => expect(result.current.form.connector).toBeDefined());
+        act(() => result.current.form.setCode("123456"));
+        await act(() => result.current.actions.runSync(login.id));
+        expect(result.current.form.step).toBe(step);
+        if (step === "credentials") expect(result.current.form.code).toBe("");
+    },
+);
 
 it.each(["no", "yes"])(
     "requires consent without binding an account (auto_link: %s)",
