@@ -188,3 +188,23 @@ For all four visibility combinations check both dashboard and budget after a har
 reload. For each, the PostgreSQL suite independently checks snapshot membership,
 management rows, the ledger revision and strict native packet validation. Restoring
 a filtered pair to a partial set of legs must yield `missing_leg`, never a silent fix.
+
+## Setup write review
+
+`make fixtures-check` runs `node web/e2e/contract/setup.js` before provisioning.
+The TypeScript AST inventory covers spec and helper sources under `web/e2e`, not
+comments or assertions on network events. The reviewed `contract/writes.json`
+distinguishes migration debt, auth and harness internals, and actual test stimuli
+(such as a concurrent mutation after warming the OPFS cache). A site is identified
+by source path, enclosing test or helper, and printed call. Duplicates, moved or
+changed writes, stale exceptions and missing rationale fail. Removing old setup
+also requires removing its entry. Never regenerate the baseline in CI.
+
+For a new test, prefer `household` with named handles or a genuine empty state.
+For a real second-client write, explain the precondition, the operation under
+test and the assertion in review. Inspect `inventory(file, source)` from the
+checker module to identify the individual call. Do not copy a file-wide waiver.
+This check is not interprocedural: input values stored in other variables, new
+indirect wrappers, dynamically imported modules and the purpose of an action
+still require review. Include the capability → scenario → expected outcome in
+the PR description, or explain why a fixture change is not applicable.
