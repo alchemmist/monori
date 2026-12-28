@@ -35,9 +35,14 @@ class Schedule:
     next_at: datetime | None = Field(serialization_alias="nextAt")
 
 
+def owns_connections() -> bool:
+    """Only the production side of a shared ledger may mutate bank connections."""
+    return os.getenv("MONORI_CONNECTIONS_READ_ONLY", "0") == "0"
+
+
 def enabled() -> bool:
     """Operator approval is separate from connection-owner consent."""
-    return all(
+    return owns_connections() and all(
         os.getenv(name) == "1"
         for name in (
             "MONORI_SYNC_SCHEDULES",
