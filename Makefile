@@ -351,7 +351,10 @@ t-front:
 t-back:
 	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests
 
-.PHONY: t-household fixtures-check fixtures-export
+.PHONY: t-household fixtures-check fixtures-export fixtures-report
+fixtures-report:
+	@bash scripts/pgtests/run.sh --report $(REPORT_FLAGS)
+
 fixtures-export:
 	@bash scripts/pgtests/run.sh --export-demo
 
