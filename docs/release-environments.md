@@ -216,7 +216,12 @@ rehearsal does not imply concurrent real release admission.
    three image identities and the public revision pass, not at GitOps push.
 2. **Stop:** Cancel workflow on that exact Release run before GitOps promotion.
    Verify the final job did not push and Production still serves the predecessor.
-   Do not rerun: the staged path rejects subsequent attempts. Record the veto
+   Do not rerun. Under the exclusive release lock, creating the Prestable
+   deployment consumes the SHA before any GitOps write. A subsequent Release
+   run for that SHA is refused even if the original status is pending, failed,
+   inactive or missing. Preserve deployment history. A cancellation before
+   deployment creation consumes no slot. Submit a reviewed forward fix with a
+   new SHA instead of deleting records or retrying the original. Record the veto
    and remove the candidate from compatibility approval before further admission.
    Functional rejection leaves Prestable serving the candidate. A security or
    data-integrity issue requires immediate operator containment instead.
