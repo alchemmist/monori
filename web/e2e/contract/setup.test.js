@@ -6,6 +6,7 @@ const file = "ledger.household.ts";
 const action =
     'test("external update", async()=>{await request.post("/api/transactions", {data: body});});';
 const entry = inventory(file, action)[0];
+assert.ok(entry);
 const policy = {
     kind: "action",
     reason: "Apply a second-client edit after observing the old page.",
@@ -21,9 +22,9 @@ for (const source of [
     "await api.addTransaction(body)",
     "await context.request.delete(path)",
 ]) {
-    test(`reject setup: ${source}`, () => assert.equal(compare(file, source).length, 1));
+    void test(`reject setup: ${source}`, () => assert.equal(compare(file, source).length, 1));
 }
-test("no stale or duplicate approved operations", () => {
+void test("no stale or duplicate approved operations", () => {
     assert.deepEqual(compare(file, action, policy), []);
     assert.equal(compare(file, action + action, policy).length, 1);
     assert.equal(compare(file, "", policy).length, 1);
@@ -31,7 +32,7 @@ test("no stale or duplicate approved operations", () => {
     assert.ok(compare(file, action.replace("external update", "before login"), policy).length);
     assert.ok(compare(file, action, { ...policy, reason: "" }).length);
 });
-test("no match on selectors, comments, reads or response assertions", () => {
+void test("no match on selectors, comments, reads or response assertions", () => {
     assert.deepEqual(
         compare(
             file,
@@ -48,6 +49,6 @@ for (const source of [
     "const {createAccount:go}=api;go()",
     'import {api} from "../../src/api.js";',
 ]) {
-    test(`reject setup alias: ${source}`, () =>
+    void test(`reject setup alias: ${source}`, () =>
         assert.throws(() => compare(file, source), /do not/));
 }

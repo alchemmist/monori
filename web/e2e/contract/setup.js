@@ -3,6 +3,9 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import ts from "typescript";
+import writes from "./writes.json" with { type: "json" };
+
+/** @typedef {{kind: string, reason: string, calls: string[]}} Policy */
 
 // A frozen migration inventory, not an exemption by filename. Fingerprint each
 // operation and its nearest named test/helper, excluding comments and formatting.
@@ -17,6 +20,7 @@ const setters = new Set([
     "seedSecondPage",
 ]);
 const verbs = new Set(["post", "put", "patch", "delete", "fetch", "sendBeacon"]);
+/** @param {ts.Expression} expression */
 function property(expression) {
     if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
     if (
@@ -26,9 +30,10 @@ function property(expression) {
         return expression.argumentExpression.text;
     if (ts.isIdentifier(expression)) return expression.text;
 }
+/** @param {ts.CallExpression} node */
 function mutates(node) {
     const expr = node.expression;
-    const method = property(expr);
+    const method = property(expr) ?? "";
     if (setters.has(method)) return true;
     if (
         ts.isElementAccessExpression(expr) &&
@@ -41,23 +46,37 @@ function mutates(node) {
         method === "delete" &&
         ts.isPropertyAccessExpression(expr) &&
         ts.isNewExpression(expr.expression) &&
-        ["Map", "Set"].includes(property(expr.expression.expression))
+        ["Map", "Set"].includes(property(expr.expression.expression) ?? "")
     )
         return false;
     if (
         method === "fetch" &&
         node.arguments.length === 1 &&
+        node.arguments[0] &&
         ts.isStringLiteralLike(node.arguments[0])
     )
         return false;
     return true;
 }
+/**
+ * @param {string} file
+ * @param {string} source
+ */
 export function inventory(file, source) {
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-    if (tree.parseDiagnostics.length)
+    if (
+        !("parseDiagnostics" in tree) ||
+        !Array.isArray(tree.parseDiagnostics) ||
+        tree.parseDiagnostics.length
+    )
         throw new Error(`${file}: cannot verify browser setup in invalid source`);
+    /** @type {{line: number, method: string, hash: string}[]} */
     const entries = [];
     const printer = ts.createPrinter({ removeComments: true });
+    /**
+     * @param {ts.Node} node
+     * @param {string} scope
+     */
     function walk(node, scope) {
         if (ts.isMethodDeclaration(node) || ts.isFunctionDeclaration(node))
             scope = node.name?.getText() ?? scope;
@@ -66,7 +85,7 @@ export function inventory(file, source) {
         }
         if (
             (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
-            setters.has(property(node)) &&
+            setters.has(property(node) ?? "") &&
             !(ts.isCallExpression(node.parent) && node.parent.expression === node)
         ) {
             throw new Error(`${file}: do not alias setup helpers`);
@@ -98,6 +117,11 @@ export function inventory(file, source) {
     walk(tree, "module");
     return entries;
 }
+/**
+ * @param {string} file
+ * @param {string} source
+ * @param {Policy} [policy]
+ */
 export function compare(file, source, policy) {
     const allowed = [...(policy?.calls ?? [])];
     const errors = [];
@@ -120,7 +144,7 @@ export function compare(file, source, policy) {
 export function sources() {
     const root = fileURLToPath(new URL("../", import.meta.url));
     return new Map(
-        readdirSync(root, { recursive: true })
+        readdirSync(root, { recursive: true, encoding: "utf8" })
             .filter(
                 (file) =>
                     /\.[cm]?[jt]sx?$/.test(file) &&
@@ -131,7 +155,8 @@ export function sources() {
     );
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-    const policy = JSON.parse(readFileSync(new URL("./writes.json", import.meta.url), "utf8"));
+    /** @type {Record<string, Policy>} */
+    const policy = writes;
     const files = sources();
     const errors = [...files].flatMap(([file, text]) => compare(file, text, policy[file]));
     for (const file of Object.keys(policy))
