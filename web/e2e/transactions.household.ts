@@ -1,27 +1,16 @@
-import { test, expect, openApp, gotoSection, reloadCurrentPage } from "./fixtures/fixtures.js";
+import { test } from "./fixtures/household.js";
+import { expect, openApp, gotoSection, reloadCurrentPage } from "./fixtures/fixtures.js";
 import type { Locator } from "@playwright/test";
 
 test("categorizing via the grouped picker persists and follows kanban order", async ({
     page,
-    user,
+    household,
 }) => {
-    const snap = await user.api.snapshot();
-    const accountId = snap.accounts[0]!.id;
-    // create Zeta first, Alpha second, then reorder Alpha ahead of Zeta — if
-    // the picker sectioned by creation order or alphabet instead of the kanban
-    // order, one of the two cases below would catch it
-    const { id: zeta } = await user.api.createGroup("Zeta Group");
-    const { id: alpha } = await user.api.createGroup("Alpha Group");
-    await user.api.createCategory("Coffee", zeta);
-    await user.api.createCategory("Books", alpha);
-    const allGroups = (await user.api.snapshot()).groups.map((g) => g.id);
-    await user.api.reorderGroups([alpha, ...allGroups.filter((id) => id !== alpha)]);
-    await user.api.addTransaction({ accountId, amount: -35000, description: "COFFEE POINT" });
-
-    await openApp(page, user);
+    await openApp(page, household);
     await gotoSection(page, "Transactions");
 
-    const row = page.locator(".tx-grid .cat-row", { hasText: "COFFEE POINT" });
+    await page.getByLabel("Search description or comment").fill("Sasha's");
+    const row = page.locator(".tx-grid .cat-row", { hasText: "Sasha's corner" });
     await expect(row).toBeVisible();
     // the row's last inline select is the category picker (account comes first)
     await row.locator(".gsel").last().click();
@@ -29,8 +18,8 @@ test("categorizing via the grouped picker persists and follows kanban order", as
     const groupLabels = page.locator(".gsel__drop .gsel__grp");
     await expect(groupLabels.first()).toBeVisible();
     const labels = await groupLabels.allTextContents();
-    const ours = labels.filter((l) => l === "Alpha Group" || l === "Zeta Group");
-    expect(ours).toEqual(["Alpha Group", "Zeta Group"]);
+    const ours = labels.filter((l) => l === "Home" || l === "Daily");
+    expect(ours).toEqual(["Home", "Daily"]);
 
     await expect(
         page.locator(".gsel__drop").getByRole("textbox", { name: "Search" }),
@@ -51,24 +40,21 @@ test("categorizing via the grouped picker persists and follows kanban order", as
     await reloadCurrentPage(page);
     await expect(page.locator(".sidebar")).toBeVisible();
     await gotoSection(page, "Transactions");
+    await page.getByLabel("Search description or comment").fill("Sasha's");
     await expect(
-        page.locator(".tx-grid .cat-row", { hasText: "COFFEE POINT" }).locator(".gsel").last(),
+        page.locator(".tx-grid .cat-row", { hasText: "Sasha's corner" }).locator(".gsel").last(),
     ).toContainText("Coffee");
 });
 
 test("hiding a transaction removes it everywhere and the toggle brings it back", async ({
     page,
-    user,
+    household,
 }) => {
-    const snap = await user.api.snapshot();
-    const accountId = snap.accounts[0]!.id;
-    await user.api.addTransaction({ accountId, amount: -1000, description: "KEEP ME" });
-    await user.api.addTransaction({ accountId, amount: -66600, description: "JUNK ROW" });
-
-    await openApp(page, user);
+    await openApp(page, household);
     await gotoSection(page, "Transactions");
 
-    const junk = page.locator(".tx-grid .cat-row", { hasText: "JUNK ROW" });
+    const target = `[data-transaction-id="${household.ids["groceries.2026-06-15"]}"]`;
+    const junk = page.locator(`.tx-grid .cat-row${target}`);
     await expect(junk).toBeVisible();
     const hidden = page.waitForResponse(
         (r) => r.request().method() === "PATCH" && r.url().includes("/api/transactions/") && r.ok(),
@@ -83,14 +69,16 @@ test("hiding a transaction removes it everywhere and the toggle brings it back",
     await reloadCurrentPage(page);
     await expect(page.locator(".sidebar")).toBeVisible();
     await gotoSection(page, "Transactions");
-    await expect(page.locator(".tx-grid .cat-row", { hasText: "KEEP ME" })).toBeVisible();
-    await expect(page.locator(".tx-grid .cat-row", { hasText: "JUNK ROW" })).toHaveCount(0);
+    await expect(
+        page.locator(".tx-grid .cat-row", { hasText: "Café «Север»" }).first(),
+    ).toBeVisible();
+    await expect(junk).toHaveCount(0);
 
     // the toggle surfaces it, highlighted, with a way back
     await page.getByRole("button", { name: "Hide", exact: true }).click();
     await page.getByRole("checkbox", { name: /^Hidden/ }).click();
     await page.keyboard.press("Escape");
-    const back = page.locator(".tx-grid .tx-hidden-row", { hasText: "JUNK ROW" });
+    const back = page.locator(`.tx-grid .tx-hidden-row${target}`);
     await expect(back).toBeVisible();
     const unhidden = page.waitForResponse(
         (r) => r.request().method() === "PATCH" && r.url().includes("/api/transactions/") && r.ok(),
@@ -101,28 +89,18 @@ test("hiding a transaction removes it everywhere and the toggle brings it back",
     await expect(back.getByRole("checkbox")).toBeChecked();
     await page.getByRole("button", { name: "Unhide transaction", exact: true }).click();
     await unhidden;
-    await expect(page.locator(".tx-grid .tx-hidden-row")).toHaveCount(0);
-    await expect(page.locator(".tx-grid .cat-row", { hasText: "JUNK ROW" })).toBeVisible();
+    await expect(back).toHaveCount(0);
+    await expect(junk).toBeVisible();
 });
 
 test("editing a row in place rewrites it on the server, and delete removes it", async ({
     page,
-    user,
+    household,
 }) => {
-    const snap = await user.api.snapshot();
-    const accountId = snap.accounts[0]!.id;
-    await user.api.addTransaction({
-        accountId,
-        amount: -100000,
-        description: "TYPO ROW",
-        date: "2026-06-10T12:00:00",
-    });
-    await user.api.addTransaction({ accountId, amount: -2500, description: "DOOMED ROW" });
-
-    await openApp(page, user);
+    await openApp(page, household);
     await gotoSection(page, "Transactions");
 
-    const row = page.locator(".tx-grid .cat-row", { hasText: "TYPO ROW" });
+    const row = page.locator(`[data-transaction-id="${household.ids["groceries.2026-06-15"]}"]`);
     await expect(row).toBeVisible();
 
     const patched = () =>
@@ -157,10 +135,10 @@ test("editing a row in place rewrites it on the server, and delete removes it", 
     // the comment is searchable too, alongside the description
     await page.getByLabel("Search description or comment").fill("was a typo");
     await expect(page.locator(".tx-grid .cat-row")).toHaveCount(1);
-    await page.getByLabel("Search description or comment").fill("");
+    await page.getByLabel("Search description or comment").fill("Sasha's");
 
     // deleting asks first, then the row is gone for good
-    const doomed = page.locator(".tx-grid .cat-row", { hasText: "DOOMED ROW" });
+    const doomed = page.locator(".tx-grid .cat-row", { hasText: "Sasha's corner" });
     await doomed.hover();
     await doomed.getByRole("checkbox").check();
     await page.getByRole("button", { name: "Delete transaction" }).click();
@@ -173,20 +151,17 @@ test("editing a row in place rewrites it on the server, and delete removes it", 
     await expect(doomed).toHaveCount(0);
 
     // and the server agrees on all of it after a reload
-    const after = (await user.api.snapshot()).transactions;
-    expect(after.some((t) => t.description === "DOOMED ROW")).toBe(false);
+    const after = (await household.snapshot()).transactions;
+    expect(after.some((t) => t.id === household.ids["purchase.pending"])).toBe(false);
     const fixed = after.find((t) => t.description === "FIXED ROW");
     expect(fixed).toMatchObject({ amount: -123450, comment: "was a typo" });
 });
 
 test("the add-transaction tab records rows one after another without closing", async ({
     page,
-    user,
+    household,
 }) => {
-    const { id: group } = await user.api.createGroup("Daily");
-    await user.api.createCategory("Coffee", group);
-
-    await openApp(page, user);
+    await openApp(page, household);
     await gotoSection(page, "Transactions");
     await page.getByRole("button", { name: "Add transaction" }).click();
 
@@ -228,7 +203,9 @@ test("the add-transaction tab records rows one after another without closing", a
     await expect(two.locator(".gsel").last()).toContainText("Coffee");
 
     // and they are real manual rows on the server, in kopecks, as expenses
-    const saved = (await user.api.snapshot()).transactions.filter((t) => t.source === "manual");
+    const saved = (await household.snapshot()).transactions.filter(
+        (t) => t.source === "manual" && t.description.startsWith("MANUAL "),
+    );
     expect(saved.map((t) => [t.description, t.amount])).toEqual([
         ["MANUAL ONE", -12345],
         ["MANUAL TWO", -5000],
@@ -237,21 +214,12 @@ test("the add-transaction tab records rows one after another without closing", a
 
 test("splitting a transaction assigns every kopeck and expands into category parts", async ({
     page,
-    user,
+    household,
 }) => {
-    const snap = await user.api.snapshot();
-    const { id: groupId } = await user.api.createGroup("Receipt");
-    await user.api.createCategory("Groceries", groupId);
-    await user.api.createCategory("Household", groupId);
-    await user.api.addTransaction({
-        accountId: snap.accounts[0]!.id,
-        amount: -100000,
-        description: "MIXED RECEIPT",
-    });
-
-    await openApp(page, user);
+    await openApp(page, household);
     await gotoSection(page, "Transactions");
-    const row = page.locator(".tx-grid .cat-row", { hasText: "MIXED RECEIPT" });
+    await page.getByLabel("Search description or comment").fill("Sasha's");
+    const row = page.locator(".tx-grid .cat-row", { hasText: "Sasha's corner" });
     await row.hover();
     await row.getByRole("checkbox").check();
     await page.getByRole("button", { name: "Split transaction" }).click();
@@ -260,10 +228,10 @@ test("splitting a transaction assigns every kopeck and expands into category par
     const parts = editor.locator(".split-editor__part");
     await parts.nth(0).locator(".gsel").click();
     await page.locator(".gsel__drop").getByRole("option", { name: "Groceries" }).click();
-    await parts.nth(0).getByLabel("Part 1 amount").fill("600");
+    await parts.nth(0).getByLabel("Part 1 amount").fill("200");
     await parts.nth(1).locator(".gsel").click();
-    await page.locator(".gsel__drop").getByRole("option", { name: "Household" }).click();
-    await expect(parts.nth(1).getByLabel("Part 2 amount")).toHaveValue("400");
+    await page.locator(".gsel__drop").getByRole("option", { name: "Books" }).click();
+    await expect(parts.nth(1).getByLabel("Part 2 amount")).toHaveValue("121");
     await expect(page.getByText("Fully assigned")).toBeVisible();
 
     const saved = page.waitForResponse(
@@ -278,11 +246,11 @@ test("splitting a transaction assigns every kopeck and expands into category par
     await expect(row.getByRole("button", { name: "split · 2" })).toBeVisible();
     await row.getByRole("button", { name: "split · 2" }).click();
     await expect(page.locator(".tx-grid .tx-row_leg", { hasText: "Groceries" })).toBeVisible();
-    await expect(page.locator(".tx-grid .tx-row_leg", { hasText: "Household" })).toBeVisible();
+    await expect(page.locator(".tx-grid .tx-row_leg", { hasText: "Books" })).toBeVisible();
 
-    const transaction = (await user.api.snapshot()).transactions.find(
-        (candidate) => candidate.description === "MIXED RECEIPT",
+    const transaction = (await household.snapshot()).transactions.find(
+        (candidate) => candidate.id === household.ids["purchase.pending"],
     );
     expect(transaction!.categoryId).toBeNull();
-    expect(transaction!.splits!.map((part) => part.amount)).toEqual([-60000, -40000]);
+    expect(transaction!.splits!.map((part) => part.amount)).toEqual([-20000, -12100]);
 });

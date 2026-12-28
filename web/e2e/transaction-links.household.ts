@@ -1,5 +1,6 @@
+import { test } from "./fixtures/household.js";
 import type { Page } from "@playwright/test";
-import { test, expect, openApp, gotoSection } from "./fixtures/fixtures.js";
+import { expect, openApp, gotoSection } from "./fixtures/fixtures.js";
 
 async function reopenSelection(page: Page) {
     await page.getByRole("button", { name: "Copy transaction link" }).click();
@@ -11,15 +12,11 @@ async function reopenSelection(page: Page) {
 
 test("private transaction links restore a selection or focus one row", async ({
     page,
-    user,
+    household,
     context,
 }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    const accountId = (await user.api.snapshot()).accounts[0]!.id;
-    for (const description of ["One", "Two", "Three"]) {
-        await user.api.addTransaction({ accountId, amount: -12345, description });
-    }
-    await openApp(page, user);
+    await openApp(page, household);
     await gotoSection(page, "Transactions");
     const boxes = page.locator("tr[data-transaction-id] input[type=checkbox]");
     await boxes.first().check({ force: true });
@@ -32,41 +29,35 @@ test("private transaction links restore a selection or focus one row", async ({
     await expect(page.getByText(/Only transactions from this link/)).toBeVisible();
     await reset.click();
     await expect(reset).toHaveCount(0);
-    await expect(boxes).toHaveCount(3);
+    await expect(page.locator(".tx-count")).toContainText("816 transactions");
+    await expect(boxes.nth(2)).toBeVisible();
     await boxes.first().check({ force: true });
     await reopenSelection(page);
     await expect(page.locator("tr[data-transfer-focus]")).toHaveCount(1);
-    await expect(boxes).toHaveCount(3);
+    await expect(page.locator(".tx-count")).toContainText("961 transactions");
+    await expect(boxes.nth(2)).toBeVisible();
 });
 
 test("a linked transfer leg stays independent in a group and focused on its own", async ({
     page,
-    user,
+    household,
     context,
-    request,
 }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    const accountId = (await user.api.snapshot()).accounts[0]!.id;
-    const savings = await user.api.createAccount({ name: "Savings" });
-    const purchase = await user.api.addTransaction({
-        accountId,
-        amount: -100,
-        description: "Coffee",
-    });
-    const transfer = await request.post("/api/transfers", {
-        headers: { authorization: `Bearer ${user.token}` },
-        data: {
-            fromAccountId: accountId,
-            toAccountId: savings.id,
-            amount: 300,
-            date: "2026-06-10",
-        },
-    });
-    expect(transfer.ok()).toBeTruthy();
-    const { outTxId, inTxId } = (await user.api.snapshot()).transfers[0]!;
-    await openApp(page, user);
+    const before = await household.snapshot();
+    const withdrawal = before.transactions.find(
+        (t) => t.date.startsWith("2026-06-01") && t.description === "ATM" && t.amount < 0,
+    )!;
+    const { outTxId, inTxId } = before.transfers.find((pair) => pair.outTxId === withdrawal.id)!;
+    const purchase = household.ids["groceries.2026-06-15"];
+    await openApp(page, household);
     await page.goto("/transactions?transfers=1");
-    await page.getByLabel("Show both transactions").click();
+    await page
+        .locator(".tx-row_transfer")
+        .filter({ hasText: "Wallet" })
+        .first()
+        .getByLabel("Show both transactions")
+        .click();
     const leg = page.getByLabel(`Select transaction ${outTxId}`, { exact: true });
     await leg.check();
     await reopenSelection(page);
@@ -75,7 +66,7 @@ test("a linked transfer leg stays independent in a group and focused on its own"
         String(outTxId),
     );
     await leg.check();
-    await page.getByLabel(`Select transaction ${purchase.id}`, { exact: true }).check();
+    await page.getByLabel(`Select transaction ${purchase}`, { exact: true }).check();
     await reopenSelection(page);
     await expect(leg).not.toBeChecked();
     await page.getByLabel("Select all transactions", { exact: true }).check();
@@ -85,6 +76,8 @@ test("a linked transfer leg stays independent in a group and focused on its own"
     await page.getByRole("button", { name: "Delete transaction" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.getByText("Transaction deleted")).toBeVisible();
-    const remaining = (await user.api.snapshot()).transactions.map((t) => t.id);
-    expect(new Set(remaining)).toEqual(new Set([outTxId, inTxId]));
+    const remaining = (await household.snapshot()).transactions.map((t) => t.id);
+    expect(remaining).toContain(outTxId);
+    expect(remaining).toContain(inTxId);
+    expect(remaining).toEqual(before.transactions.map((t) => t.id).filter((id) => id !== purchase));
 });
