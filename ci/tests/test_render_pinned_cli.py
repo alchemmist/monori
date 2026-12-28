@@ -1,0 +1,49 @@
+# Copyright (c) 2026
+import importlib.util
+import textwrap
+from pathlib import Path
+from types import ModuleType
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = textwrap.dedent(
+    """\
+    jobs:
+      qg-admit:
+        steps:
+          - name: Resolve
+            run: |
+              jq -e '.protected == true and .commit.sha == env.GITHUB_SHA' <<< "$branch" >/dev/null
+              status=$(curl -fsS "$API")
+              test "$status" = 200
+            env:
+              RESOLVER: stub
+              LEASE_TOKEN: stub
+          - name: Upload
+            if: "always()"
+            with:
+              path: lease.json
+      qg-verified:
+        steps: []
+    """
+)
+
+
+def load_render() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "render_pinned_cli", ROOT / "scripts/release/render.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_pinned_cli_step_starts_on_its_own_line() -> None:
+    rendered = load_render().bind(FIXTURE)
+    jobs = yaml.safe_load(rendered)["jobs"]
+    prepare, *_ = jobs["qg-admit"]["steps"]
+    assert prepare["name"] == "Prepare pinned GitHub CLI without checking out candidate code"
+    assert prepare["run"].startswith("set -euo pipefail\n")
+    assert '"""set' not in prepare["run"]
+    assert prepare["run"].rstrip().endswith('>> "$GITHUB_PATH"')
