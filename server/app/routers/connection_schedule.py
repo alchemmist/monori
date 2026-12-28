@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Manage scheduled pulls and validate source fingerprints."""
+"""
+Manage scheduled pulls and validate source fingerprints.
+"""
 
 from contextlib import closing
 from typing import Annotated
@@ -14,7 +16,11 @@ from monori.server.app.deps import conn
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.routers import manual_sync
 from monori.server.app.routers import sync_runtime as runtime
-from monori.server.app.routers.connection_context import SyncContext, decrypt_connection
+from monori.server.app.routers.connection_context import (
+    ConnectionRow,
+    SyncContext,
+    decrypt_connection,
+)
 from monori.server.app.routers.connection_fns import _fns_source
 from monori.server.app.routers.sync_claims import (
     _fingerprint,
@@ -60,16 +66,7 @@ def set_schedule(
         dbmod.begin_write(c)
         row = runtime.load(c, cid, uid)
         if row.bank == "fns":
-            _require_schedule(row)
-            if (
-                sync_lease.owner(c, cid)
-                or row.status != ConnectionStatus.CONNECTED
-                or not row.session_encrypted
-            ):
-                raise HTTPException(409, "complete a manual sync first")
-            sync_schedule.save(c, _fns_source(uid, row), "Europe/Moscow", interval.hours)
-            c.commit()
-            return sync_schedule.read(c, uid, cid)
+            return _save_fns_schedule(c, uid, row, interval)
         accounts = runtime.linked_accounts(c, cid, uid)
         intent = manual_sync.ManualBody(period=manual_sync.Incremental(kind="incremental"))
         caps = manual_sync.capabilities(intent, row.bank, row.kind, len(accounts))
@@ -89,3 +86,19 @@ def set_schedule(
         result = sync_schedule.read(c, uid, cid)
         c.commit()
         return result
+
+
+def _save_fns_schedule(
+    c: dbmod.DatabaseConnection, uid: int, row: ConnectionRow, interval: sync_schedule.Interval
+) -> sync_schedule.Schedule | None:
+    cid = row.id
+    _require_schedule(row)
+    if (
+        sync_lease.owner(c, cid)
+        or row.status != ConnectionStatus.CONNECTED
+        or not row.session_encrypted
+    ):
+        raise HTTPException(409, "complete a manual sync first")
+    sync_schedule.save(c, _fns_source(uid, row), "Europe/Moscow", interval.hours)
+    c.commit()
+    return sync_schedule.read(c, uid, cid)

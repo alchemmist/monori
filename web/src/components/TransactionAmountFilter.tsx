@@ -53,26 +53,38 @@ export default function TransactionAmountFilter({
     const errorId = useId();
     const parsed: AmountRange = [parseBound(draft[0]), parseBound(draft[1])];
     const invalid = draft.some((value, index) => value.trim() !== "" && parsed[index] === null);
-    const reversed = parsed[0] !== null && parsed[1] !== null && parsed[0] > parsed[1];
-    const error = invalid
-        ? "Enter an amount with up to 2 decimal places. Very large amounts are not supported; use a smaller value."
-        : reversed
-          ? "Minimum must not exceed maximum."
-          : null;
+    function inputError() {
+        const reversed = parsed[0] !== null && parsed[1] !== null && parsed[0] > parsed[1];
+        const error = invalid
+            ? "Enter an amount with up to 2 decimal places. Very large amounts are not supported; use a smaller value."
+            : reversed
+              ? "Minimum must not exceed maximum."
+              : null;
+
+        return { error };
+    }
+
+    const { error } = inputError();
     const active = range[0] !== null || range[1] !== null;
-    const sliderBounds: [number, number] | null = bounds && [
-        Math.min(bounds[0], range[0] ?? bounds[0], range[1] ?? bounds[0]),
-        Math.max(bounds[1], range[1] ?? bounds[1], range[0] ?? bounds[1]),
-    ];
-    const sliderSpan = sliderBounds ? sliderBounds[1] - sliderBounds[0] : 0;
-    const sliderStep =
-        sliderSpan >= 10_000_000
-            ? 10_000
-            : sliderSpan >= 1_000_000
-              ? 1_000
-              : sliderSpan >= 100
-                ? 100
-                : 1;
+    function sliderScale() {
+        const sliderBounds: [number, number] | null = bounds && [
+            Math.min(bounds[0], range[0] ?? bounds[0], range[1] ?? bounds[0]),
+            Math.max(bounds[1], range[1] ?? bounds[1], range[0] ?? bounds[1]),
+        ];
+        const sliderSpan = sliderBounds ? sliderBounds[1] - sliderBounds[0] : 0;
+        const sliderStep =
+            sliderSpan >= 10_000_000
+                ? 10_000
+                : sliderSpan >= 1_000_000
+                  ? 1_000
+                  : sliderSpan >= 100
+                    ? 100
+                    : 1;
+
+        return { sliderBounds, sliderStep };
+    }
+
+    const { sliderBounds, sliderStep } = sliderScale();
     const applyRange = (next: AmountRange) => {
         setExact(false);
         setDraft([
@@ -93,6 +105,97 @@ export default function TransactionAmountFilter({
         if (min !== null && max !== null && min > max) return;
         onRangeChange([min, max]);
     };
+    function renderSlider() {
+        return (
+            !exact &&
+            sliderBounds &&
+            sliderBounds[0] < sliderBounds[1] && (
+                <>
+                    <RangeSlider
+                        min={sliderBounds[0]}
+                        max={sliderBounds[1]}
+                        step={sliderStep}
+                        minRange={0}
+                        pushOnOverlap={false}
+                        thumbSize={20}
+                        thumbFromLabel="Minimum amount slider"
+                        thumbToLabel="Maximum amount slider"
+                        thumbProps={(index) => ({
+                            "aria-describedby": `${errorId}-shift`,
+                            onPointerDownCapture: (event) => {
+                                if (!event.shiftKey || event.button !== 0) return;
+                                const width =
+                                    event.currentTarget.parentElement!.getBoundingClientRect()
+                                        .width;
+                                event.preventDefault();
+                                event.currentTarget.focus();
+                                event.currentTarget.setPointerCapture(event.pointerId);
+                                drag.current = {
+                                    index,
+                                    x: event.clientX,
+                                    width,
+                                    range: [
+                                        range[0] ?? sliderBounds[0],
+                                        range[1] ?? sliderBounds[1],
+                                    ],
+                                    bounds: sliderBounds,
+                                    step: sliderStep,
+                                };
+                            },
+                            onPointerMove: (event) => {
+                                const start = drag.current;
+                                if (!start) return;
+                                const offset =
+                                    ((event.clientX - start.x) / start.width) *
+                                    (start.bounds[1] - start.bounds[0]);
+                                const distance = start.index === 0 ? offset : -offset;
+                                const delta = Math.max(
+                                    -Math.min(
+                                        start.range[0] - start.bounds[0],
+                                        start.bounds[1] - start.range[1],
+                                    ),
+                                    Math.min(
+                                        Number(
+                                            (BigInt(start.range[1]) - BigInt(start.range[0])) / 2n,
+                                        ),
+                                        Math.round(distance / start.step) * start.step,
+                                    ),
+                                );
+                                applyRange([start.range[0] + delta, start.range[1] - delta]);
+                            },
+                            onPointerUp: stopDrag,
+                            onPointerCancel: stopDrag,
+                            onLostPointerCapture: stopDrag,
+                        })}
+                        value={[range[0] ?? sliderBounds[0], range[1] ?? sliderBounds[1]]}
+                        label={(value) => `${exactAmount(value)} ₽`}
+                        {...(sliderBounds[0] < 0 && sliderBounds[1] > 0
+                            ? { marks: [{ value: 0, label: "0" }] }
+                            : {})}
+                        onChange={applyRange}
+                    />
+                    <div className="tx-amount-filter__scale">
+                        <span>{exactAmount(sliderBounds[0])} ₽</span>
+                        <span>{exactAmount(sliderBounds[1])} ₽</span>
+                    </div>
+                    <Text
+                        id={`${errorId}-shift`}
+                        size="xs"
+                        c="var(--m-text-faint)"
+                        style={{ display: "flex", alignItems: "flex-start", gap: 6 }}
+                    >
+                        <CircleInfo
+                            width={14}
+                            height={14}
+                            aria-hidden="true"
+                            style={{ flexShrink: 0, marginTop: "calc(0.5lh - 7px)" }}
+                        />
+                        Hold Shift while dragging to resize around the midpoint.
+                    </Text>
+                </>
+            )
+        );
+    }
     return (
         <Popover
             position="bottom-start"
@@ -166,7 +269,7 @@ export default function TransactionAmountFilter({
                         value={draft[0]}
                         onChange={({ currentTarget: { value } }) => updateDraft([value, value])}
                         error={Boolean(error)}
-                        aria-errormessage={error ? errorId : undefined}
+                        aria-errormessage={error != null ? errorId : undefined}
                     />
                 ) : (
                     <div className="tx-filter__fields">
@@ -178,7 +281,7 @@ export default function TransactionAmountFilter({
                             value={draft[0]}
                             onChange={(event) => updateDraft([event.currentTarget.value, draft[1]])}
                             error={Boolean(error)}
-                            aria-errormessage={error ? errorId : undefined}
+                            aria-errormessage={error != null ? errorId : undefined}
                         />
                         <TextInput
                             label="To, ₽"
@@ -188,101 +291,16 @@ export default function TransactionAmountFilter({
                             value={draft[1]}
                             onChange={(event) => updateDraft([draft[0], event.currentTarget.value])}
                             error={Boolean(error)}
-                            aria-errormessage={error ? errorId : undefined}
+                            aria-errormessage={error != null ? errorId : undefined}
                         />
                     </div>
                 )}
-                {error && (
+                {error != null && (
                     <p id={errorId} className="tx-filter__error" role="alert">
                         {error} The last valid filter is still applied.
                     </p>
                 )}
-                {!exact && sliderBounds && sliderBounds[0] < sliderBounds[1] && (
-                    <>
-                        <RangeSlider
-                            min={sliderBounds[0]}
-                            max={sliderBounds[1]}
-                            step={sliderStep}
-                            minRange={0}
-                            pushOnOverlap={false}
-                            thumbSize={20}
-                            thumbFromLabel="Minimum amount slider"
-                            thumbToLabel="Maximum amount slider"
-                            thumbProps={(index) => ({
-                                "aria-describedby": `${errorId}-shift`,
-                                onPointerDownCapture: (event) => {
-                                    if (!event.shiftKey || event.button !== 0) return;
-                                    const width =
-                                        event.currentTarget.parentElement!.getBoundingClientRect()
-                                            .width;
-                                    event.preventDefault();
-                                    event.currentTarget.focus();
-                                    event.currentTarget.setPointerCapture(event.pointerId);
-                                    drag.current = {
-                                        index,
-                                        x: event.clientX,
-                                        width,
-                                        range: [
-                                            range[0] ?? sliderBounds[0],
-                                            range[1] ?? sliderBounds[1],
-                                        ],
-                                        bounds: sliderBounds,
-                                        step: sliderStep,
-                                    };
-                                },
-                                onPointerMove: (event) => {
-                                    const start = drag.current;
-                                    if (!start) return;
-                                    const offset =
-                                        ((event.clientX - start.x) / start.width) *
-                                        (start.bounds[1] - start.bounds[0]);
-                                    const distance = start.index === 0 ? offset : -offset;
-                                    const delta = Math.max(
-                                        -Math.min(
-                                            start.range[0] - start.bounds[0],
-                                            start.bounds[1] - start.range[1],
-                                        ),
-                                        Math.min(
-                                            Number(
-                                                (BigInt(start.range[1]) - BigInt(start.range[0])) /
-                                                    2n,
-                                            ),
-                                            Math.round(distance / start.step) * start.step,
-                                        ),
-                                    );
-                                    applyRange([start.range[0] + delta, start.range[1] - delta]);
-                                },
-                                onPointerUp: stopDrag,
-                                onPointerCancel: stopDrag,
-                                onLostPointerCapture: stopDrag,
-                            })}
-                            value={[range[0] ?? sliderBounds[0], range[1] ?? sliderBounds[1]]}
-                            label={(value) => `${exactAmount(value)} ₽`}
-                            {...(sliderBounds[0] < 0 && sliderBounds[1] > 0
-                                ? { marks: [{ value: 0, label: "0" }] }
-                                : {})}
-                            onChange={applyRange}
-                        />
-                        <div className="tx-amount-filter__scale">
-                            <span>{exactAmount(sliderBounds[0])} ₽</span>
-                            <span>{exactAmount(sliderBounds[1])} ₽</span>
-                        </div>
-                        <Text
-                            id={`${errorId}-shift`}
-                            size="xs"
-                            c="var(--m-text-faint)"
-                            style={{ display: "flex", alignItems: "flex-start", gap: 6 }}
-                        >
-                            <CircleInfo
-                                width={14}
-                                height={14}
-                                aria-hidden="true"
-                                style={{ flexShrink: 0, marginTop: "calc(0.5lh - 7px)" }}
-                            />
-                            Hold Shift while dragging to resize around the midpoint.
-                        </Text>
-                    </>
-                )}
+                {renderSlider()}
                 <div className="tx-amount-filter__foot">
                     <span>
                         {count} of {total} shown

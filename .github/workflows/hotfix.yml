@@ -15,6 +15,10 @@ run-name: Hotfix ${{ github.event.workflow_run.head_sha || inputs.source }} ${{ 
             reason:
                 description: Incident or reason (optional)
                 type: string
+            publish_only:
+                description: Build and verify Harbor images without requesting production deployment
+                type: boolean
+                default: false
             existing:
                 description: Optional previous hotfix run ID to reuse its published images
                 type: string
@@ -78,19 +82,16 @@ jobs:
                   context: .
                   file: deploy/Dockerfile.${{ matrix.role }}
                   platforms: linux/amd64
-                  load: true
+                  provenance: false
+                  sbom: false
+                  outputs: |
+                      type=oci,dest=${{ runner.temp }}/${{ matrix.role }}.tar
+                      ${{ github.event_name == 'workflow_run' && 'type=docker' || '' }}
                   tags: candidate:latest
                   build-args: SOURCE_REVISION=${{ needs.check.outputs.sha }}
                   labels: org.opencontainers.image.revision=${{ needs.check.outputs.sha }}
                   cache-from: type=gha,scope=hotfix-${{ matrix.role }}
-                  cache-to: type=gha,scope=hotfix-${{ matrix.role }},mode=max,ignore-error=true
-            - name: Verify the build revision and export the image
-              env:
-                  SHA: ${{ needs.check.outputs.sha }}
-                  ROLE: ${{ matrix.role }}
-              run: |
-                  docker inspect candidate | jq -e --arg sha "$SHA" '.[0].Config.Labels["org.opencontainers.image.revision"] == $sha'
-                  docker save candidate -o "$RUNNER_TEMP/$ROLE.tar"
+                  cache-to: ${{ github.event_name == 'workflow_run' && format('type=gha,scope=hotfix-{0},mode=max,ignore-error=true', matrix.role) || '' }}
             - name: Smoke test without credentials
               if: github.event_name == 'workflow_run'
               env:
@@ -109,9 +110,10 @@ jobs:
                   fi
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
               with:
-                  name: hotfix-${{ matrix.role }}-${{ github.run_attempt }}
+                  name: hotfix-${{ matrix.role }}-${{ needs.check.outputs.sha }}
+                  overwrite: true
                   path: ${{ runner.temp }}/${{ matrix.role }}.tar
-                  retention-days: 1
+                  retention-days: 3
                   compression-level: 0
                   if-no-files-found: error
     unit:
@@ -139,39 +141,41 @@ jobs:
         env:
             SHA: ${{ needs.check.outputs.sha }}
         steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  sparse-checkout: scripts/release
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
               with:
-                  pattern: hotfix-*-${{ github.run_attempt }}
+                  pattern: hotfix-*-${{ needs.check.outputs.sha }}
                   merge-multiple: true
-            - run: sudo apt-get update -qq && sudo apt-get install -y skopeo
-            - name: Publish only unique Harbor tags
+                  path: ${{ runner.temp }}/images
+            - name: Install pinned registry client
+              run: |
+                  cd "$RUNNER_TEMP"
+                  curl -fsSL --retry 3 https://github.com/regclient/regclient/releases/download/v0.12.1/regctl-linux-amd64 -o regctl
+                  echo '8dce4cda2c628b0eda89665f7dbaf7fbbeeef0a9cd4b248a31d310ecad447fe6  regctl' | sha256sum -c -
+                  chmod +x regctl
+            - name: Publish and verify immutable Harbor images
               env:
                   USERNAME: ${{ secrets.HARBOR_USERNAME }}
                   PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
               run: |
-                  registry=harbor.socrat.alchemmist.xyz
-                  printf %s "$PASSWORD" | skopeo login --username "$USERNAME" --password-stdin "$registry"
-                  unset PASSWORD USERNAME
-                  pids=()
-                  for role in front back sync; do
-                    skopeo copy --retry-times 2 --digestfile "$role.digest" "docker-archive:$role.tar" \
-                      "docker://$registry/monori/monori:hotfix-$role-$SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" &
-                    pids+=("$!")
-                  done
-                  for pid in "${pids[@]}"; do wait "$pid"; done
-                  jq -n --arg front "$(cat front.digest)" --arg back "$(cat back.digest)" \
-                    --arg sync "$(cat sync.digest)" '{$front,$back,$sync}' > images.json
-                  cat images.json >> "$GITHUB_STEP_SUMMARY"
+                  mkdir -p "$RUNNER_TEMP/images"
+                  cd "$RUNNER_TEMP/images"
+                  PATH="$RUNNER_TEMP:$PATH" bash "$GITHUB_WORKSPACE/scripts/release/publish-hotfix.sh"
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
               with:
                   name: pins-${{ needs.check.outputs.sha }}-${{ needs.check.outputs.previous }}
-                  path: images.json
+                  overwrite: true
+                  path: ${{ runner.temp }}/images/images.json
                   if-no-files-found: error
     deploy:
         name: Approve production ${{ needs.check.outputs.sha }}
         needs: [check, publish]
         if: >-
-            !cancelled() && needs.check.result == 'success' &&
+            !cancelled() && !inputs.publish_only && needs.check.result == 'success' &&
             (needs.publish.result == 'success' || (inputs.existing != '' && needs.publish.result == 'skipped'))
         runs-on: ubuntu-latest
         timeout-minutes: 40

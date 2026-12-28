@@ -23,6 +23,7 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, Response
 
+from monori.common import JsonObject
 from monori.server.app import crypto, preview_storage, sync_lease, sync_schedule
 from monori.server.app import db as dbmod
 from monori.server.app.auth import AuthenticatedUser, current_user
@@ -39,14 +40,19 @@ from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.routers import connection_schedule as schedules
 from monori.server.app.routers import connection_settings as settings
 from monori.server.app.routers import manual_sync, sync_progress
-from monori.server.app.routers import sync_execution as execution
 from monori.server.app.routers import sync_runtime as runtime
-from monori.server.app.routers.connection_context import SyncContext, decrypt_connection
+from monori.server.app.routers.connection_context import (
+    ConnectionRow,
+    LinkedAccount,
+    SyncContext,
+    decrypt_connection,
+)
 from monori.server.app.routers.connection_delivery import (
+    SMS_SENT,
     _aggregate,
     _fail,
-    _finish_account,
     _mark_connected,
+    _resume_legacy,
     _sync_accounts,
 )
 from monori.server.app.routers.connection_fns import _creds, _fns_plan, _sync_fns
@@ -64,13 +70,9 @@ from monori.server.app.routers.sync_claims import (
     _selected_accounts,
 )
 from monori.server.app.routers.sync_execution import _execute_manual, _manual_sync, _require_manual
-from monori.server.app.sync_runner import NoPendingLoginError
 
 log = logging.getLogger(__name__)
 router = settings.router
-
-
-CODE_REJECTED = "The bank rejected the code — check it and try again."
 
 
 def _preview_owner(uid: int, cid: int) -> UUID:
@@ -108,14 +110,7 @@ def browser_image(
         raise HTTPException(404)
     started = runtime.monotonic()
     with runtime.manual_lock:
-        owner = _preview_owner(user.id, cid)
-        supplied = request.headers.get(runtime.RUN_HEADER)
-        if supplied != str(owner):
-            identity = (user.id, cid)
-            run = runtime.manual_runs.get(identity)
-            key = run.intent.key if run else runtime.legacy_previews.get(identity)
-            if not key or supplied != f"request:{key}":
-                raise HTTPException(409, "Browser run changed")
+        owner = _preview_request(user.id, cid, request)
     dispatched = runtime.monotonic()
     image = runtime.get_runner().preview(cid)
     captured = runtime.monotonic()
@@ -246,25 +241,9 @@ def sync_connection(
                     runtime.legacy_dispatch(c, (uid, cid), response, answer=False)
                 )
             return _sync_fns(c, uid, row, manual=plan)
-        accounts = runtime.linked_accounts(c, cid, uid)
-        if not accounts:
-            raise HTTPException(400, "no accounts are linked to this connection")
+        accounts = _sync_targets(c, cid, uid)
         _require_account_refs(row, _selected_accounts(row, accounts, body))
-        creds = decrypt_connection(row.credentials_encrypted)
-        if not creds:
-            raise HTTPException(400, "connection has no credentials")
-        if not creds.get("code"):
-            creds["code"] = f"{secrets.randbelow(10000):04d}"
-            updated = c.execute(
-                "UPDATE bank_connections SET credentials_encrypted=? WHERE id=?"
-                " AND user_id=? AND credentials_encrypted=?",
-                (crypto.encrypt(creds), cid, uid, row.credentials_encrypted),
-            )
-            if updated.rowcount != 1:
-                raise HTTPException(409, "credentials changed; restart sync")
-            row = runtime.load(c, cid, uid)
-            c.commit()
-        session = decrypt_connection(row.session_encrypted)
+        row, creds, session = _start_credentials(c, uid, row)
         if body is not None:
             return _manual_sync(
                 SyncContext(c, row, creds, session, uid),
@@ -294,7 +273,7 @@ def sync_connection(
             c.commit()
             return SyncStatusResponse(
                 status=ConnectionStatus.AWAITING_SMS,
-                message=execution.SMS_SENT,
+                message=SMS_SENT,
                 challenge=error.challenge,
             )
         except ConnectorError as e:
@@ -329,55 +308,8 @@ def submit_sms(
                 background=background,
             )
         dispatch.enter_context(runtime.legacy_dispatch(c, (uid, cid), response, answer=True))
-        pending_id = (
-            row.pending_account_id
-            if row.pending_account_id is not None
-            else (accounts[0].id if accounts else None)
-        )
-        if pending_id is None:
-            raise HTTPException(400, "no accounts are linked to this connection")
-        try:
-            result = runtime.get_runner().resume(cid, body.code)
-            context = SyncContext(c, row, {}, None, uid)
-            results, unmapped = _finish_account(context, pending_id, result)
-        except NoPendingLoginError as e:
-            raise HTTPException(409, "no login awaiting a code") from e
-        except SmsRequiredError as error:
-            runtime.stage_checkpoint(c, row, error)
-            c.commit()
-            return SyncStatusResponse(
-                status=ConnectionStatus.AWAITING_SMS,
-                message=CODE_REJECTED,
-                challenge=error.challenge,
-            )
-        except ConnectorError as e:
-            c.rollback()
-            _fail(c, row, e)
-        c.commit()
-        session = result.session or decrypt_connection(row.session_encrypted)
-        ids = [a.id for a in accounts]
-        after = ids.index(pending_id) + 1 if pending_id in ids else len(ids)
-        remaining = accounts[after:]
-        try:
-            more, missed = _sync_accounts(
-                SyncContext(c, row, _creds(row), session, uid),
-                remaining,
-            )
-        except SmsRequiredError as error:
-            runtime.stage_checkpoint(c, row, error)
-            c.commit()
-            return SyncStatusResponse(
-                status=ConnectionStatus.AWAITING_SMS,
-                message=execution.SMS_SENT,
-                challenge=error.challenge,
-            )
-        except ConnectorError as e:
-            _fail(c, row, e)
-        results.extend(more)
-        for t, n in missed.items():
-            unmapped[t] = unmapped.get(t, 0) + n
-        _mark_connected(c, cid)
-        return _aggregate(results, unmapped)
+
+        return _resume_legacy(c, (uid, row), body, _creds, accounts)
 
 
 router.include_router(schedules.router)
@@ -443,3 +375,47 @@ def schedule_loop(stop: threading.Event) -> None:
             log.exception(
                 "Scheduled sync interrupted", exc_info=RuntimeError("Worker error redacted")
             )
+
+
+def _preview_request(uid: int, cid: int, request: Request) -> UUID:
+
+    owner = _preview_owner(uid, cid)
+    supplied = request.headers.get(runtime.RUN_HEADER)
+    if supplied != str(owner):
+        identity = (uid, cid)
+        run = runtime.manual_runs.get(identity)
+        key = run.intent.key if run else runtime.legacy_previews.get(identity)
+        if not key or supplied != f"request:{key}":
+            raise HTTPException(409, "Browser run changed")
+
+    return owner
+
+
+def _start_credentials(
+    c: dbmod.DatabaseConnection, uid: int, row: ConnectionRow
+) -> tuple[ConnectionRow, JsonObject, JsonObject | None]:
+    cid = row.id
+    creds = decrypt_connection(row.credentials_encrypted)
+    if not creds:
+        raise HTTPException(400, "connection has no credentials")
+    if not creds.get("code"):
+        creds["code"] = f"{secrets.randbelow(10000):04d}"
+        updated = c.execute(
+            "UPDATE bank_connections SET credentials_encrypted=? WHERE id=?"
+            " AND user_id=? AND credentials_encrypted=?",
+            (crypto.encrypt(creds), cid, uid, row.credentials_encrypted),
+        )
+        if updated.rowcount != 1:
+            raise HTTPException(409, "credentials changed; restart sync")
+        row = runtime.load(c, cid, uid)
+        c.commit()
+    session = decrypt_connection(row.session_encrypted)
+
+    return row, creds, session
+
+
+def _sync_targets(c: dbmod.DatabaseConnection, cid: int, uid: int) -> list[LinkedAccount]:
+    accounts = runtime.linked_accounts(c, cid, uid)
+    if not accounts:
+        raise HTTPException(400, "no accounts are linked to this connection")
+    return accounts

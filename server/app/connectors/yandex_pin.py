@@ -11,6 +11,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.playwright import (
     Element,
+    Locator,
     Page,
     PlaywrightConnector,
     PlaywrightError,
@@ -177,19 +178,21 @@ class YandexPinSession(PlaywrightConnector):
             self.journey.mark("pay_pin_keyboard")
             node.type(value, delay=100, timeout=5000)
 
-    def _pin_answer(self, page: Page, prompt: str) -> str:
-        created, self._created_pin = self._created_pin, None
-        if self._submitted_pin and prompt != PIN_REPEAT:
-            if prompt != PIN_CONFIRM or not created or not self._empty_pin_field(page):
-                raise PublicConnectorError(PIN_UNCHANGED)
-            return created
+    def _request_pin(self, prompt: str, created: str | None) -> str:
+
+        value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
+        if prompt == PIN_REPEAT and created and value != created:
+            raise PublicConnectorError(PIN_MISMATCH)
+        if prompt in (PIN_ENTER, PIN_CREATE) and value.startswith(PIN_REMEMBER):
+            value = value.removeprefix(PIN_REMEMBER)
+            self._pending_pin = value
+        return value
+
+    def _saved_answer(self, page: Page, prompt: str) -> str | None:
+
         saved = (self.session or {}).get("pay_pin")
         if prompt in (PIN_ENTER, PIN_CREATE) and saved is not None:
-            if self.session:
-                self.session.pop("pay_pin", None)
-            self._checkpoint_cookies()
-            if self._checkpoint:
-                self._checkpoint.pop("pay_pin", None)
+            self._forget_pin()
             if (
                 prompt == PIN_ENTER
                 and not self._pay_typed
@@ -199,13 +202,40 @@ class YandexPinSession(PlaywrightConnector):
             ):
                 self._pending_pin = saved
                 return saved
-        value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
-        if prompt == PIN_REPEAT and created and value != created:
-            raise PublicConnectorError(PIN_MISMATCH)
-        if prompt in (PIN_ENTER, PIN_CREATE) and value.startswith(PIN_REMEMBER):
-            value = value.removeprefix(PIN_REMEMBER)
-            self._pending_pin = value
-        return value
+
+        return None
+
+    def _forget_pin(self) -> None:
+
+        if self.session:
+            self.session.pop("pay_pin", None)
+        self._checkpoint_cookies()
+        if self._checkpoint:
+            self._checkpoint.pop("pay_pin", None)
+
+    def _pin_answer(self, page: Page, prompt: str) -> str:
+        created, self._created_pin = self._created_pin, None
+        if self._submitted_pin and prompt != PIN_REPEAT:
+            if prompt != PIN_CONFIRM or not created or not self._empty_pin_field(page):
+                raise PublicConnectorError(PIN_UNCHANGED)
+            return created
+        saved = self._saved_answer(page, prompt)
+        if saved is not None:
+            return saved
+        return self._request_pin(prompt, created)
+
+    def _keypad_changed(
+        self, page: Page, field: Locator, node: Element, expected: tuple[str, str], *, repeat: bool
+    ) -> bool:
+        url, prompt = expected
+        return (
+            page.url != url
+            or not node.is_visible()
+            or self._pin_prompt(page) != prompt
+            or field.count() != 1
+            or node.get_attribute("inputmode") != "none"
+            or (repeat and not self._empty_pin_field(page))
+        )
 
     def _keypad_step(self, page: Page) -> bool:
         field = page.locator("input[inputmode='none']:visible:not([autocomplete='one-time-code'])")
@@ -219,39 +249,38 @@ class YandexPinSession(PlaywrightConnector):
         try:
             node = field.element_handle(timeout=2000)
             try:
-                for repeat in (False, True):
-                    self.journey.mark("pay_pin_repeat" if repeat else "pin")
-                    question = PIN_REPEAT if repeat else prompt
-                    value = self._pin_answer(page, question)
-                    if re.fullmatch(r"[0-9]{4}", value) is None:
-                        raise PublicConnectorError(PIN_INVALID)
-                    if (
-                        page.url != url
-                        or not node.is_visible()
-                        or self._pin_prompt(page) != prompt
-                        or field.count() != 1
-                        or node.get_attribute("inputmode") != "none"
-                        or (repeat and not self._empty_pin_field(page))
-                    ):
-                        self._pending_pin = None
-                        if repeat:
-                            raise PublicConnectorError(PIN_INPUT_FAILED)
-                        return True
-                    self._submitted_pin = True
-                    if question == PIN_CREATE:
-                        self._created_pin = value
-                    self._type_pin(page, node, url, value)
-                    del value
-                    if not self._wait_for_keypad_change(
-                        page, node, url, prompt, creating=not repeat and prompt == PIN_CREATE
-                    ):
-                        break
+                self._send_pin(page, field, node, (url, prompt))
             finally:
                 node.dispose()
         except PlaywrightError:
             self.journey.mark("pay_pin_browser_error")
             raise PublicConnectorError(PIN_INPUT_FAILED) from None
         return True
+
+    def _send_pin(
+        self, page: Page, field: Locator, node: Element, expected: tuple[str, str]
+    ) -> None:
+        url, prompt = expected
+        for repeat in (False, True):
+            self.journey.mark("pay_pin_repeat" if repeat else "pin")
+            question = PIN_REPEAT if repeat else prompt
+            value = self._pin_answer(page, question)
+            if re.fullmatch(r"[0-9]{4}", value) is None:
+                raise PublicConnectorError(PIN_INVALID)
+            if self._keypad_changed(page, field, node, (url, prompt), repeat=repeat):
+                self._pending_pin = None
+                if repeat:
+                    raise PublicConnectorError(PIN_INPUT_FAILED)
+                return
+            self._submitted_pin = True
+            if question == PIN_CREATE:
+                self._created_pin = value
+            self._type_pin(page, node, url, value)
+            del value
+            if not self._wait_for_keypad_change(
+                page, node, url, prompt, creating=not repeat and prompt == PIN_CREATE
+            ):
+                break
 
     def _panel_answer(self, page: Page, heading: str) -> str:
         """Apply the same one-use saved PIN checks to the desktop panel."""
@@ -270,27 +299,8 @@ class YandexPinSession(PlaywrightConnector):
             ConnectorChallenge(kind="pin", prompt=recognized or heading, code_length=4)
         )
 
-    def drive_pin_step(self, page: Page) -> bool:
-        """
-        Use the bank's visible keypad or send key events to its desktop PIN field.
-        """
-        if not page.url.startswith("https://bank.yandex.ru/"):
-            return False
-        field = page.locator(f"{self.PIN_PANEL} input[inputmode='none']:visible")
-        if field.count() != 1:
-            restored = bool(self.session and self.session.get("cookies"))
-            return (self._pay_typed or restored) and self._keypad_step(page)
-        headings = page.locator(f"{self.PIN_PANEL} h1").all_inner_texts()
-        if not headings or not headings[0].strip():
-            return False
-        value = self._panel_answer(page, headings[0].strip())
-        if re.fullmatch(r"[0-9]{4}", value) is None:
-            raise PublicConnectorError(PIN_INVALID)
-        if not page.url.startswith("https://bank.yandex.ru/"):
-            raise PublicConnectorError(PIN_INPUT_FAILED)
-        if field.count() != 1 or page.locator(f"{self.PIN_PANEL} h1").all_inner_texts() != headings:
-            self._pending_pin = None
-            return False
+    def _enter_panel_pin(self, page: Page, field: Locator, value: str) -> bool:
+
         buttons = page.locator(f"{self.PIN_PANEL} button:visible")
         labels = buttons.all_inner_texts()
         keys = [re.sub(r"[^0-9]", "", label) for label in labels]
@@ -303,3 +313,30 @@ class YandexPinSession(PlaywrightConnector):
         except PlaywrightError:
             raise PublicConnectorError(PIN_INPUT_FAILED) from None
         return True
+
+    def _resume_keypad(self, page: Page) -> bool:
+
+        restored = bool(self.session and self.session.get("cookies"))
+        return (self._pay_typed or restored) and self._keypad_step(page)
+
+    def drive_pin_step(self, page: Page) -> bool:
+        """
+        Use the bank's visible keypad or send key events to its desktop PIN field.
+        """
+        if not page.url.startswith("https://bank.yandex.ru/"):
+            return False
+        field = page.locator(f"{self.PIN_PANEL} input[inputmode='none']:visible")
+        if field.count() != 1:
+            return self._resume_keypad(page)
+        headings = page.locator(f"{self.PIN_PANEL} h1").all_inner_texts()
+        if not headings or not headings[0].strip():
+            return False
+        value = self._panel_answer(page, headings[0].strip())
+        if re.fullmatch(r"[0-9]{4}", value) is None:
+            raise PublicConnectorError(PIN_INVALID)
+        if not page.url.startswith("https://bank.yandex.ru/"):
+            raise PublicConnectorError(PIN_INPUT_FAILED)
+        if field.count() != 1 or page.locator(f"{self.PIN_PANEL} h1").all_inner_texts() != headings:
+            self._pending_pin = None
+            return False
+        return self._enter_panel_pin(page, field, value)

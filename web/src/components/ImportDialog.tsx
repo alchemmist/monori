@@ -84,23 +84,31 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
     const selected = accounts.find((a) => String(a.id) === account);
     // offer to bind the tail only while NO account owns it — remembering a
     // tail that already belongs elsewhere would make future routing ambiguous
-    const tailOwners =
-        detectedTail != null && detectedTail !== ""
+    function findTailOwners() {
+        return detectedTail != null && detectedTail !== ""
             ? accounts.filter((a) => (a.cardTails ?? []).some((t) => tailMatches(t, detectedTail)))
             : [];
-    const offerRemember =
-        preview != null &&
-        detectedTail != null &&
-        detectedTail !== "" &&
-        selected != null &&
-        tailOwners.length === 0;
+    }
+
+    const tailOwners = findTailOwners();
+    function canRememberTail() {
+        return (
+            preview != null &&
+            detectedTail != null &&
+            detectedTail !== "" &&
+            selected != null &&
+            tailOwners.length === 0
+        );
+    }
+
+    const offerRemember = canRememberTail();
 
     const commit = async () => {
         if (!preview) return;
         setBusy(true);
         try {
             const { inserted } = await commitImport(preview.rows);
-            if (offerRemember && rememberTail) {
+            if (offerRemember && rememberTail && selected && detectedTail != null) {
                 await patchAccount(+account, {
                     cardTails: [...(selected.cardTails ?? []), detectedTail],
                 }).catch(() => {});
@@ -119,6 +127,115 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
         }
     };
 
+    function renderImport() {
+        return preview == null ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <input
+                    ref={fileRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    style={{ display: "none" }}
+                    onChange={(e) => void pickFile(e.target.files?.[0])}
+                />
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <Button
+                        variant="default"
+                        loading={busy}
+                        onClick={() => fileRef.current?.click()}
+                    >
+                        Upload bank CSV
+                    </Button>
+                    <Txt tone="secondary" caption>
+                        the bank's CSV export, UTF-8 or windows-1251
+                    </Txt>
+                </div>
+                <Txt tone="secondary" block>
+                    …or paste statement rows exactly as you used to paste them into the sheet — tab-
+                    or semicolon-separated, dates as dd.mm.yyyy, decimal commas.
+                </Txt>
+                <FTextArea
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    autosize
+                    minRows={12}
+                    maxRows={16}
+                    placeholder={"03.07.2026 19:48:24\t03.07.2026\t*2947\tOK\t-450,00\tRUB\t..."}
+                />
+            </div>
+        ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div style={{ display: "flex", gap: 8 }}>
+                    <Tag theme="success">{fresh.length} new</Tag>
+                    <Tag theme="warning">
+                        {preview.rows.length - fresh.length} duplicates skipped
+                    </Tag>
+                    {preview.errors.length > 0 && (
+                        <Tag theme="danger">{preview.errors.length} unparsed lines</Tag>
+                    )}
+                </div>
+                {offerRemember && selected && (
+                    <Checkbox
+                        size="sm"
+                        checked={rememberTail}
+                        onChange={(e) => setRememberTail(e.currentTarget.checked)}
+                        label={`Remember card *${detectedTail} for ${selected.name}`}
+                    />
+                )}
+                <div style={{ maxHeight: 360, overflow: "auto" }}>
+                    <table className="budget-grid">
+                        <thead>
+                            <tr>
+                                <th style={{ textAlign: "left" }}>Date</th>
+                                <th style={{ textAlign: "left" }}>Description</th>
+                                <th>Amount</th>
+                                <th style={{ textAlign: "left" }}>Category</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {preview.rows.map((r, i) => (
+                                <tr key={i} style={{ opacity: r.duplicate === true ? 0.4 : 1 }}>
+                                    <td style={{ textAlign: "left" }} className="num">
+                                        {fmtDate(r.date)}
+                                    </td>
+                                    <td style={{ textAlign: "left" }}>{r.description}</td>
+                                    <td>
+                                        <span
+                                            className={`money num ${r.amount > 0 ? "money_pos" : ""}`}
+                                        >
+                                            {money(r.amount)}
+                                        </span>
+                                    </td>
+                                    <td style={{ textAlign: "left" }}>
+                                        {r.duplicate === true ? (
+                                            <Txt tone="secondary">duplicate</Txt>
+                                        ) : r.categoryId != null ? (
+                                            catName.get(r.categoryId)
+                                        ) : (
+                                            <Txt tone="warning">uncategorized</Txt>
+                                        )}
+                                        {(r.comment ?? "") !== "" && r.duplicate !== true && (
+                                            <Txt tone="secondary" caption block>
+                                                Comment: {r.comment}
+                                            </Txt>
+                                        )}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+                {preview.errors.length > 0 && (
+                    <div>
+                        {preview.errors.slice(0, 5).map((e, i) => (
+                            <Txt key={i} tone="danger" caption block>
+                                line {e.line}: {e.error}
+                            </Txt>
+                        ))}
+                    </div>
+                )}
+            </div>
+        );
+    }
     return (
         <AppDialog
             title="Import bank statement"
@@ -146,115 +263,7 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
                     style={{ width: 200 }}
                 />
             </div>
-            {preview == null ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    <input
-                        ref={fileRef}
-                        type="file"
-                        accept=".csv,text/csv"
-                        style={{ display: "none" }}
-                        onChange={(e) => void pickFile(e.target.files?.[0])}
-                    />
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <Button
-                            variant="default"
-                            loading={busy}
-                            onClick={() => fileRef.current?.click()}
-                        >
-                            Upload bank CSV
-                        </Button>
-                        <Txt tone="secondary" caption>
-                            the bank's CSV export, UTF-8 or windows-1251
-                        </Txt>
-                    </div>
-                    <Txt tone="secondary" block>
-                        …or paste statement rows exactly as you used to paste them into the sheet —
-                        tab- or semicolon-separated, dates as dd.mm.yyyy, decimal commas.
-                    </Txt>
-                    <FTextArea
-                        value={text}
-                        onChange={(e) => setText(e.target.value)}
-                        autosize
-                        minRows={12}
-                        maxRows={16}
-                        placeholder={
-                            "03.07.2026 19:48:24\t03.07.2026\t*2947\tOK\t-450,00\tRUB\t..."
-                        }
-                    />
-                </div>
-            ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    <div style={{ display: "flex", gap: 8 }}>
-                        <Tag theme="success">{fresh.length} new</Tag>
-                        <Tag theme="warning">
-                            {preview.rows.length - fresh.length} duplicates skipped
-                        </Tag>
-                        {preview.errors.length > 0 && (
-                            <Tag theme="danger">{preview.errors.length} unparsed lines</Tag>
-                        )}
-                    </div>
-                    {offerRemember && (
-                        <Checkbox
-                            size="sm"
-                            checked={rememberTail}
-                            onChange={(e) => setRememberTail(e.currentTarget.checked)}
-                            label={`Remember card *${detectedTail} for ${selected.name}`}
-                        />
-                    )}
-                    <div style={{ maxHeight: 360, overflow: "auto" }}>
-                        <table className="budget-grid">
-                            <thead>
-                                <tr>
-                                    <th style={{ textAlign: "left" }}>Date</th>
-                                    <th style={{ textAlign: "left" }}>Description</th>
-                                    <th>Amount</th>
-                                    <th style={{ textAlign: "left" }}>Category</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {preview.rows.map((r, i) => (
-                                    <tr key={i} style={{ opacity: r.duplicate === true ? 0.4 : 1 }}>
-                                        <td style={{ textAlign: "left" }} className="num">
-                                            {fmtDate(r.date)}
-                                        </td>
-                                        <td style={{ textAlign: "left" }}>{r.description}</td>
-                                        <td>
-                                            <span
-                                                className={`money num ${r.amount > 0 ? "money_pos" : ""}`}
-                                            >
-                                                {money(r.amount)}
-                                            </span>
-                                        </td>
-                                        <td style={{ textAlign: "left" }}>
-                                            {r.duplicate === true ? (
-                                                <Txt tone="secondary">duplicate</Txt>
-                                            ) : r.categoryId != null ? (
-                                                catName.get(r.categoryId)
-                                            ) : (
-                                                <Txt tone="warning">uncategorized</Txt>
-                                            )}
-                                            {(r.comment ?? "") !== "" && r.duplicate !== true && (
-                                                <Txt tone="secondary" caption block>
-                                                    Comment: {r.comment}
-                                                </Txt>
-                                            )}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                    {preview.errors.length > 0 && (
-                        <div>
-                            {preview.errors.slice(0, 5).map((e, i) => (
-                                <Txt key={i} tone="danger" caption block>
-                                    line {e.line}: {e.error}
-                                </Txt>
-                            ))}
-                        </div>
-                    )}
-                </div>
-            )}
+            {renderImport()}
         </AppDialog>
     );
 }

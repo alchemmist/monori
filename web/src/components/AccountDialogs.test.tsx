@@ -483,13 +483,22 @@ describe("account dialogs", () => {
         setPath("/");
     });
 
+    it("normalizes an empty legacy currency on save", async () => {
+        const legacy = { ...account, currency: "" };
+        seed({ accounts: [legacy] });
+        const patch = vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+        const { user } = renderUI(<AccountEditTab account={legacy} onClose={vi.fn()} />);
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        expect(patch).toHaveBeenCalledWith(1, expect.objectContaining({ currency: "RUB" }));
+    });
+
     it("updates an existing account and reports a failed save", async () => {
         seed({ accounts: [account] });
         const patch = vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
         const close = vi.fn();
         const { user } = renderUI(<AccountEditTab account={account} onClose={close} />);
         await user.clear(screen.getByLabelText("Name"));
-        await user.type(screen.getByLabelText("Name"), "Main card");
+        await user.type(screen.getByLabelText("Name"), "  Main card  ");
         await user.click(screen.getByRole("button", { name: "Save" }));
         await waitFor(() =>
             expect(patch).toHaveBeenCalledWith(

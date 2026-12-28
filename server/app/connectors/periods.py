@@ -63,9 +63,8 @@ class SyncCapabilities:
     stream_days: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
     archive_boundary: bool = Field(default=False, exclude_if=lambda value: not value)
 
-    @model_validator(mode="after")
-    def compatible(self) -> Self:
-        """Do not split a feed that cannot seek to a date."""
+    def _validate_planning(self) -> None:
+
         if self.archive_boundary and (
             self.history != "verified_end" or self.max_window_days or self.stream_days
         ):
@@ -74,6 +73,13 @@ class SyncCapabilities:
         if self.selection != "range" and (self.max_window_days or self.resume == "window"):
             msg = "Window planning requires range selection"
             raise ValueError(msg)
+
+    @model_validator(mode="after")
+    def compatible(self) -> Self:
+        """
+        Do not split a feed that cannot seek to a date.
+        """
+        self._validate_planning()
         if self.stream_days and (self.selection != "newest_first" or self.resume != "replay"):
             msg = "Streaming requires a replayable newest-first source"
             raise ValueError(msg)
