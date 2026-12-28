@@ -55,13 +55,7 @@ def operation_ref(bank: str, href: str) -> str | None:
     if bank == "yandex_pay" and local.startswith("/my/history?"):
         return _pay_reference(local)
     if bank == "tbank" and "?" in local:
-        route, _, query = local.partition("?")
-        if route.removesuffix("/") not in (
-            path.removesuffix("/"),
-            path + "feed",
-        ) and not href.startswith("?"):
-            return None
-        return _tbank_detail(query)
+        return _feed_reference(href, local, path)
     if not local.startswith(path):
         return None
     key = local[len(path) :].removesuffix("/")
@@ -103,3 +97,14 @@ def tbank_operation_stamp(stamp: str, ref: str | None) -> str:
     if stamp and (datetime.fromisoformat(stamp).date() - local.date()).days not in (0, 1):
         return stamp
     return local.replace(tzinfo=None).isoformat()
+
+
+def _feed_reference(href: str, local: str, path: str) -> str | None:
+
+    route, _, query = local.partition("?")
+    if route.removesuffix("/") not in (
+        path.removesuffix("/"),
+        path + "feed",
+    ) and not href.startswith("?"):
+        return None
+    return _tbank_detail(query)

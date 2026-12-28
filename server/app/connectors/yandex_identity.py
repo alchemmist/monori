@@ -14,6 +14,7 @@ from monori.server.app.connectors.base import (
 from monori.server.app.connectors.playwright import (
     Element,
     FrameLocator,
+    Locator,
     Page,
     PlaywrightError,
 )
@@ -21,6 +22,12 @@ from monori.server.app.connectors.yandex_pin import (
     YandexPinSession,
 )
 
+PAY_RESEND = re.compile(
+    r"^(?:resend(?: (?:sms|code|sms code))?|send (?:sms|code) again|"
+    r"(?:отправить|получить|запросить) (?:код |смс |sms )?(?:ещ[её] раз|повторно|снова)|"
+    r"(?:повторно |снова )?(?:отправить|получить|запросить) (?:новый |другой )?(?:код|смс|sms))$",
+    re.IGNORECASE,
+)
 PAY_CODE_LENGTH = 4
 CODE_RESEND = "__resend_yandex_code__"
 PHONE_MISSING = "Yandex Pay phone is missing"
@@ -43,6 +50,23 @@ class YandexIdentity(YandexPinSession):
         "Получить код в приложении",
     )
 
+    def _select_login(self, page: Page) -> Locator:
+
+        cards = page.locator("button.AccountSuggestList-select-button")
+        labels = cards.all_inner_texts()
+        if not labels:
+            raise PublicConnectorError(ACCOUNT_NOT_FOUND)
+        options = [" ".join(label.split()) or f"Account {i}" for i, label in enumerate(labels, 1)]
+        answer = self.ask_sms(
+            ConnectorChallenge(
+                kind="account", prompt="Select your Yandex account.", accounts=options
+            )
+        )
+        choices = {str(i + 1): i for i in range(len(labels))}
+        if answer not in choices or cards.all_inner_texts() != labels:
+            raise PublicConnectorError(ACCOUNT_NOT_FOUND)
+        return cards.nth(choices[answer])
+
     def choose_suggested_account(self, page: Page) -> bool:
         """
         Select the requested account Yandex ID associates with the submitted phone.
@@ -59,22 +83,7 @@ class YandexIdentity(YandexPinSession):
             "button.AccountSuggestList-select-button .UserLogin-loginElement"
         ).filter(has_text=re.compile(rf"^\s*{pattern}\s*$", re.IGNORECASE))
         if not login or candidate.count() != 1:
-            cards = page.locator("button.AccountSuggestList-select-button")
-            labels = cards.all_inner_texts()
-            if not labels:
-                raise PublicConnectorError(ACCOUNT_NOT_FOUND)
-            options = [
-                " ".join(label.split()) or f"Account {i}" for i, label in enumerate(labels, 1)
-            ]
-            answer = self.ask_sms(
-                ConnectorChallenge(
-                    kind="account", prompt="Select your Yandex account.", accounts=options
-                )
-            )
-            choices = {str(i + 1): i for i in range(len(labels))}
-            if answer not in choices or cards.all_inner_texts() != labels:
-                raise PublicConnectorError(ACCOUNT_NOT_FOUND)
-            candidate = cards.nth(choices[answer])
+            candidate = self._select_login(page)
         candidate.click(timeout=5000)
         self.pause(page, 1500)
         return True
@@ -90,6 +99,32 @@ class YandexIdentity(YandexPinSession):
                 chooser.first.click(timeout=5000)
                 page.wait_for_timeout(1000)
                 return True
+        return False
+
+    def _handle_captcha(self, page: Page, scope: Page | FrameLocator) -> bool:
+
+        captcha = scope.locator("input[placeholder='Enter the characters']")
+        if captcha.count():
+            source = str(page.evaluate("document.querySelector('img.Captcha-img')?.src || ''"))
+            if not source.startswith("https://ext.captcha.yandex.net/image"):
+                source = ""
+            value = self.ask_sms(
+                ConnectorChallenge(
+                    kind="captcha",
+                    prompt="Enter the characters exactly as shown.",
+                    image_url=source or None,
+                )
+            )
+            if value == CAPTCHA_REFRESH:
+                page.get_by_text("Another code", exact=True).first.click(timeout=5000)
+                self.pause(page, 1000)
+                return True
+            self.shot(page, "captcha-before")
+            captcha.first.fill(value, timeout=5000)
+            page.get_by_text("Submit", exact=True).first.click(timeout=5000)
+            self.pause(page, 1500)
+            self.shot(page, "captcha-after")
+            return True
         return False
 
     def drive_auth_step(self, page: Page) -> bool:
@@ -125,29 +160,7 @@ class YandexIdentity(YandexPinSession):
             password.first.fill(value, timeout=5000)
             page.keyboard.press("Enter")
             return True
-        captcha = scope.locator("input[placeholder='Enter the characters']")
-        if captcha.count():
-            source = str(page.evaluate("document.querySelector('img.Captcha-img')?.src || ''"))
-            if not source.startswith("https://ext.captcha.yandex.net/image"):
-                source = ""
-            value = self.ask_sms(
-                ConnectorChallenge(
-                    kind="captcha",
-                    prompt="Enter the characters exactly as shown.",
-                    image_url=source or None,
-                )
-            )
-            if value == CAPTCHA_REFRESH:
-                page.get_by_text("Another code", exact=True).first.click(timeout=5000)
-                self.pause(page, 1000)
-                return True
-            self.shot(page, "captcha-before")
-            captcha.first.fill(value, timeout=5000)
-            page.get_by_text("Submit", exact=True).first.click(timeout=5000)
-            self.pause(page, 1500)
-            self.shot(page, "captcha-after")
-            return True
-        return False
+        return self._handle_captcha(page, scope)
 
     def _drive_visible_code_step(self, page: Page) -> bool:
         if self.drive_code_step(page, page):
@@ -212,6 +225,16 @@ class YandexIdentity(YandexPinSession):
             field.fill("", timeout=5000)
         field.click(timeout=5000)
 
+    def _code_kind(
+        self, field: Element, challenge_url: str, *, rejected: bool
+    ) -> tuple[bool, str | None] | None:
+
+        try:
+            maximum = field.get_attribute("maxlength")
+        except PlaywrightError:
+            return None
+        return rejected or "/_pay/login" in challenge_url or maximum == "4", maximum
+
     def _answer_code(
         self,
         page: Page,
@@ -222,11 +245,10 @@ class YandexIdentity(YandexPinSession):
         rejected: bool,
     ) -> bool:
         """Keep the answer bound to the visible field that initiated this prompt."""
-        try:
-            maximum = field.get_attribute("maxlength")
-        except PlaywrightError:
+        challenge = self._code_kind(field, challenge_url, rejected=rejected)
+        if challenge is None:
             return True
-        yandex_pay_code = rejected or "/_pay/login" in challenge_url or maximum == "4"
+        yandex_pay_code, maximum = challenge
 
         def current() -> bool:
             """Check the original node, not a fresh locator match."""
@@ -264,3 +286,21 @@ class YandexIdentity(YandexPinSession):
                 if page.url.partition("?")[0] != self.HISTORY_URL:
                     raise PublicConnectorError(CODE_INPUT_FAILED) from None
         return True
+
+    def _handle_login_form(self, page: Page) -> bool:
+        if "/auth/suggest" in page.url and self.choose_suggested_account(page):
+            return True
+        if self.choose_code_method(page):
+            return True
+        if not self.drive_auth_step(page):
+            return False
+        self.pause(page, 1500)
+        return True
+
+    @staticmethod
+    def _resend_control(scope: Page | FrameLocator) -> Locator | None:
+        for role in ("button", "link"):
+            control = scope.get_by_role(role, name=PAY_RESEND)
+            if control.count() == 1:
+                return control
+        return None

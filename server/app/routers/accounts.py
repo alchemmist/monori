@@ -111,19 +111,8 @@ def create_account(
     _validate_icon_image(body.icon_image)
     c = conn()
     try:
-        if c.execute(
-            "SELECT id FROM accounts WHERE user_id=? AND name=?",
-            (uid, body.name),
-        ).fetchone():
-            raise HTTPException(409, "account with this name already exists")
-        connection_id = body.connection_id
-        if connection_id:
-            _owned_connection(c, connection_id, uid)
-        max_sort_row = c.execute(
-            "SELECT COALESCE(MAX(sort),0) AS max_sort FROM accounts WHERE user_id=?",
-            (uid,),
-        ).fetchone()
-        max_sort = row_int(max_sort_row, "max_sort") if max_sort_row is not None else 0
+        connection_id = _check_account(c, uid, body)
+        max_sort = _last_position(c, uid)
         cur = c.execute(
             """
             INSERT INTO accounts
@@ -483,3 +472,25 @@ def reconcile_history(
         ]
     finally:
         c.close()
+
+
+def _check_account(c: DatabaseConnection, uid: int, body: AccountBody) -> int | None:
+
+    if c.execute(
+        "SELECT id FROM accounts WHERE user_id=? AND name=?",
+        (uid, body.name),
+    ).fetchone():
+        raise HTTPException(409, "account with this name already exists")
+    connection_id = body.connection_id
+    if connection_id:
+        _owned_connection(c, connection_id, uid)
+
+    return connection_id
+
+
+def _last_position(c: DatabaseConnection, uid: int) -> int:
+    max_sort_row = c.execute(
+        "SELECT COALESCE(MAX(sort),0) AS max_sort FROM accounts WHERE user_id=?",
+        (uid,),
+    ).fetchone()
+    return row_int(max_sort_row, "max_sort") if max_sort_row is not None else 0

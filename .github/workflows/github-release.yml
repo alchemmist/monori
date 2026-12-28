@@ -146,15 +146,116 @@ jobs:
             base: ${{ needs.candidate.outputs.base }}
             archive: ${{ needs.candidate.outputs.artifact }}
             digest: ${{ needs.candidate.outputs.digest }}
+    prestable:
+        needs: [candidate, publish, dev]
+        if: >-
+            success() && vars.MONORI_STAGED == 'enabled' && vars.MONORI_DEV_GATE == 'enabled' &&
+            github.run_attempt == 1 && needs.dev.result == 'success'
+        environment:
+            name: prestable
+            deployment: false
+        permissions:
+            contents: read
+            actions: read
+            deployments: write
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        outputs:
+            deployment: ${{ steps.start.outputs.result }}
+            generation: ${{ steps.smoke.outputs.generation }}
+        env:
+            RELEASE_STAGE: prestable
+            SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+            BASE_SHA: ${{ needs.candidate.outputs.base }}
+            TRAIN_ID: ${{ github.event.workflow_run.id }}
+            ARCHIVE_ID: ${{ needs.candidate.outputs.artifact }}
+            ARCHIVE_DIGEST: ${{ needs.candidate.outputs.digest }}
+            PUBLISH_ATTEMPT: ${{ needs.publish.outputs.attempt }}
+            MANIFEST_ID: ${{ needs.publish.outputs.manifest }}
+            APPROVED_PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  path: source
+            - run: '[[ "$MANIFEST_ID" =~ ^[1-9][0-9]*$ ]]'
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  artifact-ids: ${{ needs.publish.outputs.manifest }}
+                  merge-multiple: true
+                  path: ${{ runner.temp }}/release-manifest
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  repository: alchemmist/homelab
+                  ref: main
+                  ssh-key: ${{ secrets.PRESTABLE_GITOPS_KEY }}
+                  path: homelab
+            - id: start
+              uses: actions/github-script@v7
+              with:
+                  result-encoding: string
+                  script: |
+                      const status = require('./source/scripts/release/stage-status.cjs');
+                      return status({github, context}, process.env);
+            - name: Require reviewed predecessor and update only Prestable pins
+              working-directory: homelab
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
+              run: |
+                  python3 ../source/scripts/release/soak.py prepare "$RUNNER_TEMP/release-manifest"
+                  file=deploy/monori/stages/prestable.yaml
+                  if ! git diff --quiet -- "$file"; then
+                    git add -- "$file"
+                    git -c user.name=monori-prestable -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "deploy monori prestable $SOURCE_SHA" -- "$file"
+                    git push origin HEAD:main
+                  fi
+            - id: smoke
+              working-directory: homelab
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
+                  STAGE_ARGO_TOKEN: ${{ secrets.PRESTABLE_ARGO_READ_TOKEN }}
+              run: |
+                  python3 ../source/scripts/release/soak.py smoke "$RUNNER_TEMP/release-manifest"
+                  {
+                    echo "Prestable: https://prestable.monori.alchemmist.xyz/ — edits change real user data."
+                    echo "Candidate $SOURCE_SHA replaces $BASE_SHA. Verified at $(date -u -Is)."
+                    echo "Earliest automatic promotion: $(date -u -d '+60 minutes' -Is)."
+                    echo "Stop: Cancel workflow on this run. Do not retry. Prestable remains deployed."
+                    echo "Shortcut: authorized admins only, Start all waiting jobs, select production-soak only, enter the reason."
+                  } >> "$GITHUB_STEP_SUMMARY"
+            - if: always() && steps.start.outputs.result != ''
+              uses: actions/github-script@v7
+              env:
+                  DEPLOYMENT_ID: ${{ steps.start.outputs.result }}
+                  RESULT: ${{ steps.smoke.outcome }}
+              with:
+                  script: |
+                      const status = require('./source/scripts/release/stage-status.cjs');
+                      await status({github, context}, process.env);
+    soak:
+        needs: prestable
+        if: success() && github.run_attempt == 1 && needs.prestable.result == 'success'
+        environment:
+            name: production-soak
+            deployment: false
+        permissions: {}
+        runs-on: ubuntu-latest
+        timeout-minutes: 3
+        steps:
+            - run: echo "Timer released at $(date -u -Is)" >> "$GITHUB_STEP_SUMMARY"
     promote:
         concurrency:
             group: monori-production-write
             queue: max
-        needs: [candidate, publish, dev]
+        needs: [candidate, publish, dev, prestable, soak]
         if: >-
             !cancelled() && needs.candidate.result == 'success' && needs.publish.result == 'success' &&
-            ((vars.MONORI_DEV_GATE == 'enabled' && needs.dev.result == 'success') ||
-            (vars.MONORI_DEV_GATE == '' && needs.dev.result == 'skipped'))
+            vars.MONORI_DEV_GATE == 'enabled' && vars.MONORI_STAGED == 'enabled' &&
+            github.run_attempt == 1 && needs.dev.result == 'success' &&
+            needs.prestable.result == 'success' && needs.soak.result == 'success'
         environment:
             name: production-auto
             deployment: false
@@ -207,7 +308,20 @@ jobs:
                   ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
                   BASE_SHA: ${{ needs.candidate.outputs.base }}
                   SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
-              run: python3 ../source/scripts/release/deployment.py release "$RUNNER_TEMP/release-manifest/images.json"
+                  MONORI_STAGED: ${{ vars.MONORI_STAGED }}
+                  APPROVED_PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
+                  SLOT_ID: ${{ needs.prestable.outputs.deployment }}
+                  SLOT_GENERATION: ${{ needs.prestable.outputs.generation }}
+                  STAGE_ARGO_TOKEN: ${{ secrets.PRESTABLE_ARGO_READ_TOKEN }}
+                  TRAIN_ID: ${{ github.event.workflow_run.id }}
+                  ARCHIVE_ID: ${{ needs.candidate.outputs.artifact }}
+                  ARCHIVE_DIGEST: ${{ needs.candidate.outputs.digest }}
+                  PUBLISH_ATTEMPT: ${{ needs.publish.outputs.attempt }}
+                  MANIFEST_ID: ${{ needs.publish.outputs.manifest }}
+              run: |
+                  export MANIFEST_DIR="$RUNNER_TEMP/release-manifest"
+                  python3 ../source/scripts/release/soak.py confirm "$MANIFEST_DIR"
+                  python3 ../source/scripts/release/deployment.py release "$MANIFEST_DIR/images.json"
     github-release:
         needs: promote
         if: >-

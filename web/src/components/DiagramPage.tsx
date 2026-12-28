@@ -125,6 +125,30 @@ export default function DiagramPage() {
 
     const back = `/docs/${activeSlug}`;
 
+    function renderDiagram() {
+        return (
+            <>
+                {chart && !failed && svg && (
+                    <div
+                        className="diagram-page__canvas"
+                        ref={canvasRef}
+                        style={{
+                            width: size ? `${size.width}px` : "auto",
+                            height: size ? `${size.height}px` : "auto",
+                            transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`,
+                        }}
+                        dangerouslySetInnerHTML={{ __html: svg }}
+                    />
+                )}
+                {(!chart || failed) && (
+                    <p className="diagram-page__empty">
+                        {chart ? "This diagram could not be rendered." : "No such diagram."}{" "}
+                        <Link to={back}>Back to the page</Link>
+                    </p>
+                )}
+            </>
+        );
+    }
     return (
         <div className="diagram-page">
             <header className="diagram-page__bar">
@@ -156,24 +180,7 @@ export default function DiagramPage() {
                 onPointerUp={endDrag}
                 onPointerCancel={endDrag}
             >
-                {chart && !failed && svg && (
-                    <div
-                        className="diagram-page__canvas"
-                        ref={canvasRef}
-                        style={{
-                            width: size ? `${size.width}px` : "auto",
-                            height: size ? `${size.height}px` : "auto",
-                            transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`,
-                        }}
-                        dangerouslySetInnerHTML={{ __html: svg }}
-                    />
-                )}
-                {(!chart || failed) && (
-                    <p className="diagram-page__empty">
-                        {chart ? "This diagram could not be rendered." : "No such diagram."}{" "}
-                        <Link to={back}>Back to the page</Link>
-                    </p>
-                )}
+                {renderDiagram()}
             </div>
         </div>
     );

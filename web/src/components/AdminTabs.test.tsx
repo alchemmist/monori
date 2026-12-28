@@ -203,6 +203,28 @@ describe("AdminSqlTab", () => {
         expect(run).toHaveBeenLastCalledWith("update tx set amount = 0", false, true);
     });
 
+    it("cancels a pending write without changing or executing the SQL", async () => {
+        const run = vi
+            .spyOn(api, "adminSql")
+            .mockRejectedValueOnce(new Error("write needs confirmation: 1 row"));
+        const { user } = renderUI(<AdminSqlTab onClose={vi.fn()} />);
+        const area = screen.getByLabelText("SQL statement");
+        await user.type(area, "delete from tx");
+        await user.click(screen.getByRole("button", { name: "Run" }));
+        await user.click(await screen.findByRole("button", { name: "Cancel" }));
+        expect(document.querySelector(".sql-console__warn")).toBeNull();
+        expect(document.querySelector(".sql-console__error")).toBeNull();
+        expect(area).toHaveAttribute("spellcheck", "false");
+        await user.clear(area);
+        await user.type(area, "  ");
+        expect(screen.getByRole("button", { name: "Dry run" })).toBeDisabled();
+        await user.clear(area);
+        await user.type(area, "delete from tx");
+        expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+        expect(area).toHaveValue("delete from tx");
+        expect(run).toHaveBeenCalledOnce();
+    });
+
     it("cancels a pending write when the statement changes", async () => {
         vi.spyOn(api, "adminSql").mockRejectedValueOnce(
             new Error("write needs confirmation: 1 row"),

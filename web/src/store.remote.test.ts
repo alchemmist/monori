@@ -242,6 +242,26 @@ describe("remote category edits with stale saved transfer categories", () => {
         useStore.setState({ snapshot: buildSnapshot({ transfers: [{ outCategoryId: 2 }] }) });
     });
 
+    it.each([{ goalTarget: 100 }, { goalStatus: "active" }, { goalTargetDate: "2027-01-01" }])(
+        "clears partial goal metadata %j only when leaving the goal group",
+        async (fields) => {
+            const snapshot = buildSnapshot();
+            snapshot.groups.push({ id: 9, name: "Goals", kind: "goal", sort: 9 });
+            const category = snapshot.categories.find((c) => c.id === 2)!;
+            Object.assign(category, fields, { groupId: 9 });
+            useStore.setState({ snapshot });
+            vi.spyOn(api, "patchCategory").mockResolvedValue({});
+            await useStore.getState().patchCategory(2, { name: "Trip" });
+            expect(snap().categories.find((c) => c.id === 2)).toMatchObject(fields);
+            await useStore.getState().patchCategory(2, { groupId: 2 });
+            expect(snap().categories.find((c) => c.id === 2)).toMatchObject({
+                goalTarget: null,
+                goalTargetDate: null,
+                goalStatus: null,
+            });
+        },
+    );
+
     it("applies a group change accepted by the server", async () => {
         const patch = vi.spyOn(api, "patchCategory").mockResolvedValue({});
         await useStore.getState().patchCategory(2, { groupId: 1 });

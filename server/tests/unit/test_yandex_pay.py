@@ -2083,6 +2083,16 @@ def test_card_detail_requires_exact_modal_and_return(modal: str) -> None:
         page.keyboard.press.assert_called_once_with("Escape")
 
 
+def test_busy_card_detail_does_not_retry_after_navigation() -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    page.evaluate.return_value = "busy"
+    page.wait_for_timeout.side_effect = lambda _: setattr(page, "url", "about:blank")
+
+    with pytest.raises(PublicConnectorError, match=yandex_pay_module.HISTORY_READ_FAILED):
+        _detail_card(page, "yandex_pay:history:test:expected")
+    page.evaluate.assert_called_once()
+
+
 @pytest.mark.parametrize(
     ("status", "stage"),
     [("busy", "pay_card_busy"), ("scope", "pay_card_scope"), ("links", "pay_card_link")],
