@@ -17,6 +17,7 @@ from monori.server.app.domain_types import (
 from monori.server.app.pg_runtime import Connection
 from monori.server.fixtures.keys import KEYS
 from monori.server.fixtures.policy import CHECKS, EXCEPTIONS, TABLES, Policy
+from monori.server.fixtures.scenarios import inspect_handles
 
 _SCOPES = {
     "owned": "t.user_id = %s",
@@ -79,6 +80,7 @@ DISPOSITIONS = {
 class Coverage:
     """Only counts and policy metadata are reportable; never return sample row values."""
 
+    resolved: dict[str, int] = field(default_factory=dict)
     rows: dict[str, int] = field(default_factory=dict)
     fields: dict[str, int] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
@@ -202,6 +204,7 @@ def inspect_coverage(db: Connection, uid: int) -> Coverage:
         report.errors.append(f"{key}: stale field exception")
     if not report.errors:
         _financial_checks(db, uid, report)
+        report.errors.extend(inspect_handles(db, uid, report.resolved))
     return report
 
 

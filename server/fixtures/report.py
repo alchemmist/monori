@@ -56,6 +56,8 @@ def main() -> None:
             sys.stdout.write(
                 f"{name}: {policy.scope} ({len(policy.columns.split())} columns) {status}\n"
             )
+        for capability, count in result.resolved.items():
+            sys.stdout.write(f"Resolved {capability}: {count} semantic keys\n")
         for error in result.errors:
             sys.stderr.write(f"{error}\n")
     if result.errors:
