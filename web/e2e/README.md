@@ -67,7 +67,7 @@ In another terminal, with Playwright Chromium installed:
 
 ```sh
 cd web
-OFFLINE_SYNC_BROWSER=1 E2E_BASE_URL=http://127.0.0.1:18079 npx playwright test sync-browser
+E2E_HOUSEHOLDS="$E2E_HOUSEHOLDS" OFFLINE_SYNC_BROWSER=1 E2E_BASE_URL=http://127.0.0.1:18079 npx playwright test sync-browser
 ```
 
 Stop the launcher with Ctrl+C. The journey checks narrow desktop Chromium
@@ -208,13 +208,13 @@ a filtered pair to a partial set of legs must yield `missing_leg`, never a silen
 `make fixtures-check` runs `node web/e2e/contract/setup.ts` before provisioning.
 The TypeScript AST inventory covers spec and helper sources under `web/e2e`, not
 comments or assertions on network events. The reviewed `contract/writes.json`
-distinguishes migration debt, auth and harness internals, and actual test stimuli
+permits only auth harness internals and actual test stimuli
 (such as a concurrent mutation after warming the OPFS cache). A site is identified
 by source path, enclosing test or helper, and printed call. Duplicates, moved or
 changed writes, stale exceptions and missing rationale fail. Removing old setup
 also requires removing its entry. Never regenerate the baseline in CI.
 
-For a new test, prefer `household` with named handles or a genuine empty state.
+Legacy setup exceptions are rejected. For a new test, prefer `household` with named handles or a genuine empty state.
 For a real second-client write, explain the precondition, the operation under
 test and the assertion in review. Inspect `inventory(file, source)` from the
 checker module to identify the individual call. Do not copy a file-wide waiver.
@@ -222,3 +222,14 @@ This check is not interprocedural: input values stored in other variables, new
 indirect wrappers, dynamically imported modules and the purpose of an action
 still require review. Include the capability → scenario → expected outcome in
 the PR description, or explain why a fixture change is not applicable.
+
+### Offline-only launchers
+
+The visual Compose and fake-bank sync launchers use `server/fixtures/offline.py`
+against dedicated empty SQLite databases. They never accept an existing ledger or
+PostgreSQL connection. For the keyboard challenge, start
+`uv run --locked --group test python server/tests/sync_browser.py` after building
+`web/dist`. Export the `E2E_HOUSEHOLDS` directory printed by that process in a
+second local shell and run the offline sync command above. Stop the local
+server to discard its copies. The visual launcher passes its credentials in a
+private bind mount and cleans it up on exit; never publish that directory.

@@ -113,7 +113,7 @@ type Policy = { kind: string; reason: string; calls: string[] };
 export function compare(file: string, source: string, policy?: Policy) {
     const allowed = [...(policy?.calls ?? [])];
     const errors = [];
-    if (policy && (!policy.reason.trim() || !["legacy", "action", "harness"].includes(policy.kind)))
+    if (policy && (!policy.reason.trim() || !["action", "harness"].includes(policy.kind)))
         errors.push(`${file}: missing reviewed setup policy`);
     for (const entry of inventory(file, source)) {
         const index = allowed.indexOf(`${entry.method}:${entry.hash}`);
@@ -149,10 +149,5 @@ if (process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === imp
     if (errors.length) {
         console.error(errors.join("\n"));
         process.exitCode = 1;
-    } else
-        console.log(
-            `Checked ${files.size} browser sources; ${Object.values(policy)
-                .filter((p) => p.kind === "legacy")
-                .reduce((n, p) => n + p.calls.length, 0)} legacy setup sites remain`,
-        );
+    } else console.log(`Checked ${files.size} browser sources; no legacy setup exemptions`);
 }

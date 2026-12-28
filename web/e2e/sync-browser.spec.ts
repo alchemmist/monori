@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { test, expect, openApp, gotoSection, reloadCurrentPage } from "./fixtures/fixtures.js";
+import { offline } from "./fixtures/household.js";
+import { expect, openApp, gotoSection, reloadCurrentPage } from "./fixtures/fixtures.js";
 
+const test = offline("sync");
 test.skip(
     process.env["OFFLINE_SYNC_BROWSER"] !== "1" ||
         process.env["E2E_BASE_URL"] !== "http://127.0.0.1:18079",
@@ -12,7 +14,7 @@ for (const archive of [false, true]) {
         user,
     }) => {
         const name = "LongAccountName".repeat(4);
-        const account = await user.api.createAccount({ name });
+        const account = (await user.api.snapshot()).accounts.find((a) => a.name === name)!;
         await openApp(page, user);
         await gotoSection(page, "Accounts");
         const actions = page
