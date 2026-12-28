@@ -8,6 +8,13 @@ import train
 
 
 class DeploymentTest(unittest.TestCase):
+    def test_release_requires_staging_before_accessing_gitops(self):
+        for env in ({}, {"MONORI_STAGED": "disabled"}):
+            with patch.dict(os.environ, env, clear=True), self.assertRaisesRegex(
+                SystemExit, "Staged release required"
+            ):
+                deployment.run("release")
+
     def setUp(self):
         self.sha = "b" * 40
         self.images = {

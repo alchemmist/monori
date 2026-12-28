@@ -169,12 +169,15 @@ export default function YearGrid({
                         {MONTHS_SHORT.map((m, i) => {
                             const a = res.available[i]!;
                             const normalized = normalizeKop(a);
-                            const cls =
-                                normalized > 0
+                            function monthClass() {
+                                return normalized > 0
                                     ? "yg-num_pos"
                                     : normalized < 0
                                       ? "yg-num_neg"
                                       : "yg-num_zero";
+                            }
+
+                            const cls = monthClass();
                             const previous = i === 0 ? prevRes : res;
                             const prevMonth = i === 0 ? 11 : i - 1;
                             const prevName = MONTHS_SHORT[prevMonth];
@@ -260,22 +263,29 @@ export default function YearGrid({
                         const isCollapsed = collapsed[g.id];
 
                         // per-month group subtotals + year total of outflows
-                        const sub = Array.from({ length: 12 }, () => ({
-                            budgeted: 0,
-                            outflows: 0,
-                            balance: 0,
-                        }));
-                        let groupYearSpent = 0;
-                        for (const c of cats) {
-                            const months = res.byCategory.get(c.id);
-                            if (!months) continue;
-                            for (let m = 0; m < 12; m++) {
-                                sub[m]!.budgeted += months[m]!.budgeted;
-                                sub[m]!.outflows += months[m]!.outflows;
-                                if (months[m]!.balance > 0) sub[m]!.balance += months[m]!.balance;
-                                groupYearSpent += months[m]!.outflows;
+                        function groupTotals() {
+                            const sub = Array.from({ length: 12 }, () => ({
+                                budgeted: 0,
+                                outflows: 0,
+                                balance: 0,
+                            }));
+                            let groupYearSpent = 0;
+                            for (const c of cats) {
+                                const months = res.byCategory.get(c.id);
+                                if (!months) continue;
+                                for (let m = 0; m < 12; m++) {
+                                    sub[m]!.budgeted += months[m]!.budgeted;
+                                    sub[m]!.outflows += months[m]!.outflows;
+                                    if (months[m]!.balance > 0)
+                                        sub[m]!.balance += months[m]!.balance;
+                                    groupYearSpent += months[m]!.outflows;
+                                }
                             }
+
+                            return { sub, groupYearSpent };
                         }
+
+                        const { sub, groupYearSpent } = groupTotals();
 
                         const rows = [
                             <tr
@@ -330,70 +340,73 @@ export default function YearGrid({
                         ];
 
                         if (isCollapsed !== true) {
-                            for (const c of cats) {
-                                const goal = goalProgressFor?.(c);
-                                const months = res.byCategory.get(c.id) ?? [];
-                                const yearSpent = months.reduce((s, mm) => s + mm.outflows, 0);
-                                rows.push(
-                                    <tr key={c.id} className="yg-row">
-                                        <td
-                                            className={`yg-name ${goal ? "goal-category-cell" : ""}`}
-                                            style={
-                                                goal
-                                                    ? ({
-                                                          "--goal-progress": `${goal.percent}%`,
-                                                      } as GoalStyle)
-                                                    : undefined
-                                            }
-                                        >
-                                            <div className="yg-name_cat">
-                                                <div className="yg-cat-content">
-                                                    <span className="yg-cat-label">
-                                                        <GoalCategoryLabel
-                                                            name={c.name}
-                                                            {...(goal === undefined
-                                                                ? {}
-                                                                : { progress: goal })}
-                                                        />
+                            function appendCategories() {
+                                for (const c of cats) {
+                                    const goal = goalProgressFor?.(c);
+                                    const months = res.byCategory.get(c.id) ?? [];
+                                    const yearSpent = months.reduce((s, mm) => s + mm.outflows, 0);
+                                    rows.push(
+                                        <tr key={c.id} className="yg-row">
+                                            <td
+                                                className={`yg-name ${goal ? "goal-category-cell" : ""}`}
+                                                style={
+                                                    goal
+                                                        ? ({
+                                                              "--goal-progress": `${goal.percent}%`,
+                                                          } as GoalStyle)
+                                                        : undefined
+                                                }
+                                            >
+                                                <div className="yg-name_cat">
+                                                    <div className="yg-cat-content">
+                                                        <span className="yg-cat-label">
+                                                            <GoalCategoryLabel
+                                                                name={c.name}
+                                                                {...(goal === undefined
+                                                                    ? {}
+                                                                    : { progress: goal })}
+                                                            />
+                                                        </span>
+                                                    </div>
+                                                    <span
+                                                        className="yg-row-menu"
+                                                        onClick={(e) => e.stopPropagation()}
+                                                    >
+                                                        {!readOnly && (
+                                                            <RowMenu
+                                                                size="xs"
+                                                                icon={
+                                                                    <EllipsisVertical
+                                                                        width={13}
+                                                                        height={13}
+                                                                    />
+                                                                }
+                                                                items={onCategoryMenu(c)}
+                                                            />
+                                                        )}
                                                     </span>
                                                 </div>
-                                                <span
-                                                    className="yg-row-menu"
-                                                    onClick={(e) => e.stopPropagation()}
-                                                >
-                                                    {!readOnly && (
-                                                        <RowMenu
-                                                            size="xs"
-                                                            icon={
-                                                                <EllipsisVertical
-                                                                    width={13}
-                                                                    height={13}
-                                                                />
-                                                            }
-                                                            items={onCategoryMenu(c)}
-                                                        />
-                                                    )}
-                                                </span>
-                                            </div>
-                                        </td>
-                                        {totalLeft && summaryCells(yearSpent)}
-                                        {months.map((mm, m) => (
-                                            <MonthCells
-                                                key={m}
-                                                {...mm}
-                                                categoryId={c.id}
-                                                year={year}
-                                                month={m + 1}
-                                                current={m === currentMonth}
-                                                readOnly={readOnly}
-                                                edit={edit}
-                                                select={select}
-                                            />
-                                        ))}
-                                        {!totalLeft && summaryCells(yearSpent)}
-                                    </tr>,
-                                );
+                                            </td>
+                                            {totalLeft && summaryCells(yearSpent)}
+                                            {months.map((mm, m) => (
+                                                <MonthCells
+                                                    key={m}
+                                                    {...mm}
+                                                    categoryId={c.id}
+                                                    year={year}
+                                                    month={m + 1}
+                                                    current={m === currentMonth}
+                                                    readOnly={readOnly}
+                                                    edit={edit}
+                                                    select={select}
+                                                />
+                                            ))}
+                                            {!totalLeft && summaryCells(yearSpent)}
+                                        </tr>,
+                                    );
+                                }
                             }
+                            appendCategories();
                         }
                         return rows;
                     })}

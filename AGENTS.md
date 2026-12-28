@@ -17,6 +17,11 @@ Apply the relevant repository labels to every GitHub issue when you create it.
 
 ## Pull requests
 
+Create every PR as a draft. Keep it in draft until it passes the `ready-to-merge`
+pre-review checks, then mark it ready for review (open, non-draft).
+**Never convert an open, non-draft PR back to draft.** Keep it open while
+fixing CI failures, resolving conflicts or addressing review feedback.
+
 A successful admission job is not evidence that the Quality Graph ran.
 Verify the required checks for the exact PR head before merging.
 

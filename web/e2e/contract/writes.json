@@ -1,0 +1,17 @@
+{
+    "fixtures/fixtures.ts": {
+        "kind": "harness",
+        "reason": "Registration for empty-state journeys and ordinary password sign-in only.",
+        "calls": ["post:154db2794bf8447b41ce", "post:ca1fe266738c8355d95f"]
+    },
+    "sqlite-opfs.household.ts": {
+        "kind": "action",
+        "reason": "A concurrent write after the first page is cached is the stale OPFS invalidation stimulus.",
+        "calls": ["post:da60fd18890da8b4a804"]
+    },
+    "budget.household.ts": {
+        "kind": "action",
+        "reason": "A second client edits the June plan after the first render, so refresh must fetch the new balance.",
+        "calls": ["put:d16af64c7963321fbfaf"]
+    }
+}

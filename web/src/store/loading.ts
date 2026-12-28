@@ -61,146 +61,198 @@ export function createLoadingActions({
                 if (!sameSession())
                     throw new SessionChangedError("Session changed. Reload the page.");
             };
-            const warm =
-                budgetFloor == null && warming?.owner === previous && warming.token === ownerToken
+            function matchingWarmup() {
+                return budgetFloor == null &&
+                    warming?.owner === previous &&
+                    warming.token === ownerToken
                     ? warming
                     : undefined;
+            }
+            const warm = matchingWarmup();
             invalidateWarmedLedger();
             let pages: Pages | undefined;
             const mutationEpoch = epochs.txMutation;
             const generation = preserveView ? fillGeneration : restartPaging();
             // Do not briefly render a prior account's hidden ledger while the new
             // snapshot is loading. The epoch also discards any old hidden request.
-            const reloadHidden = get().hiddenTx !== null;
-            if (!preserveView) {
-                epochs.hidden = {};
-                set({ hiddenTx: null, sqlFilter: null });
+            function resetHidden() {
+                const reloadHidden = get().hiddenTx !== null;
+                if (!preserveView) {
+                    epochs.hidden = {};
+                    set({ hiddenTx: null, sqlFilter: null });
+                }
+                return reloadHidden;
             }
-            try {
-                if (isDemo()) {
-                    const [{ createDemoView }] = await Promise.all([
-                        import("../demo/demoData.js"),
-                        ensureKernelReady(),
-                    ]);
-                    if (request !== loadGeneration || !isDemo()) return null;
-                    restartPaging();
-                    const snapshot = createDemoView();
-                    epochs.snapshotReplacement = {};
-                    set({
-                        snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },
-                        kernelPending: false,
-                        loading: false,
-                        error: null,
-                        txProgress: null,
-                    });
-                    return null;
-                }
-                if (get().snapshot?.budgetView) await pendingWrites();
-                const kernel = ensureKernelReady();
-                void kernel.catch(() => {});
-                const cached = warm && (await warm.first);
-                let snapshot: Snapshot;
-                if (
-                    cached &&
-                    previous &&
-                    get().snapshot === previous &&
-                    cursors.get(cached) === cursors.get(previous) &&
-                    cached.transactionsTotal === previous.transactionsTotal
-                ) {
-                    snapshot = cached;
-                    pages = warm.pages;
-                } else {
-                    if (request !== loadGeneration)
-                        return "Transaction list changed during refresh. Please retry.";
-                    checkSession();
-                    snapshot = await api.snapshot(
-                        ledgerEntry ? firstRows : { light: true, budgetFloor },
-                    );
-                }
-                const bootstrap = snapshot.budgetView?.initial != null;
-                if (!bootstrap) await kernel;
-                if (
-                    request !== loadGeneration ||
-                    generation !== fillGeneration ||
-                    (preserveView && mutationEpoch !== epochs.txMutation)
-                )
-                    return "Transaction list changed during refresh. Please retry.";
-                checkSession();
-                epochs.snapshotReplacement = {};
-                const loaded = snapshot.transactions.length;
-                const total = snapshot.transactionsTotal ?? loaded;
-                // Commit the first rows before paging, even on a cold lazy route.
-                const start = () => {
-                    if (generation === fillGeneration && sameSession())
-                        void get().fillTransactions(
-                            restartPaging(),
-                            pages,
-                            "staged",
-                            retryRevision,
-                        );
-                };
-                const staged = ledgerEntry && loaded < total;
-                request.pendingSnapshot = false;
-                set({
-                    snapshot,
-                    cursor: cursors.get(snapshot) ?? null,
-                    loading: false,
-                    error: null,
-                    txProgress: staged ? { loaded, total, start } : null,
-                    kernelPending: bootstrap,
-                });
-                if (bootstrap) {
-                    try {
-                        await kernel;
-                    } catch (e) {
-                        const error = String(e);
-                        if (request === loadGeneration && sameSession())
-                            set({ error, loading: false, txProgress: null, kernelPending: false });
-                        return error;
-                    }
-                    if (request !== loadGeneration || !sameSession())
-                        return "Transaction list changed during refresh. Please retry.";
-                    set({ kernelPending: false });
-                }
-                if (snapshot.budgetView) {
-                    // Give the budget request exclusive priority over speculative ledger reads.
-                    if (
-                        prefetch &&
-                        request === loadGeneration &&
-                        get().snapshot === snapshot &&
-                        sameSession()
-                    )
-                        prefetchLedger(snapshot, ownerToken);
-                    return null;
-                }
-                invalidateWarmedLedger();
-                if (reloadHidden) void get().loadHiddenTx();
-                if (staged) return null;
-            } catch (e) {
+            const reloadHidden = resetHidden();
+            function failLoad(e: unknown) {
                 const error = String(e);
                 if (request === loadGeneration) invalidateWarmedLedger();
                 if (request === loadGeneration && generation === fillGeneration && !preserveView)
                     set({ error, loading: false, txProgress: null, kernelPending: false });
                 return error;
+            }
+
+            async function openDemo() {
+                const [{ createDemoView }] = await Promise.all([
+                    import("../demo/demoData.js"),
+                    ensureKernelReady(),
+                ]);
+                if (request !== loadGeneration || !isDemo()) return null;
+                restartPaging();
+                const snapshot = createDemoView();
+                epochs.snapshotReplacement = {};
+                set({
+                    snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },
+                    kernelPending: false,
+                    loading: false,
+                    error: null,
+                    txProgress: null,
+                });
+                return null;
+            }
+
+            try {
+                if (isDemo()) return await openDemo();
+                async function readLedger() {
+                    if (get().snapshot?.budgetView) await pendingWrites();
+                    const kernel = ensureKernelReady();
+                    void kernel.catch(() => {});
+                    const cached = warm && (await warm.first);
+
+                    async function requestSnapshot() {
+                        let snapshot: Snapshot;
+                        if (
+                            cached &&
+                            previous &&
+                            get().snapshot === previous &&
+                            cursors.get(cached) === cursors.get(previous) &&
+                            cached.transactionsTotal === previous.transactionsTotal
+                        ) {
+                            snapshot = cached;
+                            pages = warm.pages;
+                        } else {
+                            if (request !== loadGeneration)
+                                return "Transaction list changed during refresh. Please retry.";
+                            checkSession();
+                            snapshot = await api.snapshot(
+                                ledgerEntry ? firstRows : { light: true, budgetFloor },
+                            );
+                        }
+
+                        return snapshot;
+                    }
+
+                    const snapshot = await requestSnapshot();
+                    if (typeof snapshot === "string") return snapshot;
+                    return { snapshot, kernel };
+                }
+                const loaded = await readLedger();
+                if (typeof loaded === "string") return loaded;
+                const { snapshot, kernel } = loaded;
+                async function initializeLedger(snapshot: Snapshot) {
+                    const bootstrap = snapshot.budgetView?.initial != null;
+                    if (!bootstrap) await kernel;
+                    function outdated() {
+                        return (
+                            request !== loadGeneration ||
+                            generation !== fillGeneration ||
+                            (preserveView && mutationEpoch !== epochs.txMutation)
+                        );
+                    }
+
+                    if (outdated()) return "Transaction list changed during refresh. Please retry.";
+                    function publishInitial(snapshot: Snapshot, bootstrap: boolean) {
+                        checkSession();
+                        epochs.snapshotReplacement = {};
+                        const loaded = snapshot.transactions.length;
+                        const total = snapshot.transactionsTotal ?? loaded;
+                        // Commit the first rows before paging, even on a cold lazy route.
+                        const start = () => {
+                            if (generation === fillGeneration && sameSession())
+                                void get().fillTransactions(
+                                    restartPaging(),
+                                    pages,
+                                    "staged",
+                                    retryRevision,
+                                );
+                        };
+                        const staged = ledgerEntry && loaded < total;
+                        request.pendingSnapshot = false;
+                        set({
+                            snapshot,
+                            cursor: cursors.get(snapshot) ?? null,
+                            loading: false,
+                            error: null,
+                            txProgress: staged ? { loaded, total, start } : null,
+                            kernelPending: bootstrap,
+                        });
+
+                        return staged;
+                    }
+
+                    const staged = publishInitial(snapshot, bootstrap);
+                    if (bootstrap) {
+                        async function finishBootstrap() {
+                            try {
+                                await kernel;
+                            } catch (e) {
+                                const error = String(e);
+                                if (request === loadGeneration && sameSession())
+                                    set({
+                                        error,
+                                        loading: false,
+                                        txProgress: null,
+                                        kernelPending: false,
+                                    });
+                                return error;
+                            }
+                            if (request !== loadGeneration || !sameSession())
+                                return "Transaction list changed during refresh. Please retry.";
+                            set({ kernelPending: false });
+
+                            return null;
+                        }
+
+                        const problem = await finishBootstrap();
+                        if (problem !== null) return problem;
+                    }
+                    if (snapshot.budgetView) {
+                        function warmPages(snapshot: Snapshot) {
+                            // Give the budget request exclusive priority over speculative ledger reads.
+                            if (
+                                prefetch &&
+                                request === loadGeneration &&
+                                get().snapshot === snapshot &&
+                                sameSession()
+                            )
+                                prefetchLedger(snapshot, ownerToken);
+                        }
+
+                        warmPages(snapshot);
+                        return null;
+                    }
+                    invalidateWarmedLedger();
+                    if (reloadHidden) void get().loadHiddenTx();
+                    if (staged) return null;
+                    return {
+                        fill: get().fillTransactions(restartPaging(), pages, true, retryRevision),
+                    };
+                }
+                const result = await initializeLedger(snapshot);
+                if (result === null || typeof result === "string") return result;
+                if (!retryRevision) await result.fill;
+                return null;
+            } catch (e) {
+                return failLoad(e);
             } finally {
                 request.pendingSnapshot = false;
             }
-            const fill = get().fillTransactions(restartPaging(), pages, true, retryRevision);
-            // A revision retry is part of the original fill, including any edit awaiting it.
-            if (!retryRevision) await fill;
-            return null;
         },
     };
 }
 export async function refreshSnapshot(useStore: StoreApi<StoreState>, current: () => boolean) {
     const before = useStore.getState();
-    if (
-        loadGeneration.pendingSnapshot === true ||
-        !before.snapshot ||
-        before.txProgress ||
-        before.loading
-    )
-        return false;
+    if (!ready(before) || !before.snapshot) return false;
     const generation = loadGeneration;
     const view = before.snapshot.budgetView;
     const snapshot = view ? await api.snapshot({ budgetFloor: view.floor }) : await api.snapshot();
@@ -227,4 +279,13 @@ export async function refreshSnapshot(useStore: StoreApi<StoreState>, current: (
     });
     if (reloadHidden) void state.loadHiddenTx();
     return true;
+}
+
+function ready(state: StoreState) {
+    return !(
+        loadGeneration.pendingSnapshot === true ||
+        !state.snapshot ||
+        state.txProgress ||
+        state.loading
+    );
 }

@@ -11,7 +11,7 @@ import type { Id, Transaction } from "../../types.js";
 import { transactionActions } from "./transactionActions.jsx";
 import type { ControlsModel } from "./useTransactionControls.js";
 import type { QueryResultModel } from "./useTransactionQuery.js";
-import type { BulkSelectionModel } from "./useBulkSelection.js";
+import { useBulkSelection, type BulkSelectionModel } from "./useBulkSelection.js";
 export function useTransactionInteractions(
     createRule: ((ids: number[]) => void) | undefined,
     controls: ControlsModel,
@@ -22,14 +22,12 @@ export function useTransactionInteractions(
         snapshot,
         txProgress,
         hiddenTx,
-        splitTransfer,
         notify,
         linkedRows,
         linkFailed,
         setFocusId,
         clearFocusLater,
         loadingLink,
-        collection,
         pair,
         pairRange,
         customRange,
@@ -37,7 +35,6 @@ export function useTransactionInteractions(
         loadingHidden,
         setSelected,
         unmerging,
-        setUnmerging,
         merging,
         setMerging,
         expanded,
@@ -48,62 +45,75 @@ export function useTransactionInteractions(
         acctById,
         catById,
     } = controls;
-    const { partial, native, combined, view, filtered, items } = queryResult;
-    const {
-        selectionKeys,
-        selectionMembers,
-        selected,
-        expandedLegSelected,
-        transferIds,
-        bulkSelection,
-        nativeSelection,
-        canMerge,
-        hasSelection,
-    } = bulk;
+    const { partial, native, combined, view, items } = queryResult;
+    const { selectionKeys, selectionMembers, selected, bulkSelection, canMerge, hasSelection } =
+        bulk;
     const [menuId, setMenuId] = useState<Id | string | null>(null);
-    const closeMenu = () => {
-        if (merging && !canMerge) setMerging(false);
-        if (
-            menuId !== null &&
-            (selected.size !== 1 || !selected.has(menuId) || bulkBusy || unmerging)
-        ) {
-            setMenuId(null);
-        }
+    const timer = useRef<number | undefined>(undefined);
+    const disabled = hasSelection || bulkBusy || unmerging;
+    if (merging && !canMerge) setMerging(false);
+    if (disabled && menuId !== null) setMenuId(null);
+    useEffect(() => () => window.clearTimeout(timer.current), [disabled]);
+    const close = () => {
+        window.clearTimeout(timer.current);
+        setMenuId(null);
     };
-    closeMenu();
+    const leave = () => {
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(close, 160);
+    };
     const { handlers, onCheckboxChange } = useLedgerSelection(
         selectionKeys,
         selected,
         setSelected,
         rowH,
-        setMenuId,
     );
-    const withMenu = (id: Id | string, checkbox: React.ReactNode) => {
-        return (
-            <>
+    const withMenu = (id: Id | string, checkbox: React.ReactNode) => (
+        <>
+            <span
+                className="tx-check"
+                onPointerEnter={(event) => {
+                    if (disabled || event.pointerType === "touch" || event.buttons) return;
+                    window.clearTimeout(timer.current);
+                    if (menuId === id) return;
+                    setMenuId(null);
+                    timer.current = window.setTimeout(() => setMenuId(id), 120);
+                }}
+                onPointerLeave={leave}
+            >
                 {checkbox}
-                {menuId === id && (
-                    <Menu
-                        opened
-                        onClose={() => setMenuId(null)}
-                        position="right-start"
-                        offset={8}
-                        radius="md"
+            </span>
+            {menuId === id && (
+                <Menu
+                    opened
+                    onClose={close}
+                    position="right-start"
+                    offset={5}
+                    radius="md"
+                    trapFocus={false}
+                    returnFocus={false}
+                    transitionProps={{ duration: 0 }}
+                >
+                    <Menu.Target>
+                        <span aria-hidden="true" className="tx-menu-anchor" />
+                    </Menu.Target>
+                    <Menu.Dropdown
+                        className="glass tx-row-menu"
+                        aria-label="Transaction actions"
+                        onPointerEnter={() => window.clearTimeout(timer.current)}
+                        onPointerLeave={leave}
                     >
-                        <Menu.Target>
-                            <span aria-hidden="true" className="tx-menu-anchor" />
-                        </Menu.Target>
-                        <Menu.Dropdown
-                            className="glass tx-row-menu"
-                            aria-label="Selected transaction actions"
-                        >
-                            {selectionActions(true)}
-                        </Menu.Dropdown>
-                    </Menu>
-                )}
-            </>
-        );
-    };
+                        <HoverActions
+                            id={id}
+                            controls={controls}
+                            queryResult={queryResult}
+                            createRule={createRule}
+                        />
+                    </Menu.Dropdown>
+                </Menu>
+            )}
+        </>
+    );
     const legBox = (id: number, pair: string) =>
         withMenu(
             id,
@@ -125,7 +135,6 @@ export function useTransactionInteractions(
                         }
                     }
                     setSelected(next);
-                    if (!selected.size) setMenuId(id);
                 }}
             />,
         );
@@ -149,25 +158,6 @@ export function useTransactionInteractions(
             />
         );
         return withMenu(id, checkbox);
-    };
-
-    const unmerge = async () => {
-        setUnmerging(true);
-        try {
-            await splitTransfer(transferIds);
-            notify({
-                title: transferIds.length === 1 ? "Transfer split" : "Transfers split",
-                theme: "success",
-            });
-        } catch (e) {
-            notify({
-                title: "Unmerge needs attention",
-                theme: "danger",
-                content: e instanceof Error ? e.message : String(e),
-            });
-        } finally {
-            setUnmerging(false);
-        }
     };
 
     const toggleTransfer = (transferId: string) =>
@@ -237,28 +227,7 @@ export function useTransactionInteractions(
         }
         setSelected(new Set(selectionMembers.keys()));
     });
-    const summaryRows = useMemo(() => {
-        if (nativeSelection) return nativeSelection;
-        if (!selected.size) return filtered;
-        // Walk the full sorted ledger, never the mounted window or expanded child rows.
-        const rows: Transaction[] = [];
-        for (const item of items) {
-            if (item.kind === "transfer" && selected.has(item.transferId))
-                rows.push(item.out, item.in);
-            if ((item.kind === "tx" || item.kind === "leg") && selected.has(item.tx.id))
-                rows.push(item.tx);
-        }
-        return rows;
-    }, [filtered, items, selected, nativeSelection]);
-    const selectionState = () => {
-        const partialTransfer =
-            expandedLegSelected ||
-            (collection &&
-                hasSelection &&
-                summaryRows.some((t) => t.transferId != null && selected.has(t.id)));
-        return { partialTransfer };
-    };
-    const { partialTransfer } = selectionState();
+    const { summaryRows, selectionActions } = useActions(createRule, controls, queryResult, bulk);
     const summaryAmount = useMemo(
         () =>
             bulkSelection?.amount ??
@@ -328,12 +297,6 @@ export function useTransactionInteractions(
         jumped.current = true;
         jumpToTransaction(pair.out);
     });
-    const selectionActions = transactionActions(
-        { createRule, unmerge, summaryRows, partialTransfer },
-        controls,
-        queryResult,
-        bulk,
-    );
     return {
         handlers,
         selectionActions,
@@ -349,3 +312,82 @@ export function useTransactionInteractions(
     };
 }
 export type InteractionsModel = ReturnType<typeof useTransactionInteractions>;
+
+type CreateRule = ((ids: number[]) => void) | undefined;
+
+function HoverActions({
+    id,
+    controls,
+    queryResult,
+    createRule,
+}: {
+    id: Id | string;
+    controls: ControlsModel;
+    queryResult: QueryResultModel;
+    createRule: CreateRule;
+}) {
+    // Resolve the same actions as the dock without changing the ledger selection.
+    const selection = useMemo(() => new Set([id]), [id]);
+    const bulk = useBulkSelection({ ...controls, selection }, queryResult);
+    const { selectionActions } = useActions(createRule, controls, queryResult, bulk);
+    return bulk.hasSelection ? selectionActions(true) : null;
+}
+
+function useActions(
+    createRule: CreateRule,
+    controls: ControlsModel,
+    queryResult: QueryResultModel,
+    bulk: BulkSelectionModel,
+) {
+    const { setUnmerging, splitTransfer, notify, collection } = controls;
+    const { transferIds, selected, nativeSelection, expandedLegSelected, hasSelection } = bulk;
+    const { filtered, items } = queryResult;
+    const unmerge = async () => {
+        setUnmerging(true);
+        try {
+            await splitTransfer(transferIds);
+            notify({
+                title: transferIds.length === 1 ? "Transfer split" : "Transfers split",
+                theme: "success",
+            });
+        } catch (e) {
+            notify({
+                title: "Unmerge needs attention",
+                theme: "danger",
+                content: e instanceof Error ? e.message : String(e),
+            });
+        } finally {
+            setUnmerging(false);
+        }
+    };
+
+    const summaryRows = useMemo(() => {
+        if (nativeSelection) return nativeSelection;
+        if (!selected.size) return filtered;
+        // Walk the full sorted ledger, never the mounted window or expanded child rows.
+        const rows: Transaction[] = [];
+        for (const item of items) {
+            if (item.kind === "transfer" && selected.has(item.transferId))
+                rows.push(item.out, item.in);
+            if ((item.kind === "tx" || item.kind === "leg") && selected.has(item.tx.id))
+                rows.push(item.tx);
+        }
+        return rows;
+    }, [filtered, items, selected, nativeSelection]);
+    const selectionState = () => {
+        const partialTransfer =
+            expandedLegSelected ||
+            (collection &&
+                hasSelection &&
+                summaryRows.some((t) => t.transferId != null && selected.has(t.id)));
+        return { partialTransfer };
+    };
+    const { partialTransfer } = selectionState();
+    const selectionActions = transactionActions(
+        { createRule, unmerge, summaryRows, partialTransfer },
+        controls,
+        queryResult,
+        bulk,
+    );
+    return { selectionActions, summaryRows };
+}

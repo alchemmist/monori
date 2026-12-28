@@ -148,17 +148,8 @@ function TransactionSplitHost({
 const HostedTab = memo(function HostedTab({ tab: t }: { tab: TabDescriptor }) {
     const closeTab = useStore((s) => s.closeTab);
     const close = () => closeTab(t.id);
-    if (t.kind === "fns-sync") return <FnsSyncHost onClose={close} />;
-    if (t.kind === "bank-sync") return <BankSyncHost id={t.props["accountId"]} onClose={close} />;
-    if (t.kind === "account-reconcile")
-        return <ReconcileHost id={t.props["accountId"]} onClose={close} />;
-    if (t.kind === "account-edit") {
-        const accountId =
-            typeof t.props["accountId"] === "number" ? t.props["accountId"] : undefined;
-        return (
-            <AccountEditHost {...(accountId === undefined ? {} : { accountId })} onClose={close} />
-        );
-    }
+    const account = accountTab(t, close);
+    if (account) return account;
     if (t.kind === "transaction-sql") return <TransactionSqlTab onClose={close} />;
     if (t.kind === "find-transfers") return <TransferSuggestions onClose={close} />;
     if (t.kind === "tx-new") {
@@ -191,6 +182,52 @@ const HostedTab = memo(function HostedTab({ tab: t }: { tab: TabDescriptor }) {
             />
         );
     }
+    return utilityTab(t, close);
+});
+
+function subscribeViewport(notify: () => void) {
+    window.addEventListener("resize", notify);
+    return () => window.removeEventListener("resize", notify);
+}
+
+const stripCapacity = () => Math.ceil(window.innerWidth / (TAB_STRIP_WIDTH + 1));
+
+export default function TabHost() {
+    const tabs = useStore((s) => s.tabs);
+    const capacity = useSyncExternalStore(subscribeViewport, stripCapacity);
+    useLayoutEffect(syncTabOrder, [tabs, capacity]);
+    // Only mount as many unopened strips as could fit across the screen.
+    // Closing a tab frees a slot; never discard an editor with a live draft.
+    let stripSlots = capacity;
+    return tabs.map((t) => {
+        if (
+            t.kind === "tx-split" &&
+            t.props["collapsed"] === true &&
+            t.props["visited"] !== true &&
+            stripSlots-- <= 0
+        )
+            return null;
+        return <HostedTab key={t.id} tab={t} />;
+    });
+}
+
+function accountTab(t: TabDescriptor, close: () => void) {
+    if (t.kind === "fns-sync") return <FnsSyncHost onClose={close} />;
+    if (t.kind === "bank-sync") return <BankSyncHost id={t.props["accountId"]} onClose={close} />;
+    if (t.kind === "account-reconcile")
+        return <ReconcileHost id={t.props["accountId"]} onClose={close} />;
+    if (t.kind === "account-edit") {
+        const accountId =
+            typeof t.props["accountId"] === "number" ? t.props["accountId"] : undefined;
+        return (
+            <AccountEditHost {...(accountId === undefined ? {} : { accountId })} onClose={close} />
+        );
+    }
+
+    return null;
+}
+
+function utilityTab(t: TabDescriptor, close: () => void) {
     if (t.kind === "admin-tx") {
         const user = t.props["user"];
         if (!isUser(user)) return <UnknownTab onClose={close} />;
@@ -226,30 +263,4 @@ const HostedTab = memo(function HostedTab({ tab: t }: { tab: TabDescriptor }) {
         );
     }
     return <UnknownTab onClose={close} />;
-});
-
-function subscribeViewport(notify: () => void) {
-    window.addEventListener("resize", notify);
-    return () => window.removeEventListener("resize", notify);
-}
-
-const stripCapacity = () => Math.ceil(window.innerWidth / (TAB_STRIP_WIDTH + 1));
-
-export default function TabHost() {
-    const tabs = useStore((s) => s.tabs);
-    const capacity = useSyncExternalStore(subscribeViewport, stripCapacity);
-    useLayoutEffect(syncTabOrder, [tabs, capacity]);
-    // Only mount as many unopened strips as could fit across the screen.
-    // Closing a tab frees a slot; never discard an editor with a live draft.
-    let stripSlots = capacity;
-    return tabs.map((t) => {
-        if (
-            t.kind === "tx-split" &&
-            t.props["collapsed"] === true &&
-            t.props["visited"] !== true &&
-            stripSlots-- <= 0
-        )
-            return null;
-        return <HostedTab key={t.id} tab={t} />;
-    });
 }
