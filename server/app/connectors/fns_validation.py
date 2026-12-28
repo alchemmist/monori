@@ -16,13 +16,17 @@ def browser_failure(error: Exception) -> str:
     return "timeout" if isinstance(error, PlaywrightTimeoutError) else "browser_error"
 
 
+def _login_category(error: Exception) -> str:
+    category = browser_failure(error)
+    if category != "timeout" and "net::ERR_" in str(error):
+        return "network"
+    return category
+
+
 def validation_suffix(error: Exception, stage: str | None, login_step: str = "launch") -> str:
     """Label browser login errors and rejected receipt filters without logging raw input."""
     if stage == "login" and isinstance(error, PlaywrightError):
-        category = browser_failure(error)
-        if category != "timeout" and "net::ERR_" in str(error):
-            category = "network"
-        return f" step={login_step} category={category}"
+        return f" step={login_step} category={_login_category(error)}"
     if stage != "fns_receipts" or not isinstance(error, httpx.HTTPStatusError):
         return ""
     if error.response.status_code != HTTPStatus.UNPROCESSABLE_ENTITY:
