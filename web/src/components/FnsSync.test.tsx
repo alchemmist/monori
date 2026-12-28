@@ -236,6 +236,44 @@ it("keeps FNS out of the bank picker and auto-selects the sole bank", async () =
     expect(screen.queryByLabelText("Phone number")).toBeNull();
 });
 
+it("returns to the editable FNS form after a failed first save without resubmitting", async () => {
+    const create = vi
+        .spyOn(useStore.getState(), "createConnection")
+        .mockRejectedValue(new Error("Create failed"));
+    const { user } = renderUI(<ConnectionDialog account={null} onClose={vi.fn()} />);
+    await user.type(await screen.findByLabelText("Phone number"), "+70000000000");
+    expect(screen.queryByText(/turns off automatic sync/)).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: /I consent to FNS/ }));
+    await user.click(screen.getByText("Connect & sync"));
+    expect(await screen.findByText("Error: Create failed")).toBeVisible();
+    expect(screen.queryByText("Re-enter FNS credentials")).toBeNull();
+    await user.click(screen.getByText("Retry"));
+    expect(await screen.findByLabelText("Phone number")).toHaveValue("+70000000000");
+    expect(screen.getByText("Connect & sync")).toBeEnabled();
+    expect(create).toHaveBeenCalledTimes(1);
+});
+
+it("clears the failed FNS update when starting over instead of retrying", async () => {
+    const state = useStore.getState();
+    vi.spyOn(state, "syncConnection").mockRejectedValue(new Error("Unreadable login"));
+    vi.spyOn(state, "updateCredentials").mockRejectedValue(new Error("Update failed"));
+    const { user } = renderUI(
+        <ConnectionDialog account={null} connection={connection} onClose={vi.fn()} />,
+    );
+    await user.click(screen.getByText("Sync now"));
+    await user.click(await screen.findByText("Re-enter FNS credentials"));
+    await user.type(await screen.findByLabelText("Phone number"), "+70000000000");
+    await user.click(screen.getByRole("checkbox", { name: /I consent to FNS/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Automatically link/ }));
+    await user.click(screen.getByText("Update & sync"));
+    expect(await screen.findByText("Error: Update failed")).toBeVisible();
+    await user.click(screen.getByText("Re-enter FNS credentials"));
+    expect(await screen.findByLabelText("Phone number")).toHaveValue("");
+    expect(screen.getByRole("checkbox", { name: /I consent to FNS/ })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Automatically link/ })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Update & sync" })).toBeDisabled();
+});
+
 it("repairs an unreadable FNS login in place with fresh consent", async () => {
     const state = useStore.getState();
     const create = vi.spyOn(state, "createConnection");
