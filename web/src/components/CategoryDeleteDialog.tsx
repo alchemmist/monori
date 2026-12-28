@@ -89,6 +89,49 @@ export function CategoryDeleteDialog({
         }
     };
 
+    function renderConsequences() {
+        return (
+            <ul className="cat-delete-plan">
+                {into != null ? (
+                    <>
+                        <li>
+                            {txCount === 1
+                                ? `1 transaction moves to ${into.name}`
+                                : `${txCount} transactions move to ${into.name}`}
+                        </li>
+                        <li>
+                            {addedKeywords.length
+                                ? `Keywords added to ${into.name}: ${addedKeywords.join(", ")}`
+                                : "No new keywords: the target already covers them"}
+                        </li>
+                        <li>
+                            {budgetMonths
+                                ? `Budgets for ${budgetMonths} month${budgetMonths === 1 ? "" : "s"} are added to the target's plan`
+                                : "No budgets to carry over"}
+                        </li>
+                    </>
+                ) : (
+                    <>
+                        {txCount > 0 && (
+                            <li>
+                                {txCount === 1
+                                    ? "1 transaction is left without a category"
+                                    : `${txCount} transactions are left without a category`}
+                            </li>
+                        )}
+                        <li>
+                            {budgetMonths
+                                ? `Budgets for ${budgetMonths} month${budgetMonths === 1 ? "" : "s"} are removed`
+                                : "No budget history to remove"}
+                        </li>
+                    </>
+                )}
+                <li>
+                    <b>{category.name}</b> disappears. This cannot be undone.
+                </li>
+            </ul>
+        );
+    }
     return (
         <AppDialog
             title={`Delete ${category.name}`}
@@ -111,45 +154,7 @@ export function CategoryDeleteDialog({
                     data={[{ value: "", label: "Leave uncategorized" }, ...sections]}
                     searchable
                 />
-                <ul className="cat-delete-plan">
-                    {into != null ? (
-                        <>
-                            <li>
-                                {txCount === 1
-                                    ? `1 transaction moves to ${into.name}`
-                                    : `${txCount} transactions move to ${into.name}`}
-                            </li>
-                            <li>
-                                {addedKeywords.length
-                                    ? `Keywords added to ${into.name}: ${addedKeywords.join(", ")}`
-                                    : "No new keywords: the target already covers them"}
-                            </li>
-                            <li>
-                                {budgetMonths
-                                    ? `Budgets for ${budgetMonths} month${budgetMonths === 1 ? "" : "s"} are added to the target's plan`
-                                    : "No budgets to carry over"}
-                            </li>
-                        </>
-                    ) : (
-                        <>
-                            {txCount > 0 && (
-                                <li>
-                                    {txCount === 1
-                                        ? "1 transaction is left without a category"
-                                        : `${txCount} transactions are left without a category`}
-                                </li>
-                            )}
-                            <li>
-                                {budgetMonths
-                                    ? `Budgets for ${budgetMonths} month${budgetMonths === 1 ? "" : "s"} are removed`
-                                    : "No budget history to remove"}
-                            </li>
-                        </>
-                    )}
-                    <li>
-                        <b>{category.name}</b> disappears. This cannot be undone.
-                    </li>
-                </ul>
+                {renderConsequences()}
                 <Txt tone="secondary" caption>
                     Only categories of the same kind are offered — moving income history into an
                     expense category would flip its sign.

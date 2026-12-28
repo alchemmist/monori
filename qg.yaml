@@ -870,6 +870,17 @@ operations:
                   name: mfk-wasm
                   path: target/mfk-web
             - run: TZ=UTC node mfk/tests/compare.mjs
+    fixture-contract:
+        title: Fixture Contract
+        profile: slow
+        policy:
+            approvals:
+                node: true
+        run: |
+            set -euo pipefail
+            pg_bin=$(pg_config --bindir)
+            export PATH="$pg_bin:$PATH"
+            make fixtures-check
     postgres-finance:
         policy:
             approvals:
@@ -1056,6 +1067,32 @@ operations:
 dags:
     quality:
         workflow-graph: {}
+        fixture-inputs-changed:
+            type: decision
+            needs: [workflow-graph]
+            condition:
+                changed:
+                    - qg.yaml
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - Makefile
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/pgtests/**
+                    - server/**
+                    - web/src/**
+                    - web/e2e/**
+                    - web/playwright*.ts
+                    - web/package*.json
+                    - web/vite.config.*
+                    - web/tsconfig*.json
+                    - kernel/**
+                    - mfk/**
+                    - deploy/beta/**
+                    - Cargo.lock
+        fixture-contract:
+            needs: [fixture-inputs-changed.true]
         pr-size:
             needs: [workflow-graph]
         test-integrity-changed:
@@ -2766,6 +2803,8 @@ dags:
             needs: [maintainability-changed.true]
     production:
         workflow-graph: {}
+        fixture-contract:
+            needs: [workflow-graph]
         test-count:
             needs: [workflow-graph]
         test-disabled:

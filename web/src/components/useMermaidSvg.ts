@@ -20,9 +20,7 @@ export function naturalSize(svg: unknown) {
     if (typeof box !== "object" || box === null) return null;
     const width: unknown = Reflect.get(box, "width");
     const height: unknown = Reflect.get(box, "height");
-    if (typeof width !== "number" || typeof height !== "number" || width === 0 || height === 0)
-        return null;
-    return { width, height };
+    return dimensions(width, height);
 }
 
 export function useMermaidSvg(chart: string) {
@@ -59,4 +57,10 @@ export function useMermaidSvg(chart: string) {
     }, [chart, scheme, id]);
 
     return { svg, failed };
+}
+
+function dimensions(width: unknown, height: unknown) {
+    if (typeof width !== "number" || typeof height !== "number" || width === 0 || height === 0)
+        return null;
+    return { width, height };
 }

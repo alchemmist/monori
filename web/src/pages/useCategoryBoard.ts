@@ -6,6 +6,7 @@ import {
     useState,
     type PointerEvent as ReactPointerEvent,
 } from "react";
+import { createCategoryMotion } from "./categoryMotion.js";
 import { useStore } from "../store.js";
 import { categoryUsage } from "../engine/splits.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
@@ -68,10 +69,7 @@ export function useCategoryBoard() {
     const pressRef = useRef<PressInfo | null>(null);
     const dragRef = useRef<DragRuntime | null>(null);
     const overRef = useRef<DropTarget | null>(null);
-    const cardTopsRef = useRef(new Map<string, number>());
-    const colLeftsRef = useRef(new Map<string, number>());
-    const scrollRef = useRef({ winY: 0, boardX: 0 });
-    const animsRef = useRef(new Map<string, Animation>());
+    const [animateBoard] = useState(createCategoryMotion);
     const handlersRef = useRef<DragHandlers>({
         onMove: () => undefined,
         onUp: () => undefined,
@@ -79,73 +77,9 @@ export function useCategoryBoard() {
         endDrag: () => undefined,
     });
 
-    // FLIP: slide cards (vertically) and columns (horizontally) from their previous
-    // position to the new one so neighbours part smoothly as the live-reorder moves
-    // them, instead of snapping. Deliberately:
-    //  - any in-flight FLIP is cancelled BEFORE measuring, so a mid-animation
-    //    transform can't compound into the next delta (that made cards fly apart
-    //    on fast drags);
-    //  - deltas caused purely by auto-scroll are subtracted out — without that,
-    //    scrolling the board mid-drag makes every element fake-slide;
-    //  - the dragged element's ghost is skipped so the drop slot moves instantly.
     useLayoutEffect(() => {
         const board = boardRef.current;
-        if (board == null) return;
-        for (const a of animsRef.current.values()) a.cancel();
-        animsRef.current.clear();
-        const cards = [...board.querySelectorAll<HTMLElement>(".kb-card[data-id]")];
-        const cols = [...board.querySelectorAll<HTMLElement>(".kb-col[data-gid]")];
-        const nextTops = new Map<string, number>();
-        for (const el of cards) {
-            const id = el.dataset["id"];
-            if (id != null && id !== "") nextTops.set(id, el.getBoundingClientRect().top);
-        }
-        const nextLefts = new Map<string, number>();
-        for (const el of cols) {
-            const id = el.dataset["gid"];
-            if (id != null && id !== "") nextLefts.set(id, el.getBoundingClientRect().left);
-        }
-        const winY = window.scrollY;
-        const boardX = board.scrollLeft;
-        const scrollDy = winY - scrollRef.current.winY;
-        const scrollDx = boardX - scrollRef.current.boardX;
-        if (drag?.type === "card") {
-            for (const el of cards) {
-                const id = el.dataset["id"];
-                if (id == null || id === "") continue;
-                const prev = cardTopsRef.current.get(id);
-                const top = nextTops.get(id);
-                if (prev == null || top == null || el.classList.contains("kb-card_ghost")) continue;
-                const dy = prev - top - scrollDy;
-                if (dy === 0) continue;
-                const anim = el.animate(
-                    [{ transform: `translateY(${dy}px)` }, { transform: "translateY(0)" }],
-                    { duration: 150, easing: "ease" },
-                );
-                animsRef.current.set(`c${id}`, anim);
-                anim.onfinish = () => animsRef.current.delete(`c${id}`);
-            }
-        }
-        if (drag?.type === "col") {
-            for (const el of cols) {
-                const gid = el.dataset["gid"];
-                if (gid == null || gid === "") continue;
-                const prev = colLeftsRef.current.get(gid);
-                const left = nextLefts.get(gid);
-                if (prev == null || left == null || el.classList.contains("kb-col_ghost")) continue;
-                const dx = prev - left - scrollDx;
-                if (dx === 0) continue;
-                const anim = el.animate(
-                    [{ transform: `translateX(${dx}px)` }, { transform: "translateX(0)" }],
-                    { duration: 170, easing: "ease" },
-                );
-                animsRef.current.set(`g${gid}`, anim);
-                anim.onfinish = () => animsRef.current.delete(`g${gid}`);
-            }
-        }
-        cardTopsRef.current = nextTops;
-        colLeftsRef.current = nextLefts;
-        scrollRef.current = { winY, boardX };
+        if (board) animateBoard(board, drag?.type);
     });
 
     const groups = useMemo(() => orderedGroups(snapshot.groups), [snapshot.groups]);
@@ -215,45 +149,58 @@ export function useCategoryBoard() {
         const cols = [...board.querySelectorAll<HTMLElement>(".kb-col[data-gid]")];
         if (!cols.length) return;
         if (d.type === "card") {
-            let target: HTMLElement | null = null;
-            let best = Infinity;
-            for (const el of cols) {
-                const r = el.getBoundingClientRect();
-                const dist = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
-                if (dist < best) {
-                    best = dist;
-                    target = el;
+            function nearestColumn() {
+                let target: HTMLElement | null = null;
+                let best = Infinity;
+                for (const el of cols) {
+                    const r = el.getBoundingClientRect();
+                    const dist = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+                    if (dist < best) {
+                        best = dist;
+                        target = el;
+                    }
                 }
+
+                return target;
             }
+
+            const target = nearestColumn();
             if (!target) return;
             const cards = target.querySelector<HTMLElement>(".kb-cards");
             if (!cards) return;
             const groupId = +String(target.dataset["gid"]);
             const index = cardDropIndex(cards, y);
-            const current = overRef.current;
-            if (
-                !current ||
-                !("groupId" in current) ||
-                current.groupId !== groupId ||
-                current.index !== index
-            ) {
-                overRef.current = { groupId, index };
-                setOver(overRef.current);
-            }
-        } else {
-            const others = cols.filter((el) => +String(el.dataset["gid"]) !== d.id);
-            let index = others.length;
-            for (let i = 0; i < others.length; i++) {
-                const r = others[i]!.getBoundingClientRect();
-                if (x < r.left + r.width / 2) {
-                    index = i;
-                    break;
+            function setCardTarget() {
+                const current = overRef.current;
+                if (
+                    !current ||
+                    !("groupId" in current) ||
+                    current.groupId !== groupId ||
+                    current.index !== index
+                ) {
+                    overRef.current = { groupId, index };
+                    setOver(overRef.current);
                 }
             }
-            if (overRef.current?.index !== index) {
-                overRef.current = { index };
-                setOver({ index });
-            }
+            setCardTarget();
+        } else {
+            const moveGroup = () => {
+                const others = cols.filter((el) => +String(el.dataset["gid"]) !== d.id);
+                let index = others.length;
+                for (let i = 0; i < others.length; i++) {
+                    const r = others[i]!.getBoundingClientRect();
+                    if (x < r.left + r.width / 2) {
+                        index = i;
+                        break;
+                    }
+                }
+                if (overRef.current?.index !== index) {
+                    overRef.current = { index };
+                    setOver({ index });
+                }
+            };
+
+            moveGroup();
         }
     };
 

@@ -23,6 +23,14 @@
         },
         {
           "checkpoint": {},
+          "id": "fixture-contract",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "fixture-contract"
+        },
+        {
+          "checkpoint": {},
           "id": "test-count",
           "needs": [
             "workflow-graph"
@@ -590,6 +598,7 @@
           "needs": [
             "coverage-full",
             "workflow-graph",
+            "fixture-contract",
             "test-count",
             "test-disabled",
             "assertion-count",
@@ -684,6 +693,48 @@
           "id": "workflow-graph",
           "needs": [],
           "operation": "workflow-graph"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              ".quality-graph/**",
+              ".github/workflows/quality-graph*.yml",
+              "Makefile",
+              "pyproject.toml",
+              "uv.lock",
+              "scripts/setup-*.sh",
+              "scripts/pgtests/**",
+              "server/**",
+              "web/src/**",
+              "web/e2e/**",
+              "web/playwright*.ts",
+              "web/package*.json",
+              "web/vite.config.*",
+              "web/tsconfig*.json",
+              "kernel/**",
+              "mfk/**",
+              "deploy/beta/**",
+              "Cargo.lock"
+            ]
+          },
+          "id": "fixture-inputs-changed",
+          "needs": [
+            "workflow-graph"
+          ],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "fixture-contract",
+          "needs": [
+            "fixture-inputs-changed"
+          ],
+          "operation": "fixture-contract",
+          "ports": {
+            "fixture-inputs-changed": true
+          }
         },
         {
           "checkpoint": {},
@@ -3433,7 +3484,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "9e6c53266906e16d6a3e7a0aaeaace206464b09a30a4430f09e573d553d19476",
+  "graphDigest": "b914f5c4b51596ac11806ac41bcd6b3a19d5845bb7edc48b07784787d3b726c6",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3790,6 +3841,30 @@
         "run": "node --test ci/tests/file-size.test.mjs\nnode ci/quality_graph/checks/file-size.mjs\n"
       },
       "title": "Source file line limit"
+    },
+    "fixture-contract": {
+      "diffOnly": false,
+      "env": {},
+      "id": "fixture-contract",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": true
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "slow",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "set -euo pipefail\npg_bin=$(pg_config --bindir)\nexport PATH=\"$pg_bin:$PATH\"\nmake fixtures-check\n"
+      },
+      "title": "Fixture Contract"
     },
     "flaky-tests": {
       "diffOnly": false,

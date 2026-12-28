@@ -289,6 +289,23 @@ describe("Tab", () => {
         expect(stripBtn).toHaveAttribute("aria-label");
     });
 
+    it.each([undefined, false] as const)(
+        "omits empty footers and ignores zero default width (%s)",
+        (footer) => {
+            const { container } = renderUI(
+                <Tab title="Preview" strip="Preview" width={0} footer={footer} onClose={vi.fn()}>
+                    Preview content
+                </Tab>,
+            );
+            expect(container.querySelector(".ui-tab__footer")).toBeNull();
+            expect(
+                container
+                    .querySelector<HTMLElement>(".ui-tab")!
+                    .style.getPropertyValue("--ui-tab-w"),
+            ).toBe("");
+        },
+    );
+
     it("uses width prop for initial width when not dragged", () => {
         const { container } = renderUI(
             <Tab title="Details" strip="D" width={60} onClose={() => {}}>
@@ -380,8 +397,10 @@ describe("Tab", () => {
         // the tab measures 1200px in jsdom; pushing the grip 600px right
         // narrows it to 600, inside the 100..900 clamp for a 1000px viewport
         fireEvent.pointerDown(grip, { pointerId: 1, clientX: 200 });
+        expect(tab).toHaveClass("ui-tab_resizing");
         fireEvent.pointerMove(window, { clientX: 800 });
         fireEvent.pointerUp(window, { clientX: 800 });
+        expect(tab).not.toHaveClass("ui-tab_resizing");
         expect(tab.style.getPropertyValue("--ui-tab-w")).toBe("600px");
 
         // and resetting the drag hands the prop back its say

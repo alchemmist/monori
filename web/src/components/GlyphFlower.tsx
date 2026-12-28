@@ -57,6 +57,14 @@ export default function GlyphFlower() {
             const cy = H * 0.44;
             const R = Math.min(W, H) * 0.46;
             cells = [];
+            function insideStem(y: number, dx: number) {
+                return (
+                    y > cy + R * 0.5 &&
+                    y < H - cs &&
+                    Math.abs(dx + Math.sin((y / H) * 6) * W * 0.008) < cs * 0.8
+                );
+            }
+
             for (let gy = 0; gy < H / cs; gy++) {
                 for (let gx = 0; gx < W / cs; gx++) {
                     const x = gx * cs + cs / 2;
@@ -69,10 +77,7 @@ export default function GlyphFlower() {
                     const petal = 0.42 + 0.58 * Math.pow(Math.abs(Math.cos(th * 2.5 + 0.4)), 0.55);
                     const edge = R * petal * wob;
                     const inFlower = r < edge;
-                    const inStem =
-                        y > cy + R * 0.5 &&
-                        y < H - cs &&
-                        Math.abs(dx + Math.sin((y / H) * 6) * W * 0.008) < cs * 0.8;
+                    const inStem = insideStem(y, dx);
                     if (!inFlower && !inStem) continue;
                     const n = noise(gx * 0.7, gy * 0.7);
                     const depth = inFlower ? r / edge : 0.5;

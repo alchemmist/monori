@@ -346,6 +346,39 @@ class PlaywrightConnector(Connector):
             args=args,
         )
 
+    def _read_history(
+        self, context: BrowserContext, page: Page, request: str | PullPlan | None
+    ) -> SyncBatch | list[SyncRow]:
+
+        self._context = context
+        self._page = page
+        self._restore_cookies(context)
+        self.journey.mark("login")
+        self._serve_preview(page)
+        self.ensure_logged_in(page)
+        self._serve_preview(page)
+        self._checkpoint_cookies()
+        self.journey.mark("history")
+        data = (
+            self.download_period(page, request)
+            if isinstance(request, PullPlan)
+            else self.download_and_parse(page, request)
+        )
+        self._serve_preview(page)
+        self._checkpoint_cookies()
+
+        return data
+
+    def _result(self, data: SyncBatch | list[SyncRow], work_dir: str) -> PeriodResult | SyncResult:
+        session: JsonObject = self._checkpoint or {
+            self._profile_key: self.archive_profile(work_dir)
+        }
+        return (
+            PeriodResult(data, session)
+            if isinstance(data, SyncBatch)
+            else SyncResult(data, session=session)
+        )
+
     def _browse(self, request: str | PullPlan | None) -> None:
         try:
             playwright = load_sync_playwright()
@@ -361,22 +394,7 @@ class PlaywrightConnector(Connector):
                 page.set_default_navigation_timeout(self.LOGIN_TIMEOUT_MS)
                 page.set_default_timeout(self.LOGIN_TIMEOUT_MS)
                 try:
-                    self._context = context
-                    self._page = page
-                    self._restore_cookies(context)
-                    self.journey.mark("login")
-                    self._serve_preview(page)
-                    self.ensure_logged_in(page)
-                    self._serve_preview(page)
-                    self._checkpoint_cookies()
-                    self.journey.mark("history")
-                    data = (
-                        self.download_period(page, request)
-                        if isinstance(request, PullPlan)
-                        else self.download_and_parse(page, request)
-                    )
-                    self._serve_preview(page)
-                    self._checkpoint_cookies()
+                    data = self._read_history(context, page, request)
                 except Exception:
                     self._save_debug(page)
                     raise
@@ -387,14 +405,7 @@ class PlaywrightConnector(Connector):
                     context.close()
                     if self._checkpoint is not None:
                         self._checkpoint[self._profile_key] = self.archive_profile(work_dir)
-                session: JsonObject = self._checkpoint or {
-                    self._profile_key: self.archive_profile(work_dir)
-                }
-                result = (
-                    PeriodResult(data, session)
-                    if isinstance(data, SyncBatch)
-                    else SyncResult(data, session=session)
-                )
+                result = self._result(data, work_dir)
                 self.journey.mark("finished")
                 self.from_worker.put(("result", result))
         except PublicConnectorError as error:

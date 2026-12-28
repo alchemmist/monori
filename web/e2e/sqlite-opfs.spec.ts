@@ -5,8 +5,7 @@ test("validates SQLite pages after reload and drops the private directory on log
     user,
 }) => {
     const accountId = (await user.api.snapshot()).accounts[0]!.id;
-    for (let i = 0; i < 101; i++)
-        await user.api.addTransaction({ accountId, amount: -500, description: "OPFS purchase" });
+    await user.api.seedSecondPage(accountId, "OPFS purchase");
     const oldest = (await user.api.snapshot()).transactions[0]!.id;
     await page.goto("/login");
     await page.evaluate((token) => {
