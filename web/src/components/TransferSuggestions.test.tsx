@@ -139,6 +139,21 @@ describe("TransferSuggestions", () => {
         },
     );
 
+    it("omits an empty description pair even when the category differs", async () => {
+        stub({
+            suggestions: {
+                rows: [{ ...pair, mismatch: true }],
+                transactions: [
+                    { ...outTx, description: "" },
+                    { ...inTx, description: "" },
+                ],
+            },
+        });
+        render();
+        await screen.findByRole("button", { name: "Merge" });
+        expect(screen.queryByText("— → —")).toBeNull();
+    });
+
     it("scans, then lists a suggested pair with its route and dates", async () => {
         stub();
         render();
