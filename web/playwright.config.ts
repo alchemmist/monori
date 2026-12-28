@@ -9,6 +9,8 @@ export default defineConfig({
     timeout: remote ? 120_000 : 30_000,
     expect: { timeout: remote ? 25_000 : 5_000 },
     testDir: "e2e",
+    // The setup guard runs under node --test in Fixture Contract, not in browser shards.
+    testIgnore: "**/contract/setup.test.ts",
     fullyParallel: true,
     ...(!remote && availableParallelism() > 4 && { workers: 2 }),
     forbidOnly: process.env["CI"] != null && process.env["CI"] !== "",
