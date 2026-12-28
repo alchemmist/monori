@@ -32,14 +32,19 @@ scenario("filters")(
         await expect(scale).toContainText("150000.00 ₽");
 
         // pulling the lower handle up drops the two biggest expenses
-        const lower = panel.getByRole("slider").first();
+        const lower = panel.getByRole("slider", { name: "Minimum amount slider" });
+        // Wait for the popover position and scale to settle before measuring the track.
+        await lower.hover();
         const range = await panel.locator(".mantine-RangeSlider-track").boundingBox();
         const box = await lower.boundingBox();
         await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
         await page.mouse.down();
-        await page.mouse.move(range!.x + range!.width * 0.32, box!.y + box!.height / 2, {
+        await page.mouse.move(range!.x + range!.width * 0.35, box!.y + box!.height / 2, {
             steps: 10,
         });
+        await expect
+            .poll(async () => Number(await lower.getAttribute("aria-valuenow")))
+            .toBeGreaterThan(-4500000);
         await page.mouse.up();
         await expect(row(page, "RENT JUNE")).toHaveCount(0);
         await expect(row(page, "AIRLINE TICKET")).toHaveCount(0);
