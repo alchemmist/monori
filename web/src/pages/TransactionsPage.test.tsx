@@ -701,6 +701,7 @@ describe("TransactionsPage", () => {
             await user.keyboard(text);
         };
         await user.click(row.getByRole("button", { name: "Choose date" }));
+        await act(() => vi.dynamicImportSettled());
         expect(await screen.findByRole("button", { name: "4 March 2025" })).toHaveAttribute(
             "data-selected",
         );
