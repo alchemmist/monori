@@ -46,6 +46,7 @@ class SoakTest(unittest.TestCase):
                 return_value={"id": 72, "sha": "b" * 40, "payload": {"run": "17"}},
             )
         )
+        self.recovery = self.enterContext(patch.object(soak, "check_recovery"))
         self.live = self.enterContext(patch.object(soak, "production", return_value="a" * 40))
         self.enterContext(patch.object(soak.Path, "read_text", return_value="pins"))
         self.enterContext(patch.object(soak, "gitops", return_value=("a" * 40, {})))
@@ -79,6 +80,13 @@ class SoakTest(unittest.TestCase):
                 self.assertRaises(SystemExit),
             ):
                 soak.check_run(self.release, committing=True)
+
+    def test_recovery_required_at_both_boundaries(self):
+        self.recovery.side_effect = SystemExit("No checkpoint")
+        for committing in (False, True):
+            with self.assertRaises(SystemExit):
+                soak.check_run(self.release, committing=committing)
+        self.live.assert_not_called()
 
     def test_drift(self):
         for settings, changes in (

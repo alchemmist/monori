@@ -227,3 +227,21 @@ rehearsal does not imply concurrent real release admission.
    racing a completed Git push is not a rollback. Freeze further admissions on
    uncertainty. Never restore user data automatically; use a reviewed forward
    fix or a separately approved compatible image rollback.
+
+### Independent recovery evidence
+
+Before a staged rollout the operator must review a real independent restore
+of a checkpoint for `postgres/pg-common`. A running replica, WAL counters,
+`ContinuousArchiving=True` or the synthetic SQL rehearsal alone are not proof.
+Record non-secret evidence in Homelab `deploy/monori/stages/recovery.json` via
+reviewed GitOps. Do not include database contents, credentials or signed URLs.
+The file must identify `cluster`, `predecessor`, `candidate`, `archive_digest`,
+`operator`, `checkpoint_id`, `restore_report` and `compatibility_report`.
+The three UTC timestamps are `checkpoint_utc`, `restore_verified_utc` and
+`expires_utc`. Allow time for the soak and final checks; evidence expires
+at most four hours after the checkpoint. `sync_owner` must be `production`.
+Only attest `independent_restore`, `two_version_rw`, `sync_handoff` and
+`predecessor_healthy` after verifying them. This is an operator attestation,
+not an automatic restore. The gate rejects absent, expired, wrong-pair or
+unverified evidence before changing Prestable and before Production promotion.
+Never refresh timestamps to retry without a new recovery review.
