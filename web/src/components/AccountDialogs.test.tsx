@@ -498,7 +498,7 @@ describe("account dialogs", () => {
         const close = vi.fn();
         const { user } = renderUI(<AccountEditTab account={account} onClose={close} />);
         await user.clear(screen.getByLabelText("Name"));
-        await user.type(screen.getByLabelText("Name"), "Main card");
+        await user.type(screen.getByLabelText("Name"), "  Main card  ");
         await user.click(screen.getByRole("button", { name: "Save" }));
         await waitFor(() =>
             expect(patch).toHaveBeenCalledWith(

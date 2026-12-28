@@ -669,6 +669,9 @@ describe("BudgetPage", () => {
             await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
             expect(screen.getByRole("dialog")).toHaveTextContent("Delete Groceries");
+            expect(screen.getByRole("dialog")).toHaveTextContent(
+                "No transactions use this category",
+            );
             await user.click(screen.getByRole("button", { name: "Cancel" }));
             await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
         });
@@ -763,6 +766,8 @@ describe("BudgetPage", () => {
             seedWithGoal();
             renderGoal();
             expect(screen.getByText("Trip")).toBeInTheDocument();
+            expect(screen.getByText("Trip").closest(".goal-label")).not.toBeNull();
+            expect(screen.getByText("Groceries").closest(".goal-label")).toBeNull();
             // the active goal stays visible and is not counted among the unused —
             // only Rent (untouched this year) is, so the toggle reads "Show 1 unused"
             expect(screen.getByRole("button", { name: "Show 1 unused" })).toBeInTheDocument();
@@ -787,6 +792,8 @@ describe("BudgetPage", () => {
         });
 
         it("opens goal distribution from the annual grid", async () => {
+            pinSystemDate();
+            const save = vi.spyOn(useStore.getState(), "setBudgets").mockResolvedValue();
             seedWithGoal();
             const { user } = renderGoal();
             const row = screen.getByText("Trip").closest<HTMLElement>("tr")!;
@@ -795,6 +802,12 @@ describe("BudgetPage", () => {
                 await screen.findByRole("menuitem", { name: "Distribute across months" }),
             );
             expect(await screen.findByText("Distribute Trip")).toBeInTheDocument();
+            await user.type(screen.getByRole("spinbutton"), "2");
+            await user.click(screen.getByRole("button", { name: "Distribute" }));
+            expect(save).toHaveBeenCalledWith([
+                expect.objectContaining({ month: 7 }),
+                expect.objectContaining({ month: 8 }),
+            ]);
         });
 
         it("offers Distribute across months when the goal has a target", async () => {

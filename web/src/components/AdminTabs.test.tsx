@@ -212,6 +212,14 @@ describe("AdminSqlTab", () => {
         await user.type(area, "delete from tx");
         await user.click(screen.getByRole("button", { name: "Run" }));
         await user.click(await screen.findByRole("button", { name: "Cancel" }));
+        expect(document.querySelector(".sql-console__warn")).toBeNull();
+        expect(document.querySelector(".sql-console__error")).toBeNull();
+        expect(area).toHaveAttribute("spellcheck", "false");
+        await user.clear(area);
+        await user.type(area, "  ");
+        expect(screen.getByRole("button", { name: "Dry run" })).toBeDisabled();
+        await user.clear(area);
+        await user.type(area, "delete from tx");
         expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
         expect(area).toHaveValue("delete from tx");
         expect(run).toHaveBeenCalledOnce();

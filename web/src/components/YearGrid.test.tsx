@@ -91,6 +91,16 @@ describe("YearGrid", () => {
         expect(grid.style.getPropertyValue("--yg-top")).toBe("80px");
     });
 
+    it("distinguishes positive, negative and balanced availability", () => {
+        const { props, rerender, container } = renderGrid();
+        const available = [500, -500, 0, ...props.res.available.slice(3)];
+        rerender(<YearGrid {...props} res={{ ...props.res, available }} />);
+        const values = container.querySelectorAll(".yg-msum__av");
+        expect(values[0]).toHaveClass("yg-num_pos");
+        expect(values[1]).toHaveClass("yg-num_neg");
+        expect(values[2]).toHaveClass("yg-num_zero");
+    });
+
     it("marks only January as current and only category budgets as editable", () => {
         renderGrid();
         for (const name of ["Home", "Groceries"]) {
