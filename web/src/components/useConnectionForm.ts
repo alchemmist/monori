@@ -25,6 +25,7 @@ export function useConnectionForm(
 ) {
     const {
         createConnection,
+        updateCredentials,
         syncConnection,
         backgroundSync,
         submitConnectionSms,
@@ -246,6 +247,7 @@ export function useConnectionForm(
     const { active, tracking } = progressState();
     return {
         createConnection,
+        updateCredentials,
         syncConnection,
         backgroundSync,
         submitConnectionSms,
