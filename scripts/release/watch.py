@@ -119,6 +119,9 @@ def main():
     if action == "failure" and run["id"] != state.get("resolved"):
         return save({"run": run["id"], "phase": "fix", "started": run["created_at"]})
     if action == "dispatch" or (action == "failure" and run["status"] == "completed"):
+        if any(item["status"] != "completed" for item in runs("hotfix.yml")):
+            print("Production hotfix active; deferring train dispatch")
+            return
         statuses = api(f"deployments/{deployment['id']}/statuses?per_page=1")
         if (
             not statuses

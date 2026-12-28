@@ -41,6 +41,7 @@ from monori.server.app.connectors.yandex_pay import (
     parse_history_html,
     parse_payment_item,
 )
+from monori.server.app.connectors.yandex_pin import PIN_CREATE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -2152,3 +2153,21 @@ def test_desktop_pin_panel_remembers_or_reuses_pin(*, saved: bool) -> None:
     with patch.object(connector, "_authenticate"):
         connector.ensure_logged_in(page)
     assert connector.session["pay_pin"] == "0123"
+
+
+def test_desktop_pin_panel_records_created_pin_for_confirmation() -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    connector = ConnectorWithAnswer("0347")
+    field = Mock()
+    field.count.return_value = 1
+    field.all_inner_texts.return_value = ["Create your PIN"]
+    other = Mock()
+    other.count.return_value = 0
+    page.locator.side_effect = lambda selector: (
+        field if selector.startswith(YandexPayConnector.PIN_PANEL) else other
+    )
+    page.evaluate.side_effect = lambda script: "create" if "field.closest" in script else True
+    assert connector.drive_pin_step(page)
+    assert connector.messages == [ConnectorChallenge(kind="pin", prompt=PIN_CREATE, code_length=4)]
+    assert connector.journey.last == "pin"
+    field.press_sequentially.assert_called_once_with("0347", delay=100, timeout=5000)

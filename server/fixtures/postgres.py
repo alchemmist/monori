@@ -69,6 +69,12 @@ def _cluster() -> Path:
 
 def _verify_target(db: Connection, root: Path) -> None:
     db.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+    _check_cluster(db, root)
+    db.execute("SET LOCAL search_path = pg_catalog, public")
+    db.lock()
+
+
+def _check_cluster(db: Connection, root: Path) -> None:
     row = db.execute(
         "SELECT current_setting('data_directory'), current_database(),"
         " inet_server_addr() IS NULL, current_setting('listen_addresses'),"
@@ -83,8 +89,6 @@ def _verify_target(db: Connection, root: Path) -> None:
     ):
         msg = "Not the owned socket-only disposable cluster"
         raise RefusedError(msg)
-    db.execute("SET LOCAL search_path = pg_catalog, public")
-    db.lock()
 
 
 def _verify_schema(db: Connection) -> None:

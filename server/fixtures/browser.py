@@ -17,6 +17,8 @@ from psycopg.conninfo import make_conninfo
 
 from monori.server.app.pg_runtime import Connection
 from monori.server.fixtures.export import _migrate_empty
+from monori.server.fixtures.focused import CASES, create_case
+from monori.server.fixtures.historical import VISIBILITY, set_visibility
 from monori.server.fixtures.postgres import (
     RefusedError,
     _cluster,
@@ -31,7 +33,9 @@ from monori.server.fixtures.story import generate
 MAX_COPIES = 64
 
 
-def _prepare(db: Connection, directory: Path, origin: str, count: int) -> None:
+def _prepare(
+    db: Connection, directory: Path, origin: str, count: int, case: str | None = None
+) -> None:
     if not 1 <= count <= MAX_COPIES:
         msg = "Invalid browser pool size"
         raise RefusedError(msg)
@@ -41,19 +45,34 @@ def _prepare(db: Connection, directory: Path, origin: str, count: int) -> None:
     for i in range(count):
         password = secrets.token_urlsafe(32)
         email = _identity("browser-" + secrets.token_hex(12), password)
-        copy = _create(db, story, email, password)
+        ids: dict[str, int] = {}
+        if case is not None and case in CASES:
+            create_case(db, case, email, password)
+        else:
+            copy = _create(db, story, email, password)
+            if case is not None:
+                set_visibility(db, copy, case)
+            ids = {key: copy.ids[key] for key in ("purchase.pending", "groceries.2026-06-15")}
         record = {
             "origin": origin,
             "email": email,
             "password": password,
             "fingerprint": story.fingerprint(),
-            "ids": {key: copy.ids[key] for key in ("purchase.pending", "groceries.2026-06-15")},
+            "ids": ids,
+            "case": case,
         }
         with (directory / f"{i:04d}.json").open("x") as out:
             os.fchmod(out.fileno(), 0o600)
             json.dump(record, out)
     db.execute("SET CONSTRAINTS ALL IMMEDIATE")
     sys.stderr.write(f"{count} private browser copies in {time.monotonic() - started:.2f}s\n")
+
+
+def _focused(db: Connection, directory: Path, origin: str) -> None:
+    copies = int(os.environ.get("MONORI_FOCUSED_COPIES", "0"))
+    if copies:
+        for name in CASES:
+            _prepare(db, directory / name, origin, copies * (4 if name == "filters" else 1), name)
 
 
 def _seed(directory: Path, origin: str, count: int) -> None:
@@ -70,6 +89,7 @@ def _seed(directory: Path, origin: str, count: int) -> None:
             db.lock()
             _verify_schema(db)
             _prepare(db, directory, origin, count)
+            _focused(db, directory, origin)
         return
     root = _cluster()
     if origin != f"http://127.0.0.1:{target.port}" or not target.port:
@@ -80,6 +100,11 @@ def _seed(directory: Path, origin: str, count: int) -> None:
         _verify_target(db, root)
         _migrate_empty(db)
         _prepare(db, directory, origin, count)
+        _focused(db, directory, origin)
+        historical = int(os.environ.get("MONORI_HISTORICAL_COPIES", "0"))
+        if historical:
+            for case in VISIBILITY:
+                _prepare(db, directory / case, origin, historical, case)
 
 
 def provision(directory: Path, origin: str, count: int) -> None:
