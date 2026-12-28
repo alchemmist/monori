@@ -57,12 +57,15 @@ async function claim(baseURL: string | undefined, visibility: Visibility | null)
 
 export const test = base.extend<{
     visibility: Visibility | null;
-    household: Pick<TestUser, "token"> & { ids: z.infer<typeof record>["ids"] };
+    household: Pick<TestUser, "token"> & {
+        snapshot: TestUser["api"]["snapshot"];
+        ids: z.infer<typeof record>["ids"];
+    };
 }>({
     visibility: [null, { option: true }],
     household: async ({ baseURL, request, visibility }, provide) => {
         const copy = await claim(baseURL, visibility);
         const user = await signIn(request, copy.email, copy.password);
-        await provide({ token: user.token, ids: copy.ids });
+        await provide({ token: user.token, snapshot: () => user.api.snapshot(), ids: copy.ids });
     },
 });
