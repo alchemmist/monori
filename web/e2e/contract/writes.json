@@ -15,20 +15,6 @@
             "setBudget:ca8bf7cc2d27f4385684"
         ]
     },
-    "dashboard.spec.ts": {
-        "kind": "legacy",
-        "reason": "The netting assertion targets one isolated refund and uncategorized movement.",
-        "calls": [
-            "createGroup:7553475fb77207f0d6c7",
-            "createCategory:b6046734a8db62a0c241",
-            "createGroup:c48f29f46522668b3b7a",
-            "createCategory:0dda942e1d20279512f9",
-            "addTransaction:c0415877701b2be487e7",
-            "addTransaction:17aec26786ede07fc185",
-            "addTransaction:3a0bf61795929ce8b9cd",
-            "addTransaction:7bf7685b18b529d36f9b"
-        ]
-    },
     "fixtures/fixtures.ts": {
         "kind": "harness",
         "reason": "Registration and ordinary auth plus existing temporary setup helpers. Each caller is audited separately.",
@@ -45,45 +31,19 @@
             "post:ca1fe266738c8355d95f"
         ]
     },
-    "goals.spec.ts": {
-        "kind": "legacy",
-        "reason": "Zero starting balance and one dated goal drive the archive and reopen journey.",
-        "calls": [
-            "createGroup:d44c4c3bd45deebf6911",
-            "createCategory:37245c1563e9bc38179c",
-            "setBudget:63a53da73fcbfd13b459"
-        ]
-    },
-    "rules.spec.ts": {
-        "kind": "legacy",
-        "reason": "Small conflict and rule editor cases with dedicated test merchants await migration.",
-        "calls": [
-            "createGroup:491e7979753031ef9bfb",
-            "createCategory:cd04678e9c0d8ba5ce27",
-            "addTransaction:9be580ba42ce3f68a611",
-            "createGroup:248180c552817d52b440",
-            "createCategory:171d3ba28e4e46b97a30",
-            "addTransaction:7313deae0aadd9388ba9",
-            "createGroup:f0abc648327c2427b706",
-            "createCategory:bca6d93f52de910dcadf",
-            "createCategory:748de3ce9eedd3d24485",
-            "addTransaction:2cf750975fe8add2de03"
-        ]
-    },
     "sqlite-opfs.household.ts": {
         "kind": "action",
         "reason": "A concurrent write after the first page is cached is the stale OPFS invalidation stimulus.",
-        "calls": ["post:da60fd18890da8b4a804"]
-    },
-    "statement-import.spec.ts": {
-        "kind": "legacy",
-        "reason": "The duplicate and account picker precondition requires a particular existing import.",
-        "calls": ["createAccount:4d810d3cccde838ba5aa", "addTransaction:89c5a0044094b0854522"]
+        "calls": [
+            "post:da60fd18890da8b4a804"
+        ]
     },
     "sync-browser.spec.ts": {
         "kind": "legacy",
         "reason": "Isolated fake provider and long account name for offline challenge keyboard coverage.",
-        "calls": ["createAccount:b1fa3459262da1f4080c"]
+        "calls": [
+            "createAccount:b1fa3459262da1f4080c"
+        ]
     },
     "transaction-split-journey.spec.ts": {
         "kind": "legacy",
