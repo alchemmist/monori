@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Exercise the operator command on SQLite and the disposable PostgreSQL cluster."""
+"""
+Exercise the operator command on SQLite and the disposable PostgreSQL cluster.
+"""
 
 import json
 import os
@@ -13,8 +15,9 @@ from unittest.mock import MagicMock
 import psycopg
 import pytest
 
-from monori.server.app import db, legacy_currency_inventory
+from monori.server.app import db
 from monori.server.app.db_types import DatabaseRow
+from scripts import legacy_currency_inventory
 
 
 @pytest.fixture(autouse=True)

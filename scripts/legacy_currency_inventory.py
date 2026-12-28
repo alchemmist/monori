@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Count legacy transaction and current account currency labels without changing the ledger."""
+"""
+Count legacy transaction and current account currency labels without changing the ledger.
+"""
 
 import argparse
 import json
@@ -62,7 +64,9 @@ def _counts(
 
 
 def main() -> None:
-    """Require exactly one explicit database and emit only counts, never database diagnostics."""
+    """
+    Require exactly one explicit database and emit only counts, never database diagnostics.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
     path = os.environ.get("MONORI_DB")
