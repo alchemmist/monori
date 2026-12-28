@@ -73,11 +73,18 @@ def healthy(images):
         return response.status == 200 and b"kernel-preload" in response.read(65536)
 
 
-def wait_for_rollout(sha, images):
+def public_revision(sha):
+    client = urllib.request.build_opener(NoRedirect())
+    url = f"{APP}revision.txt?sample={time.time_ns()}"
+    with client.open(url, timeout=12) as response:
+        return response.status == 200 and response.read(64) == (sha + "\n").encode()
+
+
+def wait_for_rollout(sha, images, *, check_revision=False):
     deadline = time.monotonic() + 900
     while time.monotonic() < deadline:
         try:
-            if healthy(images):
+            if healthy(images) and (not check_revision or public_revision(sha)):
                 require(
                     gitops(raw("alchemmist/homelab", VALUES, "main")) == (sha, images),
                     "GitOps changed",
@@ -260,7 +267,7 @@ def run(mode):
             os.environ["PRODUCTION_ID"] = str(number)
         if mode != "reconcile":
             promote(base, sha, images)
-        wait_for_rollout(sha, images)
+        wait_for_rollout(sha, images, check_revision=mode == "release")
     except (Exception, SystemExit):
         report(number, "failure")
         if (
