@@ -166,8 +166,10 @@ def patch_group(
                 and c.execute(
                     "SELECT 1 FROM transfers t JOIN categories c"
                     " ON c.id IN (t.out_category_id, t.in_category_id)"
-                    " WHERE t.user_id=? AND c.group_id=? LIMIT 1",
-                    (uid, group_id),
+                    " WHERE t.user_id=? AND c.group_id=?"
+                    " UNION ALL SELECT 1 FROM recurring_transactions r"
+                    " JOIN categories c ON c.id=r.category_id WHERE c.group_id=? LIMIT 1",
+                    (uid, group_id, group_id),
                 ).fetchone()
             ):
                 raise HTTPException(409, "cannot change the direction of a used group")
