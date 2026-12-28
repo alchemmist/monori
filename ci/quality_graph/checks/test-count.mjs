@@ -6,7 +6,7 @@ check(
             ? /^(?:async )?def test\w*\s*\(/
             : path.endsWith(".rs")
               ? /^#\[(?:\w+::)?test[\](]/
-              : /^(?:it|test)(?:\.(?:each|concurrent|skip|only|fails|todo|serial|for))*\s*\(/;
+              : /^(?:await\s+)?(?:(?:it|test)(?:\.(?:each|concurrent|skip|only|fails|todo|serial|for))*|scenario\(["'][\w-]+["']\))\s*\(/;
         return pattern.test(line) ? ["test declarations"] : [];
     },
     -1,
