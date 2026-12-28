@@ -101,12 +101,15 @@ export default function TransactionHeader({
                 </th>
                 {columns.map(({ label, width }, i) => {
                     const direction = sort?.column === label ? sort.direction : undefined;
-                    const Icon =
-                        direction === "ascending"
+                    function sortIcon() {
+                        return direction === "ascending"
                             ? BarsAscendingAlignLeftArrowUp
                             : direction === "descending"
                               ? BarsDescendingAlignLeftArrowDown
                               : ArrowUpArrowDown;
+                    }
+
+                    const Icon = sortIcon();
                     return (
                         <th
                             key={label}

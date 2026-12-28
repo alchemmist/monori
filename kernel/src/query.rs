@@ -85,7 +85,7 @@ impl Reports {
         let mut years = Map::<i32, [i128; 3]>::new();
         let mut months = Map::new();
         let (mut earned, mut spent) = (0i128, 0i128);
-        for (p, [income, expense]) in self.monthly {
+        for (p, [income, expense]) in &self.monthly {
             earned += income;
             spent += expense;
             let t = years.entry(p.0 / 12).or_default();
@@ -95,7 +95,7 @@ impl Reports {
             months.insert(
                 p.label(),
                 json!({
-                    "income": money(income)?, "expense": money(expense)?,
+                    "income": money(*income)?, "expense": money(*expense)?,
                     "net": money(income-expense)?, "cumulative_net": money(earned-spent)?
                 }),
             );
@@ -110,66 +110,8 @@ impl Reports {
                 }),
             );
         }
-        let mut ranked = [vec![], vec![]];
-        let mut categories = Map::new();
-        for (id, series) in &self.matrix {
-            let total = series.values().sum::<i128>();
-            let mut values = Map::new();
-            let mut yearly = Map::<i32, i128>::new();
-            if let (Some(first), Some(last)) = (series.keys().next(), series.keys().next_back()) {
-                for t in first.0..=last.0 {
-                    let p = Period(t);
-                    let v = series.get(&p).copied().unwrap_or_default();
-                    values.insert(p.label(), money(v)?);
-                    *yearly.entry(t / 12).or_default() += v;
-                }
-            }
-            let yearly = yearly
-                .into_iter()
-                .map(|(k, v)| Ok((k, money(v)?)))
-                .collect::<Result<Map<_, _>>>()?;
-            categories.insert(
-                id.clone(),
-                json!({"total":money(total)?,"months":values,"years":yearly}),
-            );
-            if series.values().any(|n| *n != 0) {
-                let c = s
-                    .categories
-                    .binary_search_by(|c| c.id.cmp(id))
-                    .map_err(|_| err("missing_category", &id.0))?;
-                let k = usize::from(s.groups[&s.categories[c].group] != Group::Income);
-                ranked[k].push((total, id.clone()));
-            }
-        }
-        let mut ranks = vec![];
-        for mut list in ranked {
-            list.sort_by_key(|v| std::cmp::Reverse(v.0));
-            let mut other = Map::<String, i128>::new();
-            let mut top = vec![];
-            for (i, (_, id)) in list.into_iter().enumerate() {
-                if i < limit {
-                    top.push(id);
-                } else {
-                    for (p, v) in &self.matrix[&id] {
-                        *other.entry(p.label()).or_default() += v;
-                    }
-                }
-            }
-            let mut other_years = Map::<String, i128>::new();
-            for (p, n) in &other {
-                *other_years.entry(p[..4].to_owned()).or_default() += n;
-            }
-            let other_total = money(other.values().sum())?;
-            let other_years = other_years
-                .into_iter()
-                .map(|(k, n)| Ok((k, money(n)?)))
-                .collect::<Result<Map<_, _>>>()?;
-            let other = other
-                .into_iter()
-                .map(|(k, v)| Ok((k, money(v)?)))
-                .collect::<Result<Map<_, _>>>()?;
-            ranks.push(json!({"top":top,"other":other,"years":other_years,"total":other_total}));
-        }
+        let (categories, ranked) = self.category_series(s)?;
+        let ranks = self.ranks(ranked, limit)?;
         let [income, expense] = self.stats;
         Ok(json!({
             "totals": {"income":money(earned)?, "expense": money(spent)?,
@@ -178,6 +120,18 @@ impl Reports {
             "income_matrix": ranks[0], "expense_matrix": ranks[1],
             "income": income.output(s,limit)?, "expense": expense.output(s,limit)?
         }))
+    }
+}
+enum SummarySource<'a> {
+    Cached(&'a Summary),
+    Local(Box<Summary>),
+}
+impl AsRef<Summary> for SummarySource<'_> {
+    fn as_ref(&self) -> &Summary {
+        match self {
+            Self::Cached(s) => s,
+            Self::Local(s) => s,
+        }
     }
 }
 pub(crate) enum Output<'a> {
@@ -200,26 +154,33 @@ impl Book {
         self.projection(c, cells, Output::Full)
     }
     pub(crate) fn projection(&self, c: &Context, cells: &Cells, output: Output) -> Result<Value> {
-        let local;
-        let detail = c.journal || c.explain || c.activity;
-        let summary = if let Some(value) = self.cache.get().filter(|v| v.context == *c) {
-            value
-        } else if !detail && self.cache.get().is_none() {
-            let new = self.summarize(c, None, None)?;
-            match self.cache.set(new) {
-                Ok(()) => self
-                    .cache
-                    .get()
-                    .ok_or_else(|| err("missing_summary", "state"))?,
-                Err(value) => {
-                    local = value;
-                    &local
-                }
-            }
-        } else {
-            local = self.summarize(c, None, None)?;
-            &local
-        };
+        let summary = self.summary_for(c)?;
+        self.render_summary(summary.as_ref(), c, cells, output)
+    }
+    fn summary_for<'a>(&'a self, c: &Context) -> Result<SummarySource<'a>> {
+        if let Some(value) = self.cache.get().filter(|v| v.context == *c) {
+            return Ok(SummarySource::Cached(value));
+        }
+        let new = self.summarize(c, None, None)?;
+        if c.journal || c.explain || c.activity || self.cache.get().is_some() {
+            return Ok(SummarySource::Local(Box::new(new)));
+        }
+        match self.cache.set(new) {
+            Ok(()) => self
+                .cache
+                .get()
+                .map(SummarySource::Cached)
+                .ok_or_else(|| err("missing_summary", "state")),
+            Err(value) => Ok(SummarySource::Local(Box::new(value))),
+        }
+    }
+    fn render_summary(
+        &self,
+        summary: &Summary,
+        c: &Context,
+        cells: &Cells,
+        output: Output,
+    ) -> Result<Value> {
         let mut result = if !matches!(output, Output::Full) {
             Value::Null
         } else {
@@ -369,15 +330,7 @@ impl BudgetBasis {
     }
     fn decode(bytes: &[u8]) -> Result<Self> {
         let invalid = || err("invalid_basis", "packet");
-        if bytes.len() > MAX_BYTES {
-            return Err(invalid());
-        }
-        let payload = bytes.strip_prefix(HEADER).ok_or_else(invalid)?;
-        let packet: Packet = postcard::from_bytes(payload).map_err(|_| invalid())?;
-        if postcard::to_allocvec(&packet).map_err(|_| invalid())? != payload {
-            return Err(invalid());
-        }
-        packet.validate_amounts()?;
+        let packet = Packet::read(bytes)?;
         let Packet {
             floor,
             currency,
@@ -452,3 +405,19 @@ impl BudgetBasis {
         Ok(table)
     }
 }
+impl Packet {
+    fn read(bytes: &[u8]) -> Result<Self> {
+        let invalid = || err("invalid_basis", "packet");
+        if bytes.len() > MAX_BYTES {
+            return Err(invalid());
+        }
+        let payload = bytes.strip_prefix(HEADER).ok_or_else(invalid)?;
+        let packet: Packet = postcard::from_bytes(payload).map_err(|_| invalid())?;
+        if postcard::to_allocvec(&packet).map_err(|_| invalid())? != payload {
+            return Err(invalid());
+        }
+        packet.validate_amounts()?;
+        Ok(packet)
+    }
+}
+mod report;

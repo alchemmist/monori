@@ -39,6 +39,7 @@ from monori.server.app.sync_protocol import (
     AnswerKey,
     BatchAck,
     Scope,
+    StreamClose,
 )
 from monori.server.app.sync_runner import get_runner
 
@@ -226,3 +227,31 @@ def check_current(context: SyncContext, run: ManualRun) -> None:
         or run.cards != card_routes(context.connection, uid).bindings
     ):
         raise HTTPException(409, "sync cancelled or account mapping changed")
+
+
+def release_run(context: SyncContext, run: ManualRun, *, parked: bool) -> None:
+    """
+    Release a completed sync, preserving parked challenges.
+    """
+    c, uid, cid = context.connection, context.user_id, context.row.id
+    with manual_lock:
+        abandoned = None if parked else run.live_stream
+        if not parked:
+            if manual_runs.get((uid, cid)) is run:
+                forget(uid, cid)
+            c.rollback()
+            sync_lease.release(c, cid, run.token)
+            c.commit()
+    if abandoned is not None:
+        get_runner().close_stream(cid, StreamClose(stream_id=abandoned))
+
+
+def progress_stage(run: ManualRun, periods: list[manual_sync.SourceResult]) -> str:
+    """
+    Describe the active stage of a manual sync.
+    """
+    state = "running"
+    if len(periods) == len(run.deliveries):
+        state = "partial" if any(item.outcome == "partial" for item in periods) else "completed"
+
+    return state

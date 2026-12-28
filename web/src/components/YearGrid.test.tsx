@@ -91,6 +91,16 @@ describe("YearGrid", () => {
         expect(grid.style.getPropertyValue("--yg-top")).toBe("80px");
     });
 
+    it("distinguishes positive, negative and balanced availability", () => {
+        const { props, rerender, container } = renderGrid();
+        const available = [500, -500, 0, ...props.res.available.slice(3)];
+        rerender(<YearGrid {...props} res={{ ...props.res, available }} />);
+        const values = container.querySelectorAll(".yg-msum__av");
+        expect(values[0]).toHaveClass("yg-num_pos");
+        expect(values[1]).toHaveClass("yg-num_neg");
+        expect(values[2]).toHaveClass("yg-num_zero");
+    });
+
     it("marks only January as current and only category budgets as editable", () => {
         renderGrid();
         for (const name of ["Home", "Groceries"]) {
@@ -198,6 +208,12 @@ describe("YearGrid", () => {
         expect(onSelectBudget).toHaveBeenCalledWith({ categoryId: 3, year, month: 1 });
         expect(setBudget).toHaveBeenCalledWith(3, year, 1, 321_00);
         expect(props.setBudget).not.toHaveBeenCalled();
+    });
+
+    it("keeps the group expanded when clicking the row menu area", async () => {
+        const { user, container, props } = renderGrid();
+        await user.click(container.querySelector<HTMLElement>(".yg-row-menu")!);
+        expect(props.setCollapsed).not.toHaveBeenCalled();
     });
 
     it("opens the add-category action without also collapsing its group", async () => {

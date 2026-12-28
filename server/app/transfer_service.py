@@ -205,33 +205,8 @@ def link(
         raise LinkError(msg)
     if request.origin == "matched":
         _validate_match(c, out_row, in_row, request.auto_days)
-    if out_row.amount >= 0 or in_row.amount <= 0:
-        msg = "a transfer needs one outflow and one inflow"
-        raise LinkError(msg)
-    source = out_row.account_id if request.from_account_id is None else request.from_account_id
-    target = in_row.account_id if request.to_account_id is None else request.to_account_id
-    if source == target:
-        msg = "both legs are on the same account"
-        raise LinkError(msg)
-    if out_row.transfer_id or in_row.transfer_id:
-        msg = "already part of a transfer"
-        raise LinkError(msg)
-    if c.execute(
-        "SELECT 1 FROM splits WHERE transaction_id IN (?, ?) LIMIT 1",
-        (request.out_tx_id, request.in_tx_id),
-    ).fetchone():
-        msg = "split transactions cannot be linked as a transfer"
-        raise LinkError(msg)
-
-    if (
-        any(row.source == "adjustment" for row in (out_row, in_row))
-        or c.execute(
-            "SELECT 1 FROM refund_links WHERE refund_tx_id IN (?, ?) OR original_tx_id IN (?, ?)",
-            (out_row.id, in_row.id, out_row.id, in_row.id),
-        ).fetchone()
-    ):
-        msg = "adjustments and linked refunds cannot become transfers"
-        raise LinkError(msg)
+    source, target = _link_accounts(c, out_row, in_row, request)
+    _check_legs(c, out_row, in_row, request)
     _validate_review(c, uid, request, (out_row.account_id, in_row.account_id), (source, target))
     _move_leg(c, out_row, source)
     _move_leg(c, in_row, target)
@@ -457,3 +432,51 @@ def detect(
             ),
         )
     return merged, suggested
+
+
+def _link_accounts(
+    c: DatabaseConnection,
+    out_row: TransactionRecord,
+    in_row: TransactionRecord,
+    request: LinkRequest,
+) -> tuple[int, int]:
+
+    if out_row.amount >= 0 or in_row.amount <= 0:
+        msg = "a transfer needs one outflow and one inflow"
+        raise LinkError(msg)
+    source = out_row.account_id if request.from_account_id is None else request.from_account_id
+    target = in_row.account_id if request.to_account_id is None else request.to_account_id
+    if source == target:
+        msg = "both legs are on the same account"
+        raise LinkError(msg)
+    if out_row.transfer_id or in_row.transfer_id:
+        msg = "already part of a transfer"
+        raise LinkError(msg)
+    _check_legs(c, out_row, in_row, request)
+
+    return source, target
+
+
+def _check_legs(
+    c: DatabaseConnection,
+    out_row: TransactionRecord,
+    in_row: TransactionRecord,
+    request: LinkRequest,
+) -> None:
+
+    if c.execute(
+        "SELECT 1 FROM splits WHERE transaction_id IN (?, ?) LIMIT 1",
+        (request.out_tx_id, request.in_tx_id),
+    ).fetchone():
+        msg = "split transactions cannot be linked as a transfer"
+        raise LinkError(msg)
+
+    if (
+        any(row.source == "adjustment" for row in (out_row, in_row))
+        or c.execute(
+            "SELECT 1 FROM refund_links WHERE refund_tx_id IN (?, ?) OR original_tx_id IN (?, ?)",
+            (out_row.id, in_row.id, out_row.id, in_row.id),
+        ).fetchone()
+    ):
+        msg = "adjustments and linked refunds cannot become transfers"
+        raise LinkError(msg)

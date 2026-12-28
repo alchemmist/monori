@@ -247,23 +247,25 @@ class PeriodAttempt(Connector):
         """Release the owned browser."""
         self.adapter.close()
 
+    def _pull(self, plan: PullPlan, code: str | None) -> SyncBatch:
+
+        if code is None and self.previous is not None and isinstance(self.adapter, StreamingPull):
+            batch = self.adapter.pull_next(plan)
+        elif code is None:
+            batch = self.adapter.pull(plan, plan.period)
+        elif isinstance(self.adapter, InteractivePull):
+            batch = self.adapter.resume_pull(plan, code)
+        else:
+            msg = "Unsupported sync challenge"
+            raise ConnectorError(msg)
+
+        return batch
+
     def advance(self, code: str | None = None) -> PeriodResult:
         """Rotate challenge keys on a frozen plan. Reject oversize batches without truncation."""
         plan = self.scope.plan
         try:
-            if (
-                code is None
-                and self.previous is not None
-                and isinstance(self.adapter, StreamingPull)
-            ):
-                batch = self.adapter.pull_next(plan)
-            elif code is None:
-                batch = self.adapter.pull(plan, plan.period)
-            elif isinstance(self.adapter, InteractivePull):
-                batch = self.adapter.resume_pull(plan, code)
-            else:
-                msg = "Unsupported sync challenge"
-                raise ConnectorError(msg)
+            batch = self._pull(plan, code)
         except SmsRequiredError as error:
             self.key = AnswerKey(
                 attempt_id=self.scope.attempt_id,

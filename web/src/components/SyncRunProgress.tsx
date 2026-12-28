@@ -31,6 +31,18 @@ export function SyncRunProgress({
 }) {
     const active = run.stage === "running" || run.stage === "awaiting_user";
     const last = run.windows?.last;
+    function renderProgress() {
+        return (
+            run.stage !== "retry_wait" &&
+            run.stage !== "running" &&
+            run.stage !== "completed" &&
+            run.stage !== "partial" && (
+                <Button size="s" disabled={busy} onClick={onResume}>
+                    {run.stage === "awaiting_user" ? "Continue sign-in" : "Resume sync"}
+                </Button>
+            )
+        );
+    }
     return (
         <div>
             <div role="status" aria-live="polite">
@@ -58,14 +70,7 @@ export function SyncRunProgress({
                     </Txt>
                 )}
             </div>
-            {run.stage !== "retry_wait" &&
-                run.stage !== "running" &&
-                run.stage !== "completed" &&
-                run.stage !== "partial" && (
-                    <Button size="s" disabled={busy} onClick={onResume}>
-                        {run.stage === "awaiting_user" ? "Continue sign-in" : "Resume sync"}
-                    </Button>
-                )}
+            {renderProgress()}
         </div>
     );
 }

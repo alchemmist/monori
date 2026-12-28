@@ -86,8 +86,14 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
             })
             .map((c) => ({ value: String(c.id), label: c.name })),
     ];
-    const unassigned = rows?.filter((r) => r.accountId == null).length ?? 0;
-    const fresh = rows?.filter((r) => r.duplicate !== true).length ?? 0;
+    function classifyRows() {
+        const unassigned = rows?.filter((r) => r.accountId == null).length ?? 0;
+        const fresh = rows?.filter((r) => r.duplicate !== true).length ?? 0;
+
+        return { unassigned, fresh };
+    }
+
+    const { unassigned, fresh } = classifyRows();
     const currencyByAccount = new Map(accounts.map((account) => [account.id, account.currency]));
     const currencyConflict =
         rows?.some(
@@ -187,23 +193,74 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         }
     };
 
-    const footer = (
-        <>
-            <Button size="l" variant="subtle" onClick={onClose}>
-                Cancel
-            </Button>
-            <Button
-                size="l"
-                variant="filled"
-                loading={busy && !!rows}
-                disabled={!allAssigned || review !== "ready"}
-                onClick={() => void commit()}
-            >
-                Import {fresh}
-            </Button>
-        </>
-    );
+    function renderActions() {
+        return (
+            <>
+                <Button size="l" variant="subtle" onClick={onClose}>
+                    Cancel
+                </Button>
+                <Button
+                    size="l"
+                    variant="filled"
+                    loading={busy && !!rows}
+                    disabled={!allAssigned || review !== "ready"}
+                    onClick={() => void commit()}
+                >
+                    Import {fresh}
+                </Button>
+            </>
+        );
+    }
 
+    const footer = renderActions();
+
+    function renderAssignment(entries: NonNullable<typeof rows>) {
+        return (
+            <div
+                style={{
+                    display: "flex",
+                    gap: 8,
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    marginBottom: 12,
+                }}
+            >
+                {entries.length > 1 && currencies.size <= 1 && (
+                    <InlineSelect
+                        searchable
+                        disabled={busy}
+                        value={null}
+                        placeholder="Set account for all rows"
+                        data={accountOptions([...currencies][0])}
+                        onChange={(value) => changeAccount("all", value)}
+                    />
+                )}
+                {review === "ready" && (
+                    <>
+                        <Tag theme="success">{fresh} new</Tag>
+                        <Tag theme="warning">{entries.length - fresh} duplicates skipped</Tag>
+                    </>
+                )}
+                {review === "checking" && <Tag theme="info">Refreshing preview</Tag>}
+                {review === "stale" && (
+                    <Button variant="default" onClick={() => void refreshPreview(entries)}>
+                        Refresh preview
+                    </Button>
+                )}
+                {currencyConflict && (
+                    <Tag theme="danger">Check missing or mismatched statement currencies</Tag>
+                )}
+                {unassigned > 0 && <Tag theme="danger">{unassigned} need an account</Tag>}
+                {errors.length > 0 && <Tag theme="danger">{errors.length} unparsed lines</Tag>}
+                {unassigned > 0 && (
+                    <Txt tone="warning" caption>
+                        Choose an account for every unassigned row before importing. Only accounts
+                        with a matching currency are shown.
+                    </Txt>
+                )}
+            </div>
+        );
+    }
     return (
         <Tab
             title="Import bank statement"
@@ -244,53 +301,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                 </div>
             ) : (
                 <div className="import-preview" style={{ marginTop: 16 }}>
-                    <div
-                        style={{
-                            display: "flex",
-                            gap: 8,
-                            alignItems: "center",
-                            flexWrap: "wrap",
-                            marginBottom: 12,
-                        }}
-                    >
-                        {rows.length > 1 && currencies.size <= 1 && (
-                            <InlineSelect
-                                searchable
-                                disabled={busy}
-                                value={null}
-                                placeholder="Set account for all rows"
-                                data={accountOptions([...currencies][0])}
-                                onChange={(value) => changeAccount("all", value)}
-                            />
-                        )}
-                        {review === "ready" && (
-                            <>
-                                <Tag theme="success">{fresh} new</Tag>
-                                <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
-                            </>
-                        )}
-                        {review === "checking" && <Tag theme="info">Refreshing preview</Tag>}
-                        {review === "stale" && (
-                            <Button variant="default" onClick={() => void refreshPreview(rows)}>
-                                Refresh preview
-                            </Button>
-                        )}
-                        {currencyConflict && (
-                            <Tag theme="danger">
-                                Check missing or mismatched statement currencies
-                            </Tag>
-                        )}
-                        {unassigned > 0 && <Tag theme="danger">{unassigned} need an account</Tag>}
-                        {errors.length > 0 && (
-                            <Tag theme="danger">{errors.length} unparsed lines</Tag>
-                        )}
-                        {unassigned > 0 && (
-                            <Txt tone="warning" caption>
-                                Choose an account for every unassigned row before importing. Only
-                                accounts with a matching currency are shown.
-                            </Txt>
-                        )}
-                    </div>
+                    {renderAssignment(rows)}
                     <div className="import-preview__table">
                         <table className="budget-grid import-grid">
                             <colgroup>
@@ -323,6 +334,41 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                             <tbody>
                                 {rows.map((row, index) => {
                                     const refundHint = refundHints[index];
+                                    function renderComment() {
+                                        return (
+                                            (row.comment ?? "") !== "" &&
+                                            review === "ready" && (
+                                                <div className="import-comment">
+                                                    <Txt tone="secondary" caption>
+                                                        Comment: {row.comment}
+                                                    </Txt>
+                                                </div>
+                                            )
+                                        );
+                                    }
+                                    function renderMoneyAndCard() {
+                                        return (
+                                            <>
+                                                <td>
+                                                    <span
+                                                        className={`money num ${row.amount > 0 ? "money_pos" : ""}`}
+                                                    >
+                                                        {(row.currency ?? "") !== ""
+                                                            ? `${rubExact(row.amount)} ${row.currency}`
+                                                            : money(row.amount)}
+                                                    </span>
+                                                </td>
+                                                <td
+                                                    className="num import-card"
+                                                    style={{ textAlign: "left" }}
+                                                >
+                                                    {row.card == null || row.card === ""
+                                                        ? "—"
+                                                        : row.card}
+                                                </td>
+                                            </>
+                                        );
+                                    }
                                     return (
                                         <tr
                                             key={index}
@@ -355,23 +401,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                                     </Txt>
                                                 )}
                                             </td>
-                                            <td>
-                                                <span
-                                                    className={`money num ${row.amount > 0 ? "money_pos" : ""}`}
-                                                >
-                                                    {(row.currency ?? "") !== ""
-                                                        ? `${rubExact(row.amount)} ${row.currency}`
-                                                        : money(row.amount)}
-                                                </span>
-                                            </td>
-                                            <td
-                                                className="num import-card"
-                                                style={{ textAlign: "left" }}
-                                            >
-                                                {row.card == null || row.card === ""
-                                                    ? "—"
-                                                    : row.card}
-                                            </td>
+                                            {renderMoneyAndCard()}
                                             <td style={{ textAlign: "left" }}>
                                                 <InlineSelect
                                                     small
@@ -411,14 +441,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                                     }
                                                     data={categoryOptionsFor(row.amount)}
                                                 />
-                                                {(row.comment ?? "") !== "" &&
-                                                    review === "ready" && (
-                                                        <div className="import-comment">
-                                                            <Txt tone="secondary" caption>
-                                                                Comment: {row.comment}
-                                                            </Txt>
-                                                        </div>
-                                                    )}
+                                                {renderComment()}
                                             </td>
                                         </tr>
                                     );

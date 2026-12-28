@@ -2,8 +2,20 @@
 """Gate the bank's own archive responses in ``_bank_json`` before any rows are parsed."""
 
 from collections import Counter
+from datetime import UTC, datetime
+from unittest.mock import Mock, patch
 
-from monori.server.app.connectors.tbank_archive import _MAX_RESPONSE_BYTES, _bank_json
+from monori.server.app.connectors import tbank_archive as archive
+from monori.server.app.connectors.base import SyncRow
+from monori.server.app.connectors.tbank_archive import (
+    _IDLE_POLLS,
+    _MAX_RESPONSE_BYTES,
+    _bank_json,
+    _collect,
+    _identity,
+    _rub_title,
+    _Scan,
+)
 from monori.server.app.sync_protocol import MAX_BATCH_BYTES
 
 
@@ -124,3 +136,47 @@ def test_float_amounts_stay_strings_for_the_posting_regex() -> None:
         response=_Response(body=b'{"amount": 12.50}'),
     )
     assert _bank_json(request, Counter()) == {"amount": "12.50"}
+
+
+def test_archive_requires_independent_confirmation_of_alternate_ids() -> None:
+    page = Mock()
+    row = SyncRow("2024-02-29", -100, "Cafe", "", "", "")
+    scan = _Scan()
+    for key in ("1", "2", "3"):
+        _, ref = _identity(
+            {
+                "operationTime": int(datetime(2024, 2, 29, tzinfo=UTC).timestamp() * 1000),
+                "id": key,
+                "operationId": "invalid",
+            },
+            scan.stats,
+            scan.alternate,
+        )
+        assert ref in scan.alternate
+        scan.rows[ref] = row
+    assert scan.stats["alternate_id"] == 3
+    with (
+        patch.object(archive, "sample_detail_refs") as sample,
+        patch.object(archive, "check_location"),
+    ):
+        sample.return_value = scan.alternate | {"unknown"}
+        assert _collect(page, "account", scan, lambda: False) == ()
+        page.evaluate.assert_not_called()
+        sample.return_value = scan.alternate
+        page.evaluate.return_value = False
+        assert _collect(page, "account", scan, lambda: False) == (row, row, row)
+        assert page.evaluate.call_count == _IDLE_POLLS
+
+
+def test_archive_start_wait_is_interruptible() -> None:
+    page = Mock()
+    with patch.object(archive, "check_location"):
+        assert not _collect(page, "account", _Scan(), lambda: page.wait_for_timeout.called)
+    page.wait_for_timeout.assert_called_once_with(250)
+
+
+def test_archive_titles_require_rubles_and_nonblank_description() -> None:
+    rub = {"currency": {"name": "RUB"}}
+    assert _rub_title({"description": "Cafe"}, rub) == "Cafe"
+    assert _rub_title({"description": " "}, rub) is None
+    assert _rub_title({"description": "Cafe"}, {"currency": "EUR"}) is None

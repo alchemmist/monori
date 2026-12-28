@@ -73,17 +73,29 @@ export default function BrowserPreview({ id, runId }: { id: Id; runId: string | 
             }
         }
     };
+    function previewControls() {
+        return (
+            <>
+                {active && (
+                    <Button
+                        variant="light"
+                        size="xs"
+                        loading={loading}
+                        onClick={() => void capture()}
+                    >
+                        {image ? "Refresh screenshot" : "Take screenshot"}
+                    </Button>
+                )}
+                {active && failed && (
+                    <div role="status">Browser not available. Try again while sync is active.</div>
+                )}
+            </>
+        );
+    }
     if (!active && !image) return null;
     return (
         <div className="bank-preview">
-            {active && (
-                <Button variant="light" size="xs" loading={loading} onClick={() => void capture()}>
-                    {image ? "Refresh screenshot" : "Take screenshot"}
-                </Button>
-            )}
-            {active && failed && (
-                <div role="status">Browser not available. Try again while sync is active.</div>
-            )}
+            {previewControls()}
             {image && <Snapshot image={image} />}
             <Txt caption tone="secondary">
                 {active

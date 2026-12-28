@@ -7,19 +7,7 @@ from typing import Literal
 
 from openpyxl import Workbook
 
-from monori.server.app.workbook import spec
-from monori.server.app.workbook.models import (
-    WorkbookBudget as WorkbookBudgetRow,
-)
-from monori.server.app.workbook.models import (
-    WorkbookCategory as WorkbookCategoryRow,
-)
-from monori.server.app.workbook.models import (
-    WorkbookGroup as WorkbookGroupRow,
-)
-from monori.server.app.workbook.models import (
-    WorkbookTransaction as WorkbookTransactionRow,
-)
+from monori.server.app.workbook import models, spec
 from monori.server.app.workbook.sheet_values import (
     INCOME_CATEGORY,
     INCOME_GROUP,
@@ -36,7 +24,7 @@ from monori.server.app.workbook.year_grid import (
 
 @dataclass(slots=True)
 class _SheetData:
-    transactions: list[WorkbookTransactionRow]
+    transactions: list[models.WorkbookTransaction]
     keywords: dict[str, str]
     archive_years: dict[int, YearSheetRow]
     live_years: dict[int, YearSheetRow]
@@ -56,8 +44,8 @@ class _SheetData:
 @dataclass(slots=True)
 class _CategoryCatalog:
     keywords: dict[str, str]
-    groups: list[WorkbookGroupRow] = field(default_factory=list)
-    categories: list[WorkbookCategoryRow] = field(default_factory=list)
+    groups: list[models.WorkbookGroup] = field(default_factory=list)
+    categories: list[models.WorkbookCategory] = field(default_factory=list)
     group_names: set[str] = field(default_factory=set)
     category_groups: dict[str, set[str]] = field(default_factory=dict)
 
@@ -70,7 +58,7 @@ class _CategoryCatalog:
         if name not in self.group_names:
             self.group_names.add(name)
             self.groups.append(
-                WorkbookGroupRow(
+                models.WorkbookGroup(
                     name=name, sort=len(self.groups) if sort is None else sort, kind=kind
                 ),
             )
@@ -87,7 +75,7 @@ class _CategoryCatalog:
         if group not in groups:
             groups.add(group)
             self.categories.append(
-                WorkbookCategoryRow(
+                models.WorkbookCategory(
                     group=group,
                     group_kind=group_kind,
                     group_sort=group_sort,
@@ -221,18 +209,10 @@ def _warn_unknown_section_rows(
 
 
 def _add_transaction_categories(
-    transactions: Iterable[WorkbookTransactionRow],
+    transactions: Iterable[models.WorkbookTransaction],
     catalog: _CategoryCatalog,
 ) -> None:
-    named_only: dict[str, list[int]] = {}
-    supplied: dict[CategoryKey, list[int]] = {}
-    for transaction in transactions:
-        name = transaction.monori_category
-        group = transaction.monori_category_group
-        if name and group and group not in catalog.category_groups.get(name, set()):
-            supplied.setdefault((group, name), []).append(transaction.amount)
-        elif name and name not in catalog.category_groups:
-            named_only.setdefault(name, []).append(transaction.amount)
+    named_only, supplied = _missing_names(transactions, catalog)
     for (group, name), amounts in supplied.items():
         kind: Literal["income", "expense"] = (
             "income" if all(amount >= 0 for amount in amounts) else "expense"
@@ -271,8 +251,8 @@ def _add_transaction_category(
     return income_group, expense_group
 
 
-def _collect_budgets(sheets: _SheetData, catalog: _CategoryCatalog) -> list[WorkbookBudgetRow]:
-    budgets: list[WorkbookBudgetRow] = []
+def _collect_budgets(sheets: _SheetData, catalog: _CategoryCatalog) -> list[models.WorkbookBudget]:
+    budgets: list[models.WorkbookBudget] = []
     for source in sheets.sources:
         for (group, name), entry in source.cats.items():
             if name not in catalog.category_groups:
@@ -280,7 +260,7 @@ def _collect_budgets(sheets: _SheetData, catalog: _CategoryCatalog) -> list[Work
             for month, amount in entry.budgets.items():
                 if amount:
                     budgets.append(
-                        WorkbookBudgetRow(
+                        models.WorkbookBudget(
                             category=name,
                             year=source.year,
                             month=month,
@@ -289,3 +269,18 @@ def _collect_budgets(sheets: _SheetData, catalog: _CategoryCatalog) -> list[Work
                         ),
                     )
     return budgets
+
+
+def _missing_names(
+    transactions: Iterable[models.WorkbookTransaction], catalog: _CategoryCatalog
+) -> tuple[dict[str, list[int]], dict[CategoryKey, list[int]]]:
+    named_only: dict[str, list[int]] = {}
+    supplied: dict[CategoryKey, list[int]] = {}
+    for transaction in transactions:
+        name = transaction.monori_category
+        group = transaction.monori_category_group
+        if name and group and group not in catalog.category_groups.get(name, set()):
+            supplied.setdefault((group, name), []).append(transaction.amount)
+        elif name and name not in catalog.category_groups:
+            named_only.setdefault(name, []).append(transaction.amount)
+    return named_only, supplied
