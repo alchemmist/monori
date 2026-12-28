@@ -90,8 +90,6 @@ def test_concurrent_attempts_and_reviewer(
 
     with ThreadPoolExecutor(max_workers=2) as workers:
         list(workers.map(edit, order))
-    # Reauthenticate in reverse order. A retry and the manual reviewer must
-    # both see the original purchase; neither should inherit a worker's edit.
     expected = ["For Mum 🌷", "worker 0", "worker 1", "For Mum 🌷"]
     for (name, secret, tx), comment in reversed(list(zip(accounts, expected, strict=True))):
         rows = sign_in(name, secret).get("/api/snapshot").json()["transactions"]
