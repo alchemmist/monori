@@ -337,3 +337,20 @@ it("rejects a demo refund credited outside the budget", async () => {
     await store.updateTransaction(1, { accountId: 2 });
     expect(snapshot().transactions[0]?.accountId).toBe(1);
 });
+
+it("keeps purchases on budget when only hidden transactions carry their refund link", async () => {
+    const purchase = tx(1, { accountId: 1, amount: -500 });
+    const other = tx(2, { accountId: 1, amount: -300 });
+    useStore.setState({
+        snapshot: { ...snapshot(), transactions: [purchase, other] },
+        hiddenTx: [tx(3, { hidden: true }), tx(4, { hidden: true, refundOfId: 1 })],
+    });
+    const store = useStore.getState();
+    await store.updateTransaction(1, { accountId: 2 });
+    expect(snapshot().transactions.find((t) => t.id === 1)?.accountId).toBe(1);
+    expect(useStore.getState().toast?.title).toBe("Refunds cannot cross the budget boundary");
+    await store.updateTransaction(1, { comment: "Kept" });
+    expect(snapshot().transactions.find((t) => t.id === 1)?.comment).toBe("Kept");
+    await store.updateTransaction(2, { accountId: 2 });
+    expect(snapshot().transactions.find((t) => t.id === 2)?.accountId).toBe(2);
+});

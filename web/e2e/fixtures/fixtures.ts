@@ -109,6 +109,20 @@ class Api {
         return this.post("/api/groups/reorder", { ids });
     }
 
+    async seedSecondPage(accountId: number, description: string) {
+        const remote = base.info().project.use.baseURL?.startsWith("https://") === true;
+        if (remote) base.setTimeout(300_000);
+        // Every purchase is independent. Bound concurrent requests per tenant.
+        const width = remote ? 4 : 1;
+        for (let start = 0; start < 101; start += width) {
+            await Promise.all(
+                Array.from({ length: Math.min(width, 101 - start) }, () =>
+                    this.addTransaction({ accountId, amount: -500, description }),
+                ),
+            );
+        }
+    }
+
     async addTransaction(fields: JsonObject): Promise<Entity> {
         return entitySchema.parse(
             await this.post("/api/transactions", {

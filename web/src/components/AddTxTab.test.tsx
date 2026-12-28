@@ -64,6 +64,22 @@ describe("AddTxTab", () => {
         expect(add).not.toBeDisabled();
     });
 
+    it("blocks partial currency and card entries independently", async () => {
+        const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
+        await fillAmount(user);
+        const button = screen.getByRole("button", { name: "Add" });
+        const currency = screen.getByLabelText("Currency");
+        const card = screen.getByLabelText("Card (last 4 digits)");
+        await user.type(currency, "us");
+        expect(button).toBeDisabled();
+        await user.type(currency, "d");
+        expect(button).toBeEnabled();
+        await user.type(card, "123");
+        expect(button).toBeDisabled();
+        await user.type(card, "4");
+        expect(button).toBeEnabled();
+    });
+
     it("posts an expense and echoes it back, clearing amount but keeping date and account", async () => {
         const add = vi
             .spyOn(useStore.getState(), "addTransaction")

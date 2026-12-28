@@ -225,10 +225,14 @@ describe("ImportPanel", () => {
             await user.click(await screen.findByRole("button", { name: "Card" }));
             await user.click(await screen.findByRole("option", { name: "Cash" }));
             expect(screen.getByText("Refreshing preview")).toBeInTheDocument();
+            expect(screen.queryByText(/duplicates skipped/)).toBeNull();
+            expect(screen.queryByText("Refresh preview")).toBeNull();
+            expect(screen.queryByText(/Comment:/)).toBeNull();
             expect(screen.getByRole("button", { name: "Import 1" })).toBeDisabled();
             upload(container, csv("second.csv"));
             await screen.findByText("Second");
             expect(screen.queryByText("Refreshing preview")).toBeNull();
+            expect(container.querySelector(".import-comment")).toBeNull();
             await act(async () => {
                 if (result === "success")
                     resolve({

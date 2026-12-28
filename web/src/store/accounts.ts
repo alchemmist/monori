@@ -66,21 +66,26 @@ export function createAccountActions({
                 patch.offBudget !== undefined &&
                 isTracking(snapshot, id) !== patch.offBudget
             ) {
-                const transactions = [...snapshot.transactions, ...(get().hiddenTx ?? [])];
-                const txAccounts = new Map<Transaction["refundOfId"], Id>(
-                    transactions.map((t) => [t.id, t.accountId]),
-                );
-                for (const refund of transactions) {
-                    const purchaseAccount = txAccounts.get(refund.refundOfId);
-                    if (purchaseAccount == null || purchaseAccount === refund.accountId) continue;
-                    if (purchaseAccount !== id && refund.accountId !== id) continue;
-                    const other = purchaseAccount === id ? refund.accountId : purchaseAccount;
-                    if (isTracking(snapshot, other) !== patch.offBudget) {
-                        throw new Error(
-                            "Unlink refunds between accounts before changing budget participation",
-                        );
+                function validateRefunds() {
+                    const transactions = [...snapshot.transactions, ...(get().hiddenTx ?? [])];
+                    const txAccounts = new Map<Transaction["refundOfId"], Id>(
+                        transactions.map((t) => [t.id, t.accountId]),
+                    );
+                    for (const refund of transactions) {
+                        const purchaseAccount = txAccounts.get(refund.refundOfId);
+                        if (purchaseAccount == null || purchaseAccount === refund.accountId)
+                            continue;
+                        if (purchaseAccount !== id && refund.accountId !== id) continue;
+                        const other = purchaseAccount === id ? refund.accountId : purchaseAccount;
+                        if (isTracking(snapshot, other) !== patch.offBudget) {
+                            throw new Error(
+                                "Unlink refunds between accounts before changing budget participation",
+                            );
+                        }
                     }
                 }
+
+                validateRefunds();
             }
             const current = requireSnapshot(get().snapshot);
             const accounts = current.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a));

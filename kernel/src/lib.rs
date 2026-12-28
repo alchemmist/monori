@@ -99,22 +99,22 @@ fn deduct(
         .filter(|n| *n >= 0)
         .ok_or_else(|| r.error("refund_exceeds_purchase"))
 }
-fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
-    let p = input.purchase;
-    let (date, debit) = p.validate()?;
-    if debit >= 0 || input.category.is_empty() {
-        return Err(p.error("invalid_purchase"));
-    }
-    let gross = debit.checked_neg().ok_or_else(|| p.error("overflow"))?;
-    let mut remaining = gross;
-    let mut ledger = BTreeMap::from([(p.id.clone(), p.amount.clone())]);
-    let mut refunds = input.refunds;
-    refunds.sort_by(|a, b| (&a.date, &a.id).cmp(&(&b.date, &b.id)));
-    for r in &refunds {
+fn index_refunds(ledger: &mut BTreeMap<String, String>, refunds: &[Movement]) -> model::Result<()> {
+    for r in refunds {
         if ledger.insert(r.id.clone(), r.amount.clone()).is_some() {
             return Err(r.error("duplicate_fact"));
         }
     }
+    Ok(())
+}
+fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
+    let p = input.purchase;
+    let (date, gross) = purchase_amount(&p, &input.category)?;
+    let mut remaining = gross;
+    let mut ledger = BTreeMap::from([(p.id.clone(), p.amount.clone())]);
+    let mut refunds = input.refunds;
+    refunds.sort_by(|a, b| (&a.date, &a.id).cmp(&(&b.date, &b.id)));
+    index_refunds(&mut ledger, &refunds)?;
     for r in refunds {
         let (posted, credit) = r.validate()?;
         if r.currency != p.currency {
@@ -158,4 +158,12 @@ pub fn calculate(input: &str) -> String {
         Err(error) => json!({"error":error}),
     }
     .to_string()
+}
+fn purchase_amount(p: &Movement, category: &str) -> model::Result<(Date, i64)> {
+    let (date, debit) = p.validate()?;
+    if debit >= 0 || category.is_empty() {
+        return Err(p.error("invalid_purchase"));
+    }
+    let gross = debit.checked_neg().ok_or_else(|| p.error("overflow"))?;
+    Ok((date, gross))
 }

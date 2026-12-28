@@ -45,16 +45,7 @@ def _detail(
     if item.get("status") != "OK":
         stats["status"] += 1
         return None
-    stamp = item.get("operationTime")
-    if isinstance(stamp, dict):
-        stamp = stamp.get("milliseconds")
-    identity = item.get("operationId", item.get("id"))
-    ref = operation_ref("tbank", f"?operationId={identity}&operationTime={stamp}")
-    if not ref and alternate is not None and "operationId" in item:
-        ref = operation_ref("tbank", f"?operationId={item.get('id')}&operationTime={stamp}")
-        if ref:
-            alternate.add(ref)
-            stats["alternate_id"] += 1
+    stamp, ref = _identity(item, stats, alternate)
     money = item.get("accountAmount") or item.get("amount")
     if not ref or not isinstance(money, dict):
         stats["invalid_reference" if not ref else "invalid_amount"] += 1
@@ -68,11 +59,8 @@ def _detail(
 
 
 def _posting(item: JsonObject, money: JsonObject, ref: str) -> SyncRow | None:
-    currency = money.get("currency")
-    if isinstance(currency, dict):
-        currency = currency.get("name")
-    title = item.get("description")
-    if currency != "RUB" or not isinstance(title, str) or not title.strip():
+    title = _rub_title(item, money)
+    if title is None:
         return None
     value = str(money.get("value"))
     if not re.fullmatch(r"-?[0-9]{1,14}(?:\.[0-9]{1,2})?", value):
@@ -153,12 +141,7 @@ def _profile(data: JsonValue, stats: Counter[str]) -> None:
         for entry in data:
             _profile(entry, stats)
     elif isinstance(data, dict):
-        if data.get("resultCode", "OK") != "OK":
-            stats["rejected_envelopes"] += 1
-        for name in _FIELDS.intersection(data):
-            stats["field_" + name] += 1
-        for value in data.values():
-            _profile(value, stats)
+        _profile_object(data, stats)
     elif isinstance(data, str) and ("operationTime" in data or "operationId" in data):
         stats["embedded_identity"] += 1
 
@@ -166,15 +149,8 @@ def _profile(data: JsonValue, stats: Counter[str]) -> None:
 def _bank_json(request: "Request", stats: Counter[str]) -> JsonValue:
     if request.resource_type not in ("xhr", "fetch"):
         return None
-    url = urlsplit(request.url)
-    if url.scheme != "https" or url.hostname not in ("www.tbank.ru", "api.tbank.ru", "tbank.ru"):
-        stats[
-            "other_subdomain" if (url.hostname or "").endswith(".tbank.ru") else "other_origin"
-        ] += 1
+    if not _is_bank_url(request.url, stats):
         return None
-    if "operat" in url.path.lower():
-        stats["operation_path"] += 1
-    stats["requests"] += 1
     response = request.response()
     if not response or not response.ok:
         stats["unsuccessful"] += 1
@@ -183,18 +159,7 @@ def _bank_json(request: "Request", stats: Counter[str]) -> JsonValue:
     if "json" not in mime:
         stats["text" if mime.startswith("text/") else "other_mime"] += 1
         return None
-    body = response.body()
-    if len(body) > MAX_BATCH_BYTES:
-        stats["large_response"] += 1
-    if len(body) > _MAX_RESPONSE_BYTES:
-        stats["response_limit"] += 1
-        return None
-    stats["json"] += 1
-    data: JsonValue = json.loads(body, parse_float=str)
-    _profile(data, stats)
-    if len(body) > MAX_BATCH_BYTES:
-        stats["large_candidates"] += sum(1 for _ in _operations(data))
-    return data
+    return _parse_response(response.body(), stats)
 
 
 def _merge(
@@ -268,26 +233,100 @@ def archive_links(
         )
 
 
+def _wait_for_rows(page: Page, scan: _Scan, cancelled: Callable[[], bool]) -> None:
+    for _ in range(_START_POLLS):
+        if scan.rows or cancelled():
+            return
+        page.wait_for_timeout(250)
+
+
 def _collect(
     page: Page,
     expected: str,
     scan: _Scan,
     cancelled: Callable[[], bool],
 ) -> tuple[SyncRow, ...]:
-    rows, alternate, stats = scan.rows, scan.alternate, scan.stats
+    rows, alternate = scan.rows, scan.alternate
     deadline = monotonic() + _ARCHIVE_SECONDS
-    for _ in range(_START_POLLS):
-        if rows or cancelled():
-            break
-        page.wait_for_timeout(250)
+    _wait_for_rows(page, scan, cancelled)
     confirmed = False
     if alternate and not cancelled():
-        samples = sample_detail_refs(page, expected)
-        matches = {ref for ref in samples & alternate if rows.get(ref)}
-        stats["route_confirmations"] = len(matches)
-        confirmed = len(matches) >= _MIN_CONFIRMATIONS and not (samples - rows.keys())
+        confirmed = _confirmed_routes(page, expected, scan)
         if not confirmed and alternate.issuperset(rows):
             return ()
+    _scroll_archive(page, expected, scan, deadline, cancelled)
+    return tuple(
+        row for ref, row in rows.items() if row is not None and (confirmed or ref not in alternate)
+    )
+
+
+def _identity(
+    item: JsonObject, stats: Counter[str], alternate: set[str] | None
+) -> tuple[JsonValue, str | None]:
+
+    stamp = item.get("operationTime")
+    if isinstance(stamp, dict):
+        stamp = stamp.get("milliseconds")
+    identity = item.get("operationId", item.get("id"))
+    ref = operation_ref("tbank", f"?operationId={identity}&operationTime={stamp}")
+    if not ref and alternate is not None and "operationId" in item:
+        ref = operation_ref("tbank", f"?operationId={item.get('id')}&operationTime={stamp}")
+        if ref:
+            alternate.add(ref)
+            stats["alternate_id"] += 1
+
+    return stamp, ref
+
+
+def _rub_title(item: JsonObject, money: JsonObject) -> str | None:
+
+    currency = money.get("currency")
+    if isinstance(currency, dict):
+        currency = currency.get("name")
+    title = item.get("description")
+    if currency != "RUB" or not isinstance(title, str) or not title.strip():
+        return None
+
+    return title
+
+
+def _profile_object(data: JsonObject, stats: Counter[str]) -> None:
+
+    if data.get("resultCode", "OK") != "OK":
+        stats["rejected_envelopes"] += 1
+    for name in _FIELDS.intersection(data):
+        stats["field_" + name] += 1
+    for value in data.values():
+        _profile(value, stats)
+
+
+def _parse_response(body: bytes, stats: Counter[str]) -> JsonValue:
+
+    if len(body) > MAX_BATCH_BYTES:
+        stats["large_response"] += 1
+    if len(body) > _MAX_RESPONSE_BYTES:
+        stats["response_limit"] += 1
+        return None
+    stats["json"] += 1
+    data: JsonValue = json.loads(body, parse_float=str)
+    _profile(data, stats)
+    if len(body) > MAX_BATCH_BYTES:
+        stats["large_candidates"] += sum(1 for _ in _operations(data))
+    return data
+
+
+def _confirmed_routes(page: Page, expected: str, scan: _Scan) -> bool:
+    rows, alternate, stats = scan.rows, scan.alternate, scan.stats
+    samples = sample_detail_refs(page, expected)
+    matches = {ref for ref in samples & alternate if rows.get(ref)}
+    stats["route_confirmations"] = len(matches)
+    return len(matches) >= _MIN_CONFIRMATIONS and not (samples - rows.keys())
+
+
+def _scroll_archive(
+    page: Page, expected: str, scan: _Scan, deadline: float, cancelled: Callable[[], bool]
+) -> None:
+    rows = scan.rows
     idle = 0
     while rows and idle < _IDLE_POLLS and monotonic() < deadline and not cancelled():
         check_location(page, expected)
@@ -296,6 +335,16 @@ def _collect(
         page.wait_for_timeout(250)
         idle = idle + 1 if not moved and len(rows) == before else 0
     check_location(page, expected)
-    return tuple(
-        row for ref, row in rows.items() if row is not None and (confirmed or ref not in alternate)
-    )
+
+
+def _is_bank_url(raw: str, stats: Counter[str]) -> bool:
+    url = urlsplit(raw)
+    if url.scheme != "https" or url.hostname not in ("www.tbank.ru", "api.tbank.ru", "tbank.ru"):
+        stats[
+            "other_subdomain" if (url.hostname or "").endswith(".tbank.ru") else "other_origin"
+        ] += 1
+        return False
+    if "operat" in url.path.lower():
+        stats["operation_path"] += 1
+    stats["requests"] += 1
+    return True
