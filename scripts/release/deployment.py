@@ -138,6 +138,7 @@ def promote(base, sha, images):
     env = dict(os.environ, IMAGE_SET=json.dumps(images))
     env.pop("ARGOCD_MONORI_TOKEN", None)
     env.pop("GH_TOKEN", None)
+    env.pop("STAGE_ARGO_TOKEN", None)
     for _ in range(3):
         subprocess.run(["git", "fetch", "origin", "main"], check=True)
         subprocess.run(["git", "reset", "--hard", "FETCH_HEAD"], check=True)
@@ -163,6 +164,16 @@ def promote(base, sha, images):
             ],
             check=True,
         )
+        if os.environ.get("MONORI_STAGED") == "enabled":
+            subprocess.run(
+                [
+                    "python3",
+                    "../source/scripts/release/soak.py",
+                    "commit",
+                    os.environ["MANIFEST_DIR"],
+                ],
+                check=True,
+            )
         if subprocess.run(["git", "push", "origin", "HEAD:main"]).returncode == 0:
             require(
                 gitops(raw("alchemmist/homelab", VALUES, "main")) == (sha, images),
@@ -242,6 +253,8 @@ def run(mode):
     try:
         require(deployment["sha"] == sha, "Unexpected deployment SHA")
         report(number, "in_progress")
+        if mode == "release" and os.environ.get("MONORI_STAGED") == "enabled":
+            os.environ["PRODUCTION_ID"] = str(number)
         if mode != "reconcile":
             promote(base, sha, images)
         wait_for_rollout(sha, images)
