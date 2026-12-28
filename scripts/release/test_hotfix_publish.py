@@ -38,7 +38,9 @@ case "$1 $2" in
   'image digest') [[ -f "${3##*:}" ]] && echo "sha256:${3##*-}" ;;
   'image import')
     echo "$4" >> calls
-    if [[ ! -e interrupted ]]; then touch interrupted; echo '499 Client Closed Request' >&2; exit 1; fi
+    if [[ "$4" == "${FAIL_ARCHIVE:-}" ]]; then exit 1; fi
+    if [[ "$4" == sync.tar && ! -e interrupted ]]; then
+      touch interrupted; echo '499 Client Closed Request' >&2; exit 1; fi
     touch "${3##*:}" ;;
   'image inspect') printf '{"os":"linux","architecture":"amd64","config":{"Labels":{"org.opencontainers.image.revision":"%s"}}}' "$SHA" ;;
   *) exit 2 ;;
@@ -65,13 +67,20 @@ esac
         for _ in range(2):
             result = self.publish()
             self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
+        self.assertCountEqual(
             (self.root / "calls").read_text().splitlines(),
             ["sync.tar", "sync.tar", "back.tar", "front.tar"],
         )
         self.assertEqual(
             set(json.loads((self.root / "images.json").read_text())), {"front", "back", "sync"}
         )
+
+    def test_failed_worker_blocks_pins(self):
+        self.env["FAIL_ARCHIVE"] = "back.tar"
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Could not publish and verify back", result.stderr)
+        self.assertFalse((self.root / "images.json").exists())
 
     def test_missing_archive_before_publication(self):
         (self.root / "sync.tar").unlink()

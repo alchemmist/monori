@@ -140,8 +140,9 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert checkout["with"]["ref"] == sha
     assert "needs.candidate.outputs.artifact" in str(publish["steps"])
     assert "sha256sum -c" in str(publish["steps"])
-    assert jobs["promote"]["needs"] == ["candidate", "publish", "dev", "prestable", "soak"]
-    assert "needs.dev.result == 'success'" in jobs["promote"]["if"]
+    assert "inputs.migration_reviewed" in jobs["production-maintenance"]["if"]
+    jobs = yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"]
+    assert jobs["promote"]["needs"] == ["prestable", "soak"]
     gate = jobs["promote"]["if"]
     assert "||" not in gate
     assert "skipped" not in gate
@@ -152,10 +153,9 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert jobs["github-release"]["needs"] == "promote"
     promote = jobs["promote"]["steps"][-1]
     assert promote["env"]["SOURCE_SHA"] == sha
-    assert promote["env"]["BASE_SHA"] == "${{ needs.candidate.outputs.base }}"
+    assert promote["env"]["BASE_SHA"] == "${{ inputs.base }}"
     assert "deployment.py release" in promote["run"]
     assert jobs["promote"]["permissions"]["deployments"] == "write"
-    assert "inputs.migration_reviewed" in jobs["production-maintenance"]["if"]
 
 
 def test_baseline_reuses_checked_reports_without_rebuilding_the_project() -> None:
@@ -247,8 +247,10 @@ def test_socrat_runner_routing() -> None:
     assert "environment" not in browser
     assert browser["strategy"]["matrix"]["shard"] == [1, 2]
     assert workflow["jobs"]["accept"]["needs"] == ["deploy", "browser"]
+    downstream = release.pop("downstream")
+    assert downstream["uses"] == "./.github/workflows/release-downstream.yml"
+    release.update(yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"])
     prestable = release.pop("prestable")
-    assert prestable["needs"] == ["candidate", "publish", "dev"]
     assert prestable["environment"] == {"name": "prestable", "deployment": False}
     assert "playwright" not in str(prestable).lower()
     soak = release.pop("soak")
@@ -304,3 +306,20 @@ gh() {
             assert output.read_text() == "reason=superseded\n"
             output.unlink()
         assert not output.exists()
+
+
+def test_downstream_lock_covers_all_writers_and_notes() -> None:
+    release = yaml.safe_load((ROOT / "github-release.yml").read_text())
+    assert "concurrency" not in release
+    jobs = release["jobs"]
+    downstream = jobs["downstream"]
+    assert downstream["needs"] == ["candidate", "publish", "dev"]
+    assert "needs.dev.result == 'success'" in downstream["if"]
+    assert downstream["with"]["manifest"] == "${{ needs.publish.outputs.manifest }}"
+    hotfix = yaml.safe_load((ROOT / "hotfix.yml").read_text())["jobs"]
+    lock = {"group": "monori-production-write", "queue": "max"}
+    assert downstream["concurrency"] == jobs["production-maintenance"]["concurrency"] == lock
+    assert any(job.get("concurrency") == lock for job in hotfix.values())
+    inner = yaml.safe_load((ROOT / "release-downstream.yml").read_text())
+    assert set(inner["jobs"]) == {"prestable", "soak", "promote", "github-release"}
+    assert "concurrency" not in str(inner)
