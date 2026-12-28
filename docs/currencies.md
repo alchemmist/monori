@@ -22,10 +22,10 @@ The rate table uses decimal strings for `numerator` and `denominator` in JSON.
 A manual override takes precedence over a feed quote for the same currency
 and publication day. A later publication still applies from its own date.
 
-If no stored quote applies, the bundled [Bank of Russia publication for
-2025-07-01](https://www.cbr.ru/scripts/XML_daily.asp?date_req=01/07/2025)
-is available from that date onward. Update the date and quotes together,
-reducing each published value divided by its nominal count to a fraction.
+`cbr` identifies quotes from the Central Bank of the Russian Federation
+(Bank of Russia). The backend does not fetch or bundle any quotes. If a
+required non-pivot quote is missing, `rate_on` and `convert` raise
+`RateUnavailableError`, even when the other conversion leg is available.
 The rate table reports the actual publication date and source. It marks
 older quotes as stale and omits unavailable currencies. Its default date
 is today in UTC.
