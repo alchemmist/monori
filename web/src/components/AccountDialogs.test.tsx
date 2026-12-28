@@ -44,6 +44,7 @@ describe("account dialogs", () => {
             expect(create).toHaveBeenCalledWith(
                 expect.objectContaining({
                     name: "Cash",
+                    currency: "RUB",
                     offBudget: false,
                     openingBalance: 1250,
                     cardTails: ["1234", "56"],
@@ -483,13 +484,14 @@ describe("account dialogs", () => {
         setPath("/");
     });
 
-    it("normalizes an empty legacy currency on save", async () => {
+    it("leaves an empty legacy currency untouched on save", async () => {
         const legacy = { ...account, currency: "" };
         seed({ accounts: [legacy] });
         const patch = vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
         const { user } = renderUI(<AccountEditTab account={legacy} onClose={vi.fn()} />);
         await user.click(screen.getByRole("button", { name: "Save" }));
-        expect(patch).toHaveBeenCalledWith(1, expect.objectContaining({ currency: "RUB" }));
+        expect(patch).toHaveBeenCalledWith(1, expect.objectContaining({ name: "Card" }));
+        expect(patch.mock.calls[0]?.[1]).not.toHaveProperty("currency");
     });
 
     it("updates an existing account and reports a failed save", async () => {
@@ -501,10 +503,7 @@ describe("account dialogs", () => {
         await user.type(screen.getByLabelText("Name"), "  Main card  ");
         await user.click(screen.getByRole("button", { name: "Save" }));
         await waitFor(() =>
-            expect(patch).toHaveBeenCalledWith(
-                1,
-                expect.objectContaining({ name: "Main card", currency: "RUB" }),
-            ),
+            expect(patch).toHaveBeenCalledWith(1, expect.objectContaining({ name: "Main card" })),
         );
         expect(close).toHaveBeenCalledOnce();
     });
