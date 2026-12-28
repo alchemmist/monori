@@ -7,7 +7,7 @@ import os
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ConfigDict, Field
@@ -239,8 +239,11 @@ def process_recurring(user: User) -> RecurringResult:
     with closing(conn()) as c:
         begin_write(c)
         row = c.execute("SELECT time_zone FROM users WHERE id=?", (user.id,)).fetchone()
-        zone = row_optional_str(row, "time_zone") if row else None
-        today = _now().astimezone(ZoneInfo(zone or "UTC")).date()
+        try:
+            zone = ZoneInfo(row_str(row, "time_zone") if row else "")
+        except (ValueError, ZoneInfoNotFoundError) as exc:
+            raise HTTPException(409, "invalid account time zone") from exc
+        today = _now().astimezone(zone).date()
         result = _result(c, user.id, _materialize(c, user.id, today))
         c.commit()
         return result
