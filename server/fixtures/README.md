@@ -257,3 +257,34 @@ the default story before edits. Press Enter in the original terminal to stop
 and discard the session. For an independent second household, run the command
 again in another terminal and use a separate browser profile. This command
 never targets an existing developer database or a hosted deployment.
+
+### Worked field change: searchable transaction comments
+
+Use `transactions.comment` as a running example when adding a business field:
+
+1. After migrating, run `make fixtures-report`. Review the column type and
+   nullability, then add its name to the transaction policy in `policy.py`.
+   An empty default does not demonstrate search. In `story.py`, the `Entry`
+   for `purchase.pending` carries `For Mum 🌷`; `postgres.py` stores that
+   comment on the purchase rather than including it in the merchant name.
+2. Test the behavior, not just row counts. `tests/postgres_scenarios.py`
+   checks that applying a rule preserves the comment in the authenticated
+   snapshot. `tests/postgres_catalog.py` removes comments from the target
+   household while a second household stays populated: coverage must fail.
+   Check the public DTO allowlist in `export.py` separately. Only synthetic,
+   public-safe fields belong there.
+3. For a new handle, publish its ID in `browser.py` and require that key in
+   `web/e2e/fixtures/household.ts`. In `web/e2e/ledger.household.ts`, the
+   browser searches for `🌷` and compares the sole matching row against
+   `household.ids["purchase.pending"]`, not a database sequence number.
+4. Review the story version, fingerprint and public artifact diff. For money
+   changes, calculate the expected deltas in minor units from the affected
+   entries first. Check them against the native packet assertions in
+   `tests/postgres.py` and the displayed values after rounding. Do not copy
+   program output into the expectations. Run `make fixtures-check`.
+
+For a historical regression, follow `historical.py`: name the state, restrict
+it to the private cluster and the intended owner, and mutate a fresh copy
+only. Add the positive and negative packet assertions to `tests/postgres_history.py`
+and the named browser case to `web/e2e/visibility.household.ts`. Keep those
+mutations out of `generate()`, the public artifact and reviewer provisioning.
