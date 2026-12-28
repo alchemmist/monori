@@ -253,11 +253,9 @@ jobs:
         needs: [candidate, publish, dev, prestable, soak]
         if: >-
             !cancelled() && needs.candidate.result == 'success' && needs.publish.result == 'success' &&
-            ((vars.MONORI_DEV_GATE == 'enabled' && needs.dev.result == 'success') ||
-            (vars.MONORI_DEV_GATE == '' && needs.dev.result == 'skipped')) &&
-            ((vars.MONORI_STAGED == '' && needs.prestable.result == 'skipped' && needs.soak.result == 'skipped') ||
-            (vars.MONORI_STAGED == 'enabled' && github.run_attempt == 1 && needs.dev.result == 'success' &&
-            needs.prestable.result == 'success' && needs.soak.result == 'success'))
+            vars.MONORI_DEV_GATE == 'enabled' && vars.MONORI_STAGED == 'enabled' &&
+            github.run_attempt == 1 && needs.dev.result == 'success' &&
+            needs.prestable.result == 'success' && needs.soak.result == 'success'
         environment:
             name: production-auto
             deployment: false
@@ -310,7 +308,7 @@ jobs:
                   ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
                   BASE_SHA: ${{ needs.candidate.outputs.base }}
                   SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
-                  MONORI_STAGED: ${{ needs.soak.result == 'success' && 'enabled' || '' }}
+                  MONORI_STAGED: ${{ vars.MONORI_STAGED }}
                   APPROVED_PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
                   SLOT_ID: ${{ needs.prestable.outputs.deployment }}
                   SLOT_GENERATION: ${{ needs.prestable.outputs.generation }}
@@ -322,9 +320,7 @@ jobs:
                   MANIFEST_ID: ${{ needs.publish.outputs.manifest }}
               run: |
                   export MANIFEST_DIR="$RUNNER_TEMP/release-manifest"
-                  if [[ "$MONORI_STAGED" == enabled ]]; then
-                    python3 ../source/scripts/release/soak.py confirm "$MANIFEST_DIR"
-                  fi
+                  python3 ../source/scripts/release/soak.py confirm "$MANIFEST_DIR"
                   python3 ../source/scripts/release/deployment.py release "$MANIFEST_DIR/images.json"
     github-release:
         needs: promote

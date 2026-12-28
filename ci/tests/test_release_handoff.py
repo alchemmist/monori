@@ -142,7 +142,13 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert "sha256sum -c" in str(publish["steps"])
     assert jobs["promote"]["needs"] == ["candidate", "publish", "dev", "prestable", "soak"]
     assert "needs.dev.result == 'success'" in jobs["promote"]["if"]
-    assert "vars.MONORI_DEV_GATE == '' && needs.dev.result == 'skipped'" in jobs["promote"]["if"]
+    gate = jobs["promote"]["if"]
+    assert "||" not in gate
+    assert "skipped" not in gate
+    for flag in ("MONORI_DEV_GATE", "MONORI_STAGED"):
+        assert f"vars.{flag} == 'enabled'" in gate
+    assert "github.run_attempt == 1" in gate
+    assert "needs.prestable.result == 'success'" in gate
     assert jobs["github-release"]["needs"] == "promote"
     promote = jobs["promote"]["steps"][-1]
     assert promote["env"]["SOURCE_SHA"] == sha
