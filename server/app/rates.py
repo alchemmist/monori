@@ -15,6 +15,7 @@ SOURCE_MANUAL = "manual"
 SOURCE_BUNDLED = "bundled"
 
 type Rate = tuple[int, int]
+_RATE_ARITY = 2
 
 BUNDLED_DAY = "2025-07-01"
 BUNDLED_RATES: dict[str, Rate] = {
@@ -55,7 +56,9 @@ def store_rates(
         code = normalize(raw_code, "")
         if code not in CURRENCIES or code == PIVOT_CURRENCY:
             continue
-        if not all(type(part) is int and 0 < part < 2**63 for part in rate):
+        if len(rate) != _RATE_ARITY or not all(
+            type(part) is int and 0 < part < 2**63 for part in rate
+        ):
             continue
         c.execute(
             "INSERT INTO exchange_rates (day, code, numerator, denominator, source)"
