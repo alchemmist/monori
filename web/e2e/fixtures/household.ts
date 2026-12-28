@@ -78,6 +78,8 @@ export const test = base.extend<{
 });
 
 export type Scenario =
+    | "sync"
+    | "visual"
     | "goal"
     | "chart"
     | "statement"
@@ -102,6 +104,15 @@ export function scenario(name: Scenario) {
             const copy = await claim(baseURL, name);
             const user = await signIn(request, copy.email, copy.password);
             await provide({ token: user.token, snapshot: () => user.api.snapshot() });
+        },
+    });
+}
+
+export function offline(name: "sync" | "visual") {
+    return base.extend({
+        user: async ({ baseURL, request }, provide) => {
+            const record = await claim(baseURL, name);
+            await provide(await signIn(request, record.email, record.password));
         },
     });
 }

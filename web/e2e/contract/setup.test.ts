@@ -60,3 +60,9 @@ await test("changing a focused scenario invalidates the action exception", () =>
     assert.deepEqual(compare(file, source, exception), []);
     assert.ok(compare(file, source.replace("activity", "unused"), exception).length);
 });
+await test("an old setup exemption cannot be reintroduced", () => {
+    assert.match(
+        compare(file, action, { ...policy, kind: "legacy" }).join(" "),
+        /missing reviewed setup policy/,
+    );
+});

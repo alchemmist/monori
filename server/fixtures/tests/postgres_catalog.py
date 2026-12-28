@@ -89,3 +89,17 @@ def test_unjustified_exceptions(
     assert "users.last_login: stale or unjustified" in errors
     assert "accounts.removed: stale field" in errors
     assert "sync_schedules: justified exception" in errors
+
+
+def test_amount_drift_with_unchanged_coverage(pg_target: str, password: str) -> None:
+    copy = seed(generate(), password)
+    with closing(Connection(pg_target)) as db:
+        db.execute("UPDATE splits SET amount=amount+1 WHERE amount=-60001")
+        db.execute(
+            "UPDATE transactions SET amount=amount+1 WHERE id=?", (copy.ids["refund.atlas"],)
+        )
+        db.execute(
+            "UPDATE transactions SET amount=amount+1 WHERE id=(SELECT min(in_tx_id) FROM transfers)"
+        )
+        errors = inspect_coverage(db, copy.user_id).errors
+    assert {error.split(":")[0] for error in errors} == {"transfers", "refund_links", "splits"}

@@ -245,3 +245,15 @@ or URLs are printed. The pgtests harness also runs this gate before exporting th
    rendering; review differences when upgrading the engine, never refresh blindly.
 4. Add a negative case in `tests/postgres_catalog.py` when adding a new policy class.
    Never exempt a whole table from column inventory, including empty connector tables.
+
+### Disposable developer session
+
+Run `make fixtures-seed` interactively with the same dependencies as
+`make t-household`. It builds the client and starts a loopback API backed by a
+new private PostgreSQL cluster. Open the printed URL. In a private editor,
+read `email` and `password` from the indicated mode-0600 file and sign in
+normally. Never paste the file into a ticket or log. The fingerprint identifies
+the default story before edits. Press Enter in the original terminal to stop
+and discard the session. For an independent second household, run the command
+again in another terminal and use a separate browser profile. This command
+never targets an existing developer database or a hosted deployment.
