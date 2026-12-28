@@ -10,13 +10,19 @@ from .rates import convert
 def account_currency(c: DatabaseConnection, account_id: int) -> str:
     """Return the currency in which an account is held."""
     row = c.execute("SELECT currency FROM accounts WHERE id=?", (account_id,)).fetchone()
-    return normalize(row_str(row, "currency") if row else None)
+    if row is None:
+        message = f"account {account_id} not found"
+        raise LookupError(message)
+    return normalize(row_str(row, "currency"))
 
 
 def base_currency(c: DatabaseConnection, user_id: int) -> str:
     """Return a user's reporting currency."""
     row = c.execute("SELECT base_currency FROM users WHERE id=?", (user_id,)).fetchone()
-    return normalize(row_str(row, "base_currency") if row else None)
+    if row is None:
+        message = f"user {user_id} not found"
+        raise LookupError(message)
+    return normalize(row_str(row, "base_currency"))
 
 
 def base_currency_of_account(c: DatabaseConnection, account_id: int) -> str:
@@ -25,7 +31,10 @@ def base_currency_of_account(c: DatabaseConnection, account_id: int) -> str:
         "SELECT u.base_currency FROM accounts a JOIN users u ON u.id = a.user_id WHERE a.id=?",
         (account_id,),
     ).fetchone()
-    return normalize(row_str(row, "base_currency") if row else None)
+    if row is None:
+        message = f"owner of account {account_id} not found"
+        raise LookupError(message)
+    return normalize(row_str(row, "base_currency"))
 
 
 def to_base(c: DatabaseConnection, amount: int, currency: str, base: str, date: str) -> int:
