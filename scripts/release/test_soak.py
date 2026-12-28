@@ -46,7 +46,7 @@ class SoakTest(unittest.TestCase):
                 return_value={"id": 72, "sha": "b" * 40, "payload": {"run": "17"}},
             )
         )
-        self.recovery = self.enterContext(patch.object(soak, "check_recovery"))
+        self.compatibility = self.enterContext(patch.object(soak, "check_compatibility"))
         self.live = self.enterContext(patch.object(soak, "production", return_value="a" * 40))
         self.enterContext(patch.object(soak.Path, "read_text", return_value="pins"))
         self.enterContext(patch.object(soak, "gitops", return_value=("a" * 40, {})))
@@ -81,8 +81,8 @@ class SoakTest(unittest.TestCase):
             ):
                 soak.check_run(self.release, committing=True)
 
-    def test_recovery_required_at_both_boundaries(self):
-        self.recovery.side_effect = SystemExit("No checkpoint")
+    def test_compatibility_required_at_both_boundaries(self):
+        self.compatibility.side_effect = SystemExit("No compatibility evidence")
         for committing in (False, True):
             with self.assertRaises(SystemExit):
                 soak.check_run(self.release, committing=committing)
