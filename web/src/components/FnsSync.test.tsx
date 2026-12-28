@@ -264,3 +264,40 @@ it("repairs an unreadable FNS login in place with fresh consent", async () => {
     expect(create).not.toHaveBeenCalled();
     expect(sync).toHaveBeenNthCalledWith(2, 8);
 });
+
+it("retries the FNS credential update until saved, then retries only sync", async () => {
+    const state = useStore.getState();
+    const create = vi.spyOn(state, "createConnection");
+    const update = vi
+        .spyOn(state, "updateCredentials")
+        .mockRejectedValueOnce(new Error("Update failed"))
+        .mockResolvedValue({ id: 8 });
+    const sync = vi
+        .spyOn(state, "syncConnection")
+        .mockRejectedValueOnce(new Error("Unreadable login"))
+        .mockRejectedValueOnce(new Error("Sync failed"))
+        .mockResolvedValueOnce(complete);
+    const { user } = renderUI(
+        <ConnectionDialog account={null} connection={connection} onClose={vi.fn()} />,
+    );
+    await user.click(screen.getByText("Sync now"));
+    await user.click(await screen.findByText("Re-enter FNS credentials"));
+    await user.type(await screen.findByLabelText("Phone number"), "+70000000000");
+    await user.click(screen.getByRole("checkbox", { name: /I consent to FNS/ }));
+    await user.click(screen.getByText("Update & sync"));
+    expect(await screen.findByText("Error: Update failed")).toBeVisible();
+    expect(sync).toHaveBeenCalledExactlyOnceWith(8);
+
+    await user.click(screen.getByText("Retry"));
+    expect(update).toHaveBeenNthCalledWith(2, 8, {
+        phone: "+70000000000",
+        consent: "yes",
+        auto_link: "no",
+    });
+    expect(await screen.findByText("Error: Sync failed")).toBeVisible();
+    await user.click(screen.getByText("Retry"));
+    expect(await screen.findByText("2 new receipts · 3 skipped")).toBeVisible();
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(sync).toHaveBeenNthCalledWith(3, 8);
+    expect(create).not.toHaveBeenCalled();
+});

@@ -211,6 +211,7 @@ export function useConnectionActions(
                 ).id;
             } else if (needsCredentials) {
                 id = await saveLogin(connector);
+                if (fnsCredentials) form.setCredentials({});
             } else {
                 id = Number(loginChoice);
             }
