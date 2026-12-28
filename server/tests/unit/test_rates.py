@@ -113,9 +113,10 @@ def test_manual_override_applies_only_to_that_publication(quotes: DatabaseConnec
     assert rate_on(quotes, "USD", day) == ((79, 1), day, "cbr")
     store_rates(quotes, day, {"USD": (80, 1)}, SOURCE_MANUAL)
     assert rate_on(quotes, "USD", day) == ((80, 1), day, SOURCE_MANUAL)
-    store_rates(quotes, day, {"USD": (81, 1)}, SOURCE_MANUAL)
-    result = store_rates(quotes, day, {"USD": (82, 1), "EUR": (94, 1)})
-    assert result == StoreStats(submitted=2, written=1, protected=1, invalid=0)
+    store_rates(quotes, day, {"USD": (81, 1), "GBP": (110, 1)}, SOURCE_MANUAL)
+    result = store_rates(quotes, day, {"USD": (82, 1), "EUR": (94, 1), "GBP": (111, 1)})
+    assert result == StoreStats(submitted=3, written=1, protected=2, invalid=0)
+    assert rate_on(quotes, "GBP", day) == ((110, 1), day, SOURCE_MANUAL)
     store_rates(quotes, "2025-07-03", {"USD": (83, 1)})
     assert rate_on(quotes, "USD", "2025-07-02") == ((81, 1), day, SOURCE_MANUAL)
     assert rate_on(quotes, "EUR", day) == ((94, 1), day, SOURCE_CBR)
@@ -129,6 +130,9 @@ def test_rate_on_uses_latest_publication_not_later_than_the_day(quotes: Database
     assert rate_on(quotes, " usd ", "2020-07-05") == ((157, 2), "2020-07-01", SOURCE_CBR)
     assert rate_on(quotes, "USD", "2020-07-10") == ((80, 1), "2020-07-10", SOURCE_CBR)
     assert rate_on(quotes, "USD", "2026-01-01") == ((80, 1), "2020-07-10", SOURCE_CBR)
+    row = stored_rate(quotes, "USD", "2020-07-05")
+    assert row is not None
+    assert row["day"] == "2020-07-01"
     assert stored_rate(quotes, "USD", "2020-06-30") is None
     with pytest.raises(RateUnavailableError, match=r"^no exchange rate for USD$"):
         rate_on(quotes, "USD", "2020-06-30")

@@ -164,10 +164,16 @@ def rate_table(c: DatabaseConnection, day: str | None = None) -> list[dict[str, 
     """
     requested = _calendar_day(today_iso() if day is None else day)
     rows = c.execute(
-        "WITH latest AS ("
-        " SELECT code, MAX(day) AS day FROM exchange_rates WHERE day<=? GROUP BY code"
-        ") SELECT code, day, numerator, denominator, source"
-        " FROM latest JOIN exchange_rates USING (code, day)",
+        """
+        WITH latest AS (
+            SELECT code, MAX(day) AS day
+            FROM exchange_rates
+            WHERE day <= ?
+            GROUP BY code
+        )
+        SELECT code, day, numerator, denominator, source
+        FROM latest JOIN exchange_rates USING (code, day)
+        """,
         (requested.isoformat(),),
     )
     quotes = {row_str(row, "code"): _quote(row) for row in rows}
