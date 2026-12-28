@@ -221,3 +221,70 @@ uses a separate domain of the same Kosm binding secret for saved connections.
 Pod replacements preserve credentials and sessions; rotating the binding or
 moving from an old pod-local key requires re-entering credentials once. Never
 print the derived key or pass it to the browser worker.
+
+## Schema and row coverage
+
+Run `make fixtures-report` for an inventory or `make fixtures-report REPORT_FLAGS=--json`
+for the same policy with per-column meaningful-value counts, exceptions, violations and
+the input fingerprint. Both return nonzero on violations. No credentials, ledger samples
+or URLs are printed. The pgtests harness also runs this gate before exporting the demo;
+`make fixtures-check` exercises the negative PostgreSQL probes before Chromium.
+
+1. Review the **migrated** public schema, including the private marker. Add each table to
+   `policy.TABLES` and spell out every column. `?` denotes a nullable database column,
+   not a waiver of coverage. Record an explicit row scope and expected count, or justify
+   an empty, isolated, runtime or infrastructure table. `shared` counts the global
+   group type catalog only. Household counts follow ownership joins, not database totals.
+2. A populated column needs a non-null, nonzero, nonempty value. Document a narrow
+   exception in `policy.EXCEPTIONS` only if the column must stay empty/default. Both a
+   stale exception and an unexpected populated value fail. These generic checks do not
+   infer business intent or all custom defaults: add scenario assertions for semantics.
+3. Review PostgreSQL CHECK definitions in `policy.py`, primary, foreign and unique
+   constraints in `keys.py` and enum decisions in `catalog.py`. A new PostgreSQL enum is
+   refused until its label coverage is modeled. `pg_get_constraintdef` is a PostgreSQL
+   rendering; review differences when upgrading the engine, never refresh blindly.
+4. Add a negative case in `tests/postgres_catalog.py` when adding a new policy class.
+   Never exempt a whole table from column inventory, including empty connector tables.
+
+### Disposable developer session
+
+Run `make fixtures-seed` interactively with the same dependencies as
+`make t-household`. It builds the client and starts a loopback API backed by a
+new private PostgreSQL cluster. Open the printed URL. In a private editor,
+read `email` and `password` from the indicated mode-0600 file and sign in
+normally. Never paste the file into a ticket or log. The fingerprint identifies
+the default story before edits. Press Enter in the original terminal to stop
+and discard the session. For an independent second household, run the command
+again in another terminal and use a separate browser profile. This command
+never targets an existing developer database or a hosted deployment.
+
+### Worked field change: searchable transaction comments
+
+Use `transactions.comment` as a running example when adding a business field:
+
+1. After migrating, run `make fixtures-report`. Review the column type and
+   nullability, then add its name to the transaction policy in `policy.py`.
+   An empty default does not demonstrate search. In `story.py`, the `Entry`
+   for `purchase.pending` carries `For Mum 🌷`; `postgres.py` stores that
+   comment on the purchase rather than including it in the merchant name.
+2. Test the behavior, not just row counts. `tests/postgres_scenarios.py`
+   checks that applying a rule preserves the comment in the authenticated
+   snapshot. `tests/postgres_catalog.py` removes comments from the target
+   household while a second household stays populated: coverage must fail.
+   Check the public DTO allowlist in `export.py` separately. Only synthetic,
+   public-safe fields belong there.
+3. For a new handle, publish its ID in `browser.py` and require that key in
+   `web/e2e/fixtures/household.ts`. In `web/e2e/ledger.household.ts`, the
+   browser searches for `🌷` and compares the sole matching row against
+   `household.ids["purchase.pending"]`, not a database sequence number.
+4. Review the story version, fingerprint and public artifact diff. For money
+   changes, calculate the expected deltas in minor units from the affected
+   entries first. Check them against the native packet assertions in
+   `tests/postgres.py` and the displayed values after rounding. Do not copy
+   program output into the expectations. Run `make fixtures-check`.
+
+For a historical regression, follow `historical.py`: name the state, restrict
+it to the private cluster and the intended owner, and mutate a fresh copy
+only. Add the positive and negative packet assertions to `tests/postgres_history.py`
+and the named browser case to `web/e2e/visibility.household.ts`. Keep those
+mutations out of `generate()`, the public artifact and reviewer provisioning.
