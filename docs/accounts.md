@@ -25,8 +25,9 @@ Accounts live on the **Accounts** page in the sidebar. Each one has:
   entirely. An image you've already added to one account can be reused on another
   straight from the picker. Uploaded images are downscaled and stored inline with
   the account,
-- a **currency** — a label only for now; monori is single-currency and does no
-  conversion (full multi-currency is tracked in issue #29),
+- a **currency** — choose it when creating the account. It is read-only after
+  creation, even before the first transaction. Monori does not convert balances
+  (full multi-currency is tracked in issue #29),
 - an **opening balance** — what the account held before the first recorded
   transaction. For budget accounts, it also counts as money to hand out on the
   [Budget](budgeting.md) page. Tracking balances are excluded,

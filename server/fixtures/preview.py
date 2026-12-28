@@ -31,6 +31,7 @@ _REVISIONS = Path(__file__).resolve().parents[1] / "postgres"
 
 
 def _binding(dsn: str, mode: str, hostname: str) -> tuple[str, str]:
+    """Validate the binding and derive a stable reviewer login distinct from the DSN secret."""
     fields = conninfo_to_dict(dsn)
     principal = str(fields.get("user", ""))
     secret = str(fields.get("password", ""))
@@ -76,6 +77,77 @@ def _check_owner(db: Connection, principal: str) -> None:
         raise RefusedError(msg)
 
 
+_RECURRING_SHAPE = """
+    SELECT relname,relkind,relpersistence,relrowsecurity,relispartition,relhasrules,
+        ARRAY(SELECT (attname,atttypid,atttypmod,attcollation,attnotnull,attidentity,
+                      attgenerated,pg_get_expr(adbin,adrelid))::text
+              FROM pg_attribute LEFT JOIN pg_attrdef ON adrelid=attrelid AND adnum=attnum
+              WHERE attrelid=r.oid AND attnum>0 AND NOT attisdropped ORDER BY attnum),
+        ARRAY(SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid=r.oid ORDER BY 1),
+        ARRAY(SELECT replace(pg_get_indexdef(indexrelid),current_schema()||'.','')
+              FROM pg_index WHERE indrelid=r.oid AND indisvalid ORDER BY 1),
+        EXISTS(SELECT FROM pg_trigger WHERE tgrelid=r.oid AND (NOT tgisinternal OR tgenabled<>'O'))
+    FROM pg_class r WHERE relnamespace=current_schema()::regnamespace
+    AND relname IN ('recurring_transactions','recurring_occurrences') ORDER BY relname
+"""
+
+
+def _upgrade_recurring_preview(db: Connection, migration: Path) -> None:
+    """
+    Compare a6bf587d's 0047 against a rolled-back 0048 without the new snapshot column.
+    """
+    db.execute("LOCK TABLE alembic_version IN EXCLUSIVE MODE")
+    with db.raw.transaction(force_rollback=True):
+        db.raw.execute("""
+            CREATE SCHEMA expected;
+            SET LOCAL search_path = expected, public;
+            CREATE TABLE users (id BIGINT PRIMARY KEY);
+            CREATE TABLE alembic_version AS TABLE public.alembic_version;
+        """)
+        db.raw.execute(migration.read_text())
+        db.execute("ALTER TABLE recurring_occurrences DROP COLUMN reminder_snapshot")
+        expected = db.execute(_RECURRING_SHAPE).fetchall()
+    triggers = db.execute("""
+        SELECT pg_get_triggerdef(oid) FROM pg_trigger
+        WHERE tgfoid=to_regprocedure('check_recurring_sign()') AND tgenabled='O' ORDER BY tgname
+    """).fetchall()
+    new_columns = db.execute("""
+        SELECT 1 FROM pg_attribute WHERE attrelid='users'::regclass
+        AND attname IN ('base_currency','time_zone')
+    """).fetchone()
+    suffix = " FOR EACH ROW EXECUTE FUNCTION check_recurring_sign()"
+    expected_triggers = [
+        (f"CREATE TRIGGER {name} BEFORE UPDATE OF {column} ON public.{table}{suffix}",)
+        for name, column, table in (
+            ("recurring_category_sign", "group_id", "categories"),
+            ("recurring_group_sign", "type_id", "category_groups"),
+        )
+    ]
+    actual = db.execute(_RECURRING_SHAPE).fetchall()
+    if new_columns or triggers != expected_triggers or actual != expected:
+        msg = "Incompatible recurring preview at 0047"
+        raise RefusedError(msg)
+    db.raw.execute("""
+        DROP TRIGGER recurring_category_sign ON categories;
+        DROP TRIGGER recurring_group_sign ON category_groups;
+        DROP FUNCTION check_recurring_sign();
+        UPDATE alembic_version SET version_num='0046' WHERE version_num='0047';
+    """)
+    db.raw.execute((_REVISIONS / "0047_exchange_rates.sql").read_text())
+    db.execute("ALTER TABLE users ADD COLUMN time_zone TEXT NOT NULL DEFAULT 'UTC'")
+    db.execute("ALTER TABLE recurring_occurrences ADD COLUMN reminder_snapshot TEXT")
+    db.execute("""
+        UPDATE recurring_occurrences o SET reminder_snapshot=json_build_object(
+            'id',r.id,'accountId',r.account_id,'categoryId',r.category_id,
+            'payee',r.payee,'description',r.description,'amount',r.amount,
+            'frequency',r.frequency,'interval',r.interval,'startDate',r.start_date,
+            'nextDate',o.due_date,'endDate',r.end_date,'autoCreate',r.auto_create<>0,
+            'active',r.active<>0
+        )::text FROM recurring_transactions r WHERE o.recurring_id=r.id AND o.reminder_pending=1
+    """)
+    db.execute("UPDATE alembic_version SET version_num='0048' WHERE version_num='0047'")
+
+
 def _migrate(db: Connection) -> None:
     db.execute("SET LOCAL search_path = public")
     if db.execute("SELECT to_regclass('public.alembic_version')").fetchone() == (None,):
@@ -89,6 +161,14 @@ def _migrate(db: Connection) -> None:
     for migration in sorted(_REVISIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
         version = db.execute("SELECT version_num FROM alembic_version").fetchone()
         if version is not None and migration.name[:4] > str(version[0]):
+            if migration.name.startswith("0048"):
+                if db.execute("SELECT to_regclass('exchange_rates')").fetchone() == (None,):
+                    _upgrade_recurring_preview(db, migration)
+                    continue
+                db.execute("SELECT base_currency FROM users LIMIT 0")
+                db.execute(
+                    "SELECT day,code,numerator,denominator,source FROM exchange_rates LIMIT 0"
+                )
             db.raw.execute(migration.read_text())
     _verify_schema(db)
     wanted = (_REVISIONS / "revision").read_text().strip()

@@ -43,3 +43,41 @@ for (const result of ["success", "failure", "cancelled", "skipped"]) {
         assert.equal(statuses[1].environment_url, "https://dev.monori.alchemmist.xyz/");
     });
 }
+
+test("Prestable consumes a SHA even if cancelled before its first status", async () => {
+    const repo = { owner: "owner", repo: "app" };
+    const env = {
+        RELEASE_STAGE: "prestable",
+        SOURCE_SHA: "a".repeat(40),
+        MANIFEST_ID: "712",
+        GITHUB_RUN_ATTEMPT: "1",
+    };
+    const history = [];
+    const api = {
+        listDeployments: async (query) => {
+            assert.deepEqual(query, {
+                ...repo,
+                sha: env.SOURCE_SHA,
+                task: "monori-prestable",
+                environment: "prestable",
+                per_page: 1,
+            });
+            return { data: history };
+        },
+        createDeployment: async (request) => {
+            const data = { ...request, sha: request.ref, id: 45 };
+            history.push(data);
+            return { data };
+        },
+        createDeploymentStatus: async () => {
+            throw Error("cancelled");
+        },
+    };
+    const context = { repo, runId: 18, serverUrl: "https://github.com" };
+    const args = { github: { rest: { repos: api } }, context };
+    await assert.rejects(stage(args, { ...env, GITHUB_RUN_ATTEMPT: "2" }), /reruns/);
+    await assert.rejects(stage(args, env), /cancelled/);
+    context.runId = 19;
+    await assert.rejects(stage(args, { ...env, MANIFEST_ID: "713" }), /already attempted/);
+    assert.equal(history.length, 1);
+});

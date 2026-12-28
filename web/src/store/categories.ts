@@ -76,6 +76,13 @@ export function createCategoryActions({
             if (isDemo() && patch.groupId != null)
                 assertSavedCategoryDirection(snapshot, id, targetGroup?.kind);
             const movingToNonGoal = targetGroup != null && targetGroup.kind !== "goal";
+            function clearGoal(c: (typeof snapshot.categories)[number]) {
+                return movingToNonGoal &&
+                    (c.goalTarget != null || c.goalTargetDate != null || c.goalStatus != null)
+                    ? { goalTarget: null, goalTargetDate: null, goalStatus: null }
+                    : {};
+            }
+
             const categories = snapshot.categories.map((c) =>
                 c.id === id
                     ? {
@@ -89,10 +96,7 @@ export function createCategoryActions({
                               ? { goalTargetDate: patch.goalTargetDate }
                               : {}),
                           ...(patch.goalStatus != null ? { goalStatus: patch.goalStatus } : {}),
-                          ...(movingToNonGoal &&
-                          (c.goalTarget != null || c.goalTargetDate != null || c.goalStatus != null)
-                              ? { goalTarget: null, goalTargetDate: null, goalStatus: null }
-                              : {}),
+                          ...clearGoal(c),
                       }
                     : c,
             );

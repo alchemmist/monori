@@ -1,19 +1,7 @@
 import { test as base, expect } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
-import {
-    authTokenSchema,
-    e2eMutationResponseSchema,
-    entitySchema,
-    parseJson,
-    snapshotSchema,
-    userSchema,
-} from "../../src/apiSchemas.js";
+import { authTokenSchema, parseJson, snapshotSchema, userSchema } from "../../src/apiSchemas.js";
 import type { Snapshot } from "../../src/types.js";
-
-type JsonObject = Record<string, unknown>;
-interface Entity {
-    id: number;
-}
 
 export interface TestUser {
     email: string;
@@ -39,9 +27,7 @@ export function disposableCredentials(tag: string) {
     };
 }
 
-// Thin typed-ish seed builders over the real API — no mocks, the same
-// endpoints the app itself calls. Amounts are integer kopecks, expenses
-// negative.
+// Only postcondition reads are available to browser tests.
 class Api {
     private readonly headers: { authorization: string };
 
@@ -52,85 +38,13 @@ class Api {
         this.headers = { authorization: `Bearer ${token}` };
     }
 
-    async post(path: string, data: JsonObject): Promise<JsonObject> {
-        const res = await this.request.post(path, { data, headers: this.headers });
-        expect(res.ok(), `POST ${path} -> ${res.status()}`).toBeTruthy();
-        return parseJson(res, e2eMutationResponseSchema);
-    }
-
-    async put(path: string, data: JsonObject): Promise<JsonObject> {
-        const res = await this.request.put(path, { data, headers: this.headers });
-        expect(res.ok(), `PUT ${path} -> ${res.status()}`).toBeTruthy();
-        return parseJson(res, e2eMutationResponseSchema);
-    }
-
     async snapshot(): Promise<Snapshot> {
         const res = await this.request.get("/api/snapshot", { headers: this.headers });
         expect(res.ok(), `GET /api/snapshot -> ${res.status()}`).toBeTruthy();
         return parseJson(res, snapshotSchema);
     }
-
-    async createAccount(fields: JsonObject = {}): Promise<Entity> {
-        return entitySchema.parse(
-            await this.post("/api/accounts", {
-                name: "Card",
-                type: "card",
-                icon: "wallet",
-                color: "#5b6472",
-                currency: "RUB",
-                openingBalance: 0,
-                bankRef: "",
-                ...fields,
-            }),
-        );
-    }
-
-    async createGroup(name: string, kind = "expense"): Promise<Entity> {
-        return entitySchema.parse(await this.post("/api/groups", { name, kind }));
-    }
-
-    async createCategory(
-        name: string,
-        groupId: number,
-        keywords = "",
-        fields: JsonObject = {},
-    ): Promise<Entity> {
-        return entitySchema.parse(
-            await this.post("/api/categories", {
-                name,
-                groupId,
-                keywords,
-                ...fields,
-            }),
-        );
-    }
-
-    reorderGroups(ids: number[]) {
-        return this.post("/api/groups/reorder", { ids });
-    }
-
-    async addTransaction(fields: JsonObject): Promise<Entity> {
-        return entitySchema.parse(
-            await this.post("/api/transactions", {
-                date: `${YEAR}-06-10T12:00:00`,
-                description: "",
-                ...fields,
-            }),
-        );
-    }
-
-    replaceSplits(transactionId: number, parts: JsonObject[]) {
-        return this.put(`/api/transactions/${transactionId}/splits`, { parts });
-    }
-
-    setBudget(categoryId: number, year: number, month: number, amount: number) {
-        return this.put("/api/budgets", { categoryId, year, month, amount });
-    }
 }
 
-// Register a brand-new tenant through the real signup API and hand back its
-// token plus a seed-builder client. Specs that need several isolated users in
-// one scenario (e.g. the workbook round-trip) call this directly.
 export async function makeUser(request: APIRequestContext, tag = "u"): Promise<TestUser> {
     const { email, password } = disposableCredentials(tag);
     const reg = await request.post("/api/auth/register", { data: { email, password } });
@@ -155,7 +69,7 @@ export async function signIn(
 
 export const test = base.extend<{ user: TestUser }>({
     // Each test owns its world: a fresh user registered through the real
-    // signup API, with a seed-builder client bound to its token. Isolation is
+    // signup API, with a read-only client bound to its token. Isolation is
     // per-tenant, so tests parallelize against the one shared stack.
     // playwright's fixture callback is conventionally named `use`, but oxlint
     // reads that as a React hook — `provide` keeps the linter out of it

@@ -58,11 +58,9 @@ def _progress(run: runtime.ManualRun, receipt: _Receipt | None = None) -> sync_p
     if receipt is not None and receipt.outcome not in periods:
         periods.append(receipt.outcome)
         results.extend(receipt.summaries)
-    state = "running"
+    state = runtime.progress_stage(run, periods)
     sources = {item.account_id for item in run.deliveries}
     remaining = {item.account_id for item in run.deliveries[len(periods) :]}
-    if len(periods) == len(run.deliveries):
-        state = "partial" if any(item.outcome == "partial" for item in periods) else "completed"
     return sync_progress.Counters(
         stage=state,
         windows=sync_progress.WindowProgress(
