@@ -48,7 +48,6 @@ _EXPECTED: dict[str, AbstractSet[str]] = {
     "transfers.origin": {"manual"},
     "users.base_currency": {"RUB"},
 }
-# Dispositions are explicit so additions to Python enums also require review.
 _ENUMS = {
     "accounts.type": (AccountType, "cash card savings other"),
     "category_group_types.type": (CategoryGroupKind, "income expense goal"),
