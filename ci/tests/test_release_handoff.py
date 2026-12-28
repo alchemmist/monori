@@ -140,7 +140,7 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert checkout["with"]["ref"] == sha
     assert "needs.candidate.outputs.artifact" in str(publish["steps"])
     assert "sha256sum -c" in str(publish["steps"])
-    assert jobs["promote"]["needs"] == ["candidate", "publish", "dev"]
+    assert jobs["promote"]["needs"] == ["candidate", "publish", "dev", "prestable", "soak"]
     assert "needs.dev.result == 'success'" in jobs["promote"]["if"]
     assert "vars.MONORI_DEV_GATE == '' && needs.dev.result == 'skipped'" in jobs["promote"]["if"]
     assert jobs["github-release"]["needs"] == "promote"
@@ -241,6 +241,16 @@ def test_socrat_runner_routing() -> None:
     assert "environment" not in browser
     assert browser["strategy"]["matrix"]["shard"] == [1, 2]
     assert workflow["jobs"]["accept"]["needs"] == ["deploy", "browser"]
+    prestable = release.pop("prestable")
+    assert prestable["needs"] == ["candidate", "publish", "dev"]
+    assert prestable["environment"] == {"name": "prestable", "deployment": False}
+    assert "playwright" not in str(prestable).lower()
+    soak = release.pop("soak")
+    assert soak["needs"] == "prestable"
+    assert soak["permissions"] == {}
+    assert soak["environment"] == {"name": "production-soak", "deployment": False}
+    assert "secrets." not in str(soak)
+    assert "needs.soak.result == 'success'" in release["promote"]["if"]
     maintenance = release.pop("production-maintenance")
     assert maintenance["environment"] == {"name": "production", "deployment": False}
     for key, job in release.items():

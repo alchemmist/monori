@@ -134,7 +134,7 @@ WASM toolchain and Playwright Chromium installed. To use an already built produc
 or `--repeat-each=2` after `--browser` as usual. For example:
 
 ```sh
-E2E_COPIES=10 bash scripts/pgtests/run.sh --browser --repeat-each=2 --retries=0
+E2E_COPIES=18 bash scripts/pgtests/run.sh --browser --repeat-each=2 --retries=0
 ```
 
 This is an explicit suite, not a fallback for a missing development deployment.
@@ -152,7 +152,7 @@ reviewer or the cluster path. Every test attempt atomically claims and deletes a
 separate private credential file, signs in through the usual token endpoint and
 receives only a token and named transaction handles. No registration, ledger setup
 requests or per-test resets. Provision at least `tests × repeats × (1 + retries)`
-copies (default 10, maximum 64). Pool exhaustion, foreign origins, stale story
+copies (default 18, maximum 64). Pool exhaustion, foreign origins, stale story
 digests and unsafe directory modes fail the suite. Never publish the directory or
 turn on token-bearing traces. The runner removes the app, cluster and pool on exit.
 
@@ -163,3 +163,14 @@ pool privately to one trusted runner per shard and set `E2E_HOUSEHOLDS` and
 `E2E_BASE_URL` for the same config. Do not send it to untrusted PR code, logs or
 artifacts. No public seed API exists. Named browser users remain disposable with
 the PR database. The default remote shards do not provision this pool.
+
+`make fixtures-check` is the local equivalent of the **Fixture Contract** CI
+job. It runs the story and PostgreSQL contracts (including a byte comparison
+of `web/src/demo/household.json`), builds production WASM and web assets, then
+runs the private suite. The two pagination tests formerly in `tx-reload-scroll.spec.ts`
+now use these real accounts. The delay gate pauses one response without
+substituting any rows. To run just those two cases after a production build:
+
+```sh
+bash scripts/pgtests/run.sh --browser history.household -g 'ledger rows|ledger bottom'
+```

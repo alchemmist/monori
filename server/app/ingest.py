@@ -156,20 +156,16 @@ def _existing_operations(
     ):
         counts = exact
         reference = db_optional_str(r["bank_operation"])
-        if (
-            reference is not None
-            and r["origin"] is not None
-            and not reference.startswith("yandex_pay:history:")
-        ):
-            if reference in incoming:
+        if _stable_link(reference, scoped=r["origin"] is not None):
+            if reference and reference in incoming:
                 linked.add(reference)
                 continue
             counts = reserved
         target = db_int(r["account_id"])
         stamp, amount, text = db_str(r["date"]), db_int(r["amount"]), db_str(r["description"])
         corrected = tbank_operation_stamp(stamp, reference)
-        if corrected != stamp and (target, reference) in destinations and reference:
-            linked.add(reference)
+        if _already_corrected(stamp, corrected, (target, reference), destinations):
+            linked.update(filter(None, (reference,)))
             continue
         if corrected[:10] != stamp[:10]:
             counts = shifted
@@ -230,11 +226,7 @@ def fill_missing_details(
 ) -> None:
     """Use the period dedup fingerprint, but never infer details across accounts or ties."""
     uid, cid, source_id = source
-    candidates: dict[_DetailKey, list[SyncRow]] = {}
-    for target, row in pending:
-        key = (target, row.date[:10], row.amount, dedup_text(row.description))
-        candidates.setdefault(key, []).append(row)
-    days = [row.date[:10] for _, row in pending if masked_card(row.card) or row.bank_operation]
+    candidates, days = _detail_candidates(pending)
     if not days:
         return
     frequencies = Counter(row.bank_operation for _, row in pending if row.bank_operation)
@@ -325,11 +317,8 @@ def period_deltas(
         c, pending, uid=uid, cid=cid, source_id=source_id
     )
     fill_missing_details(c, pending, linked, source=(uid, cid, source_id))
-    explicit = [(t, r) for t, r in pending if _bank_id(r) and _bank_id(r) not in linked]
-    anonymous = [(t, r) for t, r in pending if not _bank_id(r)]
-    anonymous = _match_destination(anonymous, shifted, normalized=False)
-    unmatched = _discount(anonymous, reserved)
-    for target, row in _discount(explicit + unmatched, exact):
+    new_rows = _unlinked(pending, linked, shifted, reserved)
+    for target, row in _discount(new_rows, exact):
         deltas[target].rows.append(row)
         deltas[target].skipped -= 1
     return deltas
@@ -388,11 +377,8 @@ def commit_rows(
         )
     seen: dict[str, int] = {}
     inserted = 0
-    rules = None
-    if source == TransactionSource.SYNC:
-        owner = c.execute("SELECT user_id FROM accounts WHERE id=?", (account_id,)).fetchone()
-        if owner and owner["user_id"] is not None:
-            rules = load_engine(c, db_int(owner["user_id"], "user_id"))
+
+    rules = _sync_rules(c, account_id, source)
     for r in rows:
         h = tx_hash(account_id, r.date, r.amount, r.description)
         n_batch = seen.get(h, 0)
@@ -416,9 +402,7 @@ def commit_rows(
                 batch_id,
                 h,
                 source,
-                r.bank_operation
-                if isinstance(r, SyncRow) and source == TransactionSource.SYNC
-                else None,
+                _sync_reference(r, source),
                 r.currency,
                 masked_card(r.card),
                 comment,
@@ -438,3 +422,61 @@ def categorize_rows(
     for r in rows:
         r.category_id = categorize(r.description, r.amount, rules)
     return rows
+
+
+def _stable_link(reference: str | None, *, scoped: bool) -> bool:
+
+    return reference is not None and scoped and not reference.startswith("yandex_pay:history:")
+
+
+def _detail_candidates(pending: _Routed) -> tuple[dict[_DetailKey, list[SyncRow]], list[str]]:
+
+    candidates: dict[_DetailKey, list[SyncRow]] = {}
+    for target, row in pending:
+        key = (target, row.date[:10], row.amount, dedup_text(row.description))
+        candidates.setdefault(key, []).append(row)
+    days = [row.date[:10] for _, row in pending if masked_card(row.card) or row.bank_operation]
+
+    return candidates, days
+
+
+def _unlinked(
+    pending: _Routed,
+    linked: set[str],
+    shifted: Counter[_Occurrence],
+    reserved: Counter[_Occurrence],
+) -> _Routed:
+
+    explicit = [(t, r) for t, r in pending if _bank_id(r) and _bank_id(r) not in linked]
+    anonymous = [(t, r) for t, r in pending if not _bank_id(r)]
+    anonymous = _match_destination(anonymous, shifted, normalized=False)
+    unmatched = _discount(anonymous, reserved)
+
+    return explicit + unmatched
+
+
+def _sync_rules(c: DatabaseConnection, account_id: int, source: TransactionSource) -> Engine | None:
+
+    if source == TransactionSource.SYNC:
+        owner = c.execute("SELECT user_id FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if owner and owner["user_id"] is not None:
+            return load_engine(c, db_int(owner["user_id"], "user_id"))
+
+    return None
+
+
+def _sync_reference(row: ImportRow | SyncRow, source: TransactionSource) -> str | None:
+    return (
+        row.bank_operation
+        if isinstance(row, SyncRow) and source == TransactionSource.SYNC
+        else None
+    )
+
+
+def _already_corrected(
+    stamp: str,
+    corrected: str,
+    destination: tuple[int, str | None],
+    destinations: set[tuple[int, str | None]],
+) -> bool:
+    return bool(destination[1]) and stamp != corrected and destination in destinations

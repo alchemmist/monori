@@ -31,6 +31,7 @@ _REVISIONS = Path(__file__).resolve().parents[1] / "postgres"
 
 
 def _binding(dsn: str, mode: str, hostname: str) -> tuple[str, str]:
+    """Validate the binding and derive a stable reviewer login distinct from the DSN secret."""
     fields = conninfo_to_dict(dsn)
     principal = str(fields.get("user", ""))
     secret = str(fields.get("password", ""))

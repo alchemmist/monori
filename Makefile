@@ -351,7 +351,15 @@ t-front:
 t-back:
 	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests
 
-.PHONY: t-household
+.PHONY: t-household fixtures-check fixtures-export
+fixtures-export:
+	@bash scripts/pgtests/run.sh --export-demo
+
+fixtures-check:
+	uv run --locked --group test pytest -q server/fixtures/tests
+	bash scripts/pgtests/run.sh --fixtures-only
+	$(MAKE) t-household
+
 t-household: mfk-web
 	cd web && ./node_modules/.bin/vite build
 	bash scripts/pgtests/run.sh --browser

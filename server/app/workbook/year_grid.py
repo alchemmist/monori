@@ -192,16 +192,11 @@ def _sheet_sections(ws: Worksheet, layout: LayoutRow) -> list[YearSection]:
     for r in range(layout.header_row + 1, ws.max_row + 1):
         label = _s(ws.cell(r, label_col))
         if not label or label in SKIP_LABELS:
-            in_gap = in_gap or not label
-            if label in SKIP_LABELS:
-                in_gap = True
+            in_gap = True
             continue
         name, kind = spec.strip_glyph(label)
-        if kind is not None or (in_gap and current is None) or (in_gap and current is not None):
+        if kind is not None or in_gap or current is None:
             current = YearSection(name=name, kind=kind or "expense", rows=[])
-            sections.append(current)
-        elif current is None:
-            current = YearSection(name=name, kind="expense", rows=[])
             sections.append(current)
         else:
             current.rows.append((r, label))
