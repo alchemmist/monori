@@ -3,5 +3,10 @@
     "dependencies": {
         "markdownlint-cli2": "^0.24.0",
         "prettier": "^3.9.5"
+    },
+    "overrides": {
+        "micromark-extension-math": {
+            "katex": "^0.18.2"
+        }
     }
 }
