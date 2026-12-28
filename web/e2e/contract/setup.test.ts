@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compare, inventory } from "./setup.ts";
+import { checkScenarios, compare, inventory } from "./setup.ts";
 
 const file = "ledger.household.ts";
 const action =
@@ -65,4 +65,23 @@ await test("an old setup exemption cannot be reintroduced", () => {
         compare(file, action, { ...policy, kind: "legacy" }).join(" "),
         /missing reviewed setup policy/,
     );
+});
+
+await test("household tests must request the fixture selected by their declaration", () => {
+    const imports = 'import {test, scenario, claim} from "./fixtures/household.js";';
+    const full = 'test("ledger", async ({household}) => {});';
+    const focused = 'scenario("goal")("progress", async ({prepared}) => {});';
+    assert.deepEqual(checkScenarios(file, imports + full + focused), []);
+    for (const invalid of [
+        full.replace("household", "page"),
+        focused.replace("prepared", "household"),
+        focused.replace('"goal"', '"unknown"'),
+        focused.replace('"goal"', '"sync"'),
+        focused.replace('"goal"', '"constructor"'),
+        focused.replace('"goal"', "key"),
+        full + 'claim(baseURL, "missing");',
+        "",
+    ])
+        assert.ok(checkScenarios(file, imports + invalid).length, invalid);
+    assert.ok(checkScenarios(file, full).length);
 });

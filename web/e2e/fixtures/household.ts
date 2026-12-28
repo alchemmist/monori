@@ -77,26 +77,9 @@ export const test = base.extend<{
     },
 });
 
-export type Scenario =
-    | "sync"
-    | "visual"
-    | "goal"
-    | "chart"
-    | "statement"
-    | "rule-history"
-    | "rule-selection"
-    | "keywords"
-    | "split"
-    | "refund"
-    | "workbook"
-    | "destination"
-    | "template"
-    | "activity"
-    | "opening"
-    | "unused"
-    | "filters"
-    | "bounds";
-export function scenario(name: Scenario) {
+type Focused = keyof typeof import("../../../server/fixtures/focused.json");
+export type Scenario = Focused | "sync" | "visual";
+export function scenario(name: Focused) {
     return base.extend<{
         prepared: Pick<TestUser, "token"> & { snapshot: TestUser["api"]["snapshot"] };
     }>({

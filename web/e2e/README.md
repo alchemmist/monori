@@ -233,3 +233,13 @@ PostgreSQL connection. For the keyboard challenge, start
 second local shell and run the offline sync command above. Stop the local
 server to discard its copies. The visual launcher passes its credentials in a
 private bind mount and cleans it up on exit; never publish that directory.
+
+### Household declarations
+
+In `*.household.ts`, import `test` or `scenario` directly from
+`./fixtures/household.js`. Destructure `household` in a full-story test or
+`prepared` in a `scenario("goal")(...)` callback. Use literal keys for focused
+cases and second-ledger claims. Add the reason for a new focused case to
+`server/fixtures/focused.json` and the matching builder to `focused.py`.
+The contract checks declarations before launching Chromium. The registry is
+used for type checking only in Playwright; remote shards need no backend files.
