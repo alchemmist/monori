@@ -92,26 +92,5 @@
             "addTransaction:e563c22190f3d244d01b",
             "addTransaction:9ab86f14cf07b8657f0a"
         ]
-    },
-    "workbook.spec.ts": {
-        "kind": "legacy",
-        "reason": "Two isolated owners and fixed workbook cell mappings for roundtrip data comparisons.",
-        "calls": [
-            "createAccount:f2491c11f7f54ecce2d1",
-            "createGroup:50c2a736d52290a4c1b0",
-            "createGroup:bcbb0bae3407e97f43cf",
-            "createCategory:53988609b9d859272937",
-            "createCategory:910e48d1424032425994",
-            "createCategory:f51bd10759137cf1f508",
-            "addTransaction:61d2998377e0c849d9cd",
-            "addTransaction:fe1269cd20514566215c",
-            "addTransaction:73ee5ff458d1987cb221",
-            "addTransaction:8aace7bbe55cbe860b4d",
-            "setBudget:a2645d3bce574e3e1673",
-            "setBudget:8410a90d38a24eef5635",
-            "setBudget:c79dbfd9e79d6cd3e4bd",
-            "createAccount:bd0413defc0b9f2cf12e",
-            "createAccount:7e3d40829456d92ea8f2"
-        ]
     }
 }
