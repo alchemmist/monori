@@ -22,6 +22,8 @@ test("dashboard saves both sections, cancels and resets without losing cards", a
     const width = () => card.evaluate((el) => el.clientWidth);
     const left = () => metric.evaluate((el) => el.getBoundingClientRect().left);
     await expect(edit).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await expectGridWidth(main);
     const count = await page.locator(".dash-grid-card").count();
     const initial = await width();
     const origin = await left();
@@ -101,6 +103,17 @@ test("new cards clear saved positions and narrow views leave storage intact", as
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(saved);
 });
 
+async function expectGridWidth(grid: Locator) {
+    await expect
+        .poll(() =>
+            grid.evaluate((el) => {
+                const full = el.querySelector<HTMLElement>(".dash-grid-card:last-child")!;
+                return Math.abs(full.offsetWidth - el.clientWidth);
+            }),
+        )
+        .toBeLessThan(2);
+}
+
 test("window resizing never rewrites an edited dashboard", async ({ page }) => {
     await page.goto("/demo/dashboard");
     const edit = page.getByRole("button", { name: "Edit layout" });
@@ -121,14 +134,7 @@ test("window resizing never rewrites an edited dashboard", async ({ page }) => {
     const before = await geometry();
     for (const width of [1050, 1300, 960, 1800, 1600]) {
         await page.setViewportSize({ width, height: 900 });
-        await expect
-            .poll(() =>
-                grid.evaluate((el) => {
-                    const full = el.querySelector<HTMLElement>(".dash-grid-card:last-child")!;
-                    return Math.abs(full.offsetWidth - el.clientWidth);
-                }),
-            )
-            .toBeLessThan(2);
+        await expectGridWidth(grid);
     }
     await expect.poll(geometry).toEqual(before);
     await save.click();
