@@ -1,5 +1,8 @@
 # Copyright (c) 2026
-"""Compare reviewed coverage with a private migrated PostgreSQL household."""
+"""Compare reviewed coverage with a private migrated PostgreSQL household.
+
+Dispositions are explicit so additions to Python enums also require review.
+"""
 
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
@@ -48,7 +51,6 @@ _EXPECTED: dict[str, AbstractSet[str]] = {
     "transfers.origin": {"manual"},
     "users.base_currency": {"RUB"},
 }
-# Dispositions are explicit so additions to Python enums also require review.
 _ENUMS = {
     "accounts.type": (AccountType, "cash card savings other"),
     "category_group_types.type": (CategoryGroupKind, "income expense goal"),
