@@ -20,7 +20,7 @@ from monori.server.app.account_currencies import (
 )
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.pg_runtime import Record
-from monori.server.app.rates import RateUnavailableError, store_rates
+from monori.server.app.rates import RateUnavailableError, rate_table, store_rates
 
 
 @pytest.fixture
@@ -61,6 +61,7 @@ def test_account_valuation_with_case_sensitive_postgres_columns(ledger: Database
     base = base_currency_of_account(ledger, 12)
     assert base == base_currency(ledger, 2)
     assert to_base(ledger, 300, currency, base, day) == 100
+    assert [row["code"] for row in rate_table(ledger, day)] == ["RUB", base, currency]
 
 
 def test_missing_account_has_no_currency(ledger: DatabaseConnection) -> None:
