@@ -36,6 +36,7 @@
         "vite.config.*",
         "playwright.config.*",
         "playwright.visual.config.ts",
+        "playwright.household.config.ts",
         "stryker.conf.*"
     ],
     "exclude": ["node_modules", "dist", "coverage", "prototypes", "stryker-setup-*"]

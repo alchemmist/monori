@@ -24,6 +24,7 @@ concurrency:
     group: monori-release-dev
     queue: max
 env:
+    MANIFEST_ID: ${{ inputs.manifest }}
     SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
     BASE_SHA: ${{ inputs.base }}
     TRAIN_ID: ${{ github.event.workflow_run.id }}
@@ -32,6 +33,10 @@ env:
     PUBLISH_ATTEMPT: ${{ inputs.attempt }}
 jobs:
     deploy:
+        permissions:
+            contents: read
+            actions: read
+            deployments: write
         if: github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' && github.ref_protected
         runs-on: ubuntu-latest
         timeout-minutes: 30
@@ -40,6 +45,7 @@ jobs:
             deployment: false
         outputs:
             observation: ${{ steps.before.outputs.artifact-id }}
+            deployment: ${{ steps.start.outputs.result }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
@@ -55,6 +61,13 @@ jobs:
                   merge-multiple: true
                   path: ${{ runner.temp }}/candidate
             - run: python3 source/scripts/release/candidate.py verify "$RUNNER_TEMP/candidate"
+            - id: start
+              uses: actions/github-script@v7
+              with:
+                  result-encoding: string
+                  script: |
+                      const status = require('./source/scripts/release/stage-status.cjs');
+                      return status({github, context}, process.env);
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
                   repository: alchemmist/homelab
@@ -165,3 +178,25 @@ jobs:
                   name: dev-verified-${{ github.run_id }}-${{ github.run_attempt }}
                   path: ${{ runner.temp }}/candidate/*.json
                   if-no-files-found: error
+    report:
+        needs: [deploy, browser, accept]
+        if: always() && needs.deploy.outputs.deployment != ''
+        permissions:
+            contents: read
+            deployments: write
+        runs-on: ubuntu-latest
+        timeout-minutes: 4
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  sparse-checkout: scripts/release
+            - uses: actions/github-script@v7
+              env:
+                  DEPLOYMENT_ID: ${{ needs.deploy.outputs.deployment }}
+                  RESULT: ${{ needs.accept.result }}
+              with:
+                  script: |
+                      const status = require('./scripts/release/stage-status.cjs');
+                      await status({github, context}, process.env);
