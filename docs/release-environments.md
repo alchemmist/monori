@@ -167,8 +167,10 @@ The latter binds the source SHA, predecessor, train and archive IDs, archive
 digest, publisher run/attempt and per-role image digests. Both Dev and the
 production job fetch that artifact by numeric ID. Neither reads rolling tags.
 
-Leave `MONORI_DEV_GATE` **unset** during rollout. It preserves the former
-production path. An unexpected nonempty value fails closed. When infrastructure
+Leave `MONORI_DEV_GATE` **unset** during rollout. Automatic production
+promotion is blocked until both gates are enabled and all stages succeed on
+the first attempt. Missing flags never restore direct promotion. Maintenance
+remains separately protected. When infrastructure
 owners have verified [Dev prerequisites](https://github.com/alchemmist/homelab/blob/main/deploy/monori/stages/README.md),
 provision the main-only `dev` environment with `DEV_GITOPS_KEY` and
 `DEV_ARGO_READ_TOKEN`. Restrict access to Dev. Require automatic sync on the

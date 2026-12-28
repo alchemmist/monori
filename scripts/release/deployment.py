@@ -184,6 +184,8 @@ def promote(base, sha, images):
 
 
 def run(mode):
+    if mode == "release":
+        require(os.environ.get("MONORI_STAGED") == "enabled", "Staged release required")
     current = gitops(raw("alchemmist/homelab", VALUES, "main"))
     latest = current_deployment()
     reviewed_lease = None
@@ -196,10 +198,7 @@ def run(mode):
         elif latest:
             require(latest["payload"]["mode"] != "hotfix", "Reconcile after merging the hotfix")
         require(current[0] == base or current == (sha, images), "Stale deployment base")
-        if latest is None:
-            print("No production observer enrolled; using GitOps handoff only")
-            promote(base, sha, images)
-            return
+        require(latest is not None, "Missing production observer")
         fast = mode == "hotfix" and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
         require(
             fast or latest["payload"]["mode"] != "rollback", "Release train held after rollback"
@@ -253,7 +252,7 @@ def run(mode):
     try:
         require(deployment["sha"] == sha, "Unexpected deployment SHA")
         report(number, "in_progress")
-        if mode == "release" and os.environ.get("MONORI_STAGED") == "enabled":
+        if mode == "release":
             os.environ["PRODUCTION_ID"] = str(number)
         if mode != "reconcile":
             promote(base, sha, images)
