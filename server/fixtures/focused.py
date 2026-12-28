@@ -5,9 +5,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from monori.server.app.db import DatabaseConnection
 from monori.server.app.db_records import db_int
 from monori.server.app.importer import tx_hash
-from monori.server.app.pg_runtime import Connection
 from monori.server.app.routers.auth_router import create_user
 
 
@@ -15,7 +15,7 @@ from monori.server.app.routers.auth_router import create_user
 class Ledger:
     """One newly registered private user; all amounts are signed kopecks."""
 
-    db: Connection
+    db: DatabaseConnection
     uid: int
     account: int
 
@@ -217,7 +217,7 @@ CASES: dict[str, Callable[[Ledger], None]] = {
 }
 
 
-def create_case(db: Connection, case: str, email: str, password: str) -> None:
+def create_case(db: DatabaseConnection, case: str, email: str, password: str) -> None:
     """Create only a new login and the facts required for the selected outcome."""
     populate = CASES[case]
     user = create_user(db, email, password, commit=False)
