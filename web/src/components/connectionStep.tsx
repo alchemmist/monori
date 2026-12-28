@@ -430,7 +430,8 @@ export function connectionStep(
             footer = {
                 apply: "Retry",
                 onApply: () => {
-                    if (pendingLink !== null) return connect();
+                    if (pendingLink !== null || (connId !== null && fnsCredentials))
+                        return connect();
                     setError("");
                     return connId == null ? setStep("credentials") : runSync(connId);
                 },

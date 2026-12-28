@@ -32,6 +32,9 @@ def validation_suffix(error: Exception, stage: str | None, login_step: str = "la
     except (ValueError, RecursionError):
         return " field=unknown"
     match body:
-        case {"detail": [{"loc": ["body", str(field)]}, *_]} if field in _FIELDS:
-            return f" field={field}"
+        case {"detail": list(details)}:
+            for detail in details:
+                match detail:
+                    case {"loc": ["body", str(field)]} if field in _FIELDS:
+                        return f" field={field}"
     return " field=unknown"

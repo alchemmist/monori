@@ -8,14 +8,31 @@ from monori.common import JsonValue, decode_json
 from monori.server.app.connectors.base import PublicConnectorError
 from monori.server.app.connectors.fns import FnsConnector
 from monori.server.app.connectors.fns_validation import validation_suffix
+from monori.server.app.connectors.playwright import PlaywrightError, PlaywrightTimeoutError
 from monori.server.tests.fns_responses import _SESSION, _responses
+
+
+def test_login_timeout_takes_precedence_over_network_details() -> None:
+    error = PlaywrightTimeoutError("Page.goto: net::ERR_TIMED_OUT")
+    assert validation_suffix(error, "login") == " step=launch category=timeout"
+    assert validation_suffix(PlaywrightError("private"), "fns_sms") == ""
+    assert validation_suffix(ValueError("private"), "login") == ""
 
 
 @pytest.mark.parametrize(
     ("body", "field"),
     [
         (b'{"detail":[{"loc":["body","limit"],"msg":"private"}]}', "limit"),
+        (
+            (
+                b'{"detail":[{"loc":["body","private"]},{"loc":["query","limit"]},'
+                b'{"loc":["body",0,"inn"]},{"loc":["body","offset"],"msg":"private"},'
+                b'{"loc":["body","limit"]}]}'
+            ),
+            "offset",
+        ),
         (b'{"detail":[{"loc":["body","private"]}]}', "unknown"),
+        (b'{"detail":{"loc":["body","limit"]}}', "unknown"),
         (b"private", "unknown"),
     ],
 )
