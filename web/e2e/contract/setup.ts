@@ -3,9 +3,6 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import ts from "typescript";
-import writes from "./writes.json" with { type: "json" };
-
-/** @typedef {{kind: string, reason: string, calls: string[]}} Policy */
 
 // A frozen migration inventory, not an exemption by filename. Fingerprint each
 // operation and its nearest named test/helper, excluding comments and formatting.
@@ -20,8 +17,7 @@ const setters = new Set([
     "seedSecondPage",
 ]);
 const verbs = new Set(["post", "put", "patch", "delete", "fetch", "sendBeacon"]);
-/** @param {ts.Expression} expression */
-function property(expression) {
+function property(expression: ts.Expression) {
     if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
     if (
         ts.isElementAccessExpression(expression) &&
@@ -30,8 +26,7 @@ function property(expression) {
         return expression.argumentExpression.text;
     if (ts.isIdentifier(expression)) return expression.text;
 }
-/** @param {ts.CallExpression} node */
-function mutates(node) {
+function mutates(node: ts.CallExpression) {
     const expr = node.expression;
     const method = property(expr) ?? "";
     if (setters.has(method)) return true;
@@ -58,11 +53,7 @@ function mutates(node) {
         return false;
     return true;
 }
-/**
- * @param {string} file
- * @param {string} source
- */
-export function inventory(file, source) {
+export function inventory(file: string, source: string) {
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
     if (
         !("parseDiagnostics" in tree) ||
@@ -70,14 +61,9 @@ export function inventory(file, source) {
         tree.parseDiagnostics.length
     )
         throw new Error(`${file}: cannot verify browser setup in invalid source`);
-    /** @type {{line: number, method: string, hash: string}[]} */
-    const entries = [];
+    const entries: { line: number; method: string; hash: string }[] = [];
     const printer = ts.createPrinter({ removeComments: true });
-    /**
-     * @param {ts.Node} node
-     * @param {string} scope
-     */
-    function walk(node, scope) {
+    function walk(node: ts.Node, scope: string) {
         if (ts.isMethodDeclaration(node) || ts.isFunctionDeclaration(node))
             scope = node.name?.getText() ?? scope;
         if (ts.isBindingElement(node) && setters.has((node.propertyName ?? node.name).getText())) {
@@ -96,12 +82,17 @@ export function inventory(file, source) {
             /\/src\/(?:api|demo\/seedDemo|[a-zA-Z]+Api)(?:\.js)?$/.test(
                 node.moduleSpecifier.text,
             ) &&
-            !node.importClause?.isTypeOnly
+            node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
         ) {
             throw new Error(`${file}: do not import application write clients`);
         }
         if (ts.isCallExpression(node)) {
             if (node.expression.getText() === "test") scope = node.arguments[0]?.getText() ?? scope;
+            if (
+                ts.isCallExpression(node.expression) &&
+                node.expression.expression.getText() === "scenario"
+            )
+                scope = `${node.expression.getText()}:${node.arguments[0]?.getText()}`;
             if (mutates(node)) {
                 const code = printer.printNode(ts.EmitHint.Expression, node, tree);
                 const hash = createHash("sha256")
@@ -117,18 +108,12 @@ export function inventory(file, source) {
     walk(tree, "module");
     return entries;
 }
-/**
- * @param {string} file
- * @param {string} source
- * @param {Policy} [policy]
- */
-export function compare(file, source, policy) {
+type Policy = { kind: string; reason: string; calls: string[] };
+
+export function compare(file: string, source: string, policy?: Policy) {
     const allowed = [...(policy?.calls ?? [])];
     const errors = [];
-    if (
-        policy &&
-        (!policy.reason?.trim() || !["legacy", "action", "harness"].includes(policy.kind))
-    )
+    if (policy && (!policy.reason.trim() || !["legacy", "action", "harness"].includes(policy.kind)))
         errors.push(`${file}: missing reviewed setup policy`);
     for (const entry of inventory(file, source)) {
         const index = allowed.indexOf(`${entry.method}:${entry.hash}`);
@@ -148,17 +133,17 @@ export function sources() {
             .filter(
                 (file) =>
                     /\.[cm]?[jt]sx?$/.test(file) &&
-                    !["contract/setup.js", "contract/setup.test.js"].includes(file),
+                    !["contract/setup.ts", "contract/setup.test.ts"].includes(file),
             )
             .sort()
             .map((file) => [file, readFileSync(join(root, file), "utf8")]),
     );
 }
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-    /** @type {Record<string, Policy>} */
-    const policy = writes;
+if (process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url) {
+    const { default: policy } = await import("./writes.json", { with: { type: "json" } });
+    const policies: Record<string, Policy> = policy;
     const files = sources();
-    const errors = [...files].flatMap(([file, text]) => compare(file, text, policy[file]));
+    const errors = [...files].flatMap(([file, text]) => compare(file, text, policies[file]));
     for (const file of Object.keys(policy))
         if (!files.has(file)) errors.push(`${file}: remove stale file policy`);
     if (errors.length) {

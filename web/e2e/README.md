@@ -29,9 +29,10 @@ docker compose -f deploy/docker-compose.test.yml -p monori-e2e down -v
   for every test — that per-tenant isolation is what lets tests run in
   parallel and in any order against one shared stack. Never reuse another
   test's data.
-- Seed through `user.api` (`createGroup`, `createCategory`, `addTransaction`,
-  `setBudget`, …) — thin builders over the real endpoints. No mocks; if a
-  builder is missing, add one that calls the real API.
+- Use `test` from `./fixtures/household.js` for an existing ledger, or
+  `scenario("goal")` with the `prepared` fixture for a focused starting state.
+  Add a new named case to `server/fixtures/focused.py` instead of writing setup
+  through a browser API. Keep UI actions and postcondition reads in the spec.
 - Start with `openApp(page, user)`: it pins the browser clock to `FIXED_NOW`
   (2026-06-15) and logs in programmatically by dropping the real token into
   `localStorage`. Only `auth.spec.js` drives the login form itself.
@@ -42,8 +43,8 @@ docker compose -f deploy/docker-compose.test.yml -p monori-e2e down -v
   stay deterministic across month and year rollover.
 - Keep the cap small: a handful of critical journeys. Exhaustive coverage
   belongs in the engine unit tests and backend integration tests.
-- Multi-user journeys (like the workbook round-trip) create extra tenants with
-  `makeUser(request)` and swap them on the open page with `switchUser`.
+- The workbook round-trip claims a separate `destination` copy before
+  switching users with `switchUser`. Never reset or share the source ledger.
 
 `fixtures/template-workbook.xlsx` is a miniature of the live YNAB-like
 template the migration importer targets; regenerate it (and its importer
@@ -156,8 +157,21 @@ copies (default 36, maximum 64). Pool exhaustion, foreign origins, stale story
 digests and unsafe directory modes fail the suite. Never publish the directory or
 turn on token-bearing traces. The runner removes the app, cluster and pool on exit.
 
+Each focused scenario has its own pool (`E2E_ATTEMPTS=2` by default, four
+independent filter cases per attempt). Use `E2E_ATTEMPTS=4` for two repeats
+with one retry. Small scenarios deliberately do not include the full ledger:
+
+| Prepared cases                             | Why the initial state matters                                                                |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| unused, activity, opening                  | No other funding can mask a change to available money.                                       |
+| goal, chart                                | Fixed deadlines and chart extremes are specific boundary conditions.                         |
+| split, refund                              | Exact part sums, dates and competing category destinations drive the UI assertions.          |
+| keywords, rule-history, rule-selection     | Two competing keywords, undo history and partial application need distinguishable merchants. |
+| statement, workbook, destination, template | Known duplicates, foreign currency and independent mappings test actual import behavior.     |
+| filters, bounds                            | The amount slider needs precise extrema and a distinct zero boundary.                        |
+
 An authorized operator inside a validated Kosm PR pod can instead run
-`python -m monori.server.fixtures.browser DIRECTORY ORIGIN COUNT`. The directory
+`MONORI_FOCUSED_COPIES=2 python -m monori.server.fixtures.browser DIRECTORY ORIGIN COUNT`. The directory
 must not exist; the origin must belong to this exact PR. Transfer that temporary
 pool privately to one trusted runner per shard and set `E2E_HOUSEHOLDS` and
 `E2E_BASE_URL` for the same config. Do not send it to untrusted PR code, logs or
@@ -191,7 +205,7 @@ a filtered pair to a partial set of legs must yield `missing_leg`, never a silen
 
 ## Setup write review
 
-`make fixtures-check` runs `node web/e2e/contract/setup.js` before provisioning.
+`make fixtures-check` runs `node web/e2e/contract/setup.ts` before provisioning.
 The TypeScript AST inventory covers spec and helper sources under `web/e2e`, not
 comments or assertions on network events. The reviewed `contract/writes.json`
 distinguishes migration debt, auth and harness internals, and actual test stimuli

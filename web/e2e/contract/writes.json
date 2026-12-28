@@ -1,34 +1,4 @@
 {
-    "budget.spec.ts": {
-        "kind": "legacy",
-        "reason": "Budget edits, refresh and opening-balance reconciliation still require exact small starting balances.",
-        "calls": [
-            "createGroup:82dcd95174bc91e7d13c",
-            "createCategory:94136874e4c5a666c526",
-            "createGroup:f1860e696e038f103dad",
-            "createCategory:7e0eebdd4c75213d177d",
-            "setBudget:fa84a124396f17a48f92",
-            "addTransaction:0d589bc481c0613e06b6",
-            "setBudget:94db21ccae3cab1f5511",
-            "createGroup:9a7393aa8f72dbac27a7",
-            "createCategory:83a0b956f291789d9060",
-            "setBudget:ca8bf7cc2d27f4385684"
-        ]
-    },
-    "dashboard.spec.ts": {
-        "kind": "legacy",
-        "reason": "The netting assertion targets one isolated refund and uncategorized movement.",
-        "calls": [
-            "createGroup:7553475fb77207f0d6c7",
-            "createCategory:b6046734a8db62a0c241",
-            "createGroup:c48f29f46522668b3b7a",
-            "createCategory:0dda942e1d20279512f9",
-            "addTransaction:c0415877701b2be487e7",
-            "addTransaction:17aec26786ede07fc185",
-            "addTransaction:3a0bf61795929ce8b9cd",
-            "addTransaction:7bf7685b18b529d36f9b"
-        ]
-    },
     "fixtures/fixtures.ts": {
         "kind": "harness",
         "reason": "Registration and ordinary auth plus existing temporary setup helpers. Each caller is audited separately.",
@@ -39,35 +9,9 @@
             "post:984eec6910995c7776ad",
             "post:590b99fff0e3a157f953",
             "post:95a5f3eb85aa47e4b9c6",
-            "put:134868c555cdab1e8014",
             "put:a63acded092b6700474b",
             "post:154db2794bf8447b41ce",
             "post:ca1fe266738c8355d95f"
-        ]
-    },
-    "goals.spec.ts": {
-        "kind": "legacy",
-        "reason": "Zero starting balance and one dated goal drive the archive and reopen journey.",
-        "calls": [
-            "createGroup:d44c4c3bd45deebf6911",
-            "createCategory:37245c1563e9bc38179c",
-            "setBudget:63a53da73fcbfd13b459"
-        ]
-    },
-    "rules.spec.ts": {
-        "kind": "legacy",
-        "reason": "Small conflict and rule editor cases with dedicated test merchants await migration.",
-        "calls": [
-            "createGroup:491e7979753031ef9bfb",
-            "createCategory:cd04678e9c0d8ba5ce27",
-            "addTransaction:9be580ba42ce3f68a611",
-            "createGroup:248180c552817d52b440",
-            "createCategory:171d3ba28e4e46b97a30",
-            "addTransaction:7313deae0aadd9388ba9",
-            "createGroup:f0abc648327c2427b706",
-            "createCategory:bca6d93f52de910dcadf",
-            "createCategory:748de3ce9eedd3d24485",
-            "addTransaction:2cf750975fe8add2de03"
         ]
     },
     "sqlite-opfs.household.ts": {
@@ -75,50 +19,10 @@
         "reason": "A concurrent write after the first page is cached is the stale OPFS invalidation stimulus.",
         "calls": ["post:da60fd18890da8b4a804"]
     },
-    "statement-import.spec.ts": {
-        "kind": "legacy",
-        "reason": "The duplicate and account picker precondition requires a particular existing import.",
-        "calls": ["createAccount:4d810d3cccde838ba5aa", "addTransaction:89c5a0044094b0854522"]
-    },
     "sync-browser.spec.ts": {
         "kind": "legacy",
         "reason": "Isolated fake provider and long account name for offline challenge keyboard coverage.",
         "calls": ["createAccount:b1fa3459262da1f4080c"]
-    },
-    "transaction-split-journey.spec.ts": {
-        "kind": "legacy",
-        "reason": "Exact initial allocations and competing refund destinations need dedicated copies.",
-        "calls": [
-            "createGroup:97893662b9123d287968",
-            "createCategory:1c1119c424e9dfb6d2d0",
-            "createCategory:3ba492d71df4bd6b0fb5",
-            "createCategory:7532d2f5ee798c1f85c6",
-            "createGroup:17f5b1645ad330c43ab8",
-            "createCategory:06c76f5a4f087a6c4206",
-            "createCategory:79ca87547e0d6b333ab9",
-            "setBudget:96e99b65827135d017d2",
-            "setBudget:d4298ebdb4948781cb00",
-            "addTransaction:5271afa5b34e502ffa4e",
-            "addTransaction:df6b108e904c633c045a",
-            "createGroup:1e37fbe3033190bcfa03",
-            "createCategory:d16024964153d24e7be8",
-            "createCategory:078359d26667fd0cbe7f",
-            "addTransaction:2c5f64aff812797d8c07",
-            "replaceSplits:fb2ff15a3f3b065e669c",
-            "addTransaction:e23313c1cbcec6c38494"
-        ]
-    },
-    "tx-filters.spec.ts": {
-        "kind": "legacy",
-        "reason": "Boundary amounts, transfer and recent date scenarios not covered by the historical baseline.",
-        "calls": [
-            "createAccount:d3f50cc4b41ac02a688e",
-            "createGroup:0066edaad64ac5368c53",
-            "createCategory:3f24123ba67a4dacffe7",
-            "createCategory:55e5675c065c707a3e30",
-            "addTransaction:a153d6300b80d74d6149",
-            "addTransaction:f65840fb520e87ca268d"
-        ]
     },
     "visual/screens.visual.ts": {
         "kind": "legacy",
@@ -133,25 +37,9 @@
             "addTransaction:9ab86f14cf07b8657f0a"
         ]
     },
-    "workbook.spec.ts": {
-        "kind": "legacy",
-        "reason": "Two isolated owners and fixed workbook cell mappings for roundtrip data comparisons.",
-        "calls": [
-            "createAccount:f2491c11f7f54ecce2d1",
-            "createGroup:50c2a736d52290a4c1b0",
-            "createGroup:bcbb0bae3407e97f43cf",
-            "createCategory:53988609b9d859272937",
-            "createCategory:910e48d1424032425994",
-            "createCategory:f51bd10759137cf1f508",
-            "addTransaction:61d2998377e0c849d9cd",
-            "addTransaction:fe1269cd20514566215c",
-            "addTransaction:73ee5ff458d1987cb221",
-            "addTransaction:8aace7bbe55cbe860b4d",
-            "setBudget:a2645d3bce574e3e1673",
-            "setBudget:8410a90d38a24eef5635",
-            "setBudget:c79dbfd9e79d6cd3e4bd",
-            "createAccount:bd0413defc0b9f2cf12e",
-            "createAccount:7e3d40829456d92ea8f2"
-        ]
+    "budget.household.ts": {
+        "kind": "action",
+        "reason": "A second client edits the June plan after the first render, so refresh must fetch the new balance.",
+        "calls": ["put:d16af64c7963321fbfaf"]
     }
 }

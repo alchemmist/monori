@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compare, inventory } from "./setup.js";
+import { compare, inventory } from "./setup.ts";
 
 const file = "ledger.household.ts";
 const action =
@@ -22,9 +22,9 @@ for (const source of [
     "await api.addTransaction(body)",
     "await context.request.delete(path)",
 ]) {
-    void test(`reject setup: ${source}`, () => assert.equal(compare(file, source).length, 1));
+    await test(`reject setup: ${source}`, () => assert.equal(compare(file, source).length, 1));
 }
-void test("no stale or duplicate approved operations", () => {
+await test("no stale or duplicate approved operations", () => {
     assert.deepEqual(compare(file, action, policy), []);
     assert.equal(compare(file, action + action, policy).length, 1);
     assert.equal(compare(file, "", policy).length, 1);
@@ -32,7 +32,7 @@ void test("no stale or duplicate approved operations", () => {
     assert.ok(compare(file, action.replace("external update", "before login"), policy).length);
     assert.ok(compare(file, action, { ...policy, reason: "" }).length);
 });
-void test("no match on selectors, comments, reads or response assertions", () => {
+await test("no match on selectors, comments, reads or response assertions", () => {
     assert.deepEqual(
         compare(
             file,
@@ -49,6 +49,14 @@ for (const source of [
     "const {createAccount:go}=api;go()",
     'import {api} from "../../src/api.js";',
 ]) {
-    void test(`reject setup alias: ${source}`, () =>
+    await test(`reject setup alias: ${source}`, () =>
         assert.throws(() => compare(file, source), /do not/));
 }
+await test("changing a focused scenario invalidates the action exception", () => {
+    const source = action.replace("test(", 'scenario("activity")(');
+    const [reviewed] = inventory(file, source);
+    assert.ok(reviewed);
+    const exception = { ...policy, calls: [`${reviewed.method}:${reviewed.hash}`] };
+    assert.deepEqual(compare(file, source, exception), []);
+    assert.ok(compare(file, source.replace("activity", "unused"), exception).length);
+});

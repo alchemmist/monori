@@ -114,11 +114,6 @@ class Api {
             }),
         );
     }
-
-    replaceSplits(transactionId: number, parts: JsonObject[]) {
-        return this.put(`/api/transactions/${transactionId}/splits`, { parts });
-    }
-
     setBudget(categoryId: number, year: number, month: number, amount: number) {
         return this.put("/api/budgets", { categoryId, year, month, amount });
     }

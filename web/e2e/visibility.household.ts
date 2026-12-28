@@ -1,13 +1,16 @@
 import { test } from "./fixtures/household.js";
 import { expect, gotoSection } from "./fixtures/fixtures.js";
 
+test.beforeAll(() => {
+    expect(
+        process.env["E2E_PRIVATE_HISTORY"],
+        "Historical visibility is restricted to the private cluster",
+    ).toBe("1");
+});
+
 for (const visibility of ["visible", "debit-hidden", "credit-hidden", "both-hidden"] as const) {
     test.describe(`#820 ${visibility}`, () => {
         test.use({ visibility });
-        test.skip(
-            process.env["E2E_PRIVATE_HISTORY"] !== "1",
-            "Historical visibility is restricted to the private cluster",
-        );
         test("dashboard and budget remain usable after reload", async ({ page, household }) => {
             await page.clock.setFixedTime(new Date(2026, 5, 15, 12));
             await page.addInitScript(
