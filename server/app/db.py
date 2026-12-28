@@ -82,12 +82,16 @@ def _current_schema_signature(*, existing: set[str]) -> SchemaSignature:
     try:
         memory.executescript(schema_sql())
         if "recurring_transactions" not in existing:
-            memory.execute("DROP TABLE recurring_occurrences")
-            memory.execute("DROP TABLE recurring_transactions")
-            memory.execute("ALTER TABLE users DROP COLUMN time_zone")
+            memory.executescript("""
+                DROP TABLE recurring_occurrences;
+                DROP TABLE recurring_transactions;
+                ALTER TABLE users DROP COLUMN time_zone;
+            """)
         if "exchange_rates" not in existing:
-            memory.execute("DROP TABLE exchange_rates")
-            memory.execute("ALTER TABLE users DROP COLUMN base_currency")
+            memory.executescript("""
+                DROP TABLE exchange_rates;
+                ALTER TABLE users DROP COLUMN base_currency;
+            """)
         tables = {
             str(row[0]) for row in memory.execute(TABLE_NAMES_SQL) if row[0] != SQLITE_SEQUENCE
         }
