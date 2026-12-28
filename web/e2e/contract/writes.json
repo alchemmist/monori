@@ -45,7 +45,7 @@
         "kind": "action",
         "reason": "A second client edits the June plan after the first render, so refresh must fetch the new balance.",
         "calls": [
-            "put:11115c3b39cbc2c71bb5"
+            "put:d16af64c7963321fbfaf"
         ]
     }
 }

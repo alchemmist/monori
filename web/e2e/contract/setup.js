@@ -83,6 +83,11 @@ export function inventory(file, source) {
         }
         if (ts.isCallExpression(node)) {
             if (node.expression.getText() === "test") scope = node.arguments[0]?.getText() ?? scope;
+            if (
+                ts.isCallExpression(node.expression) &&
+                node.expression.expression.getText() === "scenario"
+            )
+                scope = `${node.expression.getText()}:${node.arguments[0]?.getText()}`;
             if (mutates(node)) {
                 const code = printer.printNode(ts.EmitHint.Expression, node, tree);
                 const hash = createHash("sha256")

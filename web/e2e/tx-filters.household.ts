@@ -33,10 +33,11 @@ scenario("filters")(
 
         // pulling the lower handle up drops the two biggest expenses
         const lower = panel.getByRole("slider").first();
+        const range = await panel.locator(".mantine-RangeSlider-track").boundingBox();
         const box = await lower.boundingBox();
         await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
         await page.mouse.down();
-        await page.mouse.move(box!.x + box!.width / 2 + 90, box!.y + box!.height / 2, {
+        await page.mouse.move(range!.x + range!.width * 0.32, box!.y + box!.height / 2, {
             steps: 10,
         });
         await page.mouse.up();

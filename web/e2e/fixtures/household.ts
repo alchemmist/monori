@@ -18,7 +18,7 @@ const handles = z.strictObject({
 });
 
 export type Visibility = "visible" | "debit-hidden" | "credit-hidden" | "both-hidden";
-export async function claim(baseURL: string | undefined, visibility: string | null) {
+export async function claim(baseURL: string | undefined, visibility: Scenario | Visibility | null) {
     const root = process.env["E2E_HOUSEHOLDS"];
     const pool = root != null && visibility != null ? join(root, visibility) : root;
     if (pool == null || pool === "" || baseURL == null || baseURL === "")

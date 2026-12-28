@@ -51,3 +51,10 @@ for (const source of [
     test(`reject setup alias: ${source}`, () =>
         assert.throws(() => compare(file, source), /do not/));
 }
+test("changing a focused scenario invalidates the action exception", () => {
+    const source = action.replace("test(", 'scenario("activity")(');
+    const [reviewed] = inventory(file, source);
+    const exception = { ...policy, calls: [`${reviewed.method}:${reviewed.hash}`] };
+    assert.deepEqual(compare(file, source, exception), []);
+    assert.ok(compare(file, source.replace("activity", "unused"), exception).length);
+});
