@@ -17,16 +17,12 @@
     "sqlite-opfs.household.ts": {
         "kind": "action",
         "reason": "A concurrent write after the first page is cached is the stale OPFS invalidation stimulus.",
-        "calls": [
-            "post:da60fd18890da8b4a804"
-        ]
+        "calls": ["post:da60fd18890da8b4a804"]
     },
     "sync-browser.spec.ts": {
         "kind": "legacy",
         "reason": "Isolated fake provider and long account name for offline challenge keyboard coverage.",
-        "calls": [
-            "createAccount:b1fa3459262da1f4080c"
-        ]
+        "calls": ["createAccount:b1fa3459262da1f4080c"]
     },
     "visual/screens.visual.ts": {
         "kind": "legacy",
@@ -44,8 +40,6 @@
     "budget.household.ts": {
         "kind": "action",
         "reason": "A second client edits the June plan after the first render, so refresh must fetch the new balance.",
-        "calls": [
-            "put:d16af64c7963321fbfaf"
-        ]
+        "calls": ["put:d16af64c7963321fbfaf"]
     }
 }
