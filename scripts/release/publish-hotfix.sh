@@ -5,6 +5,8 @@ set -euo pipefail
 registry=harbor.socrat.alchemmist.xyz
 repo=$registry/monori/monori
 roles=(front back sync)
+mode=${1:-hotfix}
+[[ $mode == hotfix || $mode == --release ]]
 for role in "${roles[@]}"; do
   if [[ ! -s $role.tar ]]; then
     echo "::error::Missing $role.tar for $SHA. Re-run all jobs to rebuild expired archives." >&2
@@ -26,6 +28,7 @@ publish() {
   local role=$1 digest tag delay actual
   digest=$(cat "$role.digest")
   tag="$repo:hotfix-$role-$GITHUB_RUN_ID-${digest#sha256:}"
+  if [[ $mode == --release ]]; then tag="$repo:$role-$SHA"; fi
   for delay in 0 5 15 30; do
     if ((delay)); then
       echo "::warning::Retrying $role in ${delay}s" >&2
@@ -40,7 +43,7 @@ publish() {
       echo "::error::Manifest digest mismatch for $role" >&2
       return 1
     fi
-    if regctl image inspect "$repo@$digest" --format raw-body |
+    if regctl image inspect "$repo@$digest" --platform linux/amd64 --format raw-body |
       jq -e --arg sha "$SHA" '.config.Labels["org.opencontainers.image.revision"] == $sha and .os == "linux" and .architecture == "amd64"' >/dev/null; then
       echo "$role verified: $digest"
       return 0
@@ -61,6 +64,8 @@ for pid in "${pids[@]}"; do
   wait "$pid" || failed=1
 done
 if ((failed)); then exit 1; fi
+output=images.json
+if [[ $mode == --release ]]; then output=harbor.json; fi
 jq -n --arg front "$(cat front.digest)" --arg back "$(cat back.digest)" \
-  --arg sync "$(cat sync.digest)" '{$front,$back,$sync}' >images.json
-cat images.json >>"$GITHUB_STEP_SUMMARY"
+  --arg sync "$(cat sync.digest)" '{$front,$back,$sync}' >"$output"
+cat "$output" >>"$GITHUB_STEP_SUMMARY"

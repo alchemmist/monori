@@ -25,9 +25,13 @@ manifest='{}'
 for component in front back sync; do
   digest=''
   for repo in "${repos[@]}"; do
-    copy_image "${dest_flags[@]}" --all --preserve-digests --digestfile "$out/$component.digest" \
-      "oci-archive:$out/$component.tar" "docker://$repo:$component-$GITHUB_SHA"
-    published=$(cat "$out/$component.digest")
+    if [[ $repo == harbor.socrat.alchemmist.xyz/monori/monori ]]; then
+      published=$(jq -er --arg role "$component" '.[$role]' "$out/harbor.json")
+    else
+      copy_image "${dest_flags[@]}" --all --preserve-digests --digestfile "$out/$component.digest" \
+        "oci-archive:$out/$component.tar" "docker://$repo:$component-$GITHUB_SHA"
+      published=$(cat "$out/$component.digest")
+    fi
     [[ $published =~ ^sha256:[0-9a-f]{64}$ ]]
     if [[ -n $digest && $digest != "$published" ]]; then
       echo "Registry digest mismatch for $component" >&2
