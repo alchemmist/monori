@@ -450,8 +450,11 @@ describe("TransactionsPage", () => {
         "expands and focuses only the linked incoming leg (native: %s)",
         async (native) => {
             const { container } = openTransferLink(native, [4]);
-            const leg = await screen.findByLabelText("Select transaction 4");
-            expect(leg.closest("tr")).toHaveAttribute("data-transfer-focus");
+            await waitFor(() =>
+                expect(screen.getByLabelText("Select transaction 4").closest("tr")).toHaveAttribute(
+                    "data-transfer-focus",
+                ),
+            );
             expect(container.querySelectorAll("tr[data-transfer-focus]")).toHaveLength(1);
             expect(screen.getByLabelText("Hide both transactions")).toHaveAttribute(
                 "aria-expanded",

@@ -59,6 +59,19 @@ const snapshotResponse = {
     connections: [],
 };
 
+const recurringBody = {
+    accountId: 1,
+    categoryId: null,
+    payee: "Rent",
+    description: "",
+    amount: -150000,
+    frequency: "monthly",
+    interval: 1,
+    startDate: "2026-01-01",
+    endDate: null,
+    autoCreate: true,
+} as const;
+
 const responseFor = (url: string, method?: string): unknown => {
     if (url.startsWith("/api/transfers/from-transaction/")) return { transfer_id: "converted" };
     if (url.startsWith("/api/snapshot")) return snapshotResponse;
@@ -70,6 +83,27 @@ const responseFor = (url: string, method?: string): unknown => {
     if (url.endsWith("/refund") && method === "PUT")
         return { ok: true, refundOfId: 1, categoryId: 2 };
     if (url.endsWith("/refund") && method === "DELETE") return { ok: true, categoryId: 2 };
+    if (url === "/api/recurring" && method === "POST") return { id: 7 };
+    if (url === "/api/recurring" || url === "/api/recurring/process") {
+        const row = { id: 7, ...recurringBody, nextDate: "2026-02-01", active: true };
+        return {
+            rows: [row],
+            createdTransactionIds: method === "POST" ? [9] : [],
+            dueReminders: [
+                {
+                    recurringId: 7,
+                    dueDate: "2026-01-01",
+                    snapshot: {
+                        ...row,
+                        autoCreate: false,
+                        nextDate: "2026-01-01",
+                        amount: -120000,
+                    },
+                },
+            ],
+            materializationTruncated: method === "POST",
+        };
+    }
     if (url === "/api/transactions/bulk") return { affected: 2 };
     if (url === "/api/budgets/bulk") return { set: 1 };
     if (url === "/api/accounts/1/reconciles") return [];
@@ -242,6 +276,30 @@ const ENDPOINTS: Endpoint[] = [
         },
     ],
     ["deleteTx", () => api.deleteTx(1), "/api/transactions/1", "DELETE", undefined],
+    ["recurring", () => api.recurring(), "/api/recurring", undefined, undefined],
+    ["processRecurring", () => api.processRecurring(), "/api/recurring/process", "POST", undefined],
+    [
+        "createRecurring",
+        () => api.createRecurring(recurringBody),
+        "/api/recurring",
+        "POST",
+        recurringBody,
+    ],
+    [
+        "updateRecurring",
+        () => api.updateRecurring(7, recurringBody),
+        "/api/recurring/7",
+        "PUT",
+        recurringBody,
+    ],
+    [
+        "acknowledgeReminder",
+        () => api.acknowledgeReminder(7, "2026-01-01"),
+        "/api/recurring/7/reminders/2026-01-01",
+        "DELETE",
+        undefined,
+    ],
+    ["deleteRecurring", () => api.deleteRecurring(7), "/api/recurring/7", "DELETE", undefined],
     [
         "refundSuggestions",
         () => api.refundSuggestions(2),
@@ -1135,6 +1193,49 @@ describe("api", () => {
         });
         fetch.mockResolvedValueOnce(ok({ ok: true, categoryId: null }));
         await expect(api.unlinkRefund(4)).resolves.toMatchObject({ categoryId: null });
+    });
+
+    it("keeps reminder snapshots distinct from edited rows and leaves retries to the caller", async () => {
+        const listed = await api.recurring();
+        expect(listed.createdTransactionIds).toEqual([]);
+        expect(listed.rows[0]?.amount).toBe(-150000);
+        expect(listed.dueReminders[0]?.snapshot.amount).toBe(-120000);
+        const processed = await api.processRecurring();
+        expect(processed.createdTransactionIds).toEqual([9]);
+        expect(processed.materializationTruncated).toBe(true);
+        expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([{ interval: 0 }, { amount: 1.5 }, { amount: 0 }, { endDate: "2025-12-31" }])(
+        "rejects invalid schedule fields before writing: %j",
+        async (invalid) => {
+            const body = { ...recurringBody, ...invalid };
+            await expect(api.createRecurring(body)).rejects.toThrow();
+            await expect(api.updateRecurring(7, body)).rejects.toThrow();
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
+
+    it("allows a schedule ending on its first day", async () => {
+        const body = { ...recurringBody, endDate: recurringBody.startDate };
+        await expect(api.createRecurring(body)).resolves.toEqual({ id: 7 });
+    });
+
+    it("rejects an invalid reminder date before issuing a delete", async () => {
+        await expect(api.acknowledgeReminder(7, "2026-02-30")).rejects.toThrow();
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("rejects a pending reminder without a snapshot", async () => {
+        fetch.mockResolvedValueOnce(
+            ok({
+                rows: [],
+                createdTransactionIds: [],
+                dueReminders: [{ recurringId: 7, dueDate: "2026-01-01" }],
+                materializationTruncated: false,
+            }),
+        );
+        await expect(api.recurring()).rejects.toThrow();
     });
 
     it.each(ENDPOINTS)(
