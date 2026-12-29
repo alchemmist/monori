@@ -109,7 +109,7 @@ const responseFor = (url: string, method?: string): unknown => {
             cardTailsBound: 0,
         };
     if (url === "/api/connections/available") return [];
-    if (url === "/api/connections") return connectionResponse;
+    if (["/api/connections", "/api/connections/7"].includes(url)) return connectionResponse;
     if (url.endsWith("/sync") || url.endsWith("/sms"))
         return {
             status: "connected",
@@ -466,6 +466,13 @@ const ENDPOINTS: Endpoint[] = [
         "/api/connections",
         "POST",
         { bank: "bank", kind: "browser", credentials: {} },
+    ],
+    [
+        "updateCredentials",
+        () => api.updateCredentials(7, { consent: "yes" }),
+        "/api/connections/7",
+        "PATCH",
+        { credentials: { consent: "yes" } },
     ],
     ["deleteConnection", () => api.deleteConnection(1), "/api/connections/1", "DELETE", undefined],
     [

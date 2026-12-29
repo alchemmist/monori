@@ -1,10 +1,14 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ApiConflict } from "../apiTransport.js";
 import { api } from "../api.js";
 import { syncResultSchema } from "../apiSchemas.js";
 import { useStore } from "../store.js";
 import { fireEvent, renderUI, resetStore, screen, seed } from "../test/render.jsx";
 import ConnectionDialog from "./ConnectionDialog.jsx";
 import TabHost from "./TabHost.jsx";
+import { useConnectionActions } from "./useConnectionActions.js";
+import { useConnectionForm } from "./useConnectionForm.js";
 
 const fns = {
     bank: "fns",
@@ -35,6 +39,34 @@ beforeEach(() => {
     vi.spyOn(api, "connectionsAvailable").mockResolvedValue([bank, fns]);
 });
 afterEach(() => vi.restoreAllMocks());
+
+const unreadable = "Saved connection data cannot be decrypted.";
+it.each([
+    [null, new ApiConflict(unreadable), "credentials"],
+    [null, new ApiConflict("Another conflict"), "error"],
+    [null, new Error(unreadable), "error"],
+    [{ id: 1, name: "Card", bankRef: "old-ref" }, new ApiConflict(unreadable), "error"],
+] as const)(
+    "limits credential recovery to unreadable FNS logins (%#)",
+    async (account, error, step) => {
+        vi.spyOn(useStore.getState(), "syncConnection").mockRejectedValue(error);
+        const login = { ...connection, bank: account ? bank.bank : fns.bank };
+        const { result } = renderHook(() => {
+            const form = useConnectionForm(account, login);
+            const actions = useConnectionActions(form, account, login, vi.fn());
+            return { form, actions };
+        });
+        await waitFor(() => expect(result.current.form.connector).toBeDefined());
+        act(() => result.current.form.setCode("123456"));
+        const originalKey = result.current.form.requestKey;
+        await act(() => result.current.actions.runSync(login.id));
+        expect(result.current.form.step).toBe(step);
+        if (step === "credentials") {
+            expect(result.current.form.code).toBe("");
+            expect(result.current.form.requestKey).not.toBe(originalKey);
+        } else expect(result.current.form.requestKey).toBe(originalKey);
+    },
+);
 
 it.each(["no", "yes"])(
     "requires consent without binding an account (auto_link: %s)",
@@ -234,4 +266,113 @@ it("keeps FNS out of the bank picker and auto-selects the sole bank", async () =
     renderUI(<ConnectionDialog account={{ id: 1, name: "Card" }} onClose={vi.fn()} />);
     expect(await screen.findByText(/Connects to Demo Bank/)).toBeVisible();
     expect(screen.queryByLabelText("Phone number")).toBeNull();
+});
+
+it("returns to the editable FNS form after a failed first save without resubmitting", async () => {
+    const create = vi
+        .spyOn(useStore.getState(), "createConnection")
+        .mockRejectedValue(new Error("Create failed"));
+    const { user } = renderUI(<ConnectionDialog account={null} onClose={vi.fn()} />);
+    await user.type(await screen.findByLabelText("Phone number"), "+70000000000");
+    expect(screen.queryByText(/turns off automatic sync/)).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: /I consent to FNS/ }));
+    await user.click(screen.getByText("Connect & sync"));
+    expect(await screen.findByText("Error: Create failed")).toBeVisible();
+    expect(screen.queryByText("Re-enter FNS credentials")).toBeNull();
+    await user.click(screen.getByText("Retry"));
+    expect(await screen.findByLabelText("Phone number")).toHaveValue("+70000000000");
+    expect(screen.getByText("Connect & sync")).toBeEnabled();
+    expect(create).toHaveBeenCalledTimes(1);
+});
+
+it("clears the failed FNS update when starting over instead of retrying", async () => {
+    const state = useStore.getState();
+    vi.spyOn(state, "syncConnection").mockRejectedValue(new Error("Unreadable login"));
+    vi.spyOn(state, "updateCredentials").mockRejectedValue(new Error("Update failed"));
+    const { user } = renderUI(
+        <ConnectionDialog account={null} connection={connection} onClose={vi.fn()} />,
+    );
+    await user.click(screen.getByText("Sync now"));
+    await user.click(await screen.findByText("Re-enter FNS credentials"));
+    await user.type(await screen.findByLabelText("Phone number"), "+70000000000");
+    await user.click(screen.getByRole("checkbox", { name: /I consent to FNS/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Automatically link/ }));
+    await user.click(screen.getByText("Update & sync"));
+    expect(await screen.findByText("Error: Update failed")).toBeVisible();
+    await user.click(screen.getByText("Re-enter FNS credentials"));
+    expect(await screen.findByLabelText("Phone number")).toHaveValue("");
+    expect(screen.getByRole("checkbox", { name: /I consent to FNS/ })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Automatically link/ })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Update & sync" })).toBeDisabled();
+});
+
+it("repairs an unreadable FNS login in place with fresh consent", async () => {
+    const state = useStore.getState();
+    const create = vi.spyOn(state, "createConnection");
+    const update = vi.spyOn(state, "updateCredentials").mockResolvedValue({ id: 8 });
+    const sync = vi
+        .spyOn(state, "syncConnection")
+        .mockRejectedValueOnce(
+            new ApiConflict(
+                "Saved connection data cannot be decrypted. Re-enter your credentials and retry.",
+            ),
+        )
+        .mockResolvedValueOnce(complete);
+    const { user } = renderUI(
+        <ConnectionDialog account={null} connection={connection} onClose={vi.fn()} />,
+    );
+    await user.click(screen.getByText("Sync now"));
+    expect(await screen.findByText(/turns off automatic sync/)).toBeVisible();
+    expect(screen.queryByText("Retry")).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+    await user.type(await screen.findByLabelText("Phone number"), "+70000000000");
+    const save = screen.getByRole("button", { name: "Update & sync" });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /I consent to FNS/ }));
+    await user.click(save);
+    expect(await screen.findByText("2 new receipts · 3 skipped")).toBeVisible();
+    expect(update).toHaveBeenCalledExactlyOnceWith(8, {
+        phone: "+70000000000",
+        consent: "yes",
+        auto_link: "no",
+    });
+    expect(create).not.toHaveBeenCalled();
+    expect(sync).toHaveBeenNthCalledWith(2, 8);
+});
+
+it("retries the FNS credential update until saved, then retries only sync", async () => {
+    const state = useStore.getState();
+    const create = vi.spyOn(state, "createConnection");
+    const update = vi
+        .spyOn(state, "updateCredentials")
+        .mockRejectedValueOnce(new Error("Update failed"))
+        .mockResolvedValue({ id: 8 });
+    const sync = vi
+        .spyOn(state, "syncConnection")
+        .mockRejectedValueOnce(new Error("Unreadable login"))
+        .mockRejectedValueOnce(new Error("Sync failed"))
+        .mockResolvedValueOnce(complete);
+    const { user } = renderUI(
+        <ConnectionDialog account={null} connection={connection} onClose={vi.fn()} />,
+    );
+    await user.click(screen.getByText("Sync now"));
+    await user.click(await screen.findByText("Re-enter FNS credentials"));
+    await user.type(await screen.findByLabelText("Phone number"), "+70000000000");
+    await user.click(screen.getByRole("checkbox", { name: /I consent to FNS/ }));
+    await user.click(screen.getByText("Update & sync"));
+    expect(await screen.findByText("Error: Update failed")).toBeVisible();
+    expect(sync).toHaveBeenCalledExactlyOnceWith(8);
+
+    await user.click(screen.getByText("Retry"));
+    expect(update).toHaveBeenNthCalledWith(2, 8, {
+        phone: "+70000000000",
+        consent: "yes",
+        auto_link: "no",
+    });
+    expect(await screen.findByText("Error: Sync failed")).toBeVisible();
+    await user.click(screen.getByText("Retry"));
+    expect(await screen.findByText("2 new receipts · 3 skipped")).toBeVisible();
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(sync).toHaveBeenNthCalledWith(3, 8);
+    expect(create).not.toHaveBeenCalled();
 });

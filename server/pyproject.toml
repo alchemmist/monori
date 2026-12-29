@@ -51,4 +51,4 @@ packages = [
 ]
 
 [tool.setuptools.package-data]
-"monori.server" = ["py.typed", "schema.sql", "schema/*.sql", "schema/order.txt", "postgres/*.sql", "postgres/revision"]
+"monori.server" = ["py.typed", "app/connectors/*.pem", "schema.sql", "schema/*.sql", "schema/order.txt", "postgres/*.sql", "postgres/revision"]
