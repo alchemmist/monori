@@ -79,6 +79,17 @@ describe("mermaidCharts", () => {
 });
 
 describe("section navigation", () => {
+    it("resolves sibling Markdown links in published articles", () => {
+        const missing: string[] = [];
+        for (const { slug, body } of SECTIONS) {
+            for (const [, path] of body.matchAll(/\]\(([^:#)\s]+)\.md(?:#[^)]*)?\)/g)) {
+                const target = path!.replace(/^\.?\//, "").replace(/^docs\//, "");
+                if (target !== "README" && !sectionBySlug(target)) missing.push(`${slug}: ${path}`);
+            }
+        }
+        expect(missing).toEqual([]);
+    });
+
     it("finds known sections and leaves unknown slugs undefined", () => {
         expect(sectionBySlug("budgeting")).toMatchObject({ title: "Budgeting" });
         expect(sectionBySlug("mcp")?.body).toContain("## Get a personal token");

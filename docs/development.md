@@ -6,7 +6,7 @@
 
 - React 19 + Vite 8, with Mantine components and charts.
 - [Zustand](https://github.com/pmndrs/zustand) for state, with optimistic updates.
-- Budget and analytics projections run in the Rust [finance kernel](../mfk/README.md).
+- Budget and analytics projections run in the Rust [finance kernel](https://github.com/alchemmist/monori/blob/main/mfk/README.md).
   `web/src/engine/` adapts its WASM responses for React. Vitest loads the same
   binary as the application, not a second calculator.
 - Docked side panels use the shared `web/src/ui/Tab.tsx`. Which tabs are open,
@@ -37,6 +37,10 @@ after modifying Rust and before invoking Vitest or Vite directly. The generated
 `web/mfk/` directory is ignored. `uv sync --group test` builds the Python extension
 from this checkout. `make up` uses container builders instead. Rebuild the dev
 images after Rust changes, as hot reload covers only application sources.
+
+For `make mfk-parity` also install Python 3.15 (the `MFK_PYTHON` default is
+`python3.15`) and Chromium with `cd web && npx playwright install chromium`.
+The target builds a wheel, recreates `target/mfk-env` and launches Chromium.
 
 SQLite and PostgreSQL migration 0037 preserves legacy whole-purchase links with
 `part_uid` unset. New split edits must send the returned part `uid` to retain the
@@ -153,7 +157,7 @@ dependencies (a real temp SQLite database, the real FastAPI app), not mocks.
 | `make t-front` | Local frontend slice via Vitest. |
 | `make t-back` | Local backend slice with unit and integration tests. |
 | `make t-e2e` | Local end-to-end slice against the real backend and production frontend stack. |
-| `make t-visual` | [Visual regression](../web/e2e/README.md#visual-regression) on the production stack (advisory). |
+| `make t-visual` | [Visual regression](https://github.com/alchemmist/monori/blob/main/web/e2e/README.md#visual-regression) on the production stack (advisory). |
 | `make docs-links` | Check repository Markdown links, including local anchors, with Lychee. Localhost URLs are the only allowlisted targets because the documented services are intentionally offline during this check. |
 | `make coverage` | Coverage as a tree (root → back/front → module → file), via `scripts/coverage-tree.sh`. Fails below **90% statements and lines** in `web/src`. |
 | `make coverage-diff BASE=origin/main` | Runs coverage plus a 100% changed-line gate for backend and frontend, comparing total coverage with `coverage-baseline/baseline.json` when available. |
@@ -185,7 +189,7 @@ Vitest runs. The Python and web gates check changed lines independently. The 90%
 frontend floors apply to the merged report, including the engine thresholds.
 CI tests separately enforce 90% coverage. Main saves the baseline in the Actions
 cache; if it is unavailable, the patch and absolute coverage checks still run.
-See [Quality Graph routing and generation](quality-graph-migration.md).
+See [Quality Graph routing and generation](https://github.com/alchemmist/monori/blob/main/docs/quality-graph-migration.md).
 
 Link exclusions belong in `.lychee.toml` and must name one intentionally unavailable target class
 rather than hide a whole domain or status code.
@@ -253,14 +257,14 @@ points straight at the failing tool.
 - Commit messages are single-line, lowercase, English.
 - Feature work starts from an issue; the branch is named after the issue number;
   changes land through a PR.
-- Follow the [ready-to-merge skill](../.agents/skills/ready-to-merge/SKILL.md)
+- Follow the [ready-to-merge skill](https://github.com/alchemmist/monori/blob/main/.agents/skills/ready-to-merge/SKILL.md)
   when opening a PR or addressing feedback. Open as a draft; complete its CI
   and feedback gates before handing it to the code owner for review.
 
 ## Preview and release handoff
 
 1. Start in draft, run the focused tests and `make t-e2e` for browser changes.
-   For fixture changes follow the [Golden Dataset contract](../server/fixtures/README.md).
+   For fixture changes follow the [Golden Dataset contract](https://github.com/alchemmist/monori/blob/main/server/fixtures/README.md).
    Update the expected financial results and ownership tests; never regenerate
    a fingerprint just to turn CI green. Resolve review threads, conflicts and
    required `Quality Graph` failures before marking ready.
@@ -271,7 +275,7 @@ points straight at the failing tool.
 3. Run `gh pr view NUMBER --json headRefOid,mergeable,reviewDecision` and
    `gh pr checks NUMBER --required`. Inspect `Preview E2E (advisory)` on the
    same commit. Follow its run link to both Chromium shards and compare each
-   [observation pair](release-environments.md#remote-e2e-evidence-contract-not-yet-enforced)
+   [observation pair](https://github.com/alchemmist/monori/blob/main/docs/release-environments.md#remote-e2e-evidence-contract-not-yet-enforced)
    against the publisher artifact. If a link is missing inspect source,
    build, publish and rollout in that order. On a transient error retry the
    failed delivery jobs only for the current ready head. A new push invalidates
