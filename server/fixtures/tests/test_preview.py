@@ -3,6 +3,7 @@
 
 import secrets
 import socket
+from importlib.resources import files
 
 import pytest
 from cryptography.fernet import Fernet, InvalidToken
@@ -86,3 +87,10 @@ def test_connection_key_survives_replacement(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("KOSM_POSTGRES_DSN", _kosm(secrets.token_hex(32)))
     with pytest.raises(InvalidToken):
         Fernet(connection_key()).decrypt(token)
+
+
+def test_installed_server_contains_fixture_migrations() -> None:
+    root = files("monori.server").joinpath("postgres")
+    revision = int(root.joinpath("revision").read_text())
+    versions = sorted(int(path.name[:4]) for path in root.iterdir() if path.name.endswith(".sql"))
+    assert versions == list(range(21, revision + 1))
