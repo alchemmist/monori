@@ -151,3 +151,20 @@ def test_lookup_must_resolve_owned_facts(pg_target: str, password: str) -> None:
             assert len(errors) == 1
             assert expected in errors[0]
             assert "untrusted" not in errors[0]
+
+
+def test_lookup_checks_category_and_source_per_purchase(pg_target: str, password: str) -> None:
+    copy = seed(generate(), password)
+    with closing(Connection(pg_target)) as db:
+        db.execute(
+            "UPDATE transactions SET category_id=? WHERE id=?",
+            (copy.ids["coffee"], copy.ids["groceries.2026-06-15"]),
+        )
+        db.execute(
+            "UPDATE transactions SET source='manual' WHERE id=?", (copy.ids["statement.lenta"],)
+        )
+        result = inspect_coverage(db, copy.user_id)
+        assert result.resolved["transactions"] == 959
+        errors = "\n".join(result.errors)
+        assert "groceries.2026-06-15" in errors
+        assert "statement.lenta" in errors
