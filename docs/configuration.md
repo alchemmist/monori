@@ -9,6 +9,9 @@ Announcement delivery, read status and dismissal are scoped to the signed-in rec
 
 | Variable | Default | Purpose |
 | ---------- | --------- | --------- |
+| `MONORI_DATABASE_URL` | *(unset)* | Nonempty selects PostgreSQL for application connections. Apply numbered migrations and grants separately. |
+| `MONORI_SQLITE_JOURNAL_MODE` | `DELETE` | SQLite only; `WAL` is also supported. Checked at bootstrap. |
+| `MONORI_RECURRING` | *(unset)* | `1` enables [recurring payment endpoints](api.md#recurring-payments), not a timer. |
 | `MONORI_DB` | `server/data/monori.db` | Absolute path to the SQLite database file. Its parent directory is created on startup. In Docker this is set to `/app/data/monori.db`. |
 | `MONORI_ENCRYPTION_KEY` | *(auto)* | A urlsafe base64 32-byte Fernet key used to encrypt stored bank credentials and cached sessions at rest. If unset, one is generated once and persisted owner-only as `.encryption_key` next to the database. Set it explicitly to manage the key yourself: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. |
 | `MONORI_AUTH_SECRET` | *(auto)* | Secret used to sign in-app auth JWTs (issue #34). If unset, a random one is generated once and persisted owner-only as `.auth_secret` next to the database, so logins survive restarts. Set it explicitly to share a secret across replicas or rotate it (rotating invalidates existing tokens). |
@@ -89,26 +92,29 @@ Safety and limits:
 
 ## The database file
 
-- It is a single SQLite file. Everything — groups, categories, transactions,
-  budgets — lives in it. Back it up by copying the file.
-- SQLite runs in **WAL mode** with foreign keys enabled. Alongside `monori.db`
-  you may see `monori.db-wal` and `monori.db-shm`; those are normal and belong to
-  the same database.
-- It is a single-writer store holding all registered users. Do not point two
-  running instances at the same file.
+Without a PostgreSQL URL the API uses SQLite with foreign keys enabled.
+Do not share one SQLite file across running instances. Use the
+[backup procedure](data-model.md#backups), not a live file copy. In WAL mode
+committed writes may still be in the sidecar.
 
-To move a budget between machines, stop the app and copy `monori.db` (and, to be
-safe, the `-wal` file if present).
+Even with PostgreSQL, automatically generated secrets live in the parent of
+`MONORI_DB`, not in the database. Persist that directory or supply stable keys.
 
 ## API authentication
 
-monori is multi-user: people register and sign in in the app, and every `/api`
-data route requires the resulting bearer JWT. Each user sees only their own
+monori is multi-user: people register and sign in in the app, and private budget routes
+require the resulting bearer JWT. MCP uses separate [personal tokens](mcp.md). Each user sees only their own
 data. The docs site (`/docs`) and the OpenAPI endpoints (`/api-docs`,
 `/api-redoc`, `/openapi.json`) are intentionally left public so the
 documentation is always reachable. The former instance-wide `MONORI_API_TOKEN`
 guard is retired. See [the API reference](api.md#authentication) for the auth
 endpoints and scoping rules.
+
+For optional OIDC configure `MONORI_OIDC_ISSUER`, `MONORI_OIDC_CLIENT_ID`,
+`MONORI_OIDC_CLIENT_SECRET` and `MONORI_OIDC_REDIRECT_URI` on the API. Verify
+linked identities before setting `MONORI_SSO_ONLY_USER_IDS`: only OIDC sessions
+for the listed local IDs are then accepted. Empty denies everyone; unset to
+restore optional SSO. See the repository README for provider setup.
 
 ## Bank sync connectors
 

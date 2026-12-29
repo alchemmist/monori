@@ -43,7 +43,7 @@ errors and excluded from preview. Review those errors before importing the rest.
 
 ## Auto-categorization
 
-After routing, the first compatible [custom rule](rules.md) wins. Its optional
+After routing, the first compatible [custom rule](https://github.com/alchemmist/monori/blob/main/docs/rules.md) wins. Its optional
 comment is shown before commit. Manual changes take priority. If the account
 changes, review the refreshed prediction before importing. An ambiguous card
 suffix or currency mismatch needs an explicit compatible destination.

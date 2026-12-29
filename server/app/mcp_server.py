@@ -12,7 +12,7 @@ import jsonschema
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from httpx import ASGITransport, AsyncClient
 from mcp import types
-from mcp.server import Server
+from mcp.server import Server, ServerRequestContext
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from starlette.types import Receive, Scope, Send
 
@@ -93,8 +93,8 @@ def catalogue() -> dict[str, Operation]:
     return operations
 
 
-async def list_tools(
-    _ctx: object, _params: types.PaginatedRequestParams | None
+async def list_tools[LifespanT, RequestT](
+    _ctx: ServerRequestContext[LifespanT, RequestT], _params: types.PaginatedRequestParams | None
 ) -> types.ListToolsResult:
     """Advertise only JSON financial operations."""
     return types.ListToolsResult(tools=[op.tool for op in catalogue().values()])
@@ -108,7 +108,9 @@ def _parameter(value: JsonValue) -> str:
     return str(value)
 
 
-async def call_tool(_ctx: object, params: types.CallToolRequestParams) -> types.CallToolResult:
+async def call_tool[LifespanT, RequestT](
+    _ctx: ServerRequestContext[LifespanT, RequestT], params: types.CallToolRequestParams
+) -> types.CallToolResult:
     """Preserve application validation and ownership checks on every action."""
     arguments = params.arguments or {}
     try:

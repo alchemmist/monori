@@ -1,26 +1,22 @@
 # REST API
 
-monori exposes a full REST API under `/api`. The web app is just one client of
-it — everything the UI does, and more (manual transaction editing, bulk
-operations), is available over HTTP.
-
-All money is in integer minor units of the account currency. All request and response
-bodies are JSON. Fields normally use `camelCase`; import rows use `bank_category`
-and Rules preview transactions use `account_id` and `category_id`.
+Paths use `/api`. Amounts normally use integer minor units. JSON fields usually
+use `camelCase`; import rows use `bank_category` and Rules preview transactions
+use `account_id` and `category_id`. Exceptions include form login, file transfers
+and negotiated binary responses.
 
 ## Authentication
 
-monori is multi-user: people register, sign in, and each sees only their own
-budget. Every data route requires a bearer JWT; only the auth endpoints, this
-docs site, and the OpenAPI helpers (`/api-docs`, `/api-redoc`, `/openapi.json`)
-are public.
+Private budget routes require a user JWT. The currency catalog, login entry
+points and OpenAPI helpers are public. [MCP](mcp.md) uses personal tokens.
+[SSO-only policy](configuration.md#api-authentication) disables registration
+and password sign-in (403). Under the default policy:
 
 - **`POST /api/auth/register`** — body `{email, password}` (password ≥ 8 chars).
   Creates a user (Argon2-hashed password) and returns `{id, email, createdAt}`.
   `409` if the email is already registered, `400` on a bad email/short password.
-  A new user starts with a default **Cash** account. The **first** user to
-  register also claims any data that predates multi-user (see
-  [Data model](data-model.md)).
+  A new user starts with a default **Cash** account. Registration does not
+  [claim old records](configuration.md#existing-installations-and-unowned-data).
 - **`POST /api/auth/token`** — OAuth2 password grant (form-encoded `username` =
   email, `password`). Returns `{access_token, token_type: "bearer"}` — a JWT
   valid for 7 days — or `401`. The failure `detail` names the field at fault:
@@ -68,7 +64,10 @@ Do not distribute polls across independent workers; their cursors differ.
 
 ### `GET /api/snapshot`
 
-Returns the entire state in one call — the frontend loads this on startup.
+By default returns the full financial snapshot (abbreviated example below).
+`light=1` limits transactions to the newest rows (`limit` 1–5000); only light
+requests with exact `Accept: application/vnd.monori.snapshot` select the binary
+frame. Budget can instead open from `/api/budgets/view` without ledger rows.
 
 ```json
 {
@@ -102,7 +101,7 @@ Query parameters:
 | `limit` | Size of that window: 1–5000, default 500. Validated whenever it is present, but only has an effect together with `light`. |
 
 `transactionsTotal` always reports the full transaction count, so a client can
-tell how much of the ledger it holds. The frontend requests `?light=1` for a
+tell how much of the ledger it holds. The ledger path can request `?light=1` for a
 fast first paint and then fills the rest in the background over
 `GET /api/transactions` with `limit`/`offset`, merging each chunk into the
 canonical order.
@@ -154,7 +153,7 @@ match automatically — link those by hand.
 
 ## Groups
 
-`kind` is `"income"` or `"expense"`.
+`kind` is `"income"`, `"expense"` or `"goal"`.
 
 | Method | Path | Body | Notes |
 | -------- | ------ | ------ | ------- |
@@ -180,7 +179,7 @@ importer.
 
 ## Transaction rules
 
-All paths below are relative to `/api/rules`. See [Transaction rules](rules.md)
+All paths below are relative to `/api/rules`. See [Transaction rules](https://github.com/alchemmist/monori/blob/main/docs/rules.md)
 for tree limits and semantics. Account deletion and category deletion or merge
 return `409` while a rule still references the source, including paused rules.
 
@@ -209,7 +208,7 @@ Query parameters (all optional):
 | `accountId` | Restrict to one account. |
 | `uncategorized` | `true` returns only rows with no category (overrides `categoryId`). |
 | `q` | Case-insensitive substring match on the description. |
-| `limit` | 1–1000, default 100. |
+| `limit` | 1–5000, default 100. |
 | `offset` | Default 0. |
 
 Returns `{"total": <count>, "rows": [ ...serialized transactions... ]}`, ordered
@@ -220,7 +219,7 @@ newest-first (`date DESC, id DESC`).
 | Method | Path | Body | Notes |
 | -------- | ------ | ------ | ------- |
 | POST | `/api/transactions` | `{date, amount, accountId, description?, bankCategory?, mcc?, categoryId?, comment?}` | Creates with `source: "manual"`; hash computed server-side. `accountId` is required and must exist. `categoryId` of `0`/`null` means uncategorized; a non-existent id gives `400`. |
-| PATCH | `/api/transactions/{id}` | any subset of the create fields (`accountId` moves the row to another account) | Recomputes the dedup hash from the resulting date/amount/description. |
+| PATCH | `/api/transactions/{id}` | any subset of the create fields (`accountId` moves the row to another account) | Recomputes the row hash from account/date/amount/description; preserves original import identity. |
 | DELETE | `/api/transactions/{id}` | — | `404` if missing. |
 | POST | `/api/transactions/bulk` | `{action, ids, categoryId?}` | `action` is `categorize`, `move`, or `delete`. Returns `{affected}`. |
 | GET | `/api/transactions/{id}/refund-suggestions` | — | Suggests eligible purchases for a positive transaction. Pass `source_uid` for an incoming split part. `?include_all=true` returns all eligible purchases for manual selection, without requiring a merchant or exact-amount match. |
@@ -244,6 +243,25 @@ deletes the cell.
 single month, or **neither** to copy a whole year. The destination scope is
 cleared first, so it becomes an exact copy of the source (anything else is a
 `400`).
+
+## Recurring payments
+
+Requires `MONORI_RECURRING=1` (otherwise 409). Under `/api/recurring`:
+
+- `POST` creates a schedule. Send `accountId`, nonzero signed `amount`,
+  `startDate` (ISO date) and `frequency` (daily, weekly, monthly or yearly).
+  Optional: `interval` (1–366, default 1), `categoryId` matching the sign,
+  `payee`, `description`, inclusive `endDate` and `autoCreate` (default true).
+- `GET` lists without advancing. `POST /process` writes through today's date in
+  the user's time zone. Both return `rows`, `createdTransactionIds`, `dueReminders`
+  and `materializationTruncated`. Only processing creates occurrences: repeat
+  while truncated (200 per batch). Monthly and yearly advancement preserves
+  the original day where possible and an original month-end across short months.
+- With `autoCreate: false`, an occurrence saves a reminder snapshot instead of
+  a transaction. `DELETE /{id}/reminders/{dueDate}` clears its pending flag.
+- `PUT /{id}` replaces schedule fields without replaying processed dates. A
+  changed start must follow the last occurrence. `DELETE /{id}` removes the
+  schedule but keeps created transactions.
 
 ## Import
 
@@ -315,7 +333,7 @@ The connectors offered in the bank picker, each with its declared form fields:
 [{ "bank": "tbank", "kind": "playwright", "label": "T-Bank (browser sync)",
    "connectionParams": [{ "name": "phone", "label": "Phone", "secret": false, "required": true },
                         { "name": "password", "label": "Password", "secret": true, "required": true }],
-   "accountParams": [{ "name": "account", "label": "T-Bank account number (optional)", "required": false }] }]
+   "accountParams": [{ "name": "account", "label": "T-Bank account number", "required": true }] }]
 ```
 
 `connectionParams` describe the per-login credentials; `accountParams` describe
