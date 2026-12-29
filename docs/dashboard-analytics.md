@@ -48,7 +48,7 @@ A row of headline numbers:
 The per-category view of a whole year lives in the annual report below, as
 **Categories through the year**.
 
-Charts are rendered with the Gravity UI charts library and share a theme so
+Charts are rendered with the Mantine charts library and share a theme so
 colors line up across views. Each is wrapped in an error boundary so a single
 bad chart cannot take the page down.
 
