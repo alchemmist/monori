@@ -197,9 +197,25 @@ The `production-soak` environment is a secret-free timer restricted to the
 replace the `production` maintenance approval. The stage must not be enabled
 until the shared-DB sequence, account admission, single sync
 owner and reachable real-data smoke route are reviewed. Keep `MONORI_STAGED`
-unset until that review and the verified Dev gate. Neither this workflow nor
-its smoke test runs a shared database migration. Prestable must already be
-compatible with the schema and enforce the intended client restrictions.
+unset until that review and the verified Dev gate. After Dev acceptance, the
+`migrate` job owns the shared schema under `monori-production-write`. It uses
+`production-auto`, the existing production GitOps writer and read-only Argo
+observers for production and Prestable. It rejects unreconciled hotfixes, missing
+Prestable enrollment, stale manifests and missing pair evidence before writing.
+
+The job commits only `charts/monori/files/release-schema.json` to Homelab. Argo
+runs `monori-schema` as a production PreSync Job with the verified candidate
+backend digest; the database credential stays in Kubernetes. The job waits for
+that exact commit and hook image, then verifies predecessor images and health
+before Prestable can start. Promotion removes the request. The normal PreSync
+revision check does not replay applied SQL. A cancellation after Git push does
+not undo a schema change. Inspect Argo, the request and actual database revision
+before recovery. Never downgrade the schema or reset the version marker.
+
+For synthetic rehearsal set `CANDIDATE_PYTHON` to an absolute path to the
+candidate interpreter when the predecessor `.venv` has incompatible packages.
+`rehearse-schema.sh` runs the upgrader twice in separate transactions and probes
+old and new API reads and writes. This is not a two-image sync handoff proof.
 
 When enrolled, `MONORI_DEV_GATE` and `MONORI_STAGED` must both be `enabled`.
 The reviewed predecessor and candidate must match `MONORI_COMPATIBLE_PAIR`

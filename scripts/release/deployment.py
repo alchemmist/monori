@@ -27,6 +27,7 @@ from train import (
 APP = "https://monori.alchemmist.xyz/"
 ARGO = "https://argocd.socrat.alchemmist.xyz/api/v1/applications/monori?project=default"
 REGISTRY = "harbor.socrat.alchemmist.xyz/monori/monori@"
+SCHEMA_REQUEST = Path("charts/monori/files/release-schema.json")
 
 
 def valid_set(sha, images):
@@ -184,6 +185,8 @@ def promote(base, sha, images):
             ["python3", "../deploy/deploy.py", ".", "monori", "", sha], env=env, check=True
         )
         require(gitops(Path(VALUES).read_text()) == (sha, images), "Invalid rendered images")
+        if SCHEMA_REQUEST.exists():
+            subprocess.run(["git", "rm", "--", str(SCHEMA_REQUEST)], check=True)
         subprocess.run(["git", "add", VALUES, "charts/monori/values.yaml"], check=True)
         subprocess.run(
             [
