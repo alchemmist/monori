@@ -35,8 +35,9 @@ def test_manual_period_covers_both_days_across_overlapping_pages(
         {"receipts": [{"key": "early"}, {"key": "a"}], "hasMore": True},
         {**_FISCAL, "fiscalSign": "1", "dateTime": "2018-03-31T23:59:59"},
         {**_FISCAL, "fiscalSign": "2", "dateTime": "2018-04-01T00:00:00"},
-        {"receipts": [{"key": "a"}, {"key": "b"}, {"key": "late"}], "hasMore": False},
+        {"receipts": [{"key": "a"}, {"key": "b"}], "hasMore": True},
         {**_FISCAL, "fiscalSign": "3", "dateTime": "2018-04-02T23:59:59"},
+        {"receipts": [{"key": "late"}], "hasMore": False},
         {**_FISCAL, "fiscalSign": "4", "dateTime": "2018-04-03T00:00:00"},
     )
     period = SyncPeriod(start=date(2018, 4, 1), end=date(2018, 4, 2))
@@ -44,12 +45,19 @@ def test_manual_period_covers_both_days_across_overlapping_pages(
     result = FnsConnector(_CREDENTIALS, _SESSION).sync_receipts(plan)
     assert result.receipts is not None
     assert [r.key for r in result.receipts] == ["100:12:2", "100:12:3"]
-    first, second = [decode_json(r.content) for r in requests if r.url.path.endswith("/receipt")]
-    assert isinstance(first, dict)
-    assert first["dateFrom"] == "2018-04-01"
-    assert first["dateTo"] == "2018-04-02"
-    assert first["offset"] == 0
-    assert second == {**first, "offset": 2}
+    pages = [decode_json(r.content) for r in requests if r.url.path.endswith("/receipt")]
+    assert pages == [
+        {
+            "dateFrom": "2018-04-01",
+            "dateTo": "2018-04-02",
+            "orderBy": "CREATED_DATE:ASC",
+            "inn": None,
+            "kktOwner": None,
+            "limit": 10,
+            "offset": offset,
+        }
+        for offset in (0, 2, 4)
+    ]
 
 
 def test_paginated_initial_window_deduplicates_before_and_after_details(

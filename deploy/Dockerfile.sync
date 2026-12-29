@@ -16,6 +16,15 @@ COPY server ./server
 RUN pip install --no-cache-dir "uv==0.11.26" && \
     uv sync --no-cache --no-editable-package monori-mfk --group sync-runtime --no-dev
 
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends "libnss3-tools=$(apt-cache policy libnss3-tools | awk '/Candidate:/ {print $2}')" && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir /tmp/fns-nss && \
+    certutil -N --empty-password -d sql:/tmp/fns-nss && \
+    certutil -A -d sql:/tmp/fns-nss -n GlobalSign-R46-DV-2025 -t ',,' -i server/app/connectors/globalsign-r46-dv-2025.pem && \
+    install -D -m 0644 /tmp/fns-nss/cert9.db /app/.venv/share/monori-fns/cert9.db
+
 FROM python:3.15-slim AS runtime
 WORKDIR /app
 COPY --from=dependencies /app/.venv ./.venv

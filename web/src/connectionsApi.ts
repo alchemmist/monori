@@ -38,6 +38,12 @@ export const connectionsApi = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
         }).then(json(connectionSchema)),
+    updateCredentials: (id: Id, credentials: Record<string, string>): Promise<IdResponse> =>
+        apiFetch(`/api/connections/${id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ credentials }),
+        }).then(json(connectionSchema)),
     deleteConnection: (id: Id): Promise<{ deleted: Id }> =>
         apiFetch(`/api/connections/${id}`, { method: "DELETE" }).then(json(deletedResponseSchema)),
     syncSchedule: (id: Id) =>

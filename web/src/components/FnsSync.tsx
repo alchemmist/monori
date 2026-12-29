@@ -4,9 +4,11 @@ import { FTextInput } from "../ui/fields.jsx";
 import Txt from "../ui/Txt.jsx";
 
 export function FnsCredentials({
+    replacing,
     value,
     onChange,
 }: {
+    replacing: boolean;
     value: Record<string, string>;
     onChange: (value: Record<string, string>) => void;
 }) {
@@ -16,6 +18,12 @@ export function FnsCredentials({
                 Monori signs in to My Receipts Online in a browser on this server. Your phone number
                 and session are stored on the server. Receipts are available across your accounts.
             </Txt>
+            {replacing && (
+                <Txt caption>
+                    Re-enter your phone number to sign in again. Updating this login clears its
+                    saved session and turns off automatic sync. Existing receipts are kept.
+                </Txt>
+            )}
             <FTextInput
                 label="Phone number"
                 type="tel"

@@ -103,7 +103,7 @@ describe("ConnectionDialog", () => {
         expect(await screen.findByText(/Connects to Demo Bank/)).toBeInTheDocument();
         const connect = screen.getByRole("button", { name: "Connect & sync" });
         expect(connect).toBeDisabled();
-        await user.type(screen.getByLabelText("Login"), "alice");
+        await user.type(screen.getByLabelText("Login"), " alice ");
         await user.clear(screen.getByLabelText("Bank account"));
         await user.type(screen.getByLabelText("Bank account"), " 40817 ");
         await user.click(connect);
@@ -140,6 +140,7 @@ describe("ConnectionDialog", () => {
         expect(sync).not.toHaveBeenCalled();
         await user.click(screen.getByRole("button", { name: "Retry" }));
         expect(await screen.findByText("Error: read failed")).toBeVisible();
+        expect(screen.queryByText("Re-enter FNS credentials")).toBeNull();
         expect(patch).toHaveBeenNthCalledWith(2, 1, { connectionId: 7, bankRef: "40817" });
         await user.click(screen.getByRole("button", { name: "Retry" }));
         expect(await screen.findByLabelText("SMS code")).toBeVisible();
