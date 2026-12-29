@@ -30,6 +30,7 @@ def publish(
     monkeypatch.setenv("SHA", SHA)
     monkeypatch.setenv("GITHUB_REPOSITORY", "alchemmist/monori")
     monkeypatch.setenv("DIGEST", digest)
+    monkeypatch.setenv("INITIAL_HEAD", final_head if failure == "superseded" else SHA)
     monkeypatch.setenv("FINAL_HEAD", final_head)
     monkeypatch.setenv("FAILURE", failure)
     client = tmp_path / "regctl"
@@ -47,7 +48,7 @@ def publish(
     )
     client.chmod(0o700)
     stub = (
-        'gh() { if [[ -f imported ]]; then echo "$FINAL_HEAD"; else echo "$SHA"; fi; }\n'
+        'gh() { if [[ -f imported ]]; then echo "$FINAL_HEAD"; else echo "$INITIAL_HEAD"; fi; }\n'
         "sleep() { touch retried; }\n"
         "USERNAME=unused PASSWORD=unused\n"
     )
@@ -55,6 +56,9 @@ def publish(
         ("bash", "-eo", "pipefail", "-c", stub + command), str(tmp_path), 10
     )
     target = f"harbor.socrat.alchemmist.xyz/monori-beta/monori-pr-824:{SHA}"
+    if failure == "superseded":
+        assert not (tmp_path / "imported").exists()
+        return result.returncode, 0
     imports = (tmp_path / "imported").read_text().splitlines()
     assert set(imports) == {target}
     if failure == "import":
@@ -93,10 +97,11 @@ def test_no_evidence_for_invalid_digest_or_head(
     assert not (tmp_path / "candidate.json").exists()
 
 
+@pytest.mark.parametrize(("failure", "attempts"), [("superseded", 0), ("", 1)])
 def test_superseded_preview_stops_before_upload_and_rollout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str, attempts: int
 ) -> None:
-    assert publish(tmp_path, monkeypatch, DIGEST, "c" * 40) == (0, 1)
+    assert publish(tmp_path, monkeypatch, DIGEST, "c" * 40, failure=failure) == (0, attempts)
     assert not (tmp_path / "candidate.json").exists()
     assert (tmp_path / "output").read_text() == "superseded=true\n"
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]

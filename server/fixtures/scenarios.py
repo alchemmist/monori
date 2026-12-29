@@ -6,6 +6,7 @@ import json
 from monori.common import JsonValue
 from monori.server.app.db_records import db_int, db_str
 from monori.server.app.pg_runtime import Connection
+from monori.server.fixtures.provenance import IMPORT_KEYS
 from monori.server.fixtures.story import generate
 
 
@@ -34,7 +35,9 @@ def inspect_handles(db: Connection, uid: int, counts: dict[str, int]) -> list[st
         return ["fixture_copies: missing or unexpected lookup keys; check postgres.py"]
     errors: list[str] = []
 
-    def compare(name: str, query: str, expected: dict[str, tuple[str | int | bool, ...]]) -> None:
+    def compare(
+        name: str, query: str, expected: dict[str, tuple[str | int | bool | None, ...]]
+    ) -> None:
         owned = {db_int(row[0]): row[1:] for row in db.execute(query, (uid,)).fetchall()}
         failed = [key for key, fact in expected.items() if owned.get(ids[key]) != fact]
         counts[name] = len(expected) - len(failed)
@@ -59,12 +62,23 @@ def inspect_handles(db: Connection, uid: int, counts: dict[str, int]) -> list[st
         "JOIN category_groups g ON g.id=c.group_id WHERE g.user_id=? AND c.goal_target IS NOT NULL",
         {g.key: (g.name, g.status, g.target, g.deadline.isoformat()) for g in story.goals},
     )
+    categories = {e.key: ids[e.category] if e.category else None for e in story.entries}
     compare(
         "transactions",
-        "SELECT t.id,t.account_id,left(t.date,10),t.amount,t.description,t.comment,t.hidden "
+        "SELECT t.id,t.account_id,left(t.date,10),t.amount,t.description,t.comment,t.hidden,"
+        "t.category_id,t.source "
         "FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE a.user_id=?",
         {
-            e.key: (ids[e.account], e.day.isoformat(), e.amount, e.description, e.comment, e.hidden)
+            e.key: (
+                ids[e.account],
+                e.day.isoformat(),
+                e.amount,
+                e.description,
+                e.comment,
+                e.hidden,
+                categories[e.refund_of or e.key],
+                "import" if e.key in IMPORT_KEYS else "manual",
+            )
             for e in story.entries
         },
     )
