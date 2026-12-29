@@ -48,7 +48,7 @@ jobs:
             HEAD_SHA: ${{ needs.source.outputs.sha }}
             PR: ${{ needs.source.outputs.pr }}
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               with:
                   ref: ${{ needs.source.outputs.sha }}
                   persist-credentials: false
@@ -137,12 +137,12 @@ jobs:
             PR: ${{ needs.source.outputs.pr }}
             SHA: ${{ needs.source.outputs.sha }}
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               with:
                   ref: ${{ github.sha }}
                   persist-credentials: false
                   sparse-checkout: scripts/preview
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               with:
                   name: beta-image-${{ needs.source.outputs.sha }}
                   path: ${{ runner.temp }}/incoming
