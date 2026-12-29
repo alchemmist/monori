@@ -1,7 +1,11 @@
 API_PORT ?= 8077
-HAVE_DOCKER_COMPOSE = $(shell docker compose version >/dev/null 2>&1 && echo 1)
-HAVE_PODMAN_COMPOSE = $(shell podman compose version >/dev/null 2>&1 && echo 1)
-COMPOSE ?= $(if $(HAVE_DOCKER_COMPOSE),docker compose,$(if $(HAVE_PODMAN_COMPOSE),podman compose --in-pod=false,docker compose))
+COMPOSE ?= $(or $(shell \
+	if docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then \
+		echo docker compose; \
+	elif podman compose version >/dev/null 2>&1 && podman info >/dev/null 2>&1; then \
+		printf 'podman compose'; \
+		if podman compose --help 2>&1 | grep -q -- '--in-pod'; then printf ' --in-pod=false'; fi; \
+	fi),$(error No working Docker Compose or Podman Compose found; start the engine or set COMPOSE))
 MUTATION_THRESHOLD ?= 85
 MUTATION_DIFF_THRESHOLD ?= 90
 MUTATION_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
