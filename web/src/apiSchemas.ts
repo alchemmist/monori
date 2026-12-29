@@ -79,6 +79,13 @@ export const recurringScheduleSchema = z.strictObject({
     autoCreate: z.boolean(),
     active: z.boolean(),
 });
+export const recurringBodySchema = recurringScheduleSchema
+    .omit({ id: true, nextDate: true, active: true })
+    .refine(({ amount }) => amount !== 0, { path: ["amount"], error: "Amount must not be zero" })
+    .refine(({ startDate, endDate }) => endDate === null || startDate <= endDate, {
+        path: ["endDate"],
+        error: "End date must not precede start date",
+    });
 export const recurringResponseSchema = z.strictObject({
     rows: z.array(recurringScheduleSchema),
     createdTransactionIds: z.array(id),
