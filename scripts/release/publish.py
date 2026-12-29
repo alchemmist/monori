@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -25,39 +26,48 @@ def next_tag(previous, bump):
     return f"v{major}.{minor}.{patch + 1}"
 
 
-def pull_requests(sha):
+def pull_requests(shas):
     owner, repo = os.environ["GITHUB_REPOSITORY"].split("/")
+    if not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in shas):
+        raise ValueError("Invalid revision")
+    fields = "\n".join(f'c{i}: object(oid:"{sha}") {{ ...Change }}' for i, sha in enumerate(shas))
     result = json.loads(
         run(
             "gh",
             "api",
             "graphql",
             "-f",
-            f"query={QUERY}",
+            "query=" + QUERY.replace("#COMMITS", fields),
             "-f",
             f"owner={owner}",
             "-f",
             f"repo={repo}",
-            "-f",
-            f"sha={sha}",
         )
     )
     if result.get("errors"):
         raise ValueError("Cannot read release metadata")
-    prs = result["data"]["repository"]["object"]["associatedPullRequests"]["nodes"]
-    return [pr for pr in prs if pr["merged"] and pr["baseRefName"] == "main"]
+    repository = result["data"]["repository"]
+    for i, sha in enumerate(shas):
+        commit = repository[f"c{i}"]
+        if commit["oid"] != sha:
+            raise ValueError("Unexpected release metadata")
+        prs = commit["associatedPullRequests"]["nodes"]
+        yield [pr for pr in prs if pr["merged"] and pr["baseRefName"] == "main"]
 
 
 def context(revision):
-    commits = run("git", "rev-list", "--first-parent", "-40", revision).splitlines()
+    commits = run("git", "rev-list", "--first-parent", revision).splitlines()
     changes = []
-    for sha in commits:
-        prs = pull_requests(sha)
-        for pr in prs:
-            pr["body"] = pr["body"][:1200]
-            for issue in pr["closingIssuesReferences"]["nodes"]:
-                issue["body"] = issue["body"][:600]
-        changes.append({"message": run("git", "show", "-s", "--format=%B", sha)[:900], "prs": prs})
+    for start in range(0, len(commits), 20):
+        batch = commits[start : start + 20]
+        for sha, prs in zip(batch, pull_requests(batch), strict=True):
+            for pr in prs:
+                pr["body"] = pr["body"][:1200]
+                for issue in pr["closingIssuesReferences"]["nodes"]:
+                    issue["body"] = issue["body"][:600]
+            changes.append(
+                {"message": run("git", "show", "-s", "--format=%B", sha)[:900], "prs": prs}
+            )
     return changes
 
 
@@ -154,11 +164,11 @@ def request_notes(base, key, payload, timeout):
     return None
 
 
-def summary(changes):
+def summary(changes, *, limit=56000):
     deadline = time.monotonic() + 600
     sections = []
     direct = []
-    remaining = 56000
+    remaining = limit
     for feature in features(changes):
         pr = feature["pr"]
         result = describe(feature, deadline)
@@ -192,8 +202,15 @@ def summary(changes):
     return "\n\n".join(sections)
 
 
-def notes(summary_text, revision, url):
+def notes(summary_text, revision, url, *, attachment=False):
     commits = run("git", "log", "--format=%h %s", revision).splitlines()
+    if attachment:
+        caption = "Complete notes and commit list: `CHANGELOG.md` in release assets."
+        if len(summary_text.encode()) > 54000:
+            summary_text = (
+                summary_text.encode()[:54000].decode(errors="ignore").rsplit("\n\n", 1)[0] + "\n\n…"
+            )
+        summary_text = f"{caption}\n\n{summary_text}"
     body = f"{summary_text}\n\n<details>\n<summary>Commits ({len(commits)})</summary>\n\n<pre>\n"
     for commit in commits:
         line = html.escape(commit) + "\n"
@@ -219,12 +236,32 @@ def main():
     tag = next_tag(previous or "v0.0.0", os.getenv("RELEASE_BUMP", "patch"))
     path = f"compare/{previous}...{sha}" if previous else f"commits/{sha}"
     url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/{path}"
-    subprocess.run(
-        ["gh", "release", "create", tag, "--target", sha, "--title", tag, "--notes-file", "-"],
-        input=notes(summary(changes), revision, url),
-        text=True,
-        check=True,
-    )
+    full = summary(changes, limit=float("inf"))
+    history = run("git", "log", "--format=%H %s", revision)
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "CHANGELOG.md"
+        path.write_text(
+            f"# {tag}\n\n{full}\n\n## Commits\n\n<pre>\n{html.escape(history)}\n</pre>\n",
+            encoding="utf-8",
+        )
+        subprocess.run(
+            [
+                "gh",
+                "release",
+                "create",
+                tag,
+                str(path),
+                "--target",
+                sha,
+                "--title",
+                tag,
+                "--notes-file",
+                "-",
+            ],
+            input=notes(full, revision, url, attachment=True),
+            text=True,
+            check=True,
+        )
 
 
 if __name__ == "__main__":
