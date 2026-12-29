@@ -1,6 +1,21 @@
-# CLAUDE.md
+# Monori agent instructions
 
-Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
+Start at [docs/README.md](docs/README.md). Choose the narrowest relevant route;
+nothing is required reading in sequence. Check constraints and decisions, then
+verify important behavior against implementation and tests.
+
+Maintain the wiki as part of implementation, without a separate request.
+Correct errors you find, capture durable constraints, preserve useful history
+and update canonical pages and links before adding pages.
+
+Before committing or finishing, review the complete change against the
+[maintenance checklist](docs/wiki/maintenance.md): architecture, contracts,
+domain behavior, storage, dependencies, configuration, operations, development,
+tests, limitations, troubleshooting and decisions. Update affected knowledge
+in the same logical change, including entity and symptom routes for renamed,
+added or removed concepts. Run `make wiki-check` for wiki edits. A task leaving
+relevant knowledge inaccurate or materially incomplete is unfinished. Skip
+artificial edits when nothing durable changed.
 
 **Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
 
