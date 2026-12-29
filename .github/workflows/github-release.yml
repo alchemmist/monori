@@ -108,6 +108,21 @@ jobs:
               if: runner.environment == 'self-hosted'
             - if: runner.environment == 'github-hosted'
               run: sudo apt-get update -qq && sudo apt-get install -y skopeo
+            - name: Upload Harbor layers in bounded chunks and verify each immutable manifest
+              env:
+                  USERNAME: ${{ secrets.HARBOR_USERNAME }}
+                  PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+                  SHA: ${{ needs.candidate.outputs.revision }}
+              run: |
+                  set -euo pipefail
+                  cd "$RUNNER_TEMP/images"
+                  sha256sum --check SHA256SUMS
+                  tools=$(mktemp -d)
+                  trap 'rm -rf "$tools"' EXIT
+                  curl -fsSL --retry 3 https://github.com/regclient/regclient/releases/download/v0.12.1/regctl-linux-amd64 -o "$tools/regctl"
+                  echo "8dce4cda2c628b0eda89665f7dbaf7fbbeeef0a9cd4b248a31d310ecad447fe6  $tools/regctl" | sha256sum -c -
+                  chmod +x "$tools/regctl"
+                  PATH="$tools:$PATH" bash "$GITHUB_WORKSPACE/scripts/release/publish-hotfix.sh" --release
             - name: Publish verified archives without a Docker daemon
               env:
                   GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
