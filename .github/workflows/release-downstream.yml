@@ -79,7 +79,7 @@ jobs:
                   ssh-key: ${{ secrets.PRESTABLE_GITOPS_KEY }}
                   path: homelab
             - id: start
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               with:
                   result-encoding: string
                   script: |
@@ -114,7 +114,7 @@ jobs:
                     echo "Shortcut: authorized admins only, Start all waiting jobs, select production-soak only, enter the reason."
                   } >> "$GITHUB_STEP_SUMMARY"
             - if: always() && steps.start.outputs.result != ''
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               env:
                   DEPLOYMENT_ID: ${{ steps.start.outputs.result }}
                   RESULT: ${{ steps.smoke.outcome }}
