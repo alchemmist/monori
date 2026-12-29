@@ -216,7 +216,7 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
             await replaceTransactionSplits(
                 transaction.id,
                 parts.map((part, index) => ({
-                    uid: part.uid ?? undefined,
+                    uid: part.uid,
                     categoryId: part.categoryId ?? 0,
                     amount: signed[index]!,
                     comment: part.comment.trim(),
