@@ -25,7 +25,7 @@ def runs(name):
     return [r for r in rows if r["head_repository"]["full_name"] == "alchemmist/monori"]
 
 
-def decision(trains, releases, head, live, enrolled=None):
+def decision(trains, releases, head, live, enrolled=None, reviewed=None):
     for r in trains + releases:
         if r["status"] != "completed":
             return "inspect", r
@@ -47,6 +47,8 @@ def decision(trains, releases, head, live, enrolled=None):
     if head == live:
         return "wait", None
     if train and train["conclusion"] == "success" and train["head_sha"] != live:
+        if reviewed is not None and reviewed == train.get("id"):
+            return "dispatch", None
         return "hold", train
     if train and train["conclusion"] in FAILED:
         if train["head_sha"] == head or (enrolled and train["created_at"] >= enrolled):
@@ -108,7 +110,14 @@ def main():
     trains, releases = runs(TRAIN), runs(RELEASE)
     head = api("commits/main")["sha"]
     deployment = api("deployments?environment=production&task=monori-rollout&per_page=1")[0]
-    action, run = decision(trains, releases, head, deployment["sha"], enrolled)
+    payload = deployment.get("payload") or {}
+    reviewed = None
+    if (
+        payload.get("mode") == "reconcile"
+        and deployment["creator"]["login"] == "github-actions[bot]"
+    ):
+        reviewed = payload.get("reviewed_lease")
+    action, run = decision(trains, releases, head, deployment["sha"], enrolled, reviewed)
     print(f"Candidate {head}: {action}; integrated repair: {integrated}", flush=True)
     if action == "hold":
         message = (

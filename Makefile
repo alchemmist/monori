@@ -212,8 +212,12 @@ lint-no-comments:
 
 lint-sql: lint-sql-general lint-sql-postgres
 
+lint-sql-general: SHELL := /bin/bash
+lint-sql-general: .SHELLFLAGS := -o pipefail -c
 lint-sql-general:
-	$(SQLFLUFF) lint .
+	git ls-files --cached --others --exclude-standard -z -- \
+		':(icase)*.sql' ':(icase)*.sql.j2' ':(icase)*.dml' ':(icase)*.ddl' | \
+		xargs -0 $(SQLFLUFF) lint --
 
 lint-sql-postgres:
 	$(SQLFLUFF) lint --dialect postgres server/postgres

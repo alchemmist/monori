@@ -1,11 +1,15 @@
 # Choosing what to sync
 
 Open **Accounts → Actions → Connect bank** for a new connection, or **Bank
-sync** for an existing one. For T-Bank, **only the account you opened** is synced.
+sync** for an existing one. In this UI, for T-Bank, **only the account you opened** is synced.
 Check its bank reference. Other accounts sharing the login are not downloaded,
 and card tails do not move rows out of this account. Start a separate sync
 from another account to import its statement. T-Bank requires date selection;
 other connectors may sync all accounts linked to the login.
+
+API clients: do not infer scope from the open tab. Without `accountId` the
+server selects all linked accounts. Explicit selection uses the local account ID
+and is T-Bank only. Each selected T-Bank account needs a bank reference.
 
 The tab opens with **Last day** when date selection is supported. Otherwise it
 uses **Standard sync**. It runs the connector's usual import without

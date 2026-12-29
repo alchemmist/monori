@@ -7,7 +7,7 @@ math is identical to the spreadsheet monori grew from.
 
 ## The building blocks
 
-- **Groups** — top-level buckets with a `kind` of either `income` or `expense`.
+- **Groups** — top-level buckets with a `kind` of `income`, `expense` or `goal`.
   Categories in an income group count as money coming in; categories in an
   expense group are envelopes you spend from.
 - **Categories** — the envelopes themselves. Each belongs to one group, has an
@@ -54,25 +54,18 @@ the very first month of the range, so its money is never lost.
 The **Budget** page renders this as a grid of categories (grouped) against
 months. A year selector at the top picks which year you are looking at.
 
-**View mode** — a Year / Month toggle:
+Switch between Year and Month. Unused expenses are hidden by default; a
+carried balance counts as use. Goals normally show while active. Goal progress
+uses assignments, not purchases. Both goal and expense assignments reduce
+available funds; only expense deficits reduce the next pool.
 
-- **Year** shows all twelve months at once. A density control switches between:
-    - **Full** — assigned, activity, and running balance for every cell;
-    - **Plan** — just what you assigned;
-    - **Actual** — activity and balance, for reviewing what happened.
-- **Month** zooms into a single month (picked with a month selector) for
-  focused editing, with summary cards on top:
-    - **To be budgeted** — the `available` pool at the end of the month;
-    - **Income** — total income for the month;
-    - **Overspent** — the uncovered total this month.
-
-Editing is inline: click a budget cell and type an amount. Changes are applied
-optimistically in the UI and saved to the backend immediately, so the balances
-and the "to be budgeted" figure recompute as you type.
+Edit a cell and press Enter or leave the field to commit; Escape cancels.
+Fill forward extends the selected amount through December. At the end of the
+year range check the new-year controls before copying prior assignments.
 
 ## Managing categories and groups
 
-From the budget grid you can:
+Use **Categories** to:
 
 - **create** groups and categories,
 - **rename** them and change a category's group,
