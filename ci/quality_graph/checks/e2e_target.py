@@ -67,7 +67,6 @@ def verify(candidate: Candidate, before: Rollout, after: Rollout | None = None) 
         message = "Unexpected or unready E2E route"
         raise ValueError(message)
     if before.revision != candidate.revision or before.images != candidate.images:
-        # Only validated hashes, never the observer payload or environment.
         for component, expected, observed in (
             ("revision", candidate.revision, before.revision),
             ("front", candidate.images.front, before.images.front),
