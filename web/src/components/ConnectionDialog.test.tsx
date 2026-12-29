@@ -159,6 +159,7 @@ describe("ConnectionDialog", () => {
                 resolveSync = resolve;
             });
             const sync = vi.spyOn(useStore.getState(), "syncConnection").mockReturnValue(pending);
+            vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
             const preview = vi.spyOn(api, "browserPreview").mockResolvedValue(new Blob());
             const { user } = renderUI(
                 <ConnectionDialog
@@ -694,6 +695,7 @@ describe("ConnectionDialog", () => {
             for (let second = 0; second < 59; second += 1) {
                 await act(() => vi.advanceTimersByTimeAsync(1000));
             }
+            await act(() => vi.advanceTimersByTimeAsync(20));
             expect(vi.getTimerCount()).toBe(0);
             const enabledResend = screen.getByRole("button", { name: "Resend SMS" });
             expect(enabledResend).toBeEnabled();
