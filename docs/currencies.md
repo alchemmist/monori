@@ -72,6 +72,8 @@ The `resolution` counts show which currency source applies to legacy rows:
   account is absent or its currency is missing, blank or unknown. Neither the
   original import account, RUB nor the user's reporting currency is a fallback.
 
+To verify the command without a ledger copy, see the
+[operator tests and disposable PostgreSQL runner](development.md#test).
 On failure, check the target, read permissions and schema before retrying.
 Keep the counts private and review discrepancies separately. Inference uses
 current account metadata. If an account changed currency, an older transaction
