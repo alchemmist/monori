@@ -38,6 +38,7 @@ for component in front back sync; do
   manifest=$(jq -c --arg key "$component" --arg value "$digest" '. + {($key): $value}' <<<"$manifest")
 done
 printf '%s\n' "$manifest" >"$out/images.json"
+if [[ ${2:-} == --immutable-only ]]; then exit 0; fi
 # Legacy compose consumers still follow the rolling component tags. Create
 # these from immutable registry references, after all immutable pushes pass.
 for component in front back sync; do

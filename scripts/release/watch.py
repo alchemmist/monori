@@ -47,7 +47,7 @@ def decision(trains, releases, head, live, enrolled=None):
     if head == live:
         return "wait", None
     if train and train["conclusion"] == "success" and train["head_sha"] != live:
-        return "wait", None
+        return "hold", train
     if train and train["conclusion"] in FAILED:
         if train["head_sha"] == head or (enrolled and train["created_at"] >= enrolled):
             return "failure", train
@@ -110,6 +110,17 @@ def main():
     deployment = api("deployments?environment=production&task=monori-rollout&per_page=1")[0]
     action, run = decision(trains, releases, head, deployment["sha"], enrolled)
     print(f"Candidate {head}: {action}; integrated repair: {integrated}", flush=True)
+    if action == "hold":
+        message = (
+            f"Verified train {run['id']} ({run['head_sha']}) has not reached production. "
+            "Check Release delivery, Dev and Prestable enrollment before admitting another train. "
+            "If the event was lost, recover-images restores immutable images only."
+        )
+        print(f"::warning::{message}")
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+                print(message, file=out)
+        return
     if action == "inspect" and integrated:
         if failed_jobs(run):
             action = "failure"

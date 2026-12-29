@@ -28,7 +28,7 @@ class WatchTest(unittest.TestCase):
             ([run], [], "new", "failure"),
             ([run], [], "fixed", "dispatch"),
             ([dict(run, status="queued")], [], "new", "inspect"),
-            ([dict(run, conclusion="success")], [], "new", "wait"),
+            ([dict(run, conclusion="success")], [], "new", "hold"),
             ([], [dict(run, event="workflow_run")], "new", "failure"),
         ]:
             self.assertEqual(watch.decision(trains, releases, head, "old")[0], expected)
