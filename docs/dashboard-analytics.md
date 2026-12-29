@@ -1,10 +1,9 @@
 # Dashboard & analytics
 
 The **Dashboard** page has two halves: a set of charts and KPIs up top, and a
-full annual report below. Everything is derived in the browser from the snapshot
-by the pure functions in `web/src/engine/analytics.js`, using **categorized**
-transactions only — uncategorized rows and income categories are handled
-appropriately per chart, and income is excluded from expense analysis.
+full annual report below. The TypeScript adapters in `web/src/engine/` use the Rust
+finance kernel compiled to WASM. A calculation failure is not zero spending.
+Budget and analytics require accounts in one currency.
 
 ## Arrange the dashboard
 
