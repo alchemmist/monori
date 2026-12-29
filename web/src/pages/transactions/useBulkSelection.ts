@@ -148,7 +148,7 @@ export function useBulkSelection(controls: ControlsModel, queryResult: QueryResu
                 await bulkTransactions(
                     action,
                     rows.map((t) => t.id),
-                    rows.map((t) => t.transferId ?? null),
+                    rows.map((t) => t.transferId),
                 );
             }
             setSelected(new Set());
