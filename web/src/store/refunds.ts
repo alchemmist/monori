@@ -114,7 +114,7 @@ export function createRefundActions({
                     const demoCategory = () => {
                         const original = before.transactions.find((t) => t.id === originalId);
                         if (!original) throw new Error("Purchase no longer exists");
-                        if (partUid === undefined) categoryId = original.categoryId;
+                        if (partUid === undefined) categoryId = demoPurchaseCategory(original);
                         else {
                             const part = original.splits?.find(
                                 (p) => (p.uid ?? String(p.id)) === partUid,
@@ -248,4 +248,9 @@ function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, 
     return utility(z.record(z.string(), z.array(z.string().nullable())), {
         eligible: { credit: refund.amount, purchases, linked },
     });
+}
+
+// Older demo snapshots may omit the category entirely.
+function demoPurchaseCategory(purchase: Partial<Transaction>): Id | null {
+    return purchase.categoryId ?? null;
 }
