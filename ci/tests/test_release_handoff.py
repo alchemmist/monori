@@ -137,7 +137,10 @@ def test_release_consumes_images_from_successful_main_run() -> None:
         for step in main["jobs"]["image"]["steps"]
     )
     sha = "${{ github.event.workflow_run.head_sha }}"
-    assert checkout["with"]["ref"] == sha
+    assert checkout["with"]["ref"] == "${{ github.event.workflow_run.head_sha || github.sha }}"
+    assert "inputs.operation == 'recover-images'" in candidate["if"]
+    assert "github.ref_protected" in candidate["if"]
+    assert "--immutable-only" in str(publish["steps"])
     assert "needs.candidate.outputs.artifact" in str(publish["steps"])
     assert "sha256sum -c" in str(publish["steps"])
     assert "inputs.migration_reviewed" in jobs["production-maintenance"]["if"]
@@ -239,7 +242,7 @@ def test_socrat_runner_routing() -> None:
     dev = release.pop("dev")
     assert dev["uses"] == "./.github/workflows/release-dev.yml"
     assert dev["needs"] == ["candidate", "publish"]
-    assert dev["if"] == "vars.MONORI_DEV_GATE == 'enabled'"
+    assert dev["if"] == "github.event_name == 'workflow_run' && vars.MONORI_DEV_GATE == 'enabled'"
     workflow = yaml.safe_load((ROOT / "release-dev.yml").read_text())
     assert workflow["concurrency"] == {"group": "monori-release-dev", "queue": "max"}
     browser = workflow["jobs"]["browser"]

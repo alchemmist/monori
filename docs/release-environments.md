@@ -271,3 +271,14 @@ not grant Kubernetes access to Actions or verify deployment status. Block
 activation if any serving deployment is outside the rollout plan, even when
 its current digest matches. A single sync endpoint does not prove scheduler
 exclusivity. Never paste verbose Kubernetes responses into issues.
+
+## Recover a missing registry publication
+
+A successful train with no matching production deployment holds the next train.
+Check the watchdog summary, the exact train and the Release run history first.
+For a missing handoff only, dispatch `github-release.yml` on protected `main`
+with `operation=recover-images` and `train_id` set to the original run ID.
+The publisher rechecks the latest lease, first attempt, jobs, GitOps predecessor,
+graph receipt and archive digest. It writes SHA tags and the release manifest,
+not rolling tags, deployments, notes or a new admission. This does not resolve
+a production hold. Never clear a lease or enable a stage to rescue an old run.

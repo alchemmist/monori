@@ -58,6 +58,26 @@ class TrainTest(unittest.TestCase):
             self.assertEqual(train.reason(self.request, self.base, [timeout] * count), "admitted")
         self.assertEqual(train.reason(self.request, self.base, [timeout] * 3), "retry-exhausted")
 
+    def test_recovery_requires_exact_original_main_success(self):
+        run = dict(self.run, status="completed", repository={"full_name": train.REPO})
+        with patch.object(train, "api", return_value=run) as api:
+            with self.assertRaises(SystemExit):
+                train.recovery_run("71/jobs")
+            api.assert_not_called()
+            self.assertEqual(train.recovery_run("71"), run)
+            for change in (
+                {"id": 72},
+                {"run_attempt": 2},
+                {"conclusion": "failure"},
+                {"head_branch": "topic"},
+                {"event": "pull_request"},
+                {"path": "other"},
+                {"head_repository": {"full_name": "other/repo"}},
+            ):
+                api.return_value = {**run, **change}
+                with self.subTest(change=change), self.assertRaises(SystemExit):
+                    train.recovery_run("71")
+
     def test_green_skip_never_claims_an_artifact(self):
         evidence = {"total_count": 1, "jobs": [{"name": "qg-verified", "conclusion": "skipped"}]}
         with (
