@@ -172,3 +172,36 @@
         overflow-x: auto;
     }
 }
+
+.tx-check {
+    display: inline-flex;
+    vertical-align: middle;
+    padding: 5px;
+    border-radius: 7px;
+}
+
+@media (hover: hover) {
+    .tx-check:hover {
+        background: color-mix(in srgb, currentcolor 8%, transparent);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .tx-check {
+        transition: background-color 140ms ease-out;
+    }
+
+    .tx-check input:checked {
+        animation: tx-check-in 180ms ease-out;
+    }
+}
+
+@keyframes tx-check-in {
+    0% {
+        scale: 0.86;
+    }
+
+    60% {
+        scale: 1.08;
+    }
+}

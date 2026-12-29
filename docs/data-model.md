@@ -172,6 +172,7 @@ erDiagram
         INTEGER ledger_revision "required"
         TEXT uid "required"
         TEXT base_currency "required"
+        TEXT time_zone "required"
     }
     activity_events {
         INTEGER id PK
@@ -320,6 +321,30 @@ erDiagram
         INTEGER denominator "required"
         TEXT source "required"
     }
+    recurring_transactions {
+        INTEGER id PK
+        INTEGER user_id FK "-> users.id, required"
+        INTEGER account_id FK "-> accounts.id, required"
+        INTEGER category_id FK "-> categories.id"
+        TEXT payee "required"
+        TEXT description "required"
+        INTEGER amount "required"
+        TEXT frequency "required"
+        INTEGER interval "required"
+        TEXT start_date "required"
+        TEXT next_date "required"
+        TEXT end_date
+        INTEGER auto_create "required"
+        INTEGER active "required"
+        TEXT created_at "required"
+    }
+    recurring_occurrences {
+        INTEGER recurring_id PK, FK "-> recurring_transactions.id"
+        TEXT due_date PK
+        INTEGER transaction_id FK "-> transactions.id"
+        INTEGER reminder_pending "required"
+        TEXT reminder_snapshot
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -382,6 +407,11 @@ erDiagram
     users ||--o| dashboard_layouts : "user_id"
     transactions |o--o{ fns_receipts : "transaction_id"
     users ||--o{ fns_receipts : "user_id"
+    categories |o--o{ recurring_transactions : "category_id"
+    accounts ||--o{ recurring_transactions : "account_id"
+    users ||--o{ recurring_transactions : "user_id"
+    transactions |o--o{ recurring_occurrences : "transaction_id"
+    recurring_transactions ||--o{ recurring_occurrences : "recurring_id"
 ```
 
 <!-- schema-diagram:end -->
@@ -504,6 +534,19 @@ A **transfer** between your own accounts is two linked rows sharing a
 `transfer_id`: a negative leg on the source account and a positive leg on the
 destination. Both are uncategorized, so a transfer never counts as income or
 expense in analytics — this is enforced by construction, not by convention.
+
+### `recurring_transactions` and `recurring_occurrences`
+
+Revision 0048 adds storage only. No endpoint or background job processes
+schedules. Leave `MONORI_RECURRING` unset through the API, reconciliation and UI
+rollout. `users.time_zone` stores the IANA calendar zone and defaults to `UTC`.
+
+A schedule owns one occurrence per due date. A payment can belong to at most
+one occurrence. Deleting the payment clears the link without erasing history;
+deleting the schedule removes its occurrences but keeps ledger entries.
+`reminder_snapshot` stores JSON details for pending reminders independently of
+later changes to the schedule. See the [preview upgrade](../server/fixtures/README.md)
+for the limits of reconstructing older reminders.
 
 ### `budgets`
 
