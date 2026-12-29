@@ -294,3 +294,24 @@ it to the private cluster and the intended owner, and mutate a fresh copy
 only. Add the positive and negative packet assertions to `tests/postgres_history.py`
 and the named browser case to `web/e2e/visibility.household.ts`. Keep those
 mutations out of `generate()`, the public artifact and reviewer provisioning.
+
+## Delivery matrix and visual review (#822)
+
+Compare the [pre-migration inventory](https://github.com/alchemmist/monori/issues/822#issuecomment-8118409619)
+with the reference household below. Paths in the browser column are relative to `web/e2e/`.
+
+| Capability                    | Materialized evidence                                              | Consumer and expected result                                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity and isolation        | `users`, `fixture_copies`, `accounts`                              | Real token login; separate writer, retry and reviewer copies. The campus account closes at zero and the bike balance is negative.                                    |
+| History and search            | `transactions`, import provenance                                  | `ledger.household.ts`, `history.household.ts`: 960 visible rows, Unicode search selects the pending purchase, pagination survives reload.                            |
+| Plans and reporting           | `budgets`, `categories`, `dashboard_layouts`                       | `ledger.household.ts`: 80,817 RUB spent, 1,260,000 RUB on deposit and −1,880 RUB coffee activity before and after reload.                                            |
+| Transfers, splits and refunds | `transfers`, `splits`, `refund_links`                              | `history.household.ts`, `visibility.household.ts`: both picnic parts persist; only fully visible transfers reach MFK. Four historical cases require private storage. |
+| Goals and rules               | Goal categories, assignments, `transaction_rules`                  | `postgres_scenarios.py` and focused goal/rule journeys: three lifecycle states, ordered merchant conflict, explicit application.                                     |
+| Imports and offline data      | Imported transactions, `fns_receipts`, workbook and sync isolation | `statement-import.household.ts`, `workbook.household.ts`, `sync-browser.spec.ts`: duplicate detection, independent destination, isolated synthetic connector only.   |
+| Recurring activity            | Posted monthly entries, no future scheduler jobs                   | `postgres_catalog.py` checks empty schedule tables. The reference household must not create new payments or reminders as wall time advances.                         |
+
+Production client, private PostgreSQL, normal authenticated session, 15 June 2026:
+[dashboard](screens/dashboard.png) and [budget scrolled to June](screens/budget.png).
+These are review evidence, not automatically refreshed pixel expectations. The negative
+available amount is visible; it is not the deposit balance. Reproduce with `make fixtures-seed`
+and set the browser clock to the reference noon before opening the app.
