@@ -59,13 +59,14 @@ _ENUMS = {
     ),
     "transactions.source": (
         TransactionSource,
-        "manual import sync transfer adjustment workbook sheets",
+        "manual import sync transfer adjustment workbook sheets recurring",
     ),
 }
 DISPOSITIONS = {
     "transactions.source": (
         "Sync, workbook, sheets and adjustments require dedicated import journeys; "
-        "transfers are linked manual rows."
+        "transfers are linked manual rows. Recurring payments require an enabled schedule, "
+        "which the household does not have."
     ),
     "bank_connections.status": (
         "Connector lifecycle states including pending belong to offline connector tests."
