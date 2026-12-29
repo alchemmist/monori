@@ -93,8 +93,8 @@ def catalogue() -> dict[str, Operation]:
     return operations
 
 
-async def list_tools(
-    _ctx: ServerRequestContext, _params: types.PaginatedRequestParams | None
+async def list_tools[LifespanT, RequestT](
+    _ctx: ServerRequestContext[LifespanT, RequestT], _params: types.PaginatedRequestParams | None
 ) -> types.ListToolsResult:
     """Advertise only JSON financial operations."""
     return types.ListToolsResult(tools=[op.tool for op in catalogue().values()])
@@ -108,8 +108,8 @@ def _parameter(value: JsonValue) -> str:
     return str(value)
 
 
-async def call_tool(
-    _ctx: ServerRequestContext, params: types.CallToolRequestParams
+async def call_tool[LifespanT, RequestT](
+    _ctx: ServerRequestContext[LifespanT, RequestT], params: types.CallToolRequestParams
 ) -> types.CallToolResult:
     """Preserve application validation and ownership checks on every action."""
     arguments = params.arguments or {}
