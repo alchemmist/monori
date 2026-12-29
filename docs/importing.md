@@ -1,8 +1,7 @@
 # Importing statements
 
-Instead of typing transactions in by hand, you paste a bank statement export and
-monori parses it, auto-categorizes each row from your rules and keywords, drops duplicates,
-and lets you review everything before it touches the database.
+Upload a CSV statement to review proposed destinations, categories and
+duplicate flags before committing. The API receives decoded text.
 
 ## The statement format
 
@@ -18,7 +17,7 @@ The importer reads the bank's own statement export — one transaction per line:
   | --- | -------- | ---------- |
   | 1 | operation date | the transaction date |
   | 2 | payment date | — |
-  | 3 | card | — |
+  | 3 | card | account routing |
   | 4 | status | rows marked `FAILED` are skipped |
   | 5 | operation amount | — |
   | 6 | operation currency | — |
@@ -109,16 +108,13 @@ does contain true duplicates.
 
 ## The preview → commit flow
 
-1. Open **Import statement** on the Transactions page, pick the **account** to
-   import into (the last one you used is remembered), and paste the text.
-2. **Preview** shows the parsed rows with their auto-assigned category, marks
-   duplicates, and lists any parse errors.
-3. **Commit** inserts the fresh rows onto the chosen account and reports how many
-   were inserted and how many skipped.
-
-An import run targets a single account. To load a second card or a cash export,
-run the importer again with that account selected. Statement parsing itself is
-still T-Bank-shaped; pluggable per-bank parsers are planned in issue #1.
+1. Open **Import** on Transactions and choose a CSV file (nonempty, up to
+   5,000,000 bytes). The browser tries strict UTF-8 then Windows-1251.
+2. Review routing by card, parse errors and duplicates. Set destinations per
+   row or use the bulk account selector where currencies permit. Every row
+   needs a compatible account. Recheck predictions after changing accounts.
+3. Commit the complete review. One submission may target multiple accounts.
+   Compare inserted and skipped counts and review transfer suggestions.
 
 ## FNS receipts (My Receipts Online)
 
