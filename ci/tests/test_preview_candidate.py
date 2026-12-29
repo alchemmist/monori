@@ -24,6 +24,8 @@ def publish(
     steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["publish"]["steps"]
     command: str = next(step["run"] for step in steps if "manifest digest" in step.get("run", ""))
     monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setenv("PR", "824")
     monkeypatch.setenv("SHA", SHA)
     monkeypatch.setenv("GITHUB_REPOSITORY", "alchemmist/monori")
@@ -80,15 +82,27 @@ def test_preview_artifact_matches_validator(
         (" ", SHA),
         ("latest", SHA),
         (DIGEST + "\nextra", SHA),
-        (DIGEST, "c" * 40),
+        (DIGEST, "invalid"),
         (DIGEST, ""),
     ],
 )
-def test_no_evidence_for_invalid_digest_or_superseded_head(
+def test_no_evidence_for_invalid_digest_or_head(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, digest: str, head: str
 ) -> None:
     assert publish(tmp_path, monkeypatch, digest, head) == (1, 1)
     assert not (tmp_path / "candidate.json").exists()
+
+
+def test_superseded_preview_stops_before_upload_and_rollout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert publish(tmp_path, monkeypatch, DIGEST, "c" * 40) == (0, 1)
+    assert not (tmp_path / "candidate.json").exists()
+    assert (tmp_path / "output").read_text() == "superseded=true\n"
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    upload = next(s for s in jobs["publish"]["steps"] if s.get("id") == "candidate")
+    assert upload["if"] == "steps.publish.outputs.superseded != 'true'"
+    assert "&& needs.publish.outputs.candidate != ''" in jobs["rollout"]["if"]
 
 
 @pytest.mark.parametrize(("head", "attempts"), [(SHA, 3), ("c" * 40, 1)])

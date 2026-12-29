@@ -92,6 +92,7 @@ export function AccountEditTab({
     const [image, setImage] = useState(account.iconImage ?? "");
     const [chosenCurrency, setCurrency] = useState<string>();
     const currency = chosenCurrency ?? account.currency ?? DEFAULT_CURRENCY;
+    const picker = { initial: account.currency, value: currency, onChange: setCurrency };
     const [opening, setOpening] = useState(exactAmountInput(account.openingBalance ?? 0));
     const dateField = useDateField(account.openingDate?.slice(0, 10) ?? (isNew ? today() : ""));
     const openingDate = dateField.value;
@@ -118,7 +119,6 @@ export function AccountEditTab({
             icon,
             color,
             iconImage: image,
-            currency: currency || DEFAULT_CURRENCY,
             openingBalance,
             ...(openingDate ? { openingDate } : {}),
             cardTails: tails
@@ -138,7 +138,8 @@ export function AccountEditTab({
         setBusy(true);
         try {
             const body = accountPayload(openingBalance);
-            if (account.id == null) await createAccount(body);
+            if (account.id == null)
+                await createAccount({ ...body, currency: currency || DEFAULT_CURRENCY });
             else await patchAccount(account.id, body);
             onClose();
         } catch (e) {
@@ -264,11 +265,11 @@ export function AccountEditTab({
                         onChange={(event) => void onPickImage(event)}
                     />
                 </div>
-                <AccountCurrencySelect
-                    initial={account.currency}
-                    value={currency}
-                    onChange={setCurrency}
-                />
+                {isNew ? (
+                    <AccountCurrencySelect {...picker} />
+                ) : (
+                    <FTextInput label="Currency" value={account.currency} readOnly />
+                )}
                 <FAmountInput
                     label="Opening balance"
                     value={opening}
@@ -289,8 +290,7 @@ export function AccountEditTab({
                 />
                 <Txt tone="secondary" caption>
                     The running balance is the opening balance plus every transaction on this
-                    account. Currency is a label for now — all amounts are treated as a single
-                    currency.
+                    account. You can only choose the currency when creating the account.
                 </Txt>
             </div>
         </Tab>

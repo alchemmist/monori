@@ -1,4 +1,5 @@
-import { test, expect, openApp, gotoSection, reloadCurrentPage } from "./fixtures/fixtures.js";
+import { test } from "./fixtures/household.js";
+import { expect, openApp, gotoSection, reloadCurrentPage } from "./fixtures/fixtures.js";
 import type { Page } from "@playwright/test";
 
 // The kanban drag is custom pointer-event DnD with a 5px start threshold, so
@@ -23,17 +24,16 @@ async function dragColumn(page: Page, fromGid: number, toGid: number) {
     await page.mouse.up();
 }
 
-test("reordering a group on the kanban carries into the budget grid", async ({ page, user }) => {
-    const { id: first } = await user.api.createGroup("First Group");
-    const { id: second } = await user.api.createGroup("Second Group");
-    await user.api.createCategory("Alpha Cat", first);
-    await user.api.createCategory("Beta Cat", second);
-
-    await openApp(page, user);
+test("reordering a group on the kanban carries into the budget grid", async ({
+    page,
+    household,
+}) => {
+    const groups = (await household.snapshot()).groups;
+    const first = groups.find((g) => g.name === "Home")!.id;
+    const second = groups.find((g) => g.name === "Daily")!.id;
+    await openApp(page, household);
     await gotoSection(page, "Categories");
     await expect(page.locator(`.kb-col[data-gid="${first}"]`)).toBeVisible();
-
-    await dragColumn(page, second, first);
 
     const order = async () =>
         (
@@ -43,6 +43,8 @@ test("reordering a group on the kanban carries into the budget grid", async ({ p
         )
             .map(Number)
             .filter((id) => id === first || id === second);
+    await expect.poll(order).toEqual([first, second]);
+    await dragColumn(page, second, first);
     await expect.poll(order).toEqual([second, first]);
 
     // the new order survives a reload (persisted through the reorder API) ...
@@ -53,7 +55,16 @@ test("reordering a group on the kanban carries into the budget grid", async ({ p
 
     // ... and the budget grid lists the groups in the same kanban order
     await gotoSection(page, "Budget");
-    const rows = page.locator(".yg-group", { hasText: /First Group|Second Group/ });
-    await expect(rows.first()).toContainText("Second Group");
-    await expect(rows.nth(1)).toContainText("First Group");
+    const rows = page.locator(".yg-group", { hasText: /Home|Daily/ });
+    await expect(rows.first()).toContainText("Daily");
+    await expect(rows.nth(1)).toContainText("Home");
+    // Creation order remains Home then Daily; the picker must follow the drag.
+    await gotoSection(page, "Transactions");
+    await page
+        .locator(`[data-transaction-id="${household.ids["groceries.2026-06-15"]}"]`)
+        .locator(".gsel")
+        .last()
+        .click();
+    const labels = page.locator(".gsel__drop .gsel__grp").filter({ hasText: /^(Home|Daily)$/ });
+    await expect(labels).toHaveText(["Daily", "Home"]);
 });

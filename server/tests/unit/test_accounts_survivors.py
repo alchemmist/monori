@@ -198,11 +198,24 @@ def test_linking_a_connection_detaches_only_on_an_explicit_zero(tmp_path: Path) 
     assert _stored(connection)["connection_id"] is None
 
 
-def test_every_present_patch_field_reaches_its_own_column(tmp_path: Path) -> None:
+def test_every_mutable_patch_field_reaches_its_own_column(tmp_path: Path) -> None:
     connection = _db(tmp_path)
     _account(connection, "Old")
     account_id = _account_id(connection)
+    written: set[str] = set()
 
+    def record_update(
+        action: int,
+        table: str | None,
+        column: str | None,
+        _database: str | None,
+        _trigger: str | None,
+    ) -> int:
+        if action == sqlite3.SQLITE_UPDATE and table == "accounts" and column is not None:
+            written.add(column)
+        return sqlite3.SQLITE_OK
+
+    connection.set_authorizer(record_update)
     _update_account_fields(
         connection,
         account_id,
@@ -210,6 +223,7 @@ def test_every_present_patch_field_reaches_its_own_column(tmp_path: Path) -> Non
         AccountPatch(
             name="Wallet",
             type="card",
+            off_budget=True,
             icon="ruble",
             color="#ff00aa",
             currency="EUR",
@@ -222,12 +236,25 @@ def test_every_present_patch_field_reaches_its_own_column(tmp_path: Path) -> Non
     )
     connection.commit()
 
+    assert written == {
+        "name",
+        "type",
+        "off_budget",
+        "icon",
+        "color",
+        "opening_balance",
+        "opening_date",
+        "archived",
+        "bank_ref",
+        "icon_image",
+    }
     row = _stored(connection)
     assert row["name"] == "Wallet"
     assert row["type"] == "card"
+    assert row["off_budget"] == 1
     assert row["icon"] == "ruble"
     assert row["color"] == "#ff00aa"
-    assert row["currency"] == "EUR"
+    assert row["currency"] == "RUB"
     assert row["opening_balance"] == -2500
     assert row["opening_date"] == "2026-01-31"
     assert row["archived"] == 1
