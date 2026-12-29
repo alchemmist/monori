@@ -537,9 +537,24 @@ expense in analytics — this is enforced by construction, not by convention.
 
 ### `recurring_transactions` and `recurring_occurrences`
 
-Revision 0048 adds storage only. No endpoint or background job processes
-schedules. Leave `MONORI_RECURRING` unset through the API, reconciliation and UI
-rollout. `users.time_zone` stores the IANA calendar zone and defaults to `UTC`.
+Leave `MONORI_RECURRING` unset until reconciliation and the scheduling UI ship
+so imports and sync cannot duplicate scheduled payments. Without `MONORI_RECURRING=1`,
+authenticated schedule and reminder requests return HTTP 409. No background job
+processes due dates.
+
+`GET /api/recurring` is read-only. `POST /api/recurring/process` handles up to
+200 occurrences per request through today's date in `users.time_zone` (IANA,
+default UTC). An invalid stored zone returns HTTP 409 without processing any
+occurrences. Retry while `materializationTruncated` is true. Both modes require
+a nonzero amount because its sign determines the category direction. A scheduled
+category and its group cannot change direction while referenced.
+Monthly and yearly schedules preserve the original day or month-end.
+
+Automatic payments create transactions with source `recurring`. Manual schedules
+return `dueReminders` keyed by `recurringId` and `dueDate` on every GET, even
+after the last due date. The owner can acknowledge one with an idempotent
+`DELETE /api/recurring/{recurringId}/reminders/{dueDate}`. The occurrence remains
+recorded so retries cannot recreate it.
 
 A schedule owns one occurrence per due date. A payment can belong to at most
 one occurrence. Deleting the payment clears the link without erasing history;
