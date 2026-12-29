@@ -1199,6 +1199,21 @@ describe("api", () => {
         expect(fetch).toHaveBeenCalledTimes(2);
     });
 
+    it.each([{ interval: 0 }, { amount: 1.5 }, { amount: 0 }, { endDate: "2025-12-31" }])(
+        "rejects invalid schedule fields before writing: %j",
+        async (invalid) => {
+            const body = { ...recurringBody, ...invalid };
+            await expect(api.createRecurring(body)).rejects.toThrow();
+            await expect(api.updateRecurring(7, body)).rejects.toThrow();
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
+
+    it("allows a schedule ending on its first day", async () => {
+        const body = { ...recurringBody, endDate: recurringBody.startDate };
+        await expect(api.createRecurring(body)).resolves.toEqual({ id: 7 });
+    });
+
     it("rejects an invalid reminder date before issuing a delete", async () => {
         await expect(api.acknowledgeReminder(7, "2026-02-30")).rejects.toThrow();
         expect(fetch).not.toHaveBeenCalled();
