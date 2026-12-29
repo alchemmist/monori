@@ -256,7 +256,8 @@ type-casts:
 type-front: typescript oxlint-types lint-eslint
 
 typescript:
-	cd web && ./node_modules/.bin/tsc --noEmit
+# Use TS 7 explicitly; typescript-eslint still requires the TS 5 compiler API.
+	cd web && ./node_modules/typescript-compiler/bin/tsc --noEmit
 
 oxlint-types:
 	cd web && ./node_modules/.bin/oxlint --type-aware --report-unused-disable-directives --ignore-pattern eslint.config.mjs
