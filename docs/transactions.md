@@ -92,12 +92,10 @@ clears both query and matches.
 
 ### Loading
 
-The app opens on the newest slice of the ledger and pulls the rest in the
-background, so first paint doesn't wait on years of history. While that runs, a
-small progress ring sits next to the row count and disappears once the last
-chunk lands; older rows and every total that depends on them (budgets, the
-dashboard) fill in as they arrive. With **reduce motion** turned on, the ring is
-replaced by a plain percentage.
+Transactions can show a recent window before older pages finish loading.
+Budget can open from a complete financial projection without transaction rows.
+Switching to a ledger view can therefore start or resume loading even if the
+budget has already rendered. A partial ledger is not a complete report.
 
 Reloading the page restores your scroll position once the older transactions
 have loaded. If you start scrolling while they load, the page follows your
