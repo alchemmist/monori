@@ -62,7 +62,7 @@ runtime = ["monori-server"]
 sync-runtime = ["monori-server[connectors]"]
 
 [tool.pytest.ini_options]
-testpaths = ["server/tests", "server/fixtures/tests", "ci/tests", "scripts/test_legacy_currency_inventory.py"]
+testpaths = ["server/tests", "server/fixtures/tests", "ci/tests", "scripts/tests"]
 markers = ["integration: integration test that stands up real dependencies"]
 
 [tool.coverage.run]
@@ -87,7 +87,7 @@ ignore = ["COM812", "D200", "D203", "D212"]
 known-first-party = ["monori"]
 
 [tool.ruff.lint.per-file-ignores]
-"scripts/test_legacy_currency_inventory.py" = ["D103", "PLR2004", "S101"]
+"scripts/tests/**/*.py" = ["D103", "PLR2004", "S101"]
 "server/fixtures/tests/**/*.py" = ["D103", "PLR2004", "S101"]
 "server/tests/**/*.py" = [
   "D102", "D103", "PLR2004", "S101", "D101", "S106", "S107",

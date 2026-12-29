@@ -326,7 +326,7 @@ vitest-unit:
 	cd web && npx vitest run --exclude "src/**/*.test.tsx" $(VITEST_ARGS)
 
 pytest-unit:
-	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests server/fixtures/tests scripts/test_legacy_currency_inventory.py -m "not integration"
+	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests server/fixtures/tests scripts/tests -m "not integration"
 
 t-medium: vitest-components pytest-integration
 
@@ -349,7 +349,7 @@ t-front:
 	cd web && npx vitest run
 
 t-back:
-	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests scripts/test_legacy_currency_inventory.py
+	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests
 
 .PHONY: t-household fixtures-check fixtures-export fixtures-report fixtures-seed
 
