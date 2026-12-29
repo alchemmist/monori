@@ -161,13 +161,13 @@ jobs:
                       head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not)) | .head.sha')
                       [[ "$head" =~ ^[0-9a-f]{40}$ ]] || exit 1
                       if [[ "$head" != "$SHA" ]]; then
-                          [[ "${1:-}" == imported ]] || exit 1
+                          [[ "$1" != retry ]] || exit 1
                           echo "PR $PR advanced from $SHA to $head; stopping preview delivery"
                           echo 'superseded=true' >> "$GITHUB_OUTPUT"
                           exit 0
                       fi
                   }
-                  check_head
+                  check_head initial
                   umask 077
                   export REGCTL_CONFIG="$RUNNER_TEMP/registry.json"
                   trap 'rm -f "$REGCTL_CONFIG"' EXIT
@@ -182,8 +182,9 @@ jobs:
                         python3 scripts/preview/mount_browser_base.py
                       echo "Mounted browser base $BASE_DIGEST at $(date -u +%FT%TZ)"
                   fi
+                  phase=initial
                   for delay in 10 30 60; do
-                      check_head
+                      check_head "$phase"
                       echo "Registry import: attempt at $(date -u +%FT%TZ), PR $PR, revision $SHA"
                       if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" \
                           --user-agent "monori-beta/run-${GITHUB_RUN_ID:-local}.${GITHUB_RUN_ATTEMPT:-1}" && digest=$("$ctl" manifest digest "$target"); then
@@ -194,6 +195,7 @@ jobs:
                               > "$RUNNER_TEMP/candidate.json"
                           exit 0
                       fi
+                      phase=retry
                       sleep "$delay"
                   done
                   exit 1
