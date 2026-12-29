@@ -62,7 +62,7 @@ jobs:
                   path: ${{ runner.temp }}/candidate
             - run: python3 source/scripts/release/candidate.py verify "$RUNNER_TEMP/candidate"
             - id: start
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               with:
                   result-encoding: string
                   script: |
@@ -192,7 +192,7 @@ jobs:
                   ref: ${{ github.sha }}
                   persist-credentials: false
                   sparse-checkout: scripts/release
-            - uses: actions/github-script@v7
+            - uses: actions/github-script@v9
               env:
                   DEPLOYMENT_ID: ${{ needs.deploy.outputs.deployment }}
                   RESULT: ${{ needs.accept.result }}
