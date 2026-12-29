@@ -1,0 +1,19 @@
+# Decisions reconstructed from merged changes
+
+These are implemented choices, not a claim of formal ADR approval. Commit subjects and diffs establish the transitions; where no rationale was recorded, the consequences below are not claims about intent. Use [runtime contracts](runtime.md) for current behavior.
+
+## Ownership is not registration order
+
+`2d1199df` introduced per-user scoping with first-registrant adoption. **Superseded in part:** `41b2f2a6` removed the reassignment and changed the [auth regression](../../server/tests/integration/test_auth.py). A new account cannot establish who owns old financial records. Preserve explicit [operator mapping](../configuration.md#existing-installations-and-unowned-data); do not reinstate automatic adoption during schema migration.
+
+## Match occurrences, not unique purchases
+
+`e5dd4316` scoped the digest to an account to avoid cross-account collisions. `45665fec` and `9d5662ba` changed settlement and replay handling; `0713dbee` separated matching from persistence. **Current:** [statement multiplicity](../importing.md#deduplication) allows identical real purchases. [Migration 0045](../../server/postgres/0045_import_identity.sql) retains the identity available at upgrade, not a reconstruction of earlier moves. A uniqueness constraint on the current digest would lose legitimate entries.
+
+## A projection is not a page
+
+`9bff5a25` introduced atomic native budget projections without waiting for transaction pages. `bfbf4cc5` seeded the separate Rust ledger directly from binary snapshots; `58a1f181` fenced windows with owner revisions. **Current:** [two read paths](runtime.md#two-read-paths) trade wire and cache complexity for earlier rendering. Preserve [parity](../../mfk/README.md) and the [hidden transfer regression](../../server/tests/integration/test_transfers.py) from `9d3fc2e3` when optimizing projections. Timing evidence lives in [performance records](../perf/README.md), not in the protocol.
+
+## Schema delivery precedes writable promotion
+
+`34b0a891` packaged numbered PostgreSQL migrations for installed fixtures. `66cee6f6` separated migration verification from Prestable. **Implemented gate:** [downstream workflow](../../.github/workflows/release-downstream.yml) requires the migration job before Prestable. Shipping an image is not evidence that the target schema is installed, nor does the workflow file prove live activation. See [delivery verification](changes.md#delivery-and-quality).
