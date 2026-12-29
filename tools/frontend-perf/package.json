@@ -6,11 +6,11 @@
     "dependencies": {
         "@lhci/cli": "^0.18.0",
         "@playwright/test": "^1.65.1",
-        "lighthouse": "13.7.0",
+        "lighthouse": "13.9.1",
         "puppeteer-core": "^25.18.1"
     },
     "overrides": {
-        "lighthouse": "13.7.0",
+        "lighthouse": "13.9.1",
         "tmp": "^0.2.6",
         "uuid": "^11.1.1"
     }
