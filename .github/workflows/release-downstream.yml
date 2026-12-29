@@ -33,8 +33,58 @@ name: Promote verified candidate and publish release
                 required: true
 permissions: {}
 jobs:
-    prestable:
+    migrate:
         if: >-
+            github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' && github.ref_protected &&
+            vars.MONORI_STAGED == 'enabled' && vars.MONORI_DEV_GATE == 'enabled' &&
+            github.run_attempt == 1
+        environment:
+            name: production-auto
+            deployment: false
+        permissions:
+            contents: read
+            actions: read
+            deployments: read
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        env:
+            SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+            BASE_SHA: ${{ inputs.base }}
+            TRAIN_ID: ${{ github.event.workflow_run.id }}
+            ARCHIVE_ID: ${{ inputs.archive }}
+            ARCHIVE_DIGEST: ${{ inputs.digest }}
+            PUBLISH_ATTEMPT: ${{ inputs.attempt }}
+            MANIFEST_ID: ${{ inputs.manifest }}
+            APPROVED_PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  path: source
+            - run: '[[ "$MANIFEST_ID" =~ ^[1-9][0-9]*$ ]]'
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  artifact-ids: ${{ inputs.manifest }}
+                  merge-multiple: true
+                  path: ${{ runner.temp }}/release-manifest
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  repository: alchemmist/homelab
+                  ref: main
+                  ssh-key: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+                  path: homelab
+            - name: Apply reviewed database migrations and verify Argo PreSync
+              working-directory: homelab
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
+                  STAGE_ARGO_TOKEN: ${{ secrets.PRESTABLE_ARGO_READ_TOKEN }}
+              run: python3 ../source/scripts/release/migrate.py "$RUNNER_TEMP/release-manifest"
+    prestable:
+        needs: migrate
+        if: >-
+            needs.migrate.result == 'success' &&
             github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' && github.ref_protected &&
             vars.MONORI_STAGED == 'enabled' && vars.MONORI_DEV_GATE == 'enabled' &&
             github.run_attempt == 1
@@ -79,7 +129,7 @@ jobs:
                   ssh-key: ${{ secrets.PRESTABLE_GITOPS_KEY }}
                   path: homelab
             - id: start
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               with:
                   result-encoding: string
                   script: |
@@ -114,7 +164,7 @@ jobs:
                     echo "Shortcut: authorized admins only, Start all waiting jobs, select production-soak only, enter the reason."
                   } >> "$GITHUB_STEP_SUMMARY"
             - if: always() && steps.start.outputs.result != ''
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               env:
                   DEPLOYMENT_ID: ${{ steps.start.outputs.result }}
                   RESULT: ${{ steps.smoke.outcome }}

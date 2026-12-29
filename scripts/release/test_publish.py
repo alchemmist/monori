@@ -27,6 +27,48 @@ class ReleaseTest(unittest.TestCase):
                 "#### Direct changes\n\n- Refresh ledger\n- Update reports",
             )
 
+    def test_complete_first_parent_range_in_batches(self):
+        shas = [f"{index:040x}" for index in range(63)]
+        with (
+            patch.object(publish, "run", side_effect=["\n".join(shas), *shas]) as git,
+            patch.object(
+                publish, "pull_requests", side_effect=lambda batch: [[] for _ in batch]
+            ) as api,
+        ):
+            changes = publish.context("v0.0.10..HEAD")
+        self.assertEqual(
+            git.call_args_list[0].args, ("git", "rev-list", "--first-parent", "v0.0.10..HEAD")
+        )
+        self.assertEqual([x["message"] for x in changes], shas)
+        self.assertEqual([len(c.args[0]) for c in api.call_args_list], [20, 20, 20, 3])
+
+    @patch.dict(os.environ, GITHUB_REPOSITORY="test/repo", RELEASE_BUMP="patch")
+    def test_full_attachment_survives_github_body_limit(self):
+        history = "a" * 40 + " last commit"
+        long_text = "Feature details\n\n" * 5000 + "Oldest change"
+        with (
+            patch.object(
+                publish,
+                "run",
+                side_effect=["new", "v0.0.10", "prev", "prev", "new", history, history],
+            ),
+            patch.object(publish, "context", return_value=[]),
+            patch.object(publish, "summary", return_value=long_text),
+            patch.object(publish.subprocess, "run") as create,
+        ):
+
+            def inspect(args, **kwargs):
+                document = publish.Path(args[4]).read_text()
+                self.assertIn("Oldest change", document)
+                self.assertIn(history, document)
+                self.assertLess(len(kwargs["input"].encode()), 63000)
+                self.assertIn("CHANGELOG.md", kwargs["input"])
+                self.assertEqual(args[3], "v0.0.11")
+
+            create.side_effect = inspect
+            publish.main()
+            create.assert_called_once()
+
     def test_versions(self):
         self.assertEqual(publish.next_tag("v0.0.347", "patch"), "v0.0.348")
         self.assertEqual(publish.next_tag("v0.1.9", "minor"), "v0.2.0")

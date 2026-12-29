@@ -3484,7 +3484,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "b914f5c4b51596ac11806ac41bcd6b3a19d5845bb7edc48b07784787d3b726c6",
+  "graphDigest": "c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3675,7 +3675,7 @@
           "run": "npm run build --prefix web"
         },
         {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
             "if-no-files-found": "error",
             "name": "web-dist",
@@ -3926,7 +3926,7 @@
           "run": "if ! bash scripts/frontend-shadow.sh; then\n    echo \"::warning::Frontend budget measurement failed. See the job log.\"\nelif ! jq -e '.status == \"passed\"' reports/frontend-shadow.json >/dev/null; then\n    echo \"::warning::Frontend budgets exceeded. See the frontend-samples artifact.\"\nfi\n"
         },
         {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
             "if-no-files-found": "warn",
             "name": "frontend-samples-${{ github.run_attempt }}",
@@ -4489,7 +4489,7 @@
           "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" coverage-backend-diff"
         },
         {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
             "if-no-files-found": "error",
             "name": "python-coverage-summary",
@@ -4603,7 +4603,7 @@
           "run": "mkdir -p coverage-parts\nCOVERAGE_FILE=coverage-parts/integration.cov PYTEST_ADDOPTS=\"--cov=server/app --cov=common --cov-report= --cov-fail-under=0\" make pytest-integration\n"
         },
         {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
             "if-no-files-found": "error",
             "name": "python-pytest-integration",
@@ -4643,7 +4643,7 @@
           "run": "mkdir -p coverage-parts\nMONORI_TEST_CHROMIUM=1 COVERAGE_FILE=coverage-parts/unit.cov PYTEST_ADDOPTS=\"--cov=server/app --cov=common --cov-report= --cov-fail-under=0\" make pytest-unit\n"
         },
         {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
             "if-no-files-found": "error",
             "name": "python-pytest-unit",
@@ -4807,7 +4807,7 @@
           "run": "set -euo pipefail\nuv python install 3.15\ninterpreter=$(uv python find --managed-python 3.15)\nmake MFK_PYTHON=\"$interpreter\" mfk-runtime\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\n"
         },
         {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
             "if-no-files-found": "error",
             "name": "mfk-${{ github.sha }}",
@@ -4851,7 +4851,7 @@
           "run": "scripts/release/build-images.sh \"$RUNNER_TEMP/images\""
         },
         {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
             "if-no-files-found": "error",
             "name": "${{ env.QG_ARTIFACT }}",
@@ -5378,7 +5378,7 @@
           "run": "if ! make t-visual; then\n    echo \"::warning::Visual regression suite failed. See the Playwright artifact for details.\"\n    test -s web/test-results/visual.xml\nfi\n"
         },
         {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
             "if-no-files-found": "warn",
             "name": "visual-regression-${{ github.run_attempt }}",
@@ -5412,7 +5412,7 @@
           "run": "scripts/setup-mfk.sh"
         },
         {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
             "if-no-files-found": "error",
             "name": "mfk-wasm",
@@ -5470,7 +5470,7 @@
           "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" coverage-frontend-diff"
         },
         {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
             "if-no-files-found": "error",
             "name": "web-coverage-summary",
@@ -5704,7 +5704,7 @@
           "run": "make vitest-components VITEST_ARGS=\"--coverage --reporter=default --reporter=blob --outputFile.blob=blobs/components.json\""
         },
         {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
             "if-no-files-found": "error",
             "name": "web-vitest-components",
@@ -5740,7 +5740,7 @@
           "run": "make vitest-unit VITEST_ARGS=\"--coverage --reporter=default --reporter=blob --outputFile.blob=blobs/unit.json\""
         },
         {
-          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
           "with": {
             "if-no-files-found": "error",
             "name": "web-vitest-unit",

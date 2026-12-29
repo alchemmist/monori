@@ -58,8 +58,9 @@ export function createAccountActions({
             return id;
         },
 
-        async patchAccount(id, patch) {
+        async patchAccount(id, { currency, ...patch }) {
             const snapshot = requireSnapshot(get().snapshot);
+            assertAccountCurrency(snapshot, id, currency);
             if (!isDemo()) await api.patchAccount(id, patch);
             else if (
                 patch.offBudget !== undefined &&
@@ -195,6 +196,13 @@ export function createAccountActions({
         },
     };
 }
+
+function assertAccountCurrency(snapshot: Snapshot, id: Id, currency: AccountPatch["currency"]) {
+    if (currency != null && snapshot.accounts.find((a) => a.id === id)?.currency !== currency) {
+        throw new Error("Account currency cannot be changed");
+    }
+}
+
 function hasAccountHistory(snapshot: Snapshot, hidden: Transaction[] | null, id: Id) {
     const belongs = (t: Transaction) => t.accountId === id;
     return snapshot.transactions.some(belongs) || hidden?.some(belongs) === true;

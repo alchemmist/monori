@@ -174,7 +174,12 @@ An authorized operator inside a validated Kosm PR pod can instead run
 `MONORI_FOCUSED_COPIES=2 python -m monori.server.fixtures.browser DIRECTORY ORIGIN COUNT`. The directory
 must not exist; the origin must belong to this exact PR. Transfer that temporary
 pool privately to one trusted runner per shard and set `E2E_HOUSEHOLDS` and
-`E2E_BASE_URL` for the same config. Do not send it to untrusted PR code, logs or
+`E2E_BASE_URL` for the same config. From `web/`, run
+`npx playwright test --config playwright.household.config.ts --project=chromium`
+(add `--shard=1/2` or `--shard=2/2` when using two independent pools).
+The local launcher runs both `chromium` and `chromium-private-history`; the
+latter requires the socket-only historical transformations, never a remote pool.
+Do not send credentials to untrusted PR code, logs or
 artifacts. No public seed API exists. Named browser users remain disposable with
 the PR database. The default remote shards do not provision this pool.
 
