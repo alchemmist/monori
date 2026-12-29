@@ -19,7 +19,7 @@ const MERCHANT_TICK_GAP = 6;
 // sees the value, which collides when two rows share the same amount.
 export const perRowColor = (field: string) => (props: BarShapeProps) => {
     const payload: unknown = props.payload;
-    const fill: unknown =
+    const fill =
         typeof payload === "object" && payload != null && field in payload
             ? (Reflect.get(payload, field) as unknown)
             : undefined;
