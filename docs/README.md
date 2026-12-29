@@ -1,42 +1,26 @@
-# monori documentation
+# Monori documentation
 
-monori is a self-hosted, single-user **envelope budgeting** app — the YNAB-style
-workflow of a spreadsheet budget, rebuilt as a fast web app. It keeps the exact
-math of the Google Sheets budget it grew from, and adds inline editing,
-bank-statement import with auto-categorization, a full-year budget grid, and a
-dashboard with analytics. All money is stored as integer kopecks/cents end to
-end, so there is no floating-point rounding anywhere.
+Choose the narrowest route that answers the question. Nothing is required reading in sequence.
 
-## Contents
+| Starting point | Open |
+| --- | --- |
+| A symbol, package, table or flag | [Entity lookup](wiki/entities.md) |
+| An error, stale view or unexpected amount | [Symptom lookup](wiki/symptoms.md) |
+| How the system fits together | [Runtime boundaries](wiki/runtime.md) · [Budget versus ledger loading](wiki/runtime.md#two-read-paths) · [Write and refresh](wiki/runtime.md#writes-and-invalidation) |
+| What to change together | [Change recipes](wiki/changes.md) · [Kernel invariants](../mfk/INVARIANTS.md) · [Decision history](wiki/decisions.md) |
+| Run or test | [Getting started](getting-started.md) · [Toolchain](development.md#finance-kernel-toolchain) · [Tests](development.md#test) · [Browser suite](../web/e2e/README.md) |
+| Configure or upgrade | [Environment](configuration.md) · [SSO](../README.md#optional-single-sign-on-oidc) · [SQLite model and backups](data-model.md) · [PostgreSQL upgrade](postgres-migration.md) |
+| Change an interface | [REST](api.md) · [Recurring payments](api.md#recurring-payments) · [MCP](mcp.md) · [Kernel wire formats](../mfk/README.md) |
+| Verify or publish | [Wiki checks](wiki/maintenance.md) · [Quality Graph](quality-graph-migration.md) · [Runner](socrat-runner.md) · [Preview and release gates](development.md#preview-and-release-handoff) · [Hotfix](hotfix.md) |
 
-- [Getting started](getting-started.md) — run it locally or deploy with Docker.
-- [Configuration](configuration.md) — environment variables and the database file.
-- [Choosing what to sync](sync-history.md) — bank support, dates, partial results and recovery.
-- [Adding a bank connector](connector-guide.md) — offline examples, contracts and verification.
-- [Budgeting](budgeting.md) — the envelope model, how the math works, using the grid.
-- [Transactions](transactions.md) — the ledger, filters, categorization, manual edits.
-- [Transaction rules](rules.md) — priorities, coverage, import predictions and history runs.
-- [Accounts & transfers](accounts.md) — multiple accounts, transfers, reconcile.
-- [Importing statements](importing.md) — the statement format, auto-categorization, dedup.
-- [Bank sync design](bank-sync.md) — proposed period contract and legacy import limitations.
-- [Migrating from a spreadsheet](migration.md) — one-shot import of a YNAB-style workbook.
-- [Dashboard & analytics](dashboard-analytics.md) — charts and the annual report.
-- [Connect an MCP agent](mcp.md) — personal tokens, setup and revocation.
-- [REST API](api.md) — every endpoint, request and response shapes, auth.
-- [Currencies](currencies.md) — currency codes, precision and legacy account labels.
-- [Data model](data-model.md) — the SQLite schema and the money representation.
-- [Development](development.md) — the tech stack, the `make` targets, testing.
+## Financial workflows
 
-## At a glance
+- Plan: [Envelope math and goals](budgeting.md), [accounts, tracking and transfers](accounts.md), [currencies](currencies.md), [dashboard and reports](dashboard-analytics.md).
+- Record: [Transactions and SQL filters](transactions.md), [rules](rules.md), [statement and receipt import](importing.md), [workbook migration](migration.md).
+- Connect: [Sync support and recovery](sync-history.md), [connector development](connector-guide.md), [offline contracts](development.md#offline-period-connector-contract).
 
-- **Frontend** — React 19 + Vite, built on [Gravity UI](https://github.com/gravity-ui/uikit).
-- **Backend** — FastAPI on Python 3.12, single-file SQLite database.
-- **State** — the whole state is served in one `GET /api/snapshot`; the budgeting
-  math runs client-side as pure functions.
-- **Single user** — there is no multi-tenancy; one deployment holds one budget.
+## Evidence, not deployment instructions
 
-## Roadmap
-
-The sidebar shows planned destinations as disabled entries, each tied to a
-tracking issue: Accounts (#2), Net worth (#19), Goals (#15), Debts & loans (#20),
-Reports (#18), Import history (#22).
+- [Performance suite](perf/README.md): [baseline](perf/baseline.md), [projection updates](perf/projection-updates.md), [report session reuse](perf/session-reuse.md), [retention and storage](perf/report-retention.md). Measurements are workload-specific.
+- [Original bank sync design](bank-sync.md) predates the period API.
+- [Release inventory and proposals](release-environments.md) and [issue 824 handoff](handoff-824.md) include historical assumptions. Check [current workflow definitions](wiki/changes.md#delivery-and-quality) and live issue status. A handoff does not confer authority.

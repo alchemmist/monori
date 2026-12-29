@@ -34,7 +34,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8000/api/snapshot
 
 All routes below are scoped to the authenticated user: they see and mutate only
 that user's accounts, groups, categories, transactions, budgets, and
-connections. A row that belongs to someone else answers `404`. The legacy
+connections. Foreign IDs can appear missing (`404`) or invalid (`400`) depending on the operation. The legacy
 `MONORI_API_TOKEN` instance-wide guard is retired.
 
 ## Conventions
@@ -100,7 +100,7 @@ Query parameters:
 | `light` | `1` caps `transactions` at the newest `limit` rows, still in canonical `date, id` order. Everything else — accounts, groups, categories, budgets, connections — stays complete. |
 | `limit` | Size of that window: 1–5000, default 500. Validated whenever it is present, but only has an effect together with `light`. |
 
-`transactionsTotal` always reports the full transaction count, so a client can
+`transactionsTotal` counts all visible transactions, excluding hidden rows, so a client can
 tell how much of the ledger it holds. The ledger path can request `?light=1` for a
 fast first paint and then fills the rest in the background over
 `GET /api/transactions` with `limit`/`offset`, merging each chunk into the
@@ -110,13 +110,17 @@ canonical order.
 
 Where transactions live: cards, cash, savings. `type` is one of `card`, `cash`,
 `savings`, `other`. Set `currency` at creation (default `RUB`); it is immutable.
-An account's balance is `openingBalance` plus the sum of its transactions.
+For [balances](accounts.md#balances) count accepted movements, not every row.
+`offBudget` defaults to false and changes participation for all history. A patch
+that would separate a linked refund from its purchase returns `409`.
+**Account deletion also removes schedules and their occurrence/reminder history**;
+`reassignTo` moves transactions, not schedules.
 
 | Method | Path | Body | Notes |
 | -------- | ------ | ------ | ------- |
 | GET | `/api/accounts` | — | List, ordered by `sort`. |
-| POST | `/api/accounts` | `{name, type?, icon?, color?, iconImage?, currency?, openingBalance?, openingDate?}` | `409` duplicate name, `400` bad type/color/image. `color` is `#rrggbb`; `iconImage` is an image data URL (size-capped) that overrides the glyph. |
-| PATCH | `/api/accounts/{id}` | `{name?, type?, icon?, color?, iconImage?, currency?, openingBalance?, openingDate?, archived?}` | Omit `currency`, send `null` or repeat the exact stored label, including legacy values. A different label rejects the entire update with `409`. `iconImage: ""` clears the custom image back to the glyph. |
+| POST | `/api/accounts` | `{name, type?, offBudget?, icon?, color?, iconImage?, currency?, openingBalance?, openingDate?}` | `409` duplicate name, `400` bad type/color/image. `color` is `#rrggbb`; `iconImage` is an image data URL (size-capped) that overrides the glyph. |
+| PATCH | `/api/accounts/{id}` | `{name?, type?, offBudget?, icon?, color?, iconImage?, currency?, openingBalance?, openingDate?, archived?}` | Omit `currency`, send `null` or repeat the exact stored label, including legacy values. A different label rejects the entire update with `409`. `iconImage: ""` clears the custom image back to the glyph. |
 | DELETE | `/api/accounts/{id}` | — | Query `?reassignTo=<id>` moves its transactions first. A non-empty account without a target, or the last account, gives `400`. |
 | POST | `/api/accounts/reorder` | `{ids: [...]}` | Must list every account exactly once. |
 | POST | `/api/accounts/{id}/reconcile` | `{actualBalance}` | Posts an `adjustment` transaction for `actualBalance − computed balance`. Records a receipt even for an exact match. Returns `{delta}`. |
@@ -127,7 +131,7 @@ An account's balance is `openingBalance` plus the sum of its transactions.
 A transfer is an entity over two transactions — a negative leg on the source
 account, a positive leg on the destination — that both carry its `transferId`.
 The transactions themselves stay ordinary rows with their own ids and dedup
-hashes, so a re-sync still recognizes them and cannot duplicate them. Both legs
+hashes for re-sync matching. Both legs
 are uncategorized while merged, so transfers never count as income or expense.
 
 | Method | Path | Body | Notes |
@@ -139,7 +143,7 @@ are uncategorized while merged, so transfers never count as income or expense.
 | DELETE | `/api/transfers/{transferId}` | — | **Splits** the transfer: both transactions stay and get their pre-merge categories back. Deleting the money means deleting the two rows afterwards. `404` if unknown. |
 | GET | `/api/transfers/suggestions` | `?maxDays=5&reviewAccounts=true` | Opt into review-only same-account pairs with `reviewAccounts` (default false). Pairs detection found but would not merge unasked: `{rows: [{outTxId, inTxId, amount, days, hint}], transactions: [...]}`. |
 | POST | `/api/transfers/suggestions/dismiss` | `{outTxId, inTxId}` | Remembers that this pair is not a transfer, so it is never offered again. |
-| POST | `/api/transfers/detect` | `?maxDays=5` | Scans the ledger, merges the unambiguous pairs and counts the rest. Returns `{merged: [...], suggested}`. Runs automatically after every import and bank sync. |
+| POST | `/api/transfers/detect` | `?maxDays=5` | Scans the ledger, merges the unambiguous pairs and counts the rest. Returns `{merged: [...], suggested}`. Also called by statement commit. |
 
 ### How a pair is detected
 
@@ -147,8 +151,9 @@ A candidate is an outflow and an inflow that sit on two different accounts of
 the same user, have **exactly** opposite amounts, fall within `maxDays` of each
 other, are both unattached, and have not been dismissed. Candidates are matched
 greedily closest-first, and each transaction is used at most once, so the result
-does not depend on row order. Pairs a day or less apart are merged outright;
-anything looser becomes a suggestion. Unequal amounts (a transfer fee) never
+does not depend on row order. Automatic merging requires at most one day and no description
+mismatch: if only one description hints at a transfer and the other is nonblank,
+review is required. Splits, adjustments and refund-linked rows are ineligible. Unequal amounts (a transfer fee) never
 match automatically — link those by hand.
 
 ## Groups
@@ -170,9 +175,9 @@ importer.
 
 | Method | Path | Body | Notes |
 | -------- | ------ | ------ | ------- |
-| POST | `/api/categories` | `{name, groupId, keywords?}` | `400` unknown group, `409` duplicate name. |
+| POST | `/api/categories` | `{name, groupId, keywords?, goalTarget?, goalTargetDate?}` | `400` unknown group, `409` duplicate name. |
 | POST | `/api/categories/{id}/keyword-history` | `{token?, overwrite?, includeConflicts?}` | Omit token to preview counts (`uncategorized`, `other`, `current`). Send the returned token to update uncategorized matches; `overwrite: true` also replaces other assignments. `conflicts` lists matching transactions (`id`, `description`, `categoryId`, `categories` with the other matching names). These rows count toward totals but require `includeConflicts: true` in addition to the assignment policy. Returns pre-update counts. Stale preview: `409`. |
-| PATCH | `/api/categories/{id}` | `{name?, groupId?, keywords?, archived?}` | Partial update. |
+| PATCH | `/api/categories/{id}` | `{name?, groupId?, keywords?, archived?, goalTarget?, goalTargetDate?, goalStatus?}` | Partial update. |
 | DELETE | `/api/categories/{id}` | — | Leaves its transactions uncategorized; budgets cascade-delete. To move them somewhere instead, use `/merge`. |
 | POST | `/api/categories/reorder` | `{ids: [...]}` | Must list every category exactly once. |
 | POST | `/api/categories/{id}/merge` | `{into: <id>}` | Moves transactions to the target, unions keywords, sums budgets month by month, deletes the source. `400` when the two sit in groups of a different kind. |
@@ -263,6 +268,12 @@ Requires `MONORI_RECURRING=1` (otherwise 409). Under `/api/recurring`:
   changed start must follow the last occurrence. `DELETE /{id}` removes the
   schedule but keeps created transactions.
 
+The web client uses `api.recurring()` for reads. Each `api.processRecurring()`
+call processes one batch; the caller decides when to continue. Supply all editable
+fields to `createRecurring` and `updateRecurring`, including explicit defaults
+and nullable fields. Use the reminder's `snapshot` for historical details, not
+its current schedule. `acknowledgeReminder` takes the schedule ID and due date.
+
 ## Import
 
 > The import row objects use snake_case `bank_category` (not `bankCategory`),
@@ -276,7 +287,7 @@ and flags rows already covered by the database as duplicates.
 ```json
 {
   "rows": [
-    { "date": "2026-01-05T12:30:00", "amount": -45000, "description": "COFFEE",
+    { "date": "2026-01-05T12:30:00", "amount": -45000, "currency": "RUB", "description": "COFFEE",
       "bank_category": "Cafes", "mcc": "5814", "hash": "…",
       "accountId": 1, "categoryId": 3, "predictedCategoryId": 3, "comment": "", "duplicate": false }
   ],
@@ -291,7 +302,7 @@ Send `{rows}` after changing accounts. Both `duplicates` and `predictions`
 
 ### `POST /api/import/commit`
 
-Send `{rows, accountId?}` with the reviewed preview rows. The optional batch
+Send `{rows, accountId?}` with the reviewed preview rows including `currency`. The optional batch
 account overrides the individual destinations. Keep `predictedCategoryId` and
 `comment` on automatic rows. Set `categoryManual: true` for explicit choices,
 including `categoryId: null`. Direct rows without prediction metadata are manual.
@@ -306,8 +317,8 @@ already holds, inserting the rest with `source: "import"`.
 { "inserted": 42, "skipped": 3, "transfersMerged": 1, "transfersSuggested": 2 }
 ```
 
-The commit also runs transfer detection over the ledger, so a statement that
-carries both legs of a transfer arrives already merged; `transfersMerged` counts
+The commit also runs transfer detection over the ledger, subject to the
+[matching rules](#how-a-pair-is-detected); `transfersMerged` counts
 what it linked and `transfersSuggested` what it left for the user to confirm.
 
 Committing the same batch twice inserts nothing the second time — the operation
@@ -318,10 +329,8 @@ is idempotent. See [Importing statements](importing.md) for the dedup rules.
 A connection is **one bank login owned by the user**; any number of accounts
 link to it (`PATCH /api/accounts/{id}` with `{connectionId, bankRef}` — pass
 `connectionId: 0` to unlink). By default a sync pulls each linked account in turn.
-T-Bank manual requests can instead select one linked account. The routes that handle
-secrets — create, update, sync and SMS — require `MONORI_ENCRYPTION_KEY` to be
-set (credentials and the cached session are stored encrypted) and return `400`
-without it; delete and cancel do not need the key. Connections also appear in
+T-Bank manual requests can instead select one linked account. FNS uses a separate receipt login without linked bank accounts. Bank credentials and sessions
+use `MONORI_ENCRYPTION_KEY` or the auto-generated key. Connections also appear in
 the snapshot as `connections[]`, never carrying any secret material. See
 [Configuration → Bank sync connectors](configuration.md#bank-sync-connectors).
 
@@ -578,11 +587,13 @@ or remove the schedule explicitly.
 - `PUT` with `{"hours": 6}` opts in or replaces a schedule. Allowed intervals
   are 6, 12 and 24 hours. The first run waits a full interval. This requires
   an idle, connected source with a cached session, a verified incremental
-  baseline for every linked account and explicit adapter support. Neither
-  browser pilot qualifies. Changing accounts or card routing requires new
+  baseline for every linked bank account and explicit adapter support.
+  FNS uses a separate receipt path with a connected cached session instead
+  of a bank baseline. Neither T-Bank nor Yandex Pay qualifies. Changing accounts or card routing requires new
   consent. Enabling does not contact the bank.
 - `DELETE` returns `204` and revokes future runs even when the operator flag
-  is off. It does not undo committed rows or cancel an in-flight run; use the
+  is off on the connection-owning API. Read-only connection routes reject writes.
+  It does not undo committed rows or cancel an in-flight run; use the
   existing run-specific cancel endpoint for that.
 
 The API polls once per minute and starts at most one scheduled pull at a
