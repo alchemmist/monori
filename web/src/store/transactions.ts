@@ -66,7 +66,7 @@ export function createTransactionActions({
 }): TransactionActions {
     return {
         setTxCategory(txId, categoryId) {
-            void get().updateTransaction(txId, { categoryId: categoryId ?? null });
+            void get().updateTransaction(txId, { categoryId });
         },
 
         /** Record a transaction by hand. The row is merged straight into the loaded
