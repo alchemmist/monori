@@ -458,7 +458,7 @@ override. There are no personal overrides or separate copies of the old rate.
 
 ### `category_groups`
 
-Top-level buckets that give categories their income/expense meaning.
+Top-level buckets that determine transaction direction and goal behavior.
 
 | Column | Type | Notes |
 | -------- | ------ | ------- |
@@ -466,7 +466,7 @@ Top-level buckets that give categories their income/expense meaning.
 | `user_id` | INTEGER | → `users(id)`; owner. `NULL` only for unclaimed pre-multi-user rows |
 | `name` | TEXT | unique per user |
 | `sort` | INTEGER | display order |
-| `kind` | TEXT | `income` or `expense` (checked) |
+| `type_id` | INTEGER | → `category_group_types(id)`; API `kind` comes from `type` (`income`, `expense`, `goal`). Expense and goal share sign −1. |
 
 ### `accounts`
 
@@ -482,7 +482,8 @@ belongs to exactly one account.
 | `icon` | TEXT | display glyph name (e.g. `wallet`, `card`, `ruble`); default `wallet` |
 | `color` | TEXT | `#rrggbb` tint for the glyph and its tile; default `#5b6472` |
 | `icon_image` | TEXT | optional custom icon as an image data URL; when set it overrides `icon`/`color` |
-| `currency` | TEXT | ISO code, default `RUB`. A label only — monori is single-currency for now (see issue #29) |
+| `currency` | TEXT | default `RUB`; immutable after creation. Mixed codes prevent budget and analytics projections. |
+| `off_budget` | INTEGER | `1` for tracking accounts; default `0` |
 | `sort` | INTEGER | display order; default `0` |
 | `archived` | INTEGER | `0`/`1`; default `0` |
 | `opening_balance` | INTEGER | kopecks; default `0` |
@@ -490,9 +491,8 @@ belongs to exactly one account.
 | `bank_ref` | TEXT | bank-side account locator within that login; default `''` |
 | `opening_date` | TEXT | ISO date, nullable |
 
-An account's **running balance** is `opening_balance` plus the sum of its
-transactions. Reconcile compares this to your real bank balance and posts an
-adjustment for any difference.
+Use [accepted movements](accounts.md#balances), not an unrestricted SQL sum,
+for reconciliation.
 
 ### `categories`
 
@@ -502,7 +502,7 @@ The envelopes.
 | -------- | ------ | ------- |
 | `id` | INTEGER PK | |
 | `group_id` | INTEGER | → `category_groups(id)` |
-| `name` | TEXT | unique per user (enforced in the API) |
+| `name` | TEXT | unique within its group |
 | `keywords` | TEXT | pipe-separated, for import auto-categorization; default `''` |
 | `sort` | INTEGER | display order; default `0` |
 | `archived` | INTEGER | `0`/`1`; default `0` |
@@ -524,8 +524,8 @@ The ledger.
 | `transfer_id` | TEXT | links the two legs of a transfer; `NULL` for normal rows |
 | `comment` | TEXT | default `''` |
 | `hash` | TEXT | current account-scoped digest; see below |
-| `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets`; default `import` |
-| `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; the batch that inserted the row (paste or sync), nullable |
+| `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets` / `workbook` / `recurring`; default `import` |
+| `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; nullable; statement paste leaves this unset |
 
 Indexes: `date`, `hash`, `category_id`, `account_id`.
 
@@ -558,8 +558,10 @@ recorded so retries cannot recreate it.
 A schedule owns one occurrence per due date. A payment can belong to at most
 one occurrence. Deleting the payment clears the link without erasing history;
 deleting the schedule removes its occurrences but keeps ledger entries.
+Deleting the account cascades to schedules and occurrences even when the
+transactions are reassigned.
 `reminder_snapshot` stores JSON details for pending reminders independently of
-later changes to the schedule. See the [preview upgrade](../server/fixtures/README.md)
+later changes to the schedule. See the [preview upgrade](https://github.com/alchemmist/monori/blob/main/server/fixtures/README.md)
 for the limits of reconstructing older reminders.
 
 ### `budgets`
@@ -607,8 +609,8 @@ accounts. A source batch can exist even if no transaction was inserted.
 | -------- | ------ | ------- |
 | `id` | INTEGER PK | |
 | `account_id` | INTEGER | → `accounts(id)`, `ON DELETE CASCADE` |
-| `connection_id` | INTEGER | → `bank_connections(id)`, `ON DELETE SET NULL`; `NULL` for pastes |
-| `source` | TEXT | `sync` or `manual_period` (paste imports currently leave `batch_id` `NULL`) |
+| `connection_id` | INTEGER | → `bank_connections(id)`, `ON DELETE SET NULL`; `NULL` for workbook batches |
+| `source` | TEXT | `sync`, `manual_period` or `workbook` (paste imports currently leave `batch_id` `NULL`) |
 | `inserted` / `skipped` | INTEGER | counts for the run |
 | `created_at` | TEXT | ISO datetime |
 

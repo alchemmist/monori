@@ -21,7 +21,7 @@ Read the relevant hunks too, including new files. Search old and new names in co
 | Setup, tests, generated files or delivery | [Development](../development.md), validation commands, graph routing and release gates |
 | Important name, decision or investigation | [Entities](entities.md), inbound links, [decisions](decisions.md) with evidence and supersession; link records as historical |
 
-Edit the canonical page first. Add a page only for a distinct lookup need; give it an inbound route and source or test links. Keep existing paths and heading anchors when possible. Keep proposals separate and identify unresolved questions. Record observed and inferred failure modes separately. Do not copy secrets, customer data or historical author details into examples.
+Edit the canonical page first. Add a page only for a distinct lookup need; give it an inbound route and source or test links. Link each direct `docs/wiki/*.md` child from the router with a relative inline link (`wiki/name.md`); put deeper topic pages behind a linked index. Keep existing paths and heading anchors when possible. Keep proposals separate and identify unresolved questions. Record observed and inferred failure modes separately. Do not copy secrets, customer data or historical author details into examples.
 
 ## Repository versus browser
 

@@ -3,7 +3,7 @@
 Monori serves MCP over **Streamable HTTP**. There is no separate server to
 install. Use a native MCP client that can send a bearer token. For a self-hosted
 upgrade, deploy the updated web app and API together. SQLite upgrades on startup;
-for PostgreSQL, apply [revision 0034 and its grants](postgres-migration.md) first.
+for PostgreSQL, apply [revision 0034 and its grants](https://github.com/alchemmist/monori/blob/main/docs/postgres-migration.md) first.
 Forward `Authorization` and `Accept` through your HTTPS reverse proxy. Do not log
 headers or request/response bodies.
 

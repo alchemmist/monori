@@ -121,7 +121,7 @@ build you can run just `make api` and hit the full app on the API port.
 Sign in at `/login` or register if permitted. In a new budget:
 
 1. In **Categories**, create **groups** (income, expense or goal) and **categories** inside them.
-2. Add transactions manually, or paste a bank statement via **Import** on the
+2. Add transactions manually, or upload a bank statement via **Import** on the
    Transactions page.
 3. Give categories **keywords** so future imports auto-categorize themselves.
 4. Fill in the **budget grid** for the current month.

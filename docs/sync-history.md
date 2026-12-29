@@ -82,6 +82,7 @@ they are not official bank APIs. Experimental modes are off by default.
 | --- | --- | --- | --- |
 | T-Bank browser | One bank account number per linked account. Finite CSV or experimental scrolling DOM reader; assumes Europe/Moscow. | Rows filtered by operation date. Even a header-only export is partial. | Live parameter handling, timezone, export caps, depth and empty evidence are unverified. No verified refresh, archive or schedule. |
 | Yandex Pay browser | Link one local account to the Pay card. Optional newest-first reader; assumes Europe/Moscow. | Reads before scrolling. Keeps whole observed days and withholds an unfinished trailing day. Always partial. | Live order, link stability, year labels, history depth and end markers are unverified. No verified refresh, archive or schedule. |
+| FNS My Receipts | One login across accounts; finite foreground periods in Europe/Moscow. | [Receipt matching and optional schedules](importing.md#fns-receipts-my-receipts-online) after sign-in. | Not a bank statement or proof of ledger coverage. |
 | Cursor example (tests only) | One synthetic statement per source, UTC. | Verified finite pages, empty statements, incremental refresh and opt-in schedules. | No real authorization, durable page cursor or archive boundary. |
 | Bounded archive example (tests only) | Independent start per synthetic account. | Verified archive in a single bounded response, including empty history. | No real bank or unlimited stream. |
 
