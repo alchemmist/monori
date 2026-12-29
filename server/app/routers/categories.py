@@ -194,8 +194,8 @@ def _move_category(
         row_int(target_group, "transaction_sign") != (1 if category.type == "income" else -1)
         and c.execute(
             "SELECT 1 FROM transfers WHERE user_id=? AND ? IN (out_category_id, in_category_id)"
-            " LIMIT 1",
-            (uid, cat_id),
+            " UNION ALL SELECT 1 FROM recurring_transactions WHERE category_id=? LIMIT 1",
+            (uid, cat_id, cat_id),
         ).fetchone()
     ):
         raise HTTPException(409, "cannot change the direction of a used category")

@@ -44,6 +44,27 @@ def test_catalog_drift(pg_target: str, password: str) -> None:
         assert key in errors
 
 
+def test_household_has_no_recurring_schedule(pg_target: str, password: str) -> None:
+    copy = seed(generate(), password)
+    with closing(Connection(pg_target)) as db:
+        zone = db.execute("SELECT time_zone FROM users WHERE id=?", (copy.user_id,)).fetchone()
+        assert zone == ("UTC",)
+        db.execute(
+            "INSERT INTO recurring_transactions "
+            "(user_id,account_id,amount,frequency,start_date,next_date,created_at) "
+            "VALUES (?,?,-100,'monthly','2026-06-01','2026-07-01','2026-06-01')",
+            (copy.user_id, copy.ids["account.main"]),
+        )
+        db.execute(
+            "INSERT INTO recurring_occurrences (recurring_id,due_date) "
+            "SELECT id,start_date FROM recurring_transactions WHERE user_id=?",
+            (copy.user_id,),
+        )
+        errors = "\n".join(inspect_coverage(db, copy.user_id).errors)
+    assert "recurring_transactions: expected empty" in errors
+    assert "recurring_occurrences: expected empty" in errors
+
+
 def test_no_cross_tenant_credit(pg_target: str, password: str) -> None:
     target = seed(generate(), password)
     seed(generate(), password, name="other")
@@ -130,3 +151,20 @@ def test_lookup_must_resolve_owned_facts(pg_target: str, password: str) -> None:
             assert len(errors) == 1
             assert expected in errors[0]
             assert "untrusted" not in errors[0]
+
+
+def test_lookup_checks_category_and_source_per_purchase(pg_target: str, password: str) -> None:
+    copy = seed(generate(), password)
+    with closing(Connection(pg_target)) as db:
+        db.execute(
+            "UPDATE transactions SET category_id=? WHERE id=?",
+            (copy.ids["coffee"], copy.ids["groceries.2026-06-15"]),
+        )
+        db.execute(
+            "UPDATE transactions SET source='manual' WHERE id=?", (copy.ids["statement.lenta"],)
+        )
+        result = inspect_coverage(db, copy.user_id)
+        assert result.resolved["transactions"] == 959
+        errors = "\n".join(result.errors)
+        assert "groceries.2026-06-15" in errors
+        assert "statement.lenta" in errors

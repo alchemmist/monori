@@ -24,10 +24,13 @@ def publish(
     steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["publish"]["steps"]
     command: str = next(step["run"] for step in steps if "manifest digest" in step.get("run", ""))
     monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setenv("PR", "824")
     monkeypatch.setenv("SHA", SHA)
     monkeypatch.setenv("GITHUB_REPOSITORY", "alchemmist/monori")
     monkeypatch.setenv("DIGEST", digest)
+    monkeypatch.setenv("INITIAL_HEAD", final_head if failure == "superseded" else SHA)
     monkeypatch.setenv("FINAL_HEAD", final_head)
     monkeypatch.setenv("FAILURE", failure)
     client = tmp_path / "regctl"
@@ -45,7 +48,7 @@ def publish(
     )
     client.chmod(0o700)
     stub = (
-        'gh() { if [[ -f imported ]]; then echo "$FINAL_HEAD"; else echo "$SHA"; fi; }\n'
+        'gh() { if [[ -f imported ]]; then echo "$FINAL_HEAD"; else echo "$INITIAL_HEAD"; fi; }\n'
         "sleep() { touch retried; }\n"
         "USERNAME=unused PASSWORD=unused\n"
     )
@@ -53,6 +56,9 @@ def publish(
         ("bash", "-eo", "pipefail", "-c", stub + command), str(tmp_path), 10
     )
     target = f"harbor.socrat.alchemmist.xyz/monori-beta/monori-pr-824:{SHA}"
+    if failure == "superseded":
+        assert not (tmp_path / "imported").exists()
+        return result.returncode, 0
     imports = (tmp_path / "imported").read_text().splitlines()
     assert set(imports) == {target}
     if failure == "import":
@@ -80,15 +86,28 @@ def test_preview_artifact_matches_validator(
         (" ", SHA),
         ("latest", SHA),
         (DIGEST + "\nextra", SHA),
-        (DIGEST, "c" * 40),
+        (DIGEST, "invalid"),
         (DIGEST, ""),
     ],
 )
-def test_no_evidence_for_invalid_digest_or_superseded_head(
+def test_no_evidence_for_invalid_digest_or_head(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, digest: str, head: str
 ) -> None:
     assert publish(tmp_path, monkeypatch, digest, head) == (1, 1)
     assert not (tmp_path / "candidate.json").exists()
+
+
+@pytest.mark.parametrize(("failure", "attempts"), [("superseded", 0), ("", 1)])
+def test_superseded_preview_stops_before_upload_and_rollout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str, attempts: int
+) -> None:
+    assert publish(tmp_path, monkeypatch, DIGEST, "c" * 40, failure=failure) == (0, attempts)
+    assert not (tmp_path / "candidate.json").exists()
+    assert (tmp_path / "output").read_text() == "superseded=true\n"
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    upload = next(s for s in jobs["publish"]["steps"] if s.get("id") == "candidate")
+    assert upload["if"] == "steps.publish.outputs.superseded != 'true'"
+    assert "&& needs.publish.outputs.candidate != ''" in jobs["rollout"]["if"]
 
 
 @pytest.mark.parametrize(("head", "attempts"), [(SHA, 3), ("c" * 40, 1)])

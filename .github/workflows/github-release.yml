@@ -1,13 +1,16 @@
 name: Release
-run-name: Release ${{ github.event.workflow_run.head_sha || github.sha }}
+run-name: Release ${{ github.event.workflow_run.head_sha || github.sha }}${{ inputs.operation == 'recover-images' && format(' / recover train {0}', inputs.train_id) || '' }}
 "on":
     workflow_dispatch:
         inputs:
             operation:
                 type: choice
-                options: [notes, reconcile, rollback]
+                options: [notes, reconcile, rollback, recover-images]
                 default: notes
                 description: Publish notes, enroll/reconfirm live production, or roll back
+            train_id:
+                type: string
+                description: Original successful main train for immutable registry recovery only
             expected_sha:
                 type: string
                 description: Current full GitOps SHA required for reconcile or rollback
@@ -32,13 +35,16 @@ permissions: {}
 jobs:
     candidate:
         if: >-
-            github.event_name == 'workflow_run' && github.repository == 'alchemmist/monori' &&
+            github.repository == 'alchemmist/monori' && github.ref == 'refs/heads/main' &&
+            github.ref_protected && github.run_attempt == 1 &&
+            ((github.event_name == 'workflow_dispatch' && inputs.operation == 'recover-images') ||
+            (github.event_name == 'workflow_run' &&
             github.event.workflow_run.conclusion == 'success' &&
             github.event.workflow_run.path == '.github/workflows/quality-graph-train.yml' &&
             github.event.workflow_run.run_attempt == 1 &&
             contains(fromJSON('["schedule","workflow_dispatch"]'), github.event.workflow_run.event) &&
             github.event.workflow_run.head_branch == 'main' &&
-            github.event.workflow_run.head_repository.full_name == github.repository
+            github.event.workflow_run.head_repository.full_name == github.repository))
         runs-on: ubuntu-latest
         permissions:
             actions: read
@@ -46,6 +52,8 @@ jobs:
             deployments: read
         outputs:
             ready: ${{ steps.claim.outputs.ready }}
+            revision: ${{ steps.claim.outputs.revision }}
+            train: ${{ steps.claim.outputs.train }}
             artifact: ${{ steps.claim.outputs.artifact }}
             digest: ${{ steps.claim.outputs.digest }}
             base: ${{ steps.claim.outputs.base }}
@@ -53,11 +61,16 @@ jobs:
             - id: claim
               env:
                   GH_TOKEN: ${{ github.token }}
-                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+                  RECOVERY_TRAIN: ${{ inputs.train_id }}
               run: |
-                  gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$SOURCE_SHA" \
+                  set -euo pipefail
+                  gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$GITHUB_SHA" \
                     -H 'Accept: application/vnd.github.raw+json' > train.py
-                  python3 -I train.py claim
+                  if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+                    python3 -I train.py recover-images
+                  else
+                    python3 -I train.py claim
+                  fi
     publish:
         needs: candidate
         outputs:
@@ -75,7 +88,7 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
-                  ref: ${{ github.event.workflow_run.head_sha }}
+                  ref: ${{ github.event.workflow_run.head_sha || github.sha }}
                   persist-credentials: "false"
             - name: Verify the exact candidate archive before registry login
               env:
@@ -95,12 +108,27 @@ jobs:
               if: runner.environment == 'self-hosted'
             - if: runner.environment == 'github-hosted'
               run: sudo apt-get update -qq && sudo apt-get install -y skopeo
+            - name: Upload Harbor layers in bounded chunks and verify each immutable manifest
+              env:
+                  USERNAME: ${{ secrets.HARBOR_USERNAME }}
+                  PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+                  SHA: ${{ needs.candidate.outputs.revision }}
+              run: |
+                  set -euo pipefail
+                  cd "$RUNNER_TEMP/images"
+                  sha256sum --check SHA256SUMS
+                  tools=$(mktemp -d)
+                  trap 'rm -rf "$tools"' EXIT
+                  curl -fsSL --retry 3 https://github.com/regclient/regclient/releases/download/v0.12.1/regctl-linux-amd64 -o "$tools/regctl"
+                  echo "8dce4cda2c628b0eda89665f7dbaf7fbbeeef0a9cd4b248a31d310ecad447fe6  $tools/regctl" | sha256sum -c -
+                  chmod +x "$tools/regctl"
+                  PATH="$tools:$PATH" bash "$GITHUB_WORKSPACE/scripts/release/publish-hotfix.sh" --release
             - name: Publish verified archives without a Docker daemon
               env:
                   GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
                   HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+                  SOURCE_SHA: ${{ needs.candidate.outputs.revision }}
               run: |
                   set -euo pipefail
                   auth_dir=$(mktemp -d)
@@ -109,29 +137,31 @@ jobs:
                   printf '%s' "$GHCR_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
                   printf '%s' "$HARBOR_PASSWORD" | skopeo login --username "$HARBOR_USERNAME" --password-stdin harbor.socrat.alchemmist.xyz
                   unset GHCR_TOKEN HARBOR_PASSWORD
-                  GITHUB_SHA="$SOURCE_SHA" scripts/release/publish-images.sh "$RUNNER_TEMP/images"
+                  flags=()
+                  if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then flags+=(--immutable-only); fi
+                  GITHUB_SHA="$SOURCE_SHA" scripts/release/publish-images.sh "$RUNNER_TEMP/images" "${flags[@]}"
             - name: Seal release provenance before leaving the publisher
               id: seal
               env:
-                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+                  SOURCE_SHA: ${{ needs.candidate.outputs.revision }}
                   BASE_SHA: ${{ needs.candidate.outputs.base }}
-                  TRAIN_ID: ${{ github.event.workflow_run.id }}
+                  TRAIN_ID: ${{ needs.candidate.outputs.train }}
                   ARCHIVE_ID: ${{ needs.candidate.outputs.artifact }}
                   ARCHIVE_DIGEST: ${{ needs.candidate.outputs.digest }}
               run: |
                   python3 scripts/release/candidate.py seal "$RUNNER_TEMP/images"
                   echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               id: manifest
               with:
-                  name: release-manifest-${{ github.event.workflow_run.head_sha }}-${{ github.run_attempt }}
+                  name: release-manifest-${{ needs.candidate.outputs.revision }}-${{ github.run_attempt }}
                   path: |
                       ${{ runner.temp }}/images/images.json
                       ${{ runner.temp }}/images/release.json
                   if-no-files-found: error
     dev:
         needs: [candidate, publish]
-        if: vars.MONORI_DEV_GATE == 'enabled'
+        if: github.event_name == 'workflow_run' && vars.MONORI_DEV_GATE == 'enabled'
         uses: ./.github/workflows/release-dev.yml
         permissions:
             contents: read

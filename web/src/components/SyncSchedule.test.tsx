@@ -14,8 +14,9 @@ const waiting = {
 const updated = { ...waiting, hours: 12, outcome: "scheduled" } as const;
 const advance = async (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
 const interval = () => screen.getByRole("button", { name: /Automatic sync interval/ });
-function choose(hours: number) {
+async function choose(hours: number) {
     fireEvent.click(interval());
+    await advance();
     fireEvent.click(screen.getByRole("option", { name: `Every ${hours} hours` }));
 }
 const remove = () => screen.getByRole("button", { name: "Remove schedule" });
@@ -88,8 +89,8 @@ describe("Automatic sync consent and retries", () => {
             await advance();
             expect(interval()).toHaveTextContent("Every 6 hours");
             expect(update()).toBeDisabled();
-            choose(24);
-            if (!edited) choose(6);
+            await choose(24);
+            if (!edited) await choose(6);
             await advance(30000);
             expect(screen.getByRole("status")).toHaveTextContent("Every 12 hours");
             expect(interval()).toHaveTextContent(edited ? "Every 24 hours" : "Every 12 hours");
@@ -123,7 +124,7 @@ describe("Automatic sync consent and retries", () => {
         await advance();
         expect(interval()).toHaveTextContent("Every 24 hours");
         expect(screen.queryByText("Remove schedule")).toBeNull();
-        choose(12);
+        await choose(12);
 
         const enable = screen.getByRole("button", { name: "Enable schedule" });
         fireEvent.click(enable);
@@ -133,7 +134,7 @@ describe("Automatic sync consent and retries", () => {
         await act(async () => confirm());
         expect(update()).toBeDisabled();
         expect(interval()).toBeEnabled();
-        choose(6);
+        await choose(6);
         expect(interval()).toHaveTextContent("Every 6 hours");
         expect(update()).toBeEnabled();
         vi.spyOn(api, "deleteSyncSchedule").mockResolvedValue();

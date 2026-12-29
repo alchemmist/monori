@@ -68,9 +68,10 @@ if [ "$project" = monori-visual ]; then
   stack exec -T -e MONORI_FIXTURE_TARGET=visual-compose back .venv/bin/python -m monori.server.fixtures.offline |
     split -a 4 -d -l 1 - "$pool/visual/"
   for file in "$pool/visual/"*; do mv "$file" "$file.json"; done
-  docker run --rm --init --network "container:$(stack ps -q front)" --shm-size=1g \
+  runtime=${COMPOSE%% *}
+  "${runtime%-compose}" run --rm --init --network "container:$(stack ps -q front)" --shm-size=1g \
     --user "$(id -u):$(id -g)" -e HOME=/tmp -e TZ=UTC \
-    -v "$pool:/private-browser" -e E2E_HOUSEHOLDS=/private-browser -v "$PWD/web:/web" -w /web mcr.microsoft.com/playwright:v1.66.0-noble \
+    -v "$pool:/private-browser" -e E2E_HOUSEHOLDS=/private-browser -v "$PWD/web:/web" -w /web mcr.microsoft.com/playwright:v1.66.1-noble \
     node node_modules/@playwright/test/cli.js test -c playwright.visual.config.ts "$@"
   exit
 fi

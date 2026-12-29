@@ -1,9 +1,8 @@
 # Data model
 
-Everything monori knows lives in one SQLite file (`MONORI_DB`, default
-`server/data/monori.db`). The schema is created on first connection and runs in
-WAL mode with foreign keys enabled. A handful of tables hold the whole budget —
-the diagram below is generated from the schema itself.
+This diagram describes SQLite, the default store. For PostgreSQL use the
+numbered migrations and grants in the [PostgreSQL guide](https://github.com/alchemmist/monori/blob/main/docs/postgres-migration.md).
+See [configuration](configuration.md#the-database-file) for database selection and key storage.
 
 `schema_sql()` in `server/app/sqlite_schema.py` assembles the canonical SQLite
 schema. It starts with `server/schema.sql`, then follows `server/schema/order.txt`.
@@ -172,6 +171,7 @@ erDiagram
         INTEGER ledger_revision "required"
         TEXT uid "required"
         TEXT base_currency "required"
+        TEXT time_zone "required"
     }
     activity_events {
         INTEGER id PK
@@ -320,6 +320,30 @@ erDiagram
         INTEGER denominator "required"
         TEXT source "required"
     }
+    recurring_transactions {
+        INTEGER id PK
+        INTEGER user_id FK "-> users.id, required"
+        INTEGER account_id FK "-> accounts.id, required"
+        INTEGER category_id FK "-> categories.id"
+        TEXT payee "required"
+        TEXT description "required"
+        INTEGER amount "required"
+        TEXT frequency "required"
+        INTEGER interval "required"
+        TEXT start_date "required"
+        TEXT next_date "required"
+        TEXT end_date
+        INTEGER auto_create "required"
+        INTEGER active "required"
+        TEXT created_at "required"
+    }
+    recurring_occurrences {
+        INTEGER recurring_id PK, FK "-> recurring_transactions.id"
+        TEXT due_date PK
+        INTEGER transaction_id FK "-> transactions.id"
+        INTEGER reminder_pending "required"
+        TEXT reminder_snapshot
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -382,6 +406,11 @@ erDiagram
     users ||--o| dashboard_layouts : "user_id"
     transactions |o--o{ fns_receipts : "transaction_id"
     users ||--o{ fns_receipts : "user_id"
+    categories |o--o{ recurring_transactions : "category_id"
+    accounts ||--o{ recurring_transactions : "account_id"
+    users ||--o{ recurring_transactions : "user_id"
+    transactions |o--o{ recurring_occurrences : "transaction_id"
+    recurring_transactions ||--o{ recurring_occurrences : "recurring_id"
 ```
 
 <!-- schema-diagram:end -->
@@ -494,7 +523,7 @@ The ledger.
 | `account_id` | INTEGER | → `accounts(id)`, NOT NULL |
 | `transfer_id` | TEXT | links the two legs of a transfer; `NULL` for normal rows |
 | `comment` | TEXT | default `''` |
-| `hash` | TEXT | `sha1(date \| amount \| description)`, for dedup |
+| `hash` | TEXT | current account-scoped digest; see below |
 | `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets`; default `import` |
 | `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; the batch that inserted the row (paste or sync), nullable |
 
@@ -504,6 +533,34 @@ A **transfer** between your own accounts is two linked rows sharing a
 `transfer_id`: a negative leg on the source account and a positive leg on the
 destination. Both are uncategorized, so a transfer never counts as income or
 expense in analytics — this is enforced by construction, not by convention.
+
+### `recurring_transactions` and `recurring_occurrences`
+
+Leave `MONORI_RECURRING` unset until reconciliation and the scheduling UI ship
+so imports and sync cannot duplicate scheduled payments. Without `MONORI_RECURRING=1`,
+authenticated schedule and reminder requests return HTTP 409. No background job
+processes due dates.
+
+`GET /api/recurring` is read-only. `POST /api/recurring/process` handles up to
+200 occurrences per request through today's date in `users.time_zone` (IANA,
+default UTC). An invalid stored zone returns HTTP 409 without processing any
+occurrences. Retry while `materializationTruncated` is true. Both modes require
+a nonzero amount because its sign determines the category direction. A scheduled
+category and its group cannot change direction while referenced.
+Monthly and yearly schedules preserve the original day or month-end.
+
+Automatic payments create transactions with source `recurring`. Manual schedules
+return `dueReminders` keyed by `recurringId` and `dueDate` on every GET, even
+after the last due date. The owner can acknowledge one with an idempotent
+`DELETE /api/recurring/{recurringId}/reminders/{dueDate}`. The occurrence remains
+recorded so retries cannot recreate it.
+
+A schedule owns one occurrence per due date. A payment can belong to at most
+one occurrence. Deleting the payment clears the link without erasing history;
+deleting the schedule removes its occurrences but keeps ledger entries.
+`reminder_snapshot` stores JSON details for pending reminders independently of
+later changes to the schedule. See the [preview upgrade](../server/fixtures/README.md)
+for the limits of reconstructing older reminders.
 
 ### `budgets`
 
@@ -572,12 +629,10 @@ for coverage invalidation and replay rules.
 ### `users`
 
 In-app accounts that sign in to monori (issue #34). Passwords are stored only as
-Argon2 hashes. Ownership hangs off two roots: `accounts.user_id` and
-`category_groups.user_id`. Everything else is scoped through them — categories
-via their group, transactions via their account, budgets via their category,
-import batches via their account, connections via their own `user_id`. Rows that predate multi-user
-have `user_id NULL` and are claimed by the first user who registers; every new
-user starts with a default **Cash** account.
+Argon2 hashes. Accounts and category groups carry `user_id`. Scope transactions
+through accounts and budgets through categories and groups. Connections have
+their own `user_id`. New users get a **Cash** account; registration does not
+assign [unowned legacy data](configuration.md#existing-installations-and-unowned-data).
 
 | Column | Type | Notes |
 | -------- | ------ | ------- |
@@ -609,14 +664,14 @@ Databases created before accounts existed are upgraded on first connection: a
 default **T-Bank** account is created and every existing transaction is
 backfilled onto it, so current data behaves exactly as before. The migration
 rebuilds the `transactions` table to add the NOT NULL `account_id`; Alembic's
-version table ensures it runs only once. A brand-new database also starts with
-the default T-Bank account.
+version table ensures it runs only once. This is not a fresh database seed.
 
 ## Dedup hashing
 
-The `hash` is `sha1(f"{date}|{amount}|{description}")`. Two transactions are
-"the same" only when date, amount, and description all match. Import uses this to
-avoid inserting a row that already exists; see [Importing](importing.md).
+`tx_hash` in `server/app/importer.py` computes SHA-256 over the UTF-8 bytes of
+`account_id|date_iso|amount_kop|description`. Do not treat this as a unique key.
+Keep original `import_account_id` and `import_hash` distinct from editable row
+values. See [statement multiplicity](importing.md#deduplication).
 
 ## Backups
 

@@ -28,10 +28,18 @@ class WatchTest(unittest.TestCase):
             ([run], [], "new", "failure"),
             ([run], [], "fixed", "dispatch"),
             ([dict(run, status="queued")], [], "new", "inspect"),
-            ([dict(run, conclusion="success")], [], "new", "wait"),
+            ([dict(run, conclusion="success")], [], "new", "hold"),
             ([], [dict(run, event="workflow_run")], "new", "failure"),
         ]:
             self.assertEqual(watch.decision(trains, releases, head, "old")[0], expected)
+
+    def test_only_exact_reconciled_train_releases_hold(self):
+        train = dict(id=17, head_sha="candidate", status="completed", conclusion="success")
+        for reviewed, expected in ((None, "hold"), (16, "hold"), (17, "dispatch")):
+            with self.subTest(reviewed=reviewed):
+                self.assertEqual(
+                    watch.decision([train], [], "new", "live", reviewed=reviewed)[0], expected
+                )
 
     def test_intervening_push_does_not_hide_enrolled_failure(self):
         run = {

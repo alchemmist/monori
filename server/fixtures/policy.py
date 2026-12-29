@@ -92,6 +92,19 @@ TABLES = {
         "isolated",
         "Reconciliation adjustments belong to the account editing journey.",
     ),
+    "recurring_occurrences": Policy(
+        "recurring_id due_date transaction_id? reminder_pending reminder_snapshot?",
+        "empty",
+        "Without recurring templates there are no generated payments or reminders.",
+    ),
+    "recurring_transactions": Policy(
+        (
+            "id user_id account_id category_id? payee description amount frequency interval "
+            "start_date next_date end_date? auto_create active created_at"
+        ),
+        "empty",
+        "Monthly payments are posted history, not schedules for future transactions.",
+    ),
     "refund_links": Policy("refund_tx_id original_tx_id part_uid?", "refund", 3),
     "splits": Policy("id transaction_id category_id amount comment sort uid", "split", 2),
     "sync_coverage": Policy(
@@ -173,7 +186,7 @@ TABLES = {
     "users": Policy(
         (
             "id email password_hash created_at is_admin last_login? email_canonical "
-            "default_account_id? uid ledger_revision base_currency"
+            "default_account_id? uid ledger_revision base_currency time_zone"
         ),
         "identity",
         1,
@@ -227,6 +240,11 @@ CHECKS = {
     ),
     "exchange_rates.exchange_rates_denominator_check": "CHECK ((denominator > 0))",
     "exchange_rates.exchange_rates_numerator_check": "CHECK ((numerator > 0))",
+    "recurring_transactions.recurring_transactions_frequency_check": (
+        "CHECK ((frequency = ANY (ARRAY['daily'::text, 'weekly'::text, "
+        "'monthly'::text, 'yearly'::text])))"
+    ),
+    "recurring_transactions.recurring_transactions_interval_check": 'CHECK (("interval" > 0))',
 }
 
 EXCEPTIONS = {

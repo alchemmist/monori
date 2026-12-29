@@ -277,4 +277,26 @@ KEYS = {
     "fixture_copies.fixture_copies_pkey": "PRIMARY KEY (email)",
     "fixture_copies.fixture_copies_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES users(id)",
     "fixture_copies.fixture_copies_user_id_key": "UNIQUE (user_id)",
+    "recurring_occurrences.recurring_occurrences_pkey": "PRIMARY KEY (recurring_id, due_date)",
+    "recurring_occurrences.recurring_occurrences_recurring_id_fkey": (
+        "FOREIGN KEY (recurring_id) REFERENCES recurring_transactions(id) ON DELETE CASCADE "
+        "DEFERRABLE INITIALLY DEFERRED"
+    ),
+    "recurring_occurrences.recurring_occurrences_transaction_id_fkey": (
+        "FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE SET NULL "
+        "DEFERRABLE INITIALLY DEFERRED"
+    ),
+    "recurring_occurrences.recurring_occurrences_transaction_id_key": "UNIQUE (transaction_id)",
+    "recurring_transactions.recurring_transactions_account_id_fkey": (
+        "FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE "
+        "DEFERRABLE INITIALLY DEFERRED"
+    ),
+    "recurring_transactions.recurring_transactions_category_id_fkey": (
+        "FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL "
+        "DEFERRABLE INITIALLY DEFERRED"
+    ),
+    "recurring_transactions.recurring_transactions_pkey": "PRIMARY KEY (id)",
+    "recurring_transactions.recurring_transactions_user_id_fkey": (
+        "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED"
+    ),
 }
