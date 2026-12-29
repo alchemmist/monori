@@ -268,6 +268,12 @@ Requires `MONORI_RECURRING=1` (otherwise 409). Under `/api/recurring`:
   changed start must follow the last occurrence. `DELETE /{id}` removes the
   schedule but keeps created transactions.
 
+The web client uses `api.recurring()` for reads. Each `api.processRecurring()`
+call processes one batch; the caller decides when to continue. Supply all editable
+fields to `createRecurring` and `updateRecurring`, including explicit defaults
+and nullable fields. Use the reminder's `snapshot` for historical details, not
+its current schedule. `acknowledgeReminder` takes the schedule ID and due date.
+
 ## Import
 
 > The import row objects use snake_case `bank_category` (not `bankCategory`),

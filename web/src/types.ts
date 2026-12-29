@@ -8,6 +8,7 @@ import type {
     categorySchema,
     connectionSchema,
     receiptReportSchema,
+    recurringBodySchema,
     snapshotSchema,
     transactionPageSchema,
     transactionSchema,
@@ -35,6 +36,7 @@ export type BudgetCellResponse = z.infer<typeof budgetCellSchema>;
 export type TransferResponse = z.infer<typeof transferSchema>;
 export type ConnectionResponse = z.infer<typeof connectionSchema>;
 export type SnapshotResponse = z.infer<typeof snapshotSchema>;
+export type RecurringBody = z.infer<typeof recurringBodySchema>;
 export type TransactionPageResponse = z.infer<typeof transactionPageSchema>;
 export type UserResponse = z.infer<typeof userSchema>;
 export type ThemeMode = "light" | "dark";
