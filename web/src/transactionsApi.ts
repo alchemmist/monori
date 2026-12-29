@@ -1,6 +1,7 @@
 import { apiFetch, json, type OkResponse, type IdResponse } from "./apiTransport.js";
 import type {
     Id,
+    RecurringBody,
     Transaction,
     TransactionCreate,
     TransactionPage,
@@ -16,6 +17,7 @@ import {
     deletedCountResponseSchema,
     entitySchema,
     okResponseSchema,
+    recurringResponseSchema,
     refundLinkResponseSchema,
     refundSuggestionsResponseSchema,
     refundUnlinkResponseSchema,
@@ -116,6 +118,27 @@ export const transactionsApi = {
         }).then(json(z.object({ affected: z.number().int() }))),
     deleteTx: (id: Id): Promise<OkResponse> =>
         apiFetch(`/api/transactions/${id}`, { method: "DELETE" }).then(json(okResponseSchema)),
+    recurring: () => apiFetch("/api/recurring").then(json(recurringResponseSchema)),
+    processRecurring: () =>
+        apiFetch("/api/recurring/process", { method: "POST" }).then(json(recurringResponseSchema)),
+    createRecurring: (body: RecurringBody): Promise<IdResponse> =>
+        apiFetch("/api/recurring", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        }).then(json(entitySchema)),
+    updateRecurring: (id: Id, body: RecurringBody): Promise<OkResponse> =>
+        apiFetch(`/api/recurring/${id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        }).then(json(okResponseSchema)),
+    acknowledgeReminder: async (id: Id, dueDate: string): Promise<OkResponse> =>
+        apiFetch(`/api/recurring/${id}/reminders/${z.iso.date().parse(dueDate)}`, {
+            method: "DELETE",
+        }).then(json(okResponseSchema)),
+    deleteRecurring: (id: Id): Promise<OkResponse> =>
+        apiFetch(`/api/recurring/${id}`, { method: "DELETE" }).then(json(okResponseSchema)),
     convertToTransfer(id: Id, accountId: Id): Promise<TransferResponse> {
         return apiFetch(`/api/transfers/from-transaction/${id}`, {
             method: "POST",
