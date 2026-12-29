@@ -114,7 +114,7 @@ jobs:
                   docker exec beta .venv/bin/python check.py
                   test "$(docker exec db psql -U kosm_test -Atc "SELECT count(*) FROM fixture_copies f JOIN users u ON u.id=f.user_id WHERE u.is_admin=0 AND u.ledger_revision>0 AND f.version=3 AND length(f.fingerprint)=64")" = 1
                   test "$(docker exec db psql -U kosm_test -Atc "SELECT type, transaction_sign, is_goal FROM category_group_types ORDER BY type")" = $'expense|-1|0\ngoal|-1|1\nincome|1|0'
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               with:
                   name: beta-image-${{ needs.source.outputs.sha }}
                   path: ${{ runner.temp }}/beta.tar
@@ -202,7 +202,7 @@ jobs:
             - name: Record published preview candidate
               id: candidate
               if: steps.publish.outputs.superseded != 'true'
-              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: beta-candidate-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}-${{ github.run_attempt }}
                   path: ${{ runner.temp }}/candidate.json
@@ -337,7 +337,7 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
               run: |
                   test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not) and .head.repo.full_name == .base.repo.full_name) | .head.sha')" = "$SHA"
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: beta-observation-${{ matrix.shard }}-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}-${{ github.run_attempt }}
                   path: |
