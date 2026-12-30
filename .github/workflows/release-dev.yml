@@ -105,7 +105,9 @@ jobs:
                   if-no-files-found: error
     browser:
         needs: deploy
-        environment: { name: dev-browser, deployment: false }
+        environment:
+            name: dev-browser
+            deployment: false
         strategy:
             fail-fast: false
             matrix:
