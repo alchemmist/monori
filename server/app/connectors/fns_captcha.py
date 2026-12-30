@@ -99,7 +99,11 @@ def _refresh_puzzle(widget: sync_api.Locator, image: bytes) -> None:
     try:
         refresh.click(timeout=3000)
     except PlaywrightTimeoutError:
-        if _capture_puzzle(widget, image) == "unchanged":
+        try:
+            probe = _capture_puzzle(widget, image)
+        except PlaywrightTimeoutError:
+            return
+        if probe == "unchanged":
             refresh.click(timeout=3000)
 
 

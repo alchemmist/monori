@@ -278,10 +278,10 @@ class FnsConnector(PlaywrightConnector):
                 digits.nth(i).fill(digit)
             with page.expect_response(_API + "auth/challenge/phone/verify") as verified:
                 page.locator(_SUBMIT).click()
-            if verified.value.status in _REJECTED:
-                continue
             if verified.value.status == HTTPStatus.UNPROCESSABLE_ENTITY:
                 raise _FnsResponseError(verified.value.status, _SMS_VERIFY_FAILED)
+            if verified.value.status in _REJECTED:
+                continue
             if not verified.value.ok:
                 raise _FnsResponseError(verified.value.status)
             page.wait_for_function("() => (" + _STORAGE + ")().token")
