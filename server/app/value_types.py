@@ -25,7 +25,6 @@ def validate_transaction_date(value: str) -> str:
     """Accept only real calendar dates in the supported ISO representation."""
     if not DATE_PATTERN.fullmatch(value):
         raise ValueError(DATE_FORMAT_ERROR)
-    # Older Python versions silently normalize offsets such as +01:60.
     if re.search(r"[+-]\d{2}:[6-9]\d$", value):
         raise ValueError(DATE_VALUE_ERROR)
     try:

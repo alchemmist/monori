@@ -38,7 +38,7 @@ def test_non_admitted_tick_cancels_only_its_own_run() -> None:
 def test_train_admits_full_graph_before_building_images() -> None:
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
     main = yaml.safe_load((ROOT / "github-release.yml").read_text())
-    assert main["on"]["schedule"] == [{"cron": "*/5 * * * *"}]
+    assert main["on"]["issues"] == {"types": ["edited"]}
     assert main["on"]["workflow_dispatch"]["inputs"]["operation"]["default"] == "release"
     assert not (ROOT / "quality-graph-push.yml").exists()
     assert not (ROOT / "quality-graph-push-check.yml").exists()
@@ -117,7 +117,7 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     main = yaml.safe_load((ROOT / "github-release.yml").read_text())
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())
     assert main["name"] == "Release"
-    assert set(release["on"]) == {"schedule", "workflow_dispatch"}
+    assert set(release["on"]) == {"issues", "workflow_dispatch"}
     assert not (ROOT / "quality-graph-train.yml").exists()
     assert not (ROOT / "release-watch.yml").exists()
     jobs = release["jobs"]
@@ -225,7 +225,7 @@ def test_socrat_runner_routing() -> None:
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
     route = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
     guard = (
-        "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') "
+        "(github.event_name == 'issues' || github.event_name == 'workflow_dispatch') "
         "&& github.ref == 'refs/heads/main' && github.ref_protected"
     )
     portable = "${{ " + guard + " && " + route + " }}"
@@ -255,7 +255,7 @@ def test_socrat_runner_routing() -> None:
         assert job["runs-on"] == overrides.get(key, portable), key
     for job in review.values():
         if "monori-main" in job["runs-on"]:
-            assert job["runs-on"] == portable
+            assert job["runs-on"] == portable.replace("'issues'", "'schedule'")
     assert release.pop("candidate")["runs-on"] == "ubuntu-latest"
     dev = release.pop("dev")
     assert dev["uses"] == "./.github/workflows/release-dev.yml"
@@ -292,7 +292,7 @@ def test_socrat_runner_routing() -> None:
         assert job["environment"] == {"name": name, "deployment": False}
 
 
-def test_superseded_train_never_downloads_code_or_claims_a_lease(tmp_path: Path) -> None:
+def test_pinned_release_survives_fast_forward_but_rejects_rewritten_history(tmp_path: Path) -> None:
     jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     prepare, resolve, upload, lease = jobs["qg-admit"]["steps"]
     assert prepare["if"] == "runner.environment == 'self-hosted'"
@@ -303,39 +303,48 @@ def test_superseded_train_never_downloads_code_or_claims_a_lease(tmp_path: Path)
     assert setup.index("sha256sum -c -") < setup.index("tar -xzf")
     assert "GITHUB_WORKSPACE" not in setup
     assert "git checkout" not in setup
-    assert upload["if"] == "steps.resolve.outputs.reason != 'superseded'"
+    assert "if" not in upload
     assert lease["if"] == "steps.resolve.outputs.reason == 'admitted'"
     stub = """
 export GITHUB_REPOSITORY=alchemmist/monori GITHUB_REF_NAME=main GITHUB_SHA=$1
 export GITHUB_OUTPUT=outputs GITHUB_STEP_SUMMARY=summary
 branch_response=$2
+compare_response=$3
 gh() {
-  if [[ $2 == */branches/main ]]; then echo "$branch_response"; else touch fetched; return 42; fi
+  if [[ $2 == */branches/main ]]; then echo "$branch_response";
+  elif [[ $2 == */compare/* ]]; then echo "$compare_response";
+  elif [[ $2 == *"ref=$GITHUB_SHA" ]]; then touch fetched; return 42;
+  else return 99; fi
 }
 """
     head = "a" * 40
     for protected, sha, code in (
         (False, head, 1),
         (True, "bad", 1),
-        (True, "b" * 40, 0),
+        (True, "c" * 40, 1),
+        (True, "b" * 40, 42),
         (True, head, 42),
     ):
         response = json.dumps({"protected": protected, "commit": {"sha": sha}})
+        comparison = json.dumps(
+            {"status": "ahead", "merge_base_commit": {"sha": head if sha != "c" * 40 else sha}}
+        )
+        (tmp_path / "fetched").unlink(missing_ok=True)
         result = SubprocessExecutor().run(
-            ("bash", "-c", stub + resolve["run"], "admission", head, response), str(tmp_path), 10
+            ("bash", "-c", stub + resolve["run"], "admission", head, response, comparison),
+            str(tmp_path),
+            10,
         )
         assert result.returncode == code, result.output
         assert (tmp_path / "fetched").exists() == (code == 42)
         output = tmp_path / "outputs"
-        if code == 0:
-            assert output.read_text() == "reason=superseded\n"
-            output.unlink()
         assert not output.exists()
 
 
 def test_downstream_lock_covers_all_writers_and_notes() -> None:
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())
-    assert release["concurrency"] == {"group": "monori-release", "cancel-in-progress": False}
+    assert release["concurrency"]["cancel-in-progress"] is False
+    assert "|| 'monori-release'" in release["concurrency"]["group"]
     jobs = release["jobs"]
     downstream = jobs["downstream"]
     assert downstream["needs"] == ["candidate", "publish", "dev"]
