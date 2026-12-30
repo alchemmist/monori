@@ -4,10 +4,12 @@
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import urllib.parse
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 from deployment import NoRedirect, REGISTRY, valid_set
@@ -64,6 +66,50 @@ def observation(stage, release, app, pods, public, values, sample):
     }
 
 
+def verify_source(stage, app, values):
+    namespace = f"monori-{stage}"
+    path = f"deploy/monori/stages/{stage}.yaml"
+    source = app["spec"]["source"]
+    require(
+        source["repoURL"] == "https://github.com/alchemmist/homelab.git"
+        and source["targetRevision"] == "main"
+        and source["path"] == "charts/monori"
+        and source["helm"]["releaseName"] == namespace
+        and source["helm"]["valueFiles"] == ["../../" + path]
+        and not set(source["helm"]) - {"releaseName", "valueFiles", "parameters"}
+        and not source["helm"].get("parameters"),
+        "Unexpected stage GitOps source or Helm overrides",
+    )
+    revision = app["status"]["sync"]["revision"]
+    require(re.fullmatch(r"[a-f0-9]{40}", revision), "Invalid Argo GitOps revision")
+    url = f"https://raw.githubusercontent.com/alchemmist/homelab/{revision}/{path}"
+    with urllib.request.build_opener(NoRedirect()).open(url, timeout=12) as result:
+        require(result.read(len(values.encode()) + 1) == values.encode(), "Stale Argo stage values")
+    print(f"Verified {stage} GitOps revision {revision}", file=sys.stderr)
+
+
+def verify_replicas(namespace, deployments, pods):
+    require(len({p["metadata"]["uid"] for p in pods}) == len(pods), "Duplicate pod UID")
+    counts = Counter(p["metadata"].get("labels", {}).get("app") for p in pods)
+    require(set(deployments) == set(ROLES), "Incomplete stage deployments")
+    for name, deployment in deployments.items():
+        meta = deployment["metadata"]
+        status = deployment["status"]
+        desired = deployment["spec"]["replicas"]
+        require(
+            meta["name"] == name
+            and meta["namespace"] == namespace
+            and status["observedGeneration"] == meta["generation"]
+            and desired > 0
+            and counts[name] == desired
+            and all(
+                status.get(key) == desired
+                for key in ("replicas", "updatedReplicas", "readyReplicas", "availableReplicas")
+            ),
+            f"Incomplete or changing replica set: {name}",
+        )
+
+
 def collect(stage, release, values):
     require(stage in ("dev", "prestable"), "Unsupported stage")
     namespace = f"monori-{stage}"
@@ -79,10 +125,13 @@ def collect(stage, release, values):
 
     sample = time.time_ns() // 1_000_000
     app = argo("?project=default&refresh=normal")
+    verify_source(stage, app, values)
     nodes = argo("/resource-tree?project=default")["nodes"]
+    deployments = {}
     pods = []
     for node in nodes:
-        if node["kind"] != "Pod" or node.get("namespace") != namespace:
+        kind = node["kind"]
+        if kind not in ("Pod", "Deployment") or node.get("namespace") != namespace:
             continue
         query = urllib.parse.urlencode(
             {
@@ -90,11 +139,17 @@ def collect(stage, release, values):
                 "namespace": namespace,
                 "resourceName": node["name"],
                 "version": "v1",
-                "kind": "Pod",
-                "group": "",
+                "kind": kind,
+                "group": "apps" if kind == "Deployment" else "",
             }
         )
-        pods.append(json.loads(argo("/resource?" + query)["manifest"]))
+        resource = json.loads(argo("/resource?" + query)["manifest"])
+        require(resource["metadata"]["uid"] == node["uid"], "Argo resource replaced during sample")
+        if kind == "Deployment":
+            deployments[node["name"]] = resource
+        else:
+            pods.append(resource)
+    verify_replicas(namespace, deployments, pods)
     url = f"https://{stage}.monori.alchemmist.xyz/revision.txt?sample={sample}"
     with client.open(url, timeout=12) as response:
         public = response.read(64)

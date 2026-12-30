@@ -182,7 +182,14 @@ non-production operator before setting the variable to `enabled`.
 
 `release-dev.yml` locks Dev from the GitOps update through collection of
 `dev-verified-<run>-<attempt>`. Inspect Argo, the public revision, `imageID`
-formats and shard logs on failure. Browser jobs have no stage credentials.
+formats and shard logs on failure. The observer checks the configured Homelab source and reads the stage values
+at Argo's exact `status.sync.revision` from public GitHub without forwarding
+Argo credentials. The file must match the stage checkout byte for byte; unrelated
+Homelab commits need not invalidate an unchanged workload. The observer logs the
+GitOps SHA on stderr and checks Pod UIDs and runtime digests against all three
+Deployments, including their desired, updated, ready and available counts. A
+partial resource tree or a rollout in progress is not evidence of readiness.
+Browser jobs have no stage credentials.
 Do not change the flag during a release. The wider release mutex remains
 until the separate downstream lock, veto and migration contract are proven.
 `Rehearse release queue` uses a separate, secret-free, 60-minute rehearsal
