@@ -70,11 +70,16 @@ without changing a shared client. This is not a total request deadline.
 The parser reads XML bytes using the declared encoding and requires one
 well-formed `ValCurs` document. It rejects DTDs and malformed XML before
 writing. Only direct `Valute` children supply quotes; comments and nested
-entries are ignored.
+entries are ignored. Each quote needs exactly one direct `CharCode`, `Nominal`
+and `Value`, each with text only. Currency codes are trimmed and uppercased.
+Equivalent duplicates collapse to one quote; conflicting duplicates reject
+the entire bulletin.
 
-The parser reads `Value` as decimal text and divides by `Nominal` without
-rounding or using floating point. It skips malformed entries and quotes whose
-reduced numerator or denominator is not a positive signed 64-bit integer.
+The parser divides decimal `Value` by `Nominal` without rounding or using
+floating point. Both reduced components must be positive signed 64-bit integers.
+A malformed quote or a bulletin without any supported non-pivot quote fails
+before any write, so a corrected publication can be retried. The published
+currencies vary over time; there is no fixed row count.
 
 The feed's `ValCurs Date` determines when the quote applies. A weekend or
 holiday request may return an earlier bulletin; refresh stores that publication
@@ -82,9 +87,9 @@ date, not the request date. It rejects missing, invalid or future publication
 dates before writing. A global manual override for that currency and publication
 date wins over both refresh and backfill.
 
-`refresh` returns the `StoreStats` from `store_rates`. Only parsed quotes are
-submitted. Unsupported currency codes count as invalid; entries skipped during
-parsing do not count toward `submitted`.
+`refresh` returns the `StoreStats` from `store_rates`. In an accepted bulletin,
+well-formed unsupported and pivot quotes count as `invalid`. A bulletin whose
+supported quotes are all protected by manual overrides still succeeds.
 
 Backfill checks today and the preceding 30 days by default, newest first.
 A manual-only day still needs the feed. A day without a publication remains a

@@ -11,20 +11,17 @@ from pathlib import Path
 import httpx
 import pytest
 
-from monori.server.app import db, rates
+from monori.server.app import bank_of_russia, db, rate_refresh
+from monori.server.app.bank_of_russia import fetch_cbr, parse_cbr
 from monori.server.app.db_types import DatabaseConnection
+from monori.server.app.rate_refresh import backfill, missing_days, refresh
 from monori.server.app.rates import (
     SOURCE_CBR,
     SOURCE_MANUAL,
     RateUnavailableError,
     StoreStats,
-    backfill,
-    fetch_cbr,
-    missing_days,
-    parse_cbr,
     rate_on,
     rate_table,
-    refresh,
     store_rates,
     stored_rate,
 )
@@ -120,7 +117,6 @@ def test_parse_cbr_uses_only_direct_quotes_and_ignores_comments() -> None:
         <Valute><CharCode>USD</CharCode><Nominal>1</Nominal><Value>78,5284</Value></Valute>
         <!-- <Valute><CharCode>USD</CharCode><Nominal>1</Nominal><Value>99,0</Value></Valute> -->
         <Other><Valute><CharCode>EUR</CharCode><Nominal>1</Nominal><Value>3,0</Value></Valute></Other>
-        <Valute><CharCode>GBP</CharCode><Nominal>1</Nominal><!-- <Value>2,0</Value> --></Valute>
     </ValCurs>
     """
     assert parse_cbr(payload) == {"USD": (196321, 2500)}
@@ -150,25 +146,87 @@ def test_refresh_rejects_invalid_or_unsafe_xml(quotes: DatabaseConnection, paylo
     assert quotes.execute("SELECT 1 FROM exchange_rates LIMIT 1").fetchone() is None
 
 
-def test_parse_cbr_skips_bad_entries_without_mixing_fields() -> None:
-    assert parse_cbr("") == {}
-    payload = """
-        <ValCurs>
-        <Valute><CharCode>USD</CharCode><Nominal>1</Nominal></Valute>
-        <Valute><Nominal>1</Nominal><Value>1,00</Value></Valute>
-        <Valute><CharCode>GBP</CharCode><Value>1,00</Value></Valute>
-        <Valute><CharCode>CHF</CharCode><Nominal>0</Nominal><Value>1,00</Value></Valute>
-        <Valute><CharCode>GEL</CharCode><Nominal>1</Nominal><Value>NaN</Value></Valute>
-        <Valute><CharCode>EUR</CharCode><Nominal> </Nominal><Value>92.4</Value></Valute>
-        <Valute><CharCode>TRY</CharCode><Nominal>1 0</Nominal><Value>19,7416</Value></Valute>
-        <Valute><CharCode>BYN</CharCode><Nominal>1</Nominal><Value>0,0000</Value></Valute>
-        <Valute><CharCode>AED</CharCode><Nominal>1</Nominal><Value>1e3</Value></Valute>
-        <Valute><CharCode>KZT</CharCode><Nominal>1</Nominal><Value>01,00</Value></Valute>
-        <Valute><CharCode>CNY</CharCode><Nominal>1</Nominal><Value/></Valute>
-        <Valute><CharCode>AMD</CharCode><Nominal>100</Nominal><Value>20,4251</Value></Valute>
-        </ValCurs>
-    """
-    assert parse_cbr(payload) == {"AMD": (204251, 1000000)}
+USD = "<Valute><CharCode>USD</CharCode><Nominal>1</Nominal><Value>78,5</Value></Valute>"
+EUR = USD.replace("USD", "EUR").replace("78,5", "92,0")
+CONFLICT = USD.replace("USD", " usd ").replace("78,5", "99,0")
+
+
+def _bulletin(entries: str) -> str:
+    return f'<ValCurs Date="01.07.2025">{entries}</ValCurs>'
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        USD + CONFLICT,
+        CONFLICT + USD,
+        USD.replace("USD", "USD<x/>"),
+        USD.replace("1</Nominal>", "1<x/>00</Nominal>"),
+        USD.replace("78,5", "78,5<x/>284"),
+        *(
+            USD.replace(f"</{tag}>", f"</{tag}><{tag}/>")
+            for tag in ("CharCode", "Nominal", "Value")
+        ),
+        *(
+            USD.replace(f"<{tag}>", "<Other>").replace(f"</{tag}>", "</Other>")
+            for tag in ("CharCode", "Nominal", "Value")
+        ),
+        USD.replace("USD", "US1"),
+        USD.replace("1</Nominal>", "0</Nominal>"),
+        USD.replace("1</Nominal>", "1 0</Nominal>"),
+        *(USD.replace("78,5", value) for value in ("", "NaN", "0,0", "1e3", "01,00")),
+    ],
+)
+def test_refresh_rejects_damaged_or_ambiguous_quotes_before_any_write(
+    quotes: DatabaseConnection, entry: str
+) -> None:
+    payload = _bulletin(EUR + entry)
+    with _feed_client(payload) as client, pytest.raises(httpx.DecodingError):
+        refresh(quotes, "2025-07-01", client)
+    assert quotes.execute("SELECT 1 FROM exchange_rates").fetchone() is None
+    assert parse_cbr(payload) == {}
+
+
+def test_refresh_leaves_damaged_publication_retryable(quotes: DatabaseConnection) -> None:
+    day = "2025-07-01"
+    store_rates(quotes, day, {"GBP": (101, 1)}, SOURCE_MANUAL)
+    entries = USD + EUR + USD.replace("USD", "GBP")
+    with (
+        _feed_client(_bulletin(entries.replace("92,0", "bad"))) as client,
+        pytest.raises(httpx.DecodingError),
+    ):
+        refresh(quotes, day, client)
+    assert stored_rate(quotes, "USD", day) is None
+    assert missing_days(quotes, 0, day) == [day]
+    with _feed_client(_bulletin(entries)) as client:
+        assert backfill(quotes, 0, day, client) == 1
+    assert missing_days(quotes, 0, day) == []
+    assert rate_on(quotes, "EUR", day) == ((92, 1), day, SOURCE_CBR)
+    assert rate_on(quotes, "GBP", day) == ((101, 1), day, SOURCE_MANUAL)
+
+
+@pytest.mark.parametrize(
+    "entries", ["", "<Valute/>", USD.replace("USD", "JPY"), USD.replace("USD", "RUB")]
+)
+def test_backfill_rejects_bulletins_without_usable_quotes(
+    quotes: DatabaseConnection, entries: str
+) -> None:
+    day = "2025-07-01"
+    with _feed_client(_bulletin(entries)) as client:
+        with pytest.raises(httpx.DecodingError):
+            refresh(quotes, day, client)
+        assert backfill(quotes, 0, day, client) == 0
+    assert quotes.execute("SELECT 1 FROM exchange_rates").fetchone() is None
+
+
+def test_backfill_accepts_equivalent_duplicates_and_all_protected_quotes(
+    quotes: DatabaseConnection,
+) -> None:
+    day = "2025-07-01"
+    store_rates(quotes, day, {"USD": (81, 1)}, SOURCE_MANUAL)
+    with _feed_client(_bulletin(USD + USD.replace("78,5", "78.500"))) as client:
+        assert backfill(quotes, 0, day, client) == 1
+    assert rate_on(quotes, "USD", day) == ((81, 1), day, SOURCE_MANUAL)
 
 
 def test_parse_cbr_reduces_the_decimal_and_nominal_together() -> None:
@@ -196,7 +254,7 @@ def test_parse_cbr_reduces_the_decimal_and_nominal_together() -> None:
     ("nominal", "value"),
     [("1", "9223372036854775808,0"), (str(2**62), "0.5")],
 )
-def test_parse_cbr_skips_quotes_outside_signed_64_bit_range(nominal: str, value: str) -> None:
+def test_parse_cbr_rejects_quotes_outside_signed_64_bit_range(nominal: str, value: str) -> None:
     payload = (
         f"<ValCurs><Valute><CharCode>USD</CharCode><Nominal>{nominal}</Nominal>"
         f"<Value>{value}</Value></Valute></ValCurs>"
@@ -244,7 +302,7 @@ def test_fetch_cbr_requests_the_utc_day_and_closes_its_own_client(
         return client
 
     monkeypatch.setattr(httpx, "Client", owned)
-    monkeypatch.setattr(rates, "today_iso", lambda: "2025-07-01")
+    monkeypatch.setattr(bank_of_russia, "today_iso", lambda: "2025-07-01")
     assert fetch_cbr()[1]["USD"] == (196321, 2500)
     assert client.is_closed
 
@@ -341,7 +399,7 @@ def test_backfill_includes_manual_only_days_but_skips_publications(
 def test_backfill_defaults_to_today_and_the_previous_thirty_days(
     quotes: DatabaseConnection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(rates, "today_iso", lambda: "2025-07-31")
+    monkeypatch.setattr(rate_refresh, "today_iso", lambda: "2025-07-31")
     days = missing_days(quotes)
     assert len(days) == 31
     assert (days[0], days[-1]) == ("2025-07-31", "2025-07-01")
