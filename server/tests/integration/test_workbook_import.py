@@ -5,7 +5,7 @@ from io import BytesIO
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from pydantic import TypeAdapter
 
 from monori.server.app.deps import IdResponse, SnapshotResponse
@@ -450,3 +450,21 @@ def test_remembering_an_already_bound_marker_changes_nothing(api: Api, client: T
     assert r.json()["cardTailsBound"] == 0
     tails = {account.name: account.card_tails for account in api.snapshot().accounts}
     assert tails["Card"] == ["8181"]
+
+
+@pytest.mark.parametrize("amount", ["90071992547409.92", "-90071992547409.92", "1e30"])
+def test_unsafe_workbook_amount_rejected_before_writes(
+    api: Api, client: TestClient, amount: str
+) -> None:
+    book = load_workbook(BytesIO(_mixed_currency_book()))
+    sheet = book["Transactions"]
+    sheet["D3"] = amount
+    sheet["E3"] = "RUB"
+    buf = BytesIO()
+    book.save(buf)
+    mapping = json.dumps({"RUB:*1111": api.default_account()})
+    response = _upload(client, "/api/import/workbook/commit", buf.getvalue(), {"mapping": mapping})
+    assert response.status_code == 400, response.text
+    assert not api.snapshot().transactions
+    preview = _upload(client, "/api/import/workbook/preview", buf.getvalue())
+    assert preview.status_code == 400

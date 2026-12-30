@@ -8,8 +8,11 @@ from typing import TYPE_CHECKING
 import pytest
 from openpyxl import Workbook, load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
+from pydantic import ValidationError
 
+from monori.server.app.value_types import MAX_MONEY
 from monori.server.app.workbook import spec
+from monori.server.app.workbook.models import WorkbookBudget
 from monori.server.app.workbook.parser import parse_workbook
 from monori.server.app.workbook.reconciliation import _month_range, _synthetic
 from monori.server.app.workbook.sheet_values import (
@@ -1475,3 +1478,11 @@ def test_cent_exact_text_and_formula(text: str) -> None:
 
 def test_last_supported_december() -> None:
     assert _stamp(9999, 12) == "9999-12-31T12:00:00"
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_workbook_budget_money_limit(sign: int) -> None:
+    amount = sign * MAX_MONEY
+    assert WorkbookBudget("Food", 2024, 2, amount).amount == amount
+    with pytest.raises(ValidationError):
+        WorkbookBudget("Food", 2024, 2, amount + sign)
