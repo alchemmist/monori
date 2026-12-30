@@ -143,17 +143,18 @@ describe("App", () => {
         expect(useStore.getState().toast).toBeNull();
     });
 
-    it("renders the sidebar, the logo and the demo banner once the data is in", async () => {
+    it("renders the sidebar, the logo and the demo indicator once the data is in", async () => {
         const { container, user } = renderDemo();
         await waitFor(() =>
             expect(container.querySelector<HTMLElement>(".sidebar")!).toBeInTheDocument(),
         );
         expect(screen.getByRole("main")).toHaveAttribute("tabindex", "-1");
         expect(screen.getByTitle("monori")).toBeInTheDocument();
-        expect(screen.getByText("Demo")).toBeInTheDocument();
-        expect(screen.getByText(/Sample data/)).toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "hide" }));
-        expect(screen.queryByText("Demo")).not.toBeInTheDocument();
+        const demo = screen.getByRole("img", { name: /Demo mode.*read-only/ });
+        expect(demo).toHaveTextContent("Demo");
+        expect(demo.nextElementSibling).toBe(screen.getByRole("link", { name: "Docs" }));
+        await user.hover(demo);
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(/Sample data/);
     });
 
     it("explains the lifetime of edits in a writable demo", async () => {
@@ -163,7 +164,9 @@ describe("App", () => {
             asOf: "2026-06-15",
         });
         renderDemo();
-        expect(await screen.findByText(/edits saved for this session only/)).toBeInTheDocument();
+        expect(
+            await screen.findByRole("img", { name: /Edits last only for this session/ }),
+        ).toBeInTheDocument();
     });
 
     it("shows every navigation destination and marks Budget as the landing page", async () => {
