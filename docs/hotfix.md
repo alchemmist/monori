@@ -39,7 +39,13 @@ once more before declaring failure. The regular release also checks the public
 revision. The hotfix job reserves time for a separate rollback probe.
 
 Check Argo health and the public endpoint. A failed rollout attempts a
-rollback only if GitOps and the latest deployment still identify this fix.
+rollback only if GitOps and the latest deployment still identify this fix
+and both immutable source revisions declare the same four-digit PostgreSQL
+revision. Missing or different markers stop automatic rollback. Check the
+live `alembic_version` read-only, all serving image IDs, the public revision
+and the active Argo operation before recovery. A failed rollout may already
+have migrated the database. Never lower the marker or re-pin an older schema
+hook; restore compatible pins and verify convergence before reconciliation.
 Cancellation, API failures or a runner loss may require manual recovery:
 use [Release](https://github.com/alchemmist/monori/actions/workflows/github-release.yml)
 → `rollback`, current full GitOps SHA, previous successful deployment ID,
