@@ -312,3 +312,38 @@
 .tx-amount-filter .mantine-RangeSlider-root {
     margin: 4px 0 18px;
 }
+
+@media (width <= 760px) {
+    .glass.tx-summary {
+        bottom: var(--tab-bar-height);
+        max-width: 100%;
+        overflow-x: auto;
+    }
+
+    .tx-dock {
+        bottom: calc(var(--tab-bar-height) + 26px);
+        left: calc(50% - 28px);
+        max-width: calc(100vw - 80px);
+        overflow-x: auto;
+    }
+
+    .tx-dock-actions button {
+        min-height: 40px;
+        min-width: 40px;
+    }
+
+    .tx-ledger {
+        padding-bottom: 88px;
+    }
+
+    .tx-ledger .scroll-top {
+        right: 10px;
+        bottom: calc(var(--tab-bar-height) + 84px);
+    }
+}
+
+@media (any-pointer: coarse) {
+    .budget-toolbar.tx-toolbar {
+        --tx-control-height: 36px;
+    }
+}

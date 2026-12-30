@@ -460,3 +460,24 @@ body.kb-grabbing * {
 .theme-dark .kb-drag-layer .kb-col_clone {
     background: var(--m-surface-raised);
 }
+
+@media (any-pointer: coarse) {
+    .kb-card__menu,
+    .kb-newgroup__half,
+    .kb-col_add__half {
+        opacity: 1;
+    }
+
+    .kb-newgroup__label,
+    .kb-col_add__label {
+        opacity: 0;
+    }
+
+    .kb-newgroup {
+        height: 44px;
+    }
+
+    .kb-col_add {
+        height: 132px;
+    }
+}

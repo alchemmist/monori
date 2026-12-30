@@ -418,7 +418,7 @@
     }
 }
 
-@media (width <= 900px) {
+@media (760px < width <= 900px) {
     .tx-ledger {
         padding-bottom: calc(96px + env(safe-area-inset-bottom));
     }
