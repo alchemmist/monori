@@ -194,6 +194,12 @@ SUM_FORMULA_RE = re.compile(r"^=[-+]?\d+(\.\d+)?([-+]\d+(\.\d+)?)*$")
 
 
 def _kop(cell: Cell | MergedCell | None) -> int | None:
+    """
+    Convert a workbook cell to kopecks.
+
+    Sum cent-exact terms without binary floating point. For fractional kopecks,
+    follow the workbook convention of rounding the sum, not individual terms.
+    """
     value = None if cell is None else cell.value
     if isinstance(value, bool):
         return None
@@ -201,8 +207,6 @@ def _kop(cell: Cell | MergedCell | None) -> int | None:
         cleaned = re.sub(r"[\s\u00a0\u202f]", "", value).replace(",", ".")
         formula = SUM_FORMULA_RE.fullmatch(cleaned)
         terms = re.findall(r"[-+]?\d+(?:\.\d+)?", cleaned[1:]) if formula else [cleaned]
-        # Never route cent-exact terms through binary floating point. Keep the
-        # existing workbook rounding convention for fractional kopecks.
         if all(re.fullmatch(r"[-+]?\d{1,18}(?:\.\d{1,2})?", term) for term in terms):
             return sum(_exact_kopecks(term) for term in terms)
         try:

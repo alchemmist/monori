@@ -22,10 +22,14 @@ DATE_VALUE_ERROR = "date must be a valid ISO 8601 calendar date"
 
 
 def validate_transaction_date(value: str) -> str:
-    """Accept only real calendar dates in the supported ISO representation."""
+    """
+    Accept only real calendar dates in the supported ISO representation.
+
+    Check offset minutes explicitly because older Python versions silently
+    normalize invalid offsets such as +01:60.
+    """
     if not DATE_PATTERN.fullmatch(value):
         raise ValueError(DATE_FORMAT_ERROR)
-    # Older Python versions silently normalize offsets such as +01:60.
     if re.search(r"[+-]\d{2}:[6-9]\d$", value):
         raise ValueError(DATE_VALUE_ERROR)
     try:

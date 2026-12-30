@@ -1,5 +1,9 @@
 # Copyright (c) 2026
-"""Inject real database failures at sync commit boundaries in isolated integration tests."""
+"""
+Inject real database failures at sync commit boundaries in isolated integration tests.
+
+All SQL fragments come from fixed test constants, never HTTP or fixture data.
+"""
 
 import sqlite3
 from collections.abc import Iterator
@@ -14,7 +18,6 @@ from monori.server.app.pg_runtime import Connection
 
 type Fault = Literal["coverage", "receipt", "second", "progress", "stale"]
 
-# All SQL fragments are fixed test constants, never HTTP or fixture data.
 _FAULTS = {
     "coverage": ("INSERT", "sync_coverage", "reject coverage"),
     "receipt": ("INSERT", "sync_receipts", "no receipt"),

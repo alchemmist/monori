@@ -118,6 +118,12 @@ def test_warm_grid_restates_purchase_after_late_refund_and_backdate(
     url = "/api/budgets/view?floor=2023&year=2024"
 
     def spending() -> tuple[int, int, int]:
+        """
+        Read the category outflow for December through February.
+
+        With one category and one group, the grid has five header words and
+        thirteen words per month. Outflow is the second word of each month.
+        """
         frame = client.get(url).content
         assert frame[:4] == b"MBV2"
         meta_size, table_size, _ = struct.unpack_from("<III", frame, 4)
@@ -126,7 +132,6 @@ def test_warm_grid_restates_purchase_after_late_refund_and_backdate(
         basis = client.get("/api/budgets/basis?floor=2023-01").content
         assert table == monori_mfk.budget_table(basis, 2024)
         assert client.get(url).content == frame
-        # One category, one group: five header words, thirteen per month.
         values = [word[0] for word in struct.iter_unpack("<q", table)]
         return values[6 + 11 * 13], values[6 + 12 * 13], values[6 + 13 * 13]
 
