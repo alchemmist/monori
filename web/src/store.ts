@@ -1,3 +1,4 @@
+import { sessionToken, demoRoute, demoSession, openDemoSession } from "./demo/session.js";
 import { createConnectionActions, type ConnectionActions } from "./store/connections.js";
 import {
     createLoadingActions,
@@ -126,7 +127,7 @@ function resetBudgetSession() {
 }
 
 function sessionStamp() {
-    const token = localStorage.getItem("monori_token");
+    const token = sessionToken();
     if (token !== budgetSessionToken) {
         resetBudgetSession();
         budgetSessionToken = token;
@@ -135,7 +136,7 @@ function sessionStamp() {
 }
 
 function currentSession(stamp: ReturnType<typeof sessionStamp>) {
-    return stamp.epoch === epochs.session && stamp.token === localStorage.getItem("monori_token");
+    return stamp.epoch === epochs.session && stamp.token === sessionToken();
 }
 function assertCurrentSession(stamp: ReturnType<typeof sessionStamp>) {
     if (!currentSession(stamp)) {
@@ -165,16 +166,11 @@ function requireSnapshot(snapshot: Snapshot | null): Snapshot {
     return snapshot;
 }
 
-/** The public /demo page runs entirely on the bundled sample dataset: no auth,
- * no backend calls. Mutations still work but stay local (nothing is persisted). */
-export const isDemo = () => {
-    if (typeof window === "undefined") return false;
-    const p = window.location.pathname.replace(/\/+$/, "");
-    return p === "/demo" || p.startsWith("/demo/");
-};
+// Local-only actions are never used by an authenticated demo account.
+export const isDemo = () => demoRoute() && demoSession() == null;
 
 const MAX_OPEN_TABS = 7;
-const restoredTabs = loadTabs().slice(0, MAX_OPEN_TABS);
+const restoredTabs = demoRoute() ? [] : loadTabs().slice(0, MAX_OPEN_TABS);
 
 // carries on past the restored ids, so a reopened tab never collides with one
 // that came back from storage
@@ -211,7 +207,7 @@ export const useStore = create<StoreState>((set, get) => ({
             });
             return false;
         }
-        saveTabs(tabs);
+        if (!demoRoute()) saveTabs(tabs);
         set({ tabs });
         return true;
     },
@@ -259,13 +255,22 @@ export const useStore = create<StoreState>((set, get) => ({
 
     async checkAuth() {
         set({ authError: null });
-        if (isDemo()) {
-            set({ authChecked: true });
+        if (demoRoute()) {
+            set({ authChecked: false, user: null, tabs: [], snapshot: null });
+            try {
+                const token = await openDemoSession();
+                const user = await api.authMe(token);
+                if (!demoRoute() || token !== sessionToken()) return;
+                resetBudgetSession();
+                set({ user, authChecked: true });
+            } catch {
+                if (demoRoute()) set({ authError: "Cannot open demo. Check your connection." });
+            }
             return;
         }
         let token;
         try {
-            token = localStorage.getItem("monori_token");
+            token = sessionToken();
         } catch {
             set({ authError: "Allow browser storage to sign in." });
             return;
@@ -319,6 +324,10 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     logout() {
+        if (demoRoute()) {
+            window.location.assign("/welcome");
+            return;
+        }
         stopReports();
         endLoad();
         forgetLedger();
@@ -338,7 +347,7 @@ export const useStore = create<StoreState>((set, get) => ({
         });
     },
 
-    ...createLoadingActions({ get, set, isDemo, pendingWrites: () => budgetOperationTail }),
+    ...createLoadingActions({ get, set, pendingWrites: () => budgetOperationTail }),
     ...createPagingActions({ get, set, requireSnapshot }),
     notify(toast) {
         set({ toast });

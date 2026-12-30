@@ -2,10 +2,10 @@
 """Write synthetic evidence through the normal importer and receipt matcher."""
 
 from monori.server.app.db_records import db_int
+from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.domain_types import TransactionSource
 from monori.server.app.importer import tx_hash
 from monori.server.app.ingest import commit_rows
-from monori.server.app.pg_runtime import Connection
 from monori.server.app.routers.fns_receipts import match_receipts
 from monori.server.fixtures.provenance import (
     IMPORT_ACCOUNT,
@@ -16,7 +16,7 @@ from monori.server.fixtures.provenance import (
 )
 
 
-def import_purchases(db: Connection, source: Evidence, ids: dict[str, int]) -> None:
+def import_purchases(db: DatabaseConnection, source: Evidence, ids: dict[str, int]) -> None:
     """Use statement paste semantics, not workbook batches or connected bank sync."""
     account = ids[IMPORT_ACCOUNT]
     rows = parse_sample(source.text)
@@ -39,7 +39,7 @@ def import_purchases(db: Connection, source: Evidence, ids: dict[str, int]) -> N
         ids[key] = db_int(matches[0][0])
 
 
-def link_receipts(db: Connection, uid: int, source: Evidence, ids: dict[str, int]) -> None:
+def link_receipts(db: DatabaseConnection, uid: int, source: Evidence, ids: dict[str, int]) -> None:
     """Auto-match against the complete ledger and reject missing or extra links."""
     report = match_receipts(db, uid, list(source.receipts), auto_link=True)
     first = source.receipts[0]
@@ -49,6 +49,8 @@ def link_receipts(db: Connection, uid: int, source: Evidence, ids: dict[str, int
         (uid,),
     ).fetchall()
     counts = report.new, report.matched, report.ambiguous, report.cash_only
-    if counts != (4, 1, 2, 1) or linked != [(first.key, ids[IMPORT_KEYS[0]])]:
+    if counts != (4, 1, 2, 1) or [tuple(row) for row in linked] != [
+        (first.key, ids[IMPORT_KEYS[0]])
+    ]:
         msg = "Unexpected receipt matches in the household ledger"
         raise ValueError(msg)

@@ -1,3 +1,4 @@
+import { sessionToken } from "../demo/session.js";
 import { api } from "../api.js";
 import type { BudgetContext } from "./context.js";
 import type { BudgetCell, Id } from "../types.js";
@@ -68,7 +69,7 @@ export function createBudgetActions({
                         amount === 0 ? undefined : { categoryId, year, month, amount },
                     );
                 } catch (error) {
-                    if (stamp.token === localStorage.getItem("monori_token")) {
+                    if (stamp.token === sessionToken()) {
                         failedBudgetWrites.set(key, error);
                         if (budgetRevisions.get(key) === revision) {
                             const current = requireSnapshot(get().snapshot);
@@ -92,7 +93,7 @@ export function createBudgetActions({
                 if (
                     !(e instanceof SessionChangedError) &&
                     stamp.epoch === epochs.session &&
-                    stamp.token === localStorage.getItem("monori_token")
+                    stamp.token === sessionToken()
                 ) {
                     set({
                         toast: {

@@ -13,7 +13,9 @@ test("public dashboard and budget render while private data requires authenticat
     await context.routeWebSocket("**/*", (socket) => socket.close());
     await context.route("**/*", async (route) => {
         const resource = route.request();
-        if (resource.method() !== "GET" || new URL(resource.url()).origin !== origin) {
+        const url = new URL(resource.url());
+        const handshake = resource.method() === "POST" && url.pathname === "/api/auth/demo";
+        if ((!handshake && resource.method() !== "GET") || url.origin !== origin) {
             await route.abort();
             return;
         }

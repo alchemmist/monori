@@ -217,6 +217,25 @@ def _validate_identity(claims: dict[str, JsonValue], nonce: JsonValue, client: s
         raise HTTPException(401, "Invalid identity token")
 
 
+def identity_namespace(issuer: str, uid: int | None) -> str:
+    """Resolve existing links only after full provider-specific token verification."""
+    stage = "https://auth.socrat.alchemmist.xyz/application/o/monori-prestable/"
+    if issuer != stage:
+        return issuer
+    allowed = sso_only_users()
+    if (
+        uid is not None
+        or not allowed
+        or not all(item.isdecimal() for item in allowed)
+        or os.getenv("MONORI_CONNECTIONS_READ_ONLY") != "1"
+        or os.getenv("MONORI_OIDC_CLIENT_ID") != "socrat-monori-prestable"
+        or os.getenv("MONORI_OIDC_REDIRECT_URI")
+        != "https://prestable.monori.alchemmist.xyz/oidc/callback"
+    ):
+        raise HTTPException(403, "Invalid Prestable identity boundary")
+    return "https://auth.socrat.alchemmist.xyz/application/o/monori/"
+
+
 def _linked_user(
     c: DatabaseConnection, identity: tuple[str, str], uid: int | None, verified: str | None
 ) -> int:
@@ -249,6 +268,7 @@ def _linked_user(
 
 def _finish(body: Finish, response: Response, uid: int | None) -> TokenResponse:
     issuer, subject, verified = _verify_identity(body, uid)
+    issuer = identity_namespace(issuer, uid)
     with closing(conn()) as c, c:
         begin_write(c)
         user_id = _linked_user(c, (issuer, subject), uid, verified)

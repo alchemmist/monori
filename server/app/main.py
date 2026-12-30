@@ -21,8 +21,10 @@ from starlette.responses import Response
 
 from monori.server.app import (
     currencies,
+    demo,
     live,
     load_trace,
+    mcp_rules,
     mcp_server,
     mcp_tbank,
     pg_runtime,
@@ -59,6 +61,7 @@ from monori.server.app.routers import (
     transactions,
     transfers,
 )
+from monori.server.fixtures.append import append
 
 
 @contextlib.asynccontextmanager
@@ -89,6 +92,8 @@ async def _scheduler() -> AsyncIterator[None]:
 app = FastAPI(lifespan=lifespan, title="monori", docs_url="/api-docs", redoc_url="/api-redoc")
 
 
+app.add_api_route("/api/demo-data", append, methods=["POST"], dependencies=[Depends(live.identify)])
+app.add_api_route("/api/auth/demo", demo.start, methods=["POST"])
 app.include_router(auth_router.router)
 app.include_router(dashboard.router)
 app.include_router(oidc.router)
@@ -105,6 +110,10 @@ async def count_feature_usage(
     call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
     """Share the pool for startup reads, not background workers or arbitrary writes."""
+    if request.url.path != "/api/auth/demo" and request.headers.get("authorization", "").startswith(
+        "Bearer demo."
+    ):
+        return await demo.dispatch(request, call_next)
     pool = getattr(request.state, "monori_pool", None)
     with pg_runtime.request_pool(pool if load_trace.is_startup_read(request) else None):
         return await _usage(request, call_next)
@@ -248,6 +257,7 @@ def get_snapshot(
 app.include_router(mcp_access.router)
 for _financial in (accounts, groups, categories, transactions, transfers, budgets, imports):
     mcp_server.finance.include_router(_financial.router)
+mcp_server.finance.include_router(mcp_rules.router)
 mcp_server.finance.post("/api/merge-tbank-duplicates")(mcp_tbank.merge_tbank_duplicates)
 mcp_server.finance.get("/api/transaction-links/{link}")(transaction_links.inspect_transaction_link)
 mcp_server.finance.get("/api/snapshot", response_model=SnapshotResponse)(get_snapshot)

@@ -1,3 +1,4 @@
+import { demoRoute } from "../demo/session.js";
 import { useNewYearPreference } from "../useNewYearPreference.js";
 import { useBudgetTotalPosition } from "../useBudgetTotalPosition.js";
 import SsoButton from "../components/SsoButton.jsx";
@@ -17,7 +18,7 @@ import type { ThemePreference } from "../types.js";
 import { FSelect } from "../ui/fields.jsx";
 
 import { api } from "../api.js";
-import { isDemo, useStore } from "../store.js";
+import { useStore } from "../store.js";
 import { fmtDate } from "../format.js";
 import "./settings.css";
 
@@ -208,7 +209,7 @@ export default function SettingsPage({
 
     function renderProfile() {
         return (
-            !isDemo() &&
+            !demoRoute() &&
             user && (
                 <Section title="Account">
                     <div className="settings__identity">
@@ -243,7 +244,7 @@ export default function SettingsPage({
             <div className="settings">
                 {renderProfile()}
 
-                {!isDemo() && user && <McpAccess key={user.id} />}
+                {!demoRoute() && user && <McpAccess key={user.id} />}
                 <Section title="Appearance">
                     <Row label="Theme" hint="System follows your device">
                         <SegmentedControl<ThemePreference>
@@ -287,7 +288,7 @@ export default function SettingsPage({
                     </Row>
                 </Section>
 
-                {!isDemo() && user && (
+                {!demoRoute() && user && (
                     <Section title="Imports">
                         <Row
                             label="Default account"
@@ -344,7 +345,7 @@ export default function SettingsPage({
                             Migrate from spreadsheet
                         </Button>
                     </Row>
-                    {!isDemo() && (
+                    {!demoRoute() && (
                         <Row
                             label="Demo data"
                             hint="Add the sample accounts, categories, budgets and transactions from the demo"

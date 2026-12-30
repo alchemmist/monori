@@ -1,3 +1,4 @@
+import { demoSession } from "../demo/session.js";
 import { useState } from "react";
 import { amountInput, normalizeKop, parseRub } from "../format.js";
 import useAmountField from "../ui/useAmountField.js";
@@ -33,6 +34,9 @@ export default function BudgetCell({ value, onChange, onSelect, tabIndex = 0 }: 
         setEditing(false);
         if (kop !== null && kop !== baseline && kop !== normalizedValue) onChange(kop);
     };
+
+    if (demoSession()?.writable === false)
+        return <span className="budget-cell money num">{display || "0"}</span>;
 
     if (editing) {
         return (

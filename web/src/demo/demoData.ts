@@ -3,8 +3,7 @@ import { snapshotSchema } from "../apiSchemas.js";
 import type { Snapshot } from "../types.js";
 import artifact from "./household.json" with { type: "json" };
 
-// Validate the API wire format once, including transfer aliases, before either
-// the read-only preview or the explicit import can consume it.
+// Test oracle only. Production routes use authenticated server accounts.
 const data = z
     .strictObject({
         version: z.number().int().positive(),
@@ -13,7 +12,6 @@ const data = z
         snapshot: snapshotSchema,
     })
     .parse(artifact);
-export const datasetRef = `monori-demo:v${data.version}:${data.fingerprint}`;
 export const demoSnapshot: Snapshot = { ...data.snapshot, demoAsOf: data.asOf };
 
 export function createDemoView(): Snapshot {

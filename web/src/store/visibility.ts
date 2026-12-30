@@ -1,3 +1,4 @@
+import { sessionToken } from "../demo/session.js";
 import { api } from "../api.js";
 import type { ActionContext } from "./context.js";
 import { epochs } from "./epochs.js";
@@ -49,7 +50,7 @@ export function createVisibilityActions({
         if (!(
             hiddenRevisions.get(txId) === visibility &&
             visibility.revision === revision &&
-            token === localStorage.getItem("monori_token")
+            token === sessionToken()
         ))
             return;
         const { snapshot, hiddenTx, loadHiddenTx } = get();
@@ -335,8 +336,7 @@ function confirmRevision(
     revision: typeof visibility.revision,
     hidden: boolean,
 ) {
-    if (token !== localStorage.getItem("monori_token") || hiddenRevisions.get(txId) !== visibility)
-        return false;
+    if (token !== sessionToken() || hiddenRevisions.get(txId) !== visibility) return false;
     visibility.confirmedHidden = hidden;
     if (visibility.revision !== revision) return false;
     return true;
