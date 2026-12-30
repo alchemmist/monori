@@ -159,9 +159,7 @@ export function useTransactionQuery(controls: ControlsModel) {
     const metadata = useMemo(() => {
         const cards = new Set(cardFilter);
         const currencies = new Set(currencyFilter);
-        let latestDate: string | undefined = (local?.header.bounds ?? native?.ledger.bounds())
-            ?.at(-1)
-            ?.slice(0, 10);
+        let latestDate = (local?.header.bounds ?? native?.ledger.bounds())?.at(-1)?.slice(0, 10);
         const collectFacets = () => {
             if (info) {
                 for (const card of info.cards) cards.add(card);

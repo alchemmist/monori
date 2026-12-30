@@ -27,6 +27,7 @@
         "isolatedModules": true,
         "verbatimModuleSyntax": true,
         "noEmit": true,
+        "allowImportingTsExtensions": true,
         "jsx": "react-jsx",
         "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom"]
     },

@@ -83,13 +83,18 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
     }, [account, accounts]);
 
     const amountKop = parseRub(amount);
-    const valid =
-        (!currency || currency.length === 3) &&
-        (!card || card.length === 4) &&
-        !!account &&
-        !!date &&
-        amountKop != null &&
-        amountKop > 0;
+    function validEntry(amountKop: number | null): amountKop is number {
+        return (
+            (!currency || currency.length === 3) &&
+            (!card || card.length === 4) &&
+            !!account &&
+            !!date &&
+            amountKop != null &&
+            amountKop > 0
+        );
+    }
+
+    const valid = validEntry(amountKop);
 
     const add = async () => {
         if (!valid || busy) return;

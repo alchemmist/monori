@@ -80,23 +80,40 @@ export default function MigratePanel({ onClose }: { onClose: () => void }) {
         }
     };
 
-    const footer = (
-        <>
-            <Button size="l" variant="subtle" onClick={onClose}>
-                {result ? "Close" : "Cancel"}
-            </Button>
-            <Button
-                size="l"
-                variant="filled"
-                loading={busy && !!preview}
-                disabled={!result && (!preview || !allMapped)}
-                onClick={result ? onClose : commit}
-            >
-                {result ? "Done" : "Import"}
-            </Button>
-        </>
-    );
+    function renderActions() {
+        return (
+            <>
+                <Button size="l" variant="subtle" onClick={onClose}>
+                    {result ? "Close" : "Cancel"}
+                </Button>
+                <Button
+                    size="l"
+                    variant="filled"
+                    loading={busy && !!preview}
+                    disabled={!result && (!preview || !allMapped)}
+                    onClick={result ? onClose : commit}
+                >
+                    {result ? "Done" : "Import"}
+                </Button>
+            </>
+        );
+    }
 
+    const footer = renderActions();
+
+    function renderOutcome() {
+        return (
+            result && (
+                <Txt>
+                    Imported {result.inserted} transactions ({result.skipped} duplicates skipped),{" "}
+                    {result.groupsCreated} groups and {result.categoriesCreated} categories created,{" "}
+                    {result.budgetsWritten} budget cells written.
+                    {(result.cardTailsBound ?? 0) > 0 &&
+                        ` ${result.cardTailsBound} card numbers remembered on their accounts.`}
+                </Txt>
+            )
+        );
+    }
     return (
         <Tab title="Migrate from spreadsheet" strip="Migration" onClose={onClose} footer={footer}>
             <input
@@ -200,15 +217,7 @@ export default function MigratePanel({ onClose }: { onClose: () => void }) {
                     )}
                 </>
             )}
-            {result && (
-                <Txt>
-                    Imported {result.inserted} transactions ({result.skipped} duplicates skipped),{" "}
-                    {result.groupsCreated} groups and {result.categoriesCreated} categories created,{" "}
-                    {result.budgetsWritten} budget cells written.
-                    {(result.cardTailsBound ?? 0) > 0 &&
-                        ` ${result.cardTailsBound} card numbers remembered on their accounts.`}
-                </Txt>
-            )}
+            {renderOutcome()}
         </Tab>
     );
 }

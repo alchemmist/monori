@@ -18,5 +18,6 @@ export default {
         "oxlint-tsgolint",
         "postcss",
         "prettier",
+        "typescript-compiler",
     ],
 };

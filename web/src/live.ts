@@ -50,6 +50,26 @@ export function watchChanges(
         let reconciled = uncertain;
         let dirty = false;
         let retry = 1000;
+        async function pollChanges() {
+            const response = await fetch(`/api/changes?since=${encodeURIComponent(cursor)}`, {
+                headers: { Authorization: `Bearer ${token}`, "X-Monori-Tab": tab },
+                signal,
+                cache: "no-store",
+                priority: "low",
+            });
+            if (response.status === 401 || response.status === 403) return "end";
+            if (response.status === 429) {
+                await wait(20000);
+                return "retry";
+            }
+            if (!response.ok) throw new Error(response.statusText);
+            const next = change.parse(await response.json());
+            cursor = next.cursor;
+            const changed = next.refresh || reconciled !== uncertain;
+            if (changed) await wait(200);
+            return changed ? "changed" : "ready";
+        }
+
         while (active()) {
             if (hidden()) {
                 await new Promise<void>((resolve) => {
@@ -64,36 +84,26 @@ export function watchChanges(
             }
             try {
                 if (!dirty) {
-                    const response = await fetch(
-                        `/api/changes?since=${encodeURIComponent(cursor)}`,
-                        {
-                            headers: { Authorization: `Bearer ${token}`, "X-Monori-Tab": tab },
-                            signal,
-                            cache: "no-store",
-                            priority: "low",
-                        },
-                    );
-                    if (response.status === 401 || response.status === 403) return;
-                    if (response.status === 429) {
-                        await wait(20000);
-                        continue;
-                    }
-                    if (!response.ok) throw new Error(response.statusText);
-                    const next = change.parse(await response.json());
-                    cursor = next.cursor;
-                    dirty = next.refresh || reconciled !== uncertain;
-                    if (dirty) await wait(200);
+                    const action = await pollChanges();
+                    if (action === "end") return;
+                    if (action === "retry") continue;
+                    dirty = action === "changed";
                 }
                 if (dirty) {
-                    while (active() && pending && !hidden()) await wait(500);
-                    if (hidden()) continue;
-                    if (!active()) return;
-                    const version = writes;
-                    if (!(await refresh(() => active() && version === writes))) {
-                        await wait(retry);
-                        retry = Math.min(30000, retry * 2);
-                        continue;
+                    async function refreshChanges() {
+                        while (active() && pending && !hidden()) await wait(500);
+                        if (hidden()) return "retry";
+                        if (!active()) return "stop";
+                        const version = writes;
+                        if (!(await refresh(() => active() && version === writes))) {
+                            await wait(retry);
+                            retry = Math.min(30000, retry * 2);
+                            return "retry";
+                        }
+                        return "ready";
                     }
+                    const outcome = await refreshChanges();
+                    if (outcome !== "ready") continue;
                 }
                 reconciled = uncertain;
                 dirty = false;

@@ -23,7 +23,7 @@ async function execute({ directory, address, key, bytes, update, revision, windo
                 [address],
             );
             const manifest = header instanceof Uint8Array ? header : undefined;
-            if (window === "table") {
+            async function tablePage() {
                 const context = new TextEncoder().encode(`table-v1:${revision}`);
                 if (bytes) {
                     const payload = await seal(key, context, bytes);
@@ -36,6 +36,10 @@ async function execute({ directory, address, key, bytes, update, revision, windo
                 if (!manifest) return;
                 const data = await decrypt(key, context, manifest).catch(() => undefined);
                 return data ? { data, revision } : undefined;
+            }
+
+            if (window === "table") {
+                return await tablePage();
             }
             if (window && manifest)
                 return await openWindow(key, manifest, revision, window, (slot) =>
@@ -71,12 +75,16 @@ async function execute({ directory, address, key, bytes, update, revision, windo
                 "SELECT slot,ciphertext FROM records WHERE address=? AND slot>=0 LIMIT 5002",
                 [address],
             );
-            const records = new Map<number, Uint8Array>();
-            for (const [slot, value] of rows) {
-                if (typeof slot !== "number" || !(value instanceof Uint8Array))
-                    throw new Error("Invalid SQLite ledger record");
-                records.set(slot, value);
+            function checkedRecords() {
+                const records = new Map<number, Uint8Array>();
+                for (const [slot, value] of rows) {
+                    if (typeof slot !== "number" || !(value instanceof Uint8Array))
+                        throw new Error("Invalid SQLite ledger record");
+                    records.set(slot, value);
+                }
+                return records;
             }
+            const records = checkedRecords();
             return await openRecords(key, manifest, records);
         } finally {
             db.close();

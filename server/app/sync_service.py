@@ -301,6 +301,23 @@ def capabilities() -> dict[str, int]:
     return {"protocol": 2}
 
 
+def _read_failure(
+    cid: int, error: ConnectorError, attempt: PeriodAttempt, code: str | None
+) -> PeriodReply:
+    identity = attempt.scope.attempt_id
+    if (
+        isinstance(error, connectors.TemporaryReadError)
+        and error.checkpoint is None
+        and code is None
+        and attempt.scope.stream_id is None
+    ):
+        return PeriodReply(identity, "temporary_read", retry_after=error.retry_after)
+    status = _error(cid, error)
+    return PeriodReply(
+        identity, status.status, message=status.message, checkpoint=status.checkpoint
+    )
+
+
 def _advance_period(
     cid: int, token: RunToken, attempt: PeriodAttempt, code: str | None
 ) -> PeriodReply:
@@ -332,17 +349,7 @@ def _advance_period(
             key=error.key,
         )
     except ConnectorError as error:
-        if (
-            isinstance(error, connectors.TemporaryReadError)
-            and error.checkpoint is None
-            and code is None
-            and attempt.scope.stream_id is None
-        ):
-            return PeriodReply(identity, "temporary_read", retry_after=error.retry_after)
-        status = _error(cid, error)
-        return PeriodReply(
-            identity, status.status, message=status.message, checkpoint=status.checkpoint
-        )
+        return _read_failure(cid, error, attempt, code)
     finally:
         if not parked:
             if not _release_if_owned(cid, token):

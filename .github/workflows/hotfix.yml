@@ -1,10 +1,6 @@
 name: Production hotfix
-run-name: Hotfix ${{ github.event.workflow_run.head_sha || inputs.source }} ${{ inputs.reason }}
+run-name: Hotfix ${{ inputs.source }} ${{ inputs.reason }}
 "on":
-    workflow_run:
-        workflows: [Hotfix request]
-        types: [completed]
-        branches: ["hotfix/*"]
     workflow_dispatch:
         inputs:
             source:
@@ -15,6 +11,10 @@ run-name: Hotfix ${{ github.event.workflow_run.head_sha || inputs.source }} ${{ 
             reason:
                 description: Incident or reason (optional)
                 type: string
+            publish_only:
+                description: Build and verify Harbor images without requesting production deployment
+                type: boolean
+                default: false
             existing:
                 description: Optional previous hotfix run ID to reuse its published images
                 type: string
@@ -24,10 +24,7 @@ jobs:
     check:
         if: >-
             github.repository == 'alchemmist/monori' && github.ref == 'refs/heads/main' && github.ref_protected &&
-            (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' &&
-            github.event.workflow_run.head_repository.full_name == github.repository &&
-            github.event.workflow_run.path == '.github/workflows/hotfix-signal.yml' &&
-            github.event.workflow_run.conclusion == 'success'))
+            github.event_name == 'workflow_dispatch'
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -45,7 +42,7 @@ jobs:
             - id: plan
               env:
                   GH_TOKEN: ${{ github.token }}
-                  SOURCE: ${{ github.event.workflow_run.head_sha || inputs.source }}
+                  SOURCE: ${{ inputs.source }}
                   EXISTING: ${{ inputs.existing }}
               run: |
                   python3 scripts/release/hotfix.py --check "$SOURCE" >> "$GITHUB_STEP_SUMMARY"
@@ -54,7 +51,7 @@ jobs:
                     gh api "repos/$GITHUB_REPOSITORY/actions/runs/$EXISTING" | jq -e '
                       .path == ".github/workflows/hotfix.yml" and .head_branch == "main" and
                       .head_repository.full_name == "alchemmist/monori" and
-                      (.event == "workflow_dispatch" or .event == "workflow_run")'
+                      .event == "workflow_dispatch"'
                     gh api "repos/$GITHUB_REPOSITORY/actions/runs/$EXISTING/jobs?per_page=100" | jq -e '
                       any(.jobs[]; .name == "publish" and .conclusion == "success")'
                   fi
@@ -72,109 +69,73 @@ jobs:
                   ref: ${{ needs.check.outputs.sha }}
                   persist-credentials: false
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
-            - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+            - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
               with:
                   github-token: ""
                   context: .
                   file: deploy/Dockerfile.${{ matrix.role }}
                   platforms: linux/amd64
-                  load: true
+                  provenance: false
+                  sbom: false
+                  outputs: type=oci,dest=${{ runner.temp }}/${{ matrix.role }}.tar
                   tags: candidate:latest
                   build-args: SOURCE_REVISION=${{ needs.check.outputs.sha }}
                   labels: org.opencontainers.image.revision=${{ needs.check.outputs.sha }}
-                  cache-from: type=gha,scope=hotfix-${{ matrix.role }}
-                  cache-to: type=gha,scope=hotfix-${{ matrix.role }},mode=max,ignore-error=true
-            - name: Verify the build revision and export the image
-              env:
-                  SHA: ${{ needs.check.outputs.sha }}
-                  ROLE: ${{ matrix.role }}
-              run: |
-                  docker inspect candidate | jq -e --arg sha "$SHA" '.[0].Config.Labels["org.opencontainers.image.revision"] == $sha'
-                  docker save candidate -o "$RUNNER_TEMP/$ROLE.tar"
-            - name: Smoke test without credentials
-              if: github.event_name == 'workflow_run'
-              env:
-                  ROLE: ${{ matrix.role }}
-              run: |
-                  if [[ $ROLE == front ]]; then
-                    docker run --rm --network none --add-host back:127.0.0.1 candidate nginx -t
-                    docker run --rm --network none candidate test -s /srv/app/index.html
-                    docker buildx build --target web --load -t web-tests -f deploy/Dockerfile.front .
-                    docker run --rm --network none web-tests ./node_modules/.bin/vitest run --exclude 'src/**/*.test.tsx'
-                  else
-                    module=main
-                    if [[ $ROLE == sync ]]; then module=sync_service; fi
-                    docker run --rm --network none candidate .venv/bin/python -c "from monori.server.app.$module import app; assert app.routes"
-                    docker run --rm --network none candidate .venv/bin/python -m compileall -q common server/app
-                  fi
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+                  # Restoring the Rust toolchain from GHA can take longer than a cold build.
+                  cache-from: ${{ matrix.role != 'front' && format('type=gha,scope=hotfix-{0}', matrix.role) || '' }}
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
-                  name: hotfix-${{ matrix.role }}-${{ github.run_attempt }}
+                  name: hotfix-${{ matrix.role }}-${{ needs.check.outputs.sha }}
+                  overwrite: true
                   path: ${{ runner.temp }}/${{ matrix.role }}.tar
-                  retention-days: 1
+                  retention-days: 3
                   compression-level: 0
                   if-no-files-found: error
-    unit:
-        needs: check
-        if: github.event_name == 'workflow_run'
-        runs-on: ubuntu-latest
-        timeout-minutes: 15
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-              with:
-                  ref: ${{ needs.check.outputs.sha }}
-                  persist-credentials: false
-            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
-              with:
-                  version: 0.13.13
-                  enable-cache: false
-            - run: make pytest-unit
     publish:
-        needs: [check, build, unit]
-        if: >-
-            !cancelled() && needs.check.result == 'success' && needs.build.result == 'success' &&
-            (needs.unit.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.unit.result == 'skipped'))
+        needs: [check, build]
         runs-on: ubuntu-latest
         timeout-minutes: 25
         env:
             SHA: ${{ needs.check.outputs.sha }}
         steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  sparse-checkout: scripts/release
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
               with:
-                  pattern: hotfix-*-${{ github.run_attempt }}
+                  pattern: hotfix-*-${{ needs.check.outputs.sha }}
                   merge-multiple: true
-            - run: sudo apt-get update -qq && sudo apt-get install -y skopeo
-            - name: Publish only unique Harbor tags
+                  path: ${{ runner.temp }}/images
+            - name: Install pinned registry client
+              run: |
+                  cd "$RUNNER_TEMP"
+                  curl -fsSL --retry 3 https://github.com/regclient/regclient/releases/download/v0.12.1/regctl-linux-amd64 -o regctl
+                  echo '8dce4cda2c628b0eda89665f7dbaf7fbbeeef0a9cd4b248a31d310ecad447fe6  regctl' | sha256sum -c -
+                  chmod +x regctl
+            - name: Publish and verify immutable Harbor images
               env:
                   USERNAME: ${{ secrets.HARBOR_USERNAME }}
                   PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
               run: |
-                  registry=harbor.socrat.alchemmist.xyz
-                  printf %s "$PASSWORD" | skopeo login --username "$USERNAME" --password-stdin "$registry"
-                  unset PASSWORD USERNAME
-                  pids=()
-                  for role in front back sync; do
-                    skopeo copy --retry-times 2 --digestfile "$role.digest" "docker-archive:$role.tar" \
-                      "docker://$registry/monori/monori:hotfix-$role-$SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" &
-                    pids+=("$!")
-                  done
-                  for pid in "${pids[@]}"; do wait "$pid"; done
-                  jq -n --arg front "$(cat front.digest)" --arg back "$(cat back.digest)" \
-                    --arg sync "$(cat sync.digest)" '{$front,$back,$sync}' > images.json
-                  cat images.json >> "$GITHUB_STEP_SUMMARY"
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+                  mkdir -p "$RUNNER_TEMP/images"
+                  cd "$RUNNER_TEMP/images"
+                  PATH="$RUNNER_TEMP:$PATH" bash "$GITHUB_WORKSPACE/scripts/release/publish-hotfix.sh"
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: pins-${{ needs.check.outputs.sha }}-${{ needs.check.outputs.previous }}
-                  path: images.json
+                  overwrite: true
+                  path: ${{ runner.temp }}/images/images.json
                   if-no-files-found: error
     deploy:
         name: Approve production ${{ needs.check.outputs.sha }}
         needs: [check, publish]
         if: >-
-            !cancelled() && needs.check.result == 'success' &&
+            !cancelled() && !inputs.publish_only && needs.check.result == 'success' &&
             (needs.publish.result == 'success' || (inputs.existing != '' && needs.publish.result == 'skipped'))
         runs-on: ubuntu-latest
-        timeout-minutes: 40
+        timeout-minutes: 80
         environment:
             name: production
             deployment: false

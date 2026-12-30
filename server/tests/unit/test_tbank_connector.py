@@ -17,6 +17,7 @@ import threading
 import types
 from collections import Counter
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -1966,6 +1967,24 @@ def test_archive_uses_whole_statement_and_preserves_resolved_details(
     assert page.url == connector.operations_url(plan)
 
 
+def test_all_time_statement_uses_archive_detail(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    period = SyncPeriod(start=tbank_mod.ALL_TIME_START, end=LEAP_DAY.end)
+    plan = PullPlan.resolve(period, SNAPSHOT, pilot)
+    connector = TBankConnector(CREDS, account_ref="fixture")
+    page = FakePage(scenario="logged_in", csv=RANGE_HEADER + DEBIT + CREDIT)
+    stamp = int(datetime(2024, 2, 29, 20, 59, 59, tzinfo=UTC).timestamp()) * 1000
+    ref = f"tbank:detail:99:{stamp}"
+    refund = SyncRow("2024-02-29T23:59:59", 500, "Refund", "", "", "", bank_operation=ref)
+    monkeypatch.setattr(tbank_mod, "archive_links", lambda *_: nullcontext(lambda: (refund,)))
+
+    batch = connector.download_period(page, plan)
+
+    assert batch.window == period
+    assert [row.bank_operation for row in batch.rows] == [None, ref]
+
+
 def test_detail_deadline_exports_large_history_once(
     pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2080,3 +2099,20 @@ def test_archive_samples_anonymous_detail_routes(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(tbank_feed, "_detail_ref", detail)
     assert tbank_feed.sample_detail_refs(page, page.url) == {ref}
+
+
+def test_retry_login_requires_a_verified_account_page(
+    monkeypatch: pytest.MonkeyPatch, pilot: SyncCapabilities
+) -> None:
+    class Interrupted(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            self.url = "chrome-error://chromewebdata/"
+            msg = "interrupted navigation"
+            raise tbank_mod.PlaywrightError(msg)
+
+    connector = TBankConnector(CREDS, account_ref="test")
+    monkeypatch.setattr(connector, "_skipped_sign_in", True)
+    monkeypatch.setattr(connector, "_login", lambda _page: None)
+    with pytest.raises(PublicConnectorError, match="did not reach the account page"):
+        connector.download_period(Interrupted(), PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))

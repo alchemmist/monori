@@ -173,13 +173,8 @@ class _Entry:
     status: str
     metadata: str = ""
 
-    def parse(self, today: date, end: date) -> tuple[str, SyncRow]:
-        ref = operation_ref("tbank", self.href)
-        key = self.key or (ref.partition(":")[2] if ref else self.href)
-        if ref and ref.startswith("tbank:detail:") and self.key == ref.split(":")[2]:
-            key = ref.removeprefix("tbank:")
-        if not key or not self.title or (ref and ref != f"tbank:{key}"):
-            raise PublicConnectorError(ERROR)
+    def _amount(self) -> int:
+
         match = re.fullmatch(
             r"([+\u2212-])\s*(\d{1,3}(?:\s\d{3})+|\d+)(?:[,.](\d{1,2}))?\s*(?:₽|RUB)", self.amount
         )
@@ -188,6 +183,23 @@ class _Entry:
         cents = bank_amount(match[1] + match[2] + ("." + match[3] if match[3] else ""))
         if cents is None:
             raise PublicConnectorError(ERROR)
+
+        return cents
+
+    def _identity(self) -> tuple[str, str | None]:
+
+        ref = operation_ref("tbank", self.href)
+        key = self.key or (ref.partition(":")[2] if ref else self.href)
+        if ref and ref.startswith("tbank:detail:") and self.key == ref.split(":")[2]:
+            key = ref.removeprefix("tbank:")
+        if not key or not self.title or (ref and ref != f"tbank:{key}"):
+            raise PublicConnectorError(ERROR)
+
+        return key, ref
+
+    def parse(self, today: date, end: date) -> tuple[str, SyncRow]:
+        key, ref = self._identity()
+        cents = self._amount()
         if not self.stamp and not (
             key.startswith("anonymous:detail:") or (ref and ref.startswith("tbank:detail:"))
         ):
@@ -231,14 +243,7 @@ def scope_issue(current: str, expected: str) -> Stage | None:
         return "scope_home"
     if path not in (operations, f"{operations}/feed"):
         return _redirect_issue(path, operations)
-    params = parse_qs(actual.query, keep_blank_values=True)
-    requested = parse_qs(target.query)
-    if params.keys() - requested.keys():
-        return "scope_extra"
-    for key, values in params.items():
-        if values != requested[key]:
-            return "scope_account" if key == "account" else "scope_dates"
-    return "scope_missing" if params != requested else None
+    return _scope_params(actual.query, target.query)
 
 
 class MissingScopeError(PublicConnectorError):
@@ -282,14 +287,7 @@ def _detail_ref(page: Page, key: str) -> str:
     )
     if not ref:
         raise PublicConnectorError(ERROR)
-    page.wait_for_timeout(250)
-    page.keyboard.press("Escape")
-    for _ in range(20):
-        page.wait_for_timeout(100)
-        if page.url == before:
-            return ref
-    msg = "T-Bank did not return to the requested feed after closing an operation."
-    raise PublicConnectorError(msg)
+    return _close_detail(page, before, ref)
 
 
 def _read_view(page: Page, today: date, end: date) -> dict[str, SyncRow]:
@@ -330,15 +328,7 @@ def _resolve_view(
         if monotonic() >= deadline:
             raise FeedLimitError(resolved)
         identity = key
-        if key.startswith("anonymous:detail:") and (
-            not row.date
-            or plan is None
-            or plan.period.contains(date.fromisoformat(row.date[:10]))
-            or (
-                row.date.endswith("T00:00:00")
-                and (date.fromisoformat(row.date[:10]) - plan.period.end).days == 1
-            )
-        ):
+        if _needs_detail(key, row, plan):
             ref = _detail_ref(page, key)
             identity = ref.removeprefix("tbank:")
             resolved_row = replace(row, bank_operation=ref)
@@ -410,16 +400,10 @@ def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]
             view = {}
         else:
             previous = view
-            try:
-                view = _resolve_view(page, view, plan, deadline)
-            except FeedLimitError as cutoff:
-                check_location(page, expected)
-                _merge_view(cutoff.resolved, seen, set())
-                raise FeedLimitError(seen) from None
+            view = _resolve_page((page, expected), view, plan, deadline, seen)
             check_location(page, expected)
         prior = _merge_view(view, seen, prior)
-        advanced = bool(prior) and page.evaluate(SCROLL) is True
-        idle = idle + 1 if before == len(seen) and not advanced else 0
+        idle = _next_idle(page, prior, idle, before, len(seen))
         limit = MAX_IDLE if seen else INITIAL_POLLS
         if idle >= limit:
             break
@@ -430,8 +414,73 @@ def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]
         raise FeedLimitError(seen)
     if not seen:
         raise FeedUnavailableError(NOT_READY)
+    return _feed_rows(seen, plan)
+
+
+def _scope_params(query: str, expected: str) -> Stage | None:
+
+    params = parse_qs(query, keep_blank_values=True)
+    requested = parse_qs(expected)
+    if params.keys() - requested.keys():
+        return "scope_extra"
+    for key, values in params.items():
+        if values != requested[key]:
+            return "scope_account" if key == "account" else "scope_dates"
+    return "scope_missing" if params != requested else None
+
+
+def _close_detail(page: Page, before: str, ref: str) -> str:
+
+    page.wait_for_timeout(250)
+    page.keyboard.press("Escape")
+    for _ in range(20):
+        page.wait_for_timeout(100)
+        if page.url == before:
+            return ref
+    msg = "T-Bank did not return to the requested feed after closing an operation."
+    raise PublicConnectorError(msg)
+
+
+def _needs_detail(key: str, row: SyncRow, plan: PullPlan | None) -> bool:
+
+    return key.startswith("anonymous:detail:") and (
+        not row.date
+        or plan is None
+        or plan.period.contains(date.fromisoformat(row.date[:10]))
+        or (
+            row.date.endswith("T00:00:00")
+            and (date.fromisoformat(row.date[:10]) - plan.period.end).days == 1
+        )
+    )
+
+
+def _feed_rows(seen: dict[str, SyncRow], plan: PullPlan | None) -> list[SyncRow]:
+
     return [
         row
         for row in seen.values()
         if plan is None or plan.period.contains(datetime.fromisoformat(row.date).date())
     ]
+
+
+def _resolve_page(
+    location: tuple[Page, str],
+    view: dict[str, SyncRow],
+    plan: PullPlan | None,
+    deadline: float,
+    seen: dict[str, SyncRow],
+) -> dict[str, SyncRow]:
+
+    page, expected = location
+    try:
+        view = _resolve_view(page, view, plan, deadline)
+    except FeedLimitError as cutoff:
+        check_location(page, expected)
+        _merge_view(cutoff.resolved, seen, set())
+        raise FeedLimitError(seen) from None
+    return view
+
+
+def _next_idle(page: Page, prior: set[str], idle: int, before: int, after: int) -> int:
+    advanced = bool(prior) and page.evaluate(SCROLL) is True
+    return idle + 1 if before == after and not advanced else 0

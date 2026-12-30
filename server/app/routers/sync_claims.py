@@ -85,25 +85,7 @@ def _freeze_sources(
     ids = [account.id for account in selected]
     fingerprint = _fingerprint(ids, generations, cards)
     sources = manual_sync.Sources(uid, cid, ids, fingerprint)
-    if context.scheduled:
-        if (
-            choice.key is None
-            or not context.session
-            or current.status != ConnectionStatus.CONNECTED
-        ):
-            raise HTTPException(409, "confirmation required")
-        _require_schedule(current)
-        sync_schedule.reserve(c, sources, choice.key, caps.timezone.key)
-    elif (
-        choice.key is not None
-        and c.execute(
-            "SELECT 1 FROM sync_schedules WHERE connection_id=? AND slot_key=?"
-            " AND outcome='retry_wait'",
-            (cid, str(choice.key)),
-        ).fetchone()
-        is not None
-    ):
-        raise HTTPException(409, "scheduled retry pending")
+    _reserve_choice(context, sources, current, choice, caps)
     choice.key = choice.key or uuid4()
     saved = manual_sync.resolve(c, sources, choice, caps)
     run = runtime.ManualRun(
@@ -212,6 +194,35 @@ def _require_schedule(row: ConnectionRow) -> None:
         raise HTTPException(409, "scheduled sync disabled")
     if not connectors.get_connector_class(row.bank, row.kind).scheduled_session:
         raise HTTPException(409, "connector requires manual sync")
+
+
+def _reserve_choice(
+    context: SyncContext,
+    sources: manual_sync.Sources,
+    current: ConnectionRow,
+    choice: manual_sync.ManualBody,
+    caps: SyncCapabilities,
+) -> None:
+    c, cid = context.connection, context.row.id
+    if context.scheduled:
+        if (
+            choice.key is None
+            or not context.session
+            or current.status != ConnectionStatus.CONNECTED
+        ):
+            raise HTTPException(409, "confirmation required")
+        _require_schedule(current)
+        sync_schedule.reserve(c, sources, choice.key, caps.timezone.key)
+    elif (
+        choice.key is not None
+        and c.execute(
+            "SELECT 1 FROM sync_schedules WHERE connection_id=? AND slot_key=?"
+            " AND outcome='retry_wait'",
+            (cid, str(choice.key)),
+        ).fetchone()
+        is not None
+    ):
+        raise HTTPException(409, "scheduled retry pending")
 
 
 def _require_account_refs(row: ConnectionRow, accounts: list[LinkedAccount]) -> None:

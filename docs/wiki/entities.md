@@ -1,0 +1,32 @@
+# Entity lookup
+
+Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts from failures instead.
+
+| Entity or alias | Start here | Relevant source |
+| --- | --- | --- |
+| `monori.server.app`, FastAPI, SPA fallback, lifespan | [Boundaries](runtime.md) | [main](../../server/app/main.py), [server dependencies](../../server/pyproject.toml) |
+| Mantine, Zustand, `useStore`, tabs | [Development](../development.md#tech-stack) | [Root](../../web/src/Root.tsx), [store](../../web/src/store.ts), [tab persistence](../../web/src/ui/tabPersist.ts), [packages](../../web/package.json) |
+| `SnapshotResponse`, `MFKS`, `LedgerPage`, `X-Monori-Ledger`, `ETag` | [Read paths](runtime.md#two-read-paths) | [serialization](../../server/app/deps.py), [client](../../web/src/ledgerTransport.ts) |
+| `live`, `X-Monori-Tab`, `/api/changes` | [Refresh](runtime.md#writes-and-invalidation) | [poll](../../server/app/live.py) |
+| MFK, `monori_mfk`, `mfk_wasm`, `BudgetBasis`, `MFKB`, `MBV2` | [Wire contracts](../../mfk/README.md) | [workspace](../../Cargo.toml), [kernel](../../kernel/src/lib.rs), [bindings](../../mfk/bindings/) |
+| Envelope, assignment, available, carry, goal | [Math](../budgeting.md#how-the-math-works) | [query](../../kernel/src/query/budget.rs), [editor](../../web/src/pages/useBudgetEditor.tsx) |
+| `category_group_types`, sign, category, keyword | [Rules](../rules.md) | [groups](../../server/app/routers/groups.py), [rules](../../server/app/rules.py), [history](../../server/app/rule_history.py) |
+| Account, tracking, `off_budget`, opening, reconcile | [Accounts](../accounts.md#tracking-accounts) | [router](../../server/app/routers/accounts.py), [native balances](../../server/app/finance.py) |
+| Transfer pair, hidden leg, conversion | [Transfers](../accounts.md#transfers) | [matching](../../server/app/transfer_match.py), [writes](../../server/app/transfer_service.py) |
+| Split `uid`, `partUid`, refund | [Refunds](../transactions.md#refunds) | [validation](../../server/app/routers/transaction_refunds.py), [store](../../web/src/store/refunds.ts) |
+| SQL filter, selection, private transaction link | [SQL](../transactions.md#sql-filter), [links](../transactions.md#private-transaction-links) | [worker](../../web/src/transactionSql.worker.ts), [owner checks](../../server/app/routers/transaction_links.py) |
+| Dashboard layouts, widgets, annual report | [Analytics](../dashboard-analytics.md) | [layout](../../server/app/routers/dashboard.py), [client](../../web/src/pages/useDashboardLayout.ts), [projections](../../kernel/src/dashboard.rs) |
+| `base_currency`, `exchange_rates`, `accountPicker` | [Currency constraints](../currencies.md) | [registry](../../server/app/currencies.py), [storage](../../server/schema/exchange_rates.sql) |
+| `MONORI_RECURRING`, `time_zone`, `recurring_occurrences`, `processRecurring` | [Schedule API](../api.md#recurring-payments) | [client](../../web/src/transactionsApi.ts), [process](../../server/app/routers/recurring.py), [tables](../../server/schema/recurring.sql) |
+| Paste, CSV, `import_hash`, `bank_operation`, batches | [Identity](../importing.md#deduplication) | [parser](../../server/app/importer.py), [ingest](../../server/app/ingest.py) |
+| XLSX, workbook, spreadsheet migration | [Import guarantees](../migration.md#what-the-importer-guarantees) | [spec](../../server/app/workbook/spec.py), [apply](../../server/app/workbook/apply.py), [export](../../server/app/workbook/export.py) |
+| FNS, receipts | [Import](../importing.md) | [matching](../../server/app/fns.py), [decisions](../../server/app/routers/fns_receipts.py) |
+| T-Bank, Yandex Pay, Split, `bankRef`, `MONORI_MANUAL_PERIODS` | [Support matrix](../sync-history.md#support-matrix) | [adapters](../../server/app/connectors/), [source selection](../../server/app/routers/sync_claims.py) |
+| `MONORI_CONNECTIONS_READ_ONLY`, `MONORI_SYNC_URL`, runner, lease, ACK, coverage, schedules | [Sync path](runtime.md#import-and-sync) | [protocol](../../server/app/sync_protocol.py), [lease](../../server/app/sync_lease.py), [coverage](../../server/app/sync_coverage.py) |
+| `MONORI_DB`, `MONORI_DATABASE_URL`, Alembic | [Schema changes](changes.md#change-persistent-state) | [selection](../../server/app/db.py), [adapter](../../server/app/pg_runtime.py) |
+| JWT, `MONORI_AUTH_SECRET`, retired `MONORI_API_TOKEN`, SSO | [Policy](../configuration.md#api-authentication) | [sessions](../../server/app/security.py), [OIDC](../../server/app/routers/oidc.py) |
+| `MONORI_ENCRYPTION_KEY`, bank sessions | [Backups](../data-model.md#backups) | [crypto](../../server/app/crypto.py) |
+| `MONORI_ADMIN_EMAILS`, usage, announcements, SQL console | [Configuration](../configuration.md) | [admin](../../server/app/admin.py), [announcements](../../server/app/routers/announcements.py), [PG console](../../server/app/pg_console.py) |
+| MCP, personal token, finance tools | [Connect and revoke](../mcp.md) | [tokens](../../server/app/routers/mcp_access.py), [catalog](../../server/app/mcp_server.py) |
+| Golden Dataset, Household, demo | [Fixture ownership](../../server/fixtures/README.md) | [fixtures](../../server/fixtures/), [demo](../../web/src/demo/) |
+| QG, train, admission, Prestable, preview | [Delivery](changes.md#delivery-and-quality) | [graph](../../qg.yaml), [release scripts](../../scripts/release/) |

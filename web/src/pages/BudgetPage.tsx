@@ -1,3 +1,4 @@
+import { BudgetUnavailable } from "./BudgetUnavailable.jsx";
 import { useBudgetEditor, useBudgetYear } from "./useBudgetEditor.js";
 import { GoalUrgency, DistributeGoalDialog } from "./BudgetGoals.js";
 import { useMemo, type CSSProperties } from "react";
@@ -19,16 +20,13 @@ import { PendingReport } from "../engine/reportWorker.js";
 import type { Snapshot } from "../types.js";
 
 type GoalStyle = CSSProperties & { "--goal-progress"?: string };
-
-export default function BudgetPage({
-    results,
-    firstYear,
-    lastYear,
-}: {
+interface BudgetPageProps {
     results: Map<number, BudgetYearResult>;
     firstYear: number;
     lastYear: number;
-}) {
+}
+export default function BudgetPage(props: BudgetPageProps) {
+    const { results, firstYear, lastYear } = props;
     const { snapshot, year, setYear } = useBudgetYear();
     const range = useMemo(() => {
         try {
@@ -40,24 +38,8 @@ export default function BudgetPage({
             return null;
         }
     }, [results, year, snapshot, firstYear]);
-    const years: number[] = [];
-    for (let y = firstYear; y <= lastYear; y++) years.push(y);
-    if (!range)
-        return (
-            <div className="fade-in">
-                <div className="budget-toolbar">
-                    <h1 className="page-title" style={{ margin: 0 }}>
-                        Budget
-                    </h1>
-                    <InlineSelect
-                        value={String(year)}
-                        onChange={(v) => setYear(+v)}
-                        data={years.map(String)}
-                    />
-                </div>
-                <p role="alert">Cannot calculate budget for {year}. Try another year.</p>
-            </div>
-        );
+    const years = Array.from({ length: lastYear - firstYear + 1 }, (_, i) => firstYear + i);
+    if (!range) return <BudgetUnavailable year={year} years={years} setYear={setYear} />;
     return (
         <BudgetContent
             snapshot={snapshot}
@@ -85,9 +67,8 @@ function BudgetContent({
     setYear: (year: number) => void;
     lastYear: number;
 }) {
+    const editor = useBudgetEditor(snapshot, range, year, lastYear);
     const {
-        setBudgets,
-        notify,
         now,
         todayYear,
         todayMonth,
@@ -99,6 +80,8 @@ function BudgetContent({
         setCollapsed,
         showUnused,
         setShowUnused,
+    } = editor;
+    const {
         dialog,
         setDialog,
         selectedBudgetCell,
@@ -106,26 +89,14 @@ function BudgetContent({
         fillingForward,
         completeMonth,
         creatingYear,
-        res,
-        groups,
-        catsByGroup,
-        unusedCount,
-        canCreateYear,
-        hasUnused,
-        txCountByCat,
-        available,
-        overspent,
-        income,
-        refunds,
-        budgetedTotal,
-        saveBudget,
-        catMenu,
         selectedCategory,
-        fillForward,
-        createNextYear,
-    } = useBudgetEditor(snapshot, range, year, lastYear);
-    return (
-        <div className="fade-in">
+    } = editor;
+    const { res, groups, catsByGroup, unusedCount, canCreateYear, hasUnused, txCountByCat } =
+        editor;
+    const { available, overspent, income, refunds, budgetedTotal } = editor;
+    const { setBudgets, notify, saveBudget, catMenu, fillForward, createNextYear } = editor;
+    function renderToolbar() {
+        return (
             <div className="budget-toolbar">
                 <h1 className="page-title" style={{ margin: 0 }}>
                     Budget
@@ -195,6 +166,62 @@ function BudgetContent({
                     ]}
                 />
             </div>
+        );
+    }
+    function renderEditors() {
+        return (
+            <>
+                {dialog?.type === "delete" && (
+                    <CategoryDeleteDialog
+                        category={dialog.category}
+                        categories={snapshot.categories}
+                        txCount={txCountByCat.get(dialog.category.id) ?? 0}
+                        onClose={() => setDialog(null)}
+                    />
+                )}
+                {dialog?.type === "distribute" && (
+                    <DistributeGoalDialog
+                        goal={dialog.category}
+                        budgets={snapshot.budgets}
+                        startYear={year}
+                        startMonth={mode === "month" ? month + 1 : now.getMonth() + 1}
+                        setBudgets={setBudgets}
+                        notify={notify}
+                        onClose={() => setDialog(null)}
+                    />
+                )}
+            </>
+        );
+    }
+    function renderAnnual() {
+        return (
+            mode === "year" && (
+                <YearGrid
+                    res={res}
+                    prevRes={range.get(year - 1) ?? null}
+                    groups={groups}
+                    catsByGroup={catsByGroup}
+                    year={year}
+                    currentMonth={year === now.getFullYear() ? now.getMonth() : -1}
+                    completeMonth={completeMonth}
+                    collapsed={collapsed}
+                    setCollapsed={setCollapsed}
+                    setBudget={saveBudget}
+                    onSelectBudget={setSelectedBudgetCell}
+                    onAddCategory={(groupId) => setDialog({ type: "edit", category: { groupId } })}
+                    onCategoryMenu={catMenu}
+                    goalProgressFor={(c) =>
+                        groups.find((g) => g.id === c.groupId)?.kind === "goal"
+                            ? goalProgress(c, snapshot.budgets, todayYear, todayMonth)
+                            : null
+                    }
+                />
+            )
+        );
+    }
+    return (
+        <div className="fade-in">
+            {renderToolbar()}
 
             {mode === "month" && (
                 <>
@@ -442,28 +469,7 @@ function BudgetContent({
                 </>
             )}
 
-            {mode === "year" && (
-                <YearGrid
-                    res={res}
-                    prevRes={range.get(year - 1) ?? null}
-                    groups={groups}
-                    catsByGroup={catsByGroup}
-                    year={year}
-                    currentMonth={year === now.getFullYear() ? now.getMonth() : -1}
-                    completeMonth={completeMonth}
-                    collapsed={collapsed}
-                    setCollapsed={setCollapsed}
-                    setBudget={saveBudget}
-                    onSelectBudget={setSelectedBudgetCell}
-                    onAddCategory={(groupId) => setDialog({ type: "edit", category: { groupId } })}
-                    onCategoryMenu={catMenu}
-                    goalProgressFor={(c) =>
-                        groups.find((g) => g.id === c.groupId)?.kind === "goal"
-                            ? goalProgress(c, snapshot.budgets, todayYear, todayMonth)
-                            : null
-                    }
-                />
-            )}
+            {renderAnnual()}
 
             {dialog?.type === "edit" && (
                 <CategoryEditDialog
@@ -472,25 +478,7 @@ function BudgetContent({
                     onClose={() => setDialog(null)}
                 />
             )}
-            {dialog?.type === "delete" && (
-                <CategoryDeleteDialog
-                    category={dialog.category}
-                    categories={snapshot.categories}
-                    txCount={txCountByCat.get(dialog.category.id) ?? 0}
-                    onClose={() => setDialog(null)}
-                />
-            )}
-            {dialog?.type === "distribute" && (
-                <DistributeGoalDialog
-                    goal={dialog.category}
-                    budgets={snapshot.budgets}
-                    startYear={year}
-                    startMonth={mode === "month" ? month + 1 : now.getMonth() + 1}
-                    setBudgets={setBudgets}
-                    notify={notify}
-                    onClose={() => setDialog(null)}
-                />
-            )}
+            {renderEditors()}
         </div>
     );
 }

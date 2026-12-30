@@ -6,7 +6,7 @@ import secrets
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from monori.common import JsonObject
 from monori.server.app import crypto, sync_lease, sync_schedule
@@ -32,7 +32,18 @@ from monori.server.app.routers.connections_models import (
     CredentialsPatch,
 )
 
-router = APIRouter(prefix="/api/connections", tags=["connections"])
+
+def require_connection_owner(request: Request) -> None:
+    """Protect manual sync, resume, credential changes and nested schedule routes."""
+    if request.method != "GET" and not sync_schedule.owns_connections():
+        raise HTTPException(403, "Manage bank connections and run sync in Production")
+
+
+router = APIRouter(
+    prefix="/api/connections",
+    tags=["connections"],
+    dependencies=[Depends(require_connection_owner)],
+)
 
 
 def _serialize_connection(row: ConnectionRow) -> ConnectionResponse:
@@ -73,6 +84,8 @@ def _validate_credentials(bank: str, kind: str, credentials: JsonObject) -> None
 @router.get("/available")
 def available(_user: Annotated[AuthenticatedUser, Depends(current_user)]) -> list[ConnectorInfo]:
     """Handle available."""
+    if not sync_schedule.owns_connections():
+        return []
     offered = connectors.available_connectors()
     for info in offered:
         manual_sync.advertise(info)

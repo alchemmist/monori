@@ -5,6 +5,7 @@ import logging
 import os
 import threading
 from contextlib import closing
+from typing import NoReturn
 
 from fastapi import HTTPException, Response
 
@@ -189,21 +190,7 @@ def _manual_sync(
             if isinstance(result, ManualQuestion):
                 response.headers[runtime.RUN_HEADER] = str(result.cancel_run_id)
             return result
-        c, uid, cid = context.connection, context.user_id, context.row.id
-        try:
-            progress = _accepted(context, run)
-            threading.Thread(
-                target=_background,
-                args=(context.row, context.session, accounts, run, choice),
-                daemon=True,
-            ).start()
-        except Exception:
-            with runtime.manual_lock:
-                if runtime.manual_runs.get((uid, cid)) is run:
-                    runtime.forget(uid, cid)
-                sync_lease.release(c, cid, run.token)
-                c.commit()
-            raise
+        progress = _dispatch_sync(context, accounts, choice, run)
         dispatched = True
         response.status_code = 202
         return progress
@@ -218,8 +205,7 @@ def _execute_manual(
     choice: manual_sync.ManualBody | SmsBody,
     run: runtime.ManualRun,
 ) -> ManualResponse | ManualQuestion:
-    c, row, uid = context.connection, context.row, context.user_id
-    cid = row.id
+    cid = context.row.id
     parked = False
     try:
         linked = {account.id: account for account in accounts}
@@ -253,30 +239,54 @@ def _execute_manual(
             raise HTTPException(409, "stream interrupted; resume sync") from None
         raise HTTPException(409, "no matching challenge") from None
     except ConnectorError as error:
-        with runtime.manual_lock:
-            dbmod.begin_write(c)
-            runtime.check_current(context, run)
-            sync_progress.stage(c, run.token, "failed")
-            if (
-                context.scheduled
-                and isinstance(error, connectors.TemporaryReadError)
-                and error.checkpoint is None
-                and run.live_stream is None
-                and run.intent.key is not None
-                and all(item.outcome != "partial" for item in run.periods)
-                and sync_schedule.defer(c, run.intent.key, error.retry_after)
-            ):
-                c.commit()
-                raise sync_schedule.DeferredError from None
-            _fail(c, row, error)
+        _manual_failure(context, run, error)
     finally:
+        runtime.release_run(context, run, parked=parked)
+
+
+def _dispatch_sync(
+    context: SyncContext,
+    accounts: list[LinkedAccount],
+    choice: manual_sync.ManualBody | SmsBody,
+    run: runtime.ManualRun,
+) -> sync_progress.Progress:
+
+    c, uid, cid = context.connection, context.user_id, context.row.id
+    try:
+        progress = _accepted(context, run)
+        threading.Thread(
+            target=_background,
+            args=(context.row, context.session, accounts, run, choice),
+            daemon=True,
+        ).start()
+    except Exception:
         with runtime.manual_lock:
-            abandoned = None if parked else run.live_stream
-            if not parked:
-                if runtime.manual_runs.get((uid, cid)) is run:
-                    runtime.forget(uid, cid)
-                c.rollback()
-                sync_lease.release(c, cid, run.token)
-                c.commit()
-        if abandoned is not None:
-            runtime.get_runner().close_stream(cid, StreamClose(stream_id=abandoned))
+            if runtime.manual_runs.get((uid, cid)) is run:
+                runtime.forget(uid, cid)
+            sync_lease.release(c, cid, run.token)
+            c.commit()
+        raise
+
+    return progress
+
+
+def _manual_failure(
+    context: SyncContext, run: runtime.ManualRun, error: ConnectorError
+) -> NoReturn:
+    c, row = context.connection, context.row
+    with runtime.manual_lock:
+        dbmod.begin_write(c)
+        runtime.check_current(context, run)
+        sync_progress.stage(c, run.token, "failed")
+        if (
+            context.scheduled
+            and isinstance(error, connectors.TemporaryReadError)
+            and error.checkpoint is None
+            and run.live_stream is None
+            and run.intent.key is not None
+            and all(item.outcome != "partial" for item in run.periods)
+            and sync_schedule.defer(c, run.intent.key, error.retry_after)
+        ):
+            c.commit()
+            raise sync_schedule.DeferredError from None
+        _fail(c, row, error)

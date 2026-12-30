@@ -33,11 +33,11 @@ test("Integrity gates reject regressions but allow moves and stronger floors", (
         "lint-disabled",
         "quality-floors",
     ];
-    function run(name, status) {
+    function run(name, status, base = "main") {
         const script = fileURLToPath(
             new URL(`../quality_graph/checks/${name}.mjs`, import.meta.url),
         );
-        const result = spawnSync(process.execPath, [script, "main"], { cwd, encoding: "utf8" });
+        const result = spawnSync(process.execPath, [script, base], { cwd, encoding: "utf8" });
         assert.equal(result.status, status, `${name}: ${result.stderr}`);
         if (status) assert.match(result.stderr, /net; sample/);
     }
@@ -55,4 +55,12 @@ test("Integrity gates reject regressions but allow moves and stronger floors", (
     run("test-disabled", 1);
     run("assertion-count", 0);
     run("test-count", 0);
+    write("a.spec.ts", 'test("first", fn);\ntest("second", fn);\n');
+    commit();
+    write("a.spec.ts", 'await test("first", fn);\nscenario("goal")(\n    "second", fn);\n');
+    commit();
+    run("test-count", 0, "HEAD^");
+    write("a.spec.ts", 'await test("first", fn);\nscenario("goal");\n');
+    commit();
+    run("test-count", 1, "HEAD^");
 });

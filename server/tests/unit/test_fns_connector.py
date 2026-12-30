@@ -1,6 +1,8 @@
 # Copyright (c) 2026
 """Test FNS authentication boundaries and receipt sync without contacting the provider."""
 
+from contextlib import nullcontext
+from typing import cast
 from unittest.mock import ANY, MagicMock, Mock, call
 
 import pytest
@@ -12,8 +14,13 @@ from monori.server.app.connectors.base import (
     SmsRequiredError,
     get_connector_class,
 )
-from monori.server.app.connectors.fns import FnsConnector
-from monori.server.app.connectors.playwright import PlaywrightError, PlaywrightTimeoutError
+from monori.server.app.connectors.fns import _STORAGE, FnsConnector
+from monori.server.app.connectors.fns_captcha import _PUZZLE_READY
+from monori.server.app.connectors.playwright import (
+    USER_AGENT,
+    PlaywrightError,
+    PlaywrightTimeoutError,
+)
 from monori.server.tests.fns_responses import _CREDENTIALS, _EMPTY, _FISCAL, _SESSION, _responses
 
 
@@ -144,6 +151,7 @@ def test_rejected_refresh_stops_after_one_attempt(monkeypatch: pytest.MonkeyPatc
 _PHONE = 'input[type="tel"]:not([maxlength="1"])'
 _CONSENT = 'input[type="checkbox"]'
 _SUBMIT = 'button[type="submit"]'
+_DIGIT = 'input[type="tel"][maxlength="1"]'
 _WIDGET = 'iframe[src^="https://captcha-api.yandex.ru/"][title="SmartCaptcha {}"]:visible'
 _CHECKBOX = "#captcha-container " + _WIDGET.format("checkbox")
 _ADVANCED = _WIDGET.format("advanced")
@@ -168,6 +176,33 @@ def login_page(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     page.evaluate.return_value = _SESSION
     monkeypatch.setattr(fns, "load_sync_playwright", lambda: factory)
     return page
+
+
+def test_login_uses_private_browser_environment_and_waits_for_sms_fields(
+    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    environment = {"HOME": "/private/fns"}
+    monkeypatch.setattr(fns, "browser_environment", lambda: nullcontext(environment))
+    monkeypatch.delenv("MONORI_CONNECTOR_HEADED", raising=False)
+    factory = cast("MagicMock", fns.load_sync_playwright())
+    launch = factory.return_value.__enter__.return_value.chromium.launch
+    login_page.locator(_SUBMIT).is_enabled.return_value = True
+    digits = login_page.locator(_DIGIT)
+    digits.nth.return_value.wait_for.side_effect = PlaywrightTimeoutError("missing digit")
+    with pytest.raises(PublicConnectorError, match="FNS sync timed out"):
+        FnsConnector(_CREDENTIALS).sync()
+    launch.assert_called_once_with(headless=True, env=environment)
+    launch.return_value.__enter__.return_value.new_page.assert_called_once_with(
+        user_agent=USER_AGENT
+    )
+    login_page.set_default_timeout.assert_called_once_with(FnsConnector.LOGIN_TIMEOUT_MS)
+    login_page.goto.assert_called_once_with(
+        "https://lkdr.nalog.ru/login", wait_until="domcontentloaded"
+    )
+    digits.nth.assert_called_once_with(5)
+    digits.nth.return_value.wait_for.assert_called_once_with(state="visible")
+    assert "bank=fns stage=fns_sms" in caplog.text
+    login_page.expect_response.assert_not_called()
 
 
 def test_login_parks_for_each_human_action(
@@ -210,6 +245,7 @@ def test_login_parks_for_each_human_action(
             connector.resume_sync("test answer")
         text.fill.assert_called_once_with("test answer")
         text.press.assert_called_once_with("Enter")
+        login_page.wait_for_timeout.assert_called_once_with(700)
         assert sms.value.challenge.kind == "code"
         assert sms.value.challenge.code_length == 6
         with pytest.raises(SmsRequiredError):
@@ -219,8 +255,9 @@ def test_login_parks_for_each_human_action(
             connector.resume_sync("000000")
         verify.status = 200
         result = connector.resume_sync("123456")
-        digits = login_page.locator('input[type="tel"][maxlength="1"]')
-        assert digits.nth.return_value.fill.call_args_list[-6:] == [call(d) for d in "123456"]
+        assert login_page.locator(_DIGIT).nth.return_value.fill.call_args_list == [
+            call(d) for d in "000000123456"
+        ]
         assert result.session == _SESSION
         assert requests[0].headers["authorization"] == "Bearer old"
     finally:
@@ -292,9 +329,7 @@ def test_fns_ignores_stale_human_actions_when_captcha_advances(login_page: Magic
         checkbox.click.assert_not_called()
         assert puzzle.value.challenge.kind == "captcha"
         assert puzzle.value.challenge.prompt == "Enter the characters exactly as shown."
-        control.evaluate.assert_called_once_with(
-            "img => img.complete && img.naturalWidth > 0", timeout=500
-        )
+        control.evaluate.assert_called_once_with(_PUZZLE_READY, timeout=500)
         with pytest.raises(SmsRequiredError) as repeated:
             connector.resume_sync("click:23:15")
         assert repeated.value.challenge == puzzle.value.challenge
@@ -308,6 +343,40 @@ def test_fns_ignores_stale_human_actions_when_captcha_advances(login_page: Magic
         assert sms.value.challenge.kind == "code"
     finally:
         connector.close()
+
+
+@pytest.mark.parametrize(
+    ("step", "category"),
+    [
+        ("launch", "browser_error"),
+        ("new_page", "browser_error"),
+        ("navigate", "network"),
+        ("phone", "timeout"),
+        ("consent", "browser_error"),
+    ],
+)
+def test_login_logs_only_safe_browser_diagnostics(
+    login_page: MagicMock, caplog: pytest.LogCaptureFixture, step: str, category: str
+) -> None:
+    private = "https://example.org/?token=private +70000000000"
+    if step in {"launch", "new_page"}:
+        factory = cast("MagicMock", fns.load_sync_playwright())
+        launch = factory.return_value.__enter__.return_value.chromium.launch
+        action = launch if step == "launch" else launch.return_value.__enter__.return_value.new_page
+        action.side_effect = PlaywrightError(private)
+    elif step == "navigate":
+        login_page.goto.side_effect = PlaywrightError(
+            f"Page.goto: net::ERR_CONNECTION_RESET {private}"
+        )
+    elif step == "phone":
+        login_page.locator(_PHONE).fill.side_effect = PlaywrightTimeoutError(private)
+    else:
+        login_page.locator(_CONSENT).is_checked.side_effect = PlaywrightError(private)
+    with pytest.raises(PublicConnectorError) as caught:
+        FnsConnector(_CREDENTIALS).sync()
+    assert f"step={step} category={category}" in caplog.text
+    for secret in ("private", "example.org", "70000000000"):
+        assert secret not in caplog.text + str(caught.value)
 
 
 @pytest.mark.parametrize("reason", ["offsite", "mask", "consent", "browser"])
@@ -371,7 +440,7 @@ def test_fns_stalled_checkbox_requires_a_new_answer_and_stops_at_the_attempt_lim
         connector.sync()
     checkbox = login_page.locator(_CHECKBOX)
     assert checkbox.click.call_count == ask.call_count == checkbox.screenshot.call_count == 32
-    login_page.wait_for_timeout.assert_called_with(100)
+    assert login_page.wait_for_timeout.call_args_list == [call(100)] * 31
     assert (
         caplog.messages.count("fns_captcha stage=challenge phase=initial category=attempt_limit")
         == 1
@@ -441,6 +510,30 @@ def test_fns_captcha_failure_logs_only_safe_terminal_details(
     login_page.locator(_SUBMIT).click.assert_not_called()
 
 
+@pytest.mark.parametrize("phase", ["initial", "refresh"])
+def test_fns_captcha_poll_interruption_preserves_phase(
+    login_page: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    phase: str,
+) -> None:
+    advanced = login_page.locator(_ADVANCED)
+    advanced.count.return_value = 1
+    image = advanced.content_frame.locator.return_value
+    image.count.return_value = 1
+    image.evaluate.return_value = phase == "refresh"
+    image.screenshot.return_value = b"unchanged"
+    login_page.wait_for_timeout.side_effect = PlaywrightError("page closed")
+    connector = FnsConnector(_CREDENTIALS)
+    ask = Mock(return_value="__refresh_captcha__")
+    monkeypatch.setattr(connector, "ask_sms", ask)
+    with pytest.raises(PublicConnectorError, match="unsupported"):
+        connector.sync()
+    assert ask.call_count == (1 if phase == "refresh" else 0)
+    assert f"fns_captcha stage=frame phase={phase} category=browser_error" in caplog.messages
+    login_page.locator(_SUBMIT).click.assert_not_called()
+
+
 def test_fns_recovers_from_a_replaced_image_without_logging_a_failure(
     login_page: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -466,11 +559,15 @@ def test_fns_recovers_from_a_replaced_image_without_logging_a_failure(
         connector.close()
 
 
+@pytest.mark.parametrize("frames_after_refresh", [1, 0])
 def test_fns_refresh_does_not_reissue_a_stale_image(
-    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    login_page: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    frames_after_refresh: int,
 ) -> None:
     advanced = login_page.locator(_ADVANCED)
-    advanced.count.return_value = 1
+    advanced.count.side_effect = [1, frames_after_refresh, frames_after_refresh]
     image = advanced.content_frame.locator.return_value
     image.count.return_value = 1
     image.screenshot.return_value = b"unchanged"
@@ -489,22 +586,31 @@ def test_fns_refresh_does_not_reissue_a_stale_image(
     refresh = frame.get_by_role.return_value
     refresh.or_.assert_called_once_with(frame.locator.return_value)
     refresh.or_.return_value.click.assert_called_once_with(timeout=3000)
-    assert "fns_captcha stage=image_capture phase=refresh category=unchanged" in caplog.messages
+    if frames_after_refresh:
+        assert "fns_captcha stage=image_capture phase=refresh category=unchanged" in caplog.messages
+    else:
+        assert "fns_captcha stage=frame phase=refresh category=missing" in caplog.messages
+        login_page.locator(_CHECKBOX).screenshot.assert_not_called()
     advanced.screenshot.assert_not_called()
     login_page.locator(_SUBMIT).click.assert_not_called()
 
 
 def test_sms_service_failure_does_not_read_tokens(
-    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    login_page: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     login_page.locator(_SUBMIT).is_enabled.return_value = True
     verify = login_page.expect_response.return_value.__enter__.return_value.value
     verify.status = 503
     verify.ok = False
     connector = FnsConnector(_CREDENTIALS)
-    monkeypatch.setattr(connector, "ask_sms", Mock(return_value="123456"))
-    with pytest.raises(PublicConnectorError, match="FNS is unavailable"):
-        connector.sync()
+    try:
+        with pytest.raises(SmsRequiredError) as sms:
+            connector.sync()
+        assert sms.value.challenge.prompt == "Enter the SMS code from FNS."
+        with pytest.raises(PublicConnectorError, match="FNS is unavailable"):
+            connector.resume_sync("123456")
+    finally:
+        connector.close()
     login_page.evaluate.assert_not_called()
     assert "bank=fns stage=fns_sms" in caplog.text
     assert "status=503" in caplog.text
@@ -522,7 +628,10 @@ def test_rejected_sms_codes_stop_after_three_attempts(
     monkeypatch.setattr(connector, "ask_sms", Mock(return_value="123456"))
     with pytest.raises(PublicConnectorError, match="FNS sign-in failed") as caught:
         connector.sync()
-    assert login_page.expect_response.call_count == 3
+    verification = call("https://lkdr.nalog.ru/api/v1/auth/challenge/phone/verify")
+    assert login_page.expect_response.call_args_list == [verification] * 3
+    assert login_page.locator(_SUBMIT).click.call_count == 4
+    login_page.wait_for_function.assert_not_called()
     login_page.evaluate.assert_not_called()
     assert "bank=fns stage=fns_sms" in caplog.text
     assert "123456" not in caplog.text + str(caught.value)
@@ -540,7 +649,10 @@ def test_rejected_refresh_requires_nonempty_browser_token(
     monkeypatch.setattr(connector, "ask_sms", Mock(return_value="123456"))
     with pytest.raises(PublicConnectorError, match="Sign in to FNS manually") as caught:
         connector.sync()
-    login_page.evaluate.assert_called_once()
+    digits = login_page.locator(_DIGIT)
+    assert digits.nth.call_args_list == [call(5)] + [call(i) for i in range(6)]
+    login_page.wait_for_function.assert_called_once_with(f"() => ({_STORAGE})().token")
+    login_page.evaluate.assert_called_once_with(_STORAGE)
     assert caught.value.checkpoint is None
     assert [request.url.path for request in requests] == ["/api/v1/receipt", "/api/v1/auth/token"]
 

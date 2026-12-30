@@ -9,6 +9,9 @@ Announcement delivery, read status and dismissal are scoped to the signed-in rec
 
 | Variable | Default | Purpose |
 | ---------- | --------- | --------- |
+| `MONORI_DATABASE_URL` | *(unset)* | Nonempty selects PostgreSQL for application connections. Apply numbered migrations and grants separately. |
+| `MONORI_SQLITE_JOURNAL_MODE` | `DELETE` | SQLite only; `WAL` is also supported. Checked at bootstrap. |
+| `MONORI_RECURRING` | *(unset)* | `1` enables [recurring payment endpoints](api.md#recurring-payments), not a timer. |
 | `MONORI_DB` | `server/data/monori.db` | Absolute path to the SQLite database file. Its parent directory is created on startup. In Docker this is set to `/app/data/monori.db`. |
 | `MONORI_ENCRYPTION_KEY` | *(auto)* | A urlsafe base64 32-byte Fernet key used to encrypt stored bank credentials and cached sessions at rest. If unset, one is generated once and persisted owner-only as `.encryption_key` next to the database. Set it explicitly to manage the key yourself: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. |
 | `MONORI_AUTH_SECRET` | *(auto)* | Secret used to sign in-app auth JWTs (issue #34). If unset, a random one is generated once and persisted owner-only as `.auth_secret` next to the database, so logins survive restarts. Set it explicitly to share a secret across replicas or rotate it (rotating invalidates existing tokens). |
@@ -16,13 +19,14 @@ Announcement delivery, read status and dismissal are scoped to the signed-in rec
 | `MONORI_MANUAL_PERIODS` | *(unset)* | FNS accepts finite foreground periods by default. For other compatible connectors, set to `1` on a single API process and use worker protocol v2 when remote. No effect on bodyless sync. |
 | `MONORI_SYNC_ARCHIVE` | *(unset)* | With `MONORI_MANUAL_PERIODS=1`, set to `1` on the API for explicit all-available requests on adapters declaring `archive_boundary`. Requires matching worker support. Neither real bank pilot qualifies. |
 | `MONORI_SYNC_STREAMS` | *(unset)* | Set to `1` on the API with `MONORI_MANUAL_PERIODS=1` for replayable newest-first adapters declaring `stream_days`. Requires private worker protocol v3 when remote. No real bank currently advertises this capability. |
-| `MONORI_SYNC_SCHEDULES` | *(unset)* | Set to `1` at API startup with `MONORI_MANUAL_PERIODS=1`, `MONORI_VERIFIED_REFRESH=1` and `MONORI_SYNC_BACKGROUND=1` to allow owner opt-in for session-only incremental schedules. No production connector currently opts in. |
+| `MONORI_SYNC_SCHEDULES` | *(unset)* | Set to `1` at API startup with `MONORI_MANUAL_PERIODS=1`, `MONORI_VERIFIED_REFRESH=1` and `MONORI_SYNC_BACKGROUND=1` to allow owner opt-in for session-only incremental schedules. FNS supports this; T-Bank and Yandex Pay do not. |
 | `MONORI_SYNC_BACKGROUND` | *(unset)* | Set to `1` on the API with manual periods enabled to accept `?background=true` for manual starts, resumes and challenge answers. Up to four background calls per API process; does not enable schedules by itself. |
 | `MONORI_SYNC_WINDOWS` | *(unset)* | Set to `1` on the API with `MONORI_MANUAL_PERIODS=1` to split explicit finite ranges on window-resumable range connectors. At most 32 deliveries across linked sources per split request. Neither real pilot currently advertises a window limit. |
 | `MONORI_VERIFIED_REFRESH` | *(unset)* | Set to `1` on the API with `MONORI_MANUAL_PERIODS=1` to allow explicit `incremental` and `next_gap` requests. Does not enable scheduling or change bodyless sync. |
 | `MONORI_SYNC_OVERLAP_DAYS` | `3` | Positive number of verified calendar days to revisit on incremental refresh, bounded by the initial verified horizon. |
 | `MONORI_TBANK_RANGE_PILOT` | *(unset)* | Experimental T-Bank CSV date parameters. Requires `MONORI_MANUAL_PERIODS=1` on the API. Only for a consented, isolated pilot; see below. |
 | `MONORI_YANDEX_HISTORY_PILOT` | *(unset)* | Experimental finite Yandex Pay and Split feed reader. Requires `MONORI_MANUAL_PERIODS=1` on the API. Only for a consented, isolated pilot. |
+| `MONORI_CONNECTIONS_READ_ONLY` | `0` | Any value other than `0` hides the connector catalog, blocks non-GET connection routes (403) and prevents scheduling. Not a global database write lock. |
 | `MONORI_SYNC_URL` | *(unset)* | Base URL of the standalone bank-sync service (e.g. `http://sync:8010` in the production compose). When set, the API delegates bank syncs there over the private network; when unset, syncs run in-process, which requires the `connectors` extra and a Playwright Chromium in the API image. |
 | `API_PORT` | `8077` | Dev only — the port the local API runs on and the web dev server proxies to. Set via the `make` variable of the same name. |
 
@@ -89,30 +93,33 @@ Safety and limits:
 
 ## The database file
 
-- It is a single SQLite file. Everything — groups, categories, transactions,
-  budgets — lives in it. Back it up by copying the file.
-- SQLite runs in **WAL mode** with foreign keys enabled. Alongside `monori.db`
-  you may see `monori.db-wal` and `monori.db-shm`; those are normal and belong to
-  the same database.
-- It is a single-writer store holding all registered users. Do not point two
-  running instances at the same file.
+Without a PostgreSQL URL the API uses SQLite with foreign keys enabled.
+Do not share one SQLite file across running instances. Use the
+[backup procedure](data-model.md#backups), not a live file copy. In WAL mode
+committed writes may still be in the sidecar.
 
-To move a budget between machines, stop the app and copy `monori.db` (and, to be
-safe, the `-wal` file if present).
+Even with PostgreSQL, automatically generated secrets live in the parent of
+`MONORI_DB`, not in the database. Persist that directory or supply stable keys.
 
 ## API authentication
 
-monori is multi-user: people register and sign in in the app, and every `/api`
-data route requires the resulting bearer JWT. Each user sees only their own
+monori is multi-user: people register and sign in in the app, and private budget routes
+require the resulting bearer JWT. MCP uses separate [personal tokens](mcp.md). Each user sees only their own
 data. The docs site (`/docs`) and the OpenAPI endpoints (`/api-docs`,
 `/api-redoc`, `/openapi.json`) are intentionally left public so the
 documentation is always reachable. The former instance-wide `MONORI_API_TOKEN`
 guard is retired. See [the API reference](api.md#authentication) for the auth
 endpoints and scoping rules.
 
+For optional OIDC configure `MONORI_OIDC_ISSUER`, `MONORI_OIDC_CLIENT_ID`,
+`MONORI_OIDC_CLIENT_SECRET` and `MONORI_OIDC_REDIRECT_URI` on the API. Verify
+linked identities before setting `MONORI_SSO_ONLY_USER_IDS`: only OIDC sessions
+for the listed local IDs are then accepted. Empty denies all JWT sessions; unset to
+restore optional SSO. Revoke existing [MCP tokens](mcp.md#disconnect) separately. See the repository README for provider setup.
+
 ## Bank sync connectors
 
-Beyond the manual statement paste, an account can be connected to a **bank
+Beyond manual statement upload, an account can be connected to a **bank
 connector** that pulls transactions on demand ("Sync now" on the Accounts page).
 Syncs run only when you trigger them unless both the operator and the account
 owner enable an eligible schedule. See the [support matrix](sync-history.md#support-matrix)
@@ -120,9 +127,8 @@ for the distinction between importing rows and verifying an entire interval.
 
 Enabling connectors takes two things:
 
-1. **An encryption key.** Set `MONORI_ENCRYPTION_KEY` (see the table above). Bank
-   credentials and the cached session are stored encrypted at rest with it; a
-   connection can never be created without it.
+1. **A stable encryption key.** Supply `MONORI_ENCRYPTION_KEY` or persist the
+   generated file (see above). Restoring the database alone is insufficient.
 2. **The connector's runtime.** The bundled T-Bank connector drives the real web
    cabinet with a headless browser, so it needs the optional `connectors` extra
    and a browser:
@@ -240,10 +246,11 @@ them to reports. See the [live verification checklist](connector-guide.md#live-v
 
 Deploy the matching worker, schema, API and web client before enabling the
 four schedule flags listed above. Use one API process when legacy sync is
-available. Restart the API, verify a finite statement through today for every
-linked source and let the owner explicitly enable the interval in **Bank sync**.
-The [schedule API](api.md#scheduled-incremental-refresh-offline-pilot) describes
-retry limits and pause conditions. Neither browser connector opts in.
+available. Restart the API. For eligible bank adapters verify a finite statement
+through today for every linked source before owner opt-in. Neither T-Bank nor
+Yandex Pay qualifies. [FNS receipts](importing.md#fns-receipts-my-receipts-online)
+instead require a connected, idle login with a saved session, not a linked-account
+baseline. See the [schedule API](api.md#scheduled-incremental-refresh-offline-pilot).
 
 To stop polling, unset `MONORI_SYNC_SCHEDULES` and restart the API. This does
 not revoke consent or undo a running import. Keep polling off after a restore

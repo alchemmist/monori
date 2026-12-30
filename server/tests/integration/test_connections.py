@@ -21,7 +21,6 @@ from monori.server.app.connectors.base import (
     SyncRow,
 )
 from monori.server.app.connectors.yandex_pay import YandexPayConnector
-from monori.server.app.routers import connections
 from monori.server.app.routers import sync_runtime as runtime
 from monori.server.app.routers.connections_models import ConnectionResponse
 from monori.server.app.sync_runner import SyncRequest
@@ -239,7 +238,7 @@ def test_rejected_code_stays_awaiting(
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "awaiting_sms"
-    assert body["message"] == connections.CODE_REJECTED
+    assert body["message"] == "The bank rejected the code — check it and try again."
     assert api.snapshot().connections[0].status == "awaiting_sms"
 
     assert client.post(f"/api/connections/{cid}/sms", json={"code": "4242"}).json()["status"] == (

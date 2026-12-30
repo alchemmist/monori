@@ -12,6 +12,7 @@ from monori.server.app.connectors.base import (
 )
 
 if TYPE_CHECKING:
+    from monori.common import JsonValue
     from monori.server.app.connectors.diagnostics import Stage
     from monori.server.app.connectors.playwright import (
         Page,
@@ -110,12 +111,7 @@ def _detail_card(page: Page, ref: str) -> tuple[str, Stage]:
     target = detail_url(ref)
     if not target:
         return "", "pay_card_scope"
-    status = page.evaluate(_OPEN_DETAIL, target)
-    if status == "busy":
-        page.wait_for_timeout(350)
-        if page.url != before:
-            raise PublicConnectorError(HISTORY_READ_FAILED)
-        status = page.evaluate(_OPEN_DETAIL, target)
+    status = _open_detail(page, target, before)
     if status != "opened":
         if status == "scope":
             return "", "pay_card_scope"
@@ -131,3 +127,13 @@ def _detail_card(page: Page, ref: str) -> tuple[str, Stage]:
         if page.url == before:
             return result
     raise PublicConnectorError(HISTORY_READ_FAILED)
+
+
+def _open_detail(page: Page, target: str, before: str) -> JsonValue:
+    status = page.evaluate(_OPEN_DETAIL, target)
+    if status == "busy":
+        page.wait_for_timeout(350)
+        if page.url != before:
+            raise PublicConnectorError(HISTORY_READ_FAILED)
+        status = page.evaluate(_OPEN_DETAIL, target)
+    return status

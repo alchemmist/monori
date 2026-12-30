@@ -98,8 +98,9 @@ export function createPagingActions({
             native = false,
             retryRevision = true,
         ) {
-            const snapshot = get().snapshot;
-            if (!snapshot) return;
+            const source = get().snapshot;
+            if (!source) return;
+            const snapshot = source;
             let offset = snapshot.transactions.length;
             let total = snapshot.transactionsTotal ?? offset;
             if (offset >= total) {
@@ -111,20 +112,26 @@ export function createPagingActions({
             // derived math once per chunk
             const ownerToken = localStorage.getItem("monori_token");
             const revision = revisions.get(snapshot);
-            const local =
-                ownerToken !== null &&
-                ownerToken !== "" &&
-                revision !== undefined &&
-                snapshot.transactions.length === firstRows.limit &&
-                peekSeed(snapshot.transactions) !== undefined &&
-                localStorage.getItem("monori_ledger_storage") === "sqlite";
-            if (
-                local &&
-                native === "staged" &&
-                !location.search &&
-                !get().tabs.length &&
-                !get().hiddenTx
-            ) {
+            function canRestore(snapshot: Snapshot) {
+                return (
+                    snapshot.transactions.length === firstRows.limit &&
+                    peekSeed(snapshot.transactions) !== undefined &&
+                    localStorage.getItem("monori_ledger_storage") === "sqlite"
+                );
+            }
+            function localIdentity() {
+                return ownerToken != null &&
+                    ownerToken !== "" &&
+                    revision !== undefined &&
+                    canRestore(snapshot)
+                    ? { ownerToken, revision }
+                    : null;
+            }
+            const identity = localIdentity();
+            const local = identity !== null;
+            async function restoreIndex() {
+                if (!local) return false;
+                const { ownerToken, revision } = identity;
                 const index = await restoreTable(
                     ownerToken,
                     revision,
@@ -139,18 +146,31 @@ export function createPagingActions({
                     generation !== fillGeneration ||
                     ownerToken !== localStorage.getItem("monori_token")
                 )
-                    return;
+                    return true;
                 if (index && get().snapshot === snapshot) {
                     localTables.set(snapshot, index);
                     set({ txProgress: null });
-                    return;
+                    return true;
                 }
+                return false;
             }
+
+            function shouldRestore() {
+                return (
+                    local &&
+                    native === "staged" &&
+                    !location.search &&
+                    !get().tabs.length &&
+                    !get().hiddenTx
+                );
+            }
+            if (shouldRestore() && (await restoreIndex())) return;
             let published = snapshot;
-            const direct =
+            const directSeed =
                 native !== false
                     ? takeSeed(snapshot.transactions, localTables.has(snapshot))
                     : undefined;
+            const direct = directSeed;
             const ledger = new LedgerFill(snapshot.transactions, total);
             const pending = new Map<Id, Transaction>();
             let flushedAt = now();
@@ -174,80 +194,108 @@ export function createPagingActions({
                     txProgress: done ? null : { loaded: transactions.length, total: nextTotal },
                 });
             };
-            try {
-                for (;;) {
-                    const queued = pages?.get(offset);
-                    const cached = queued && (await queued);
-                    if (generation !== fillGeneration) return;
-                    const page =
-                        cached ??
-                        (await api.transactions({
-                            limit: TX_CHUNK,
-                            offset,
-                            ...(revisions.has(snapshot) ? { snapshot } : {}),
-                        }));
-                    if (generation !== fillGeneration) return;
-                    if (ownerToken !== localStorage.getItem("monori_token"))
-                        throw new Error("Ledger session changed");
-                    if (
-                        direct &&
-                        get().snapshot === published &&
-                        revisions.get(snapshot) !== revisions.get(page)
-                    ) {
-                        if (!retryRevision) throw new Error("Ledger changed during refresh");
-                        const error = await get().load({
-                            preserveView: true,
-                            ledgerEntry: native === "staged",
-                            retryRevision: false,
-                        });
-                        if (error !== null) throw new Error(error);
-                        return;
-                    }
-                    if (direct) {
-                        const packet = packets.get(page);
-                        if (!packet || get().snapshot !== published || page.total !== total)
-                            return await get().fillTransactions(generation);
-                        const count = packet.count();
-                        if (count !== Math.min(TX_CHUNK, total - offset))
-                            throw new Error("Ledger changed during refresh");
-                        packets.delete(page);
-                        addReportPage(direct, packet);
-                        direct.append(packet);
-                        offset += count;
-                        if (offset === total) {
-                            if (local)
-                                void saveTable(ownerToken, revision, direct, total).catch(
-                                    () => undefined,
-                                );
-                            set({
-                                snapshot: nativeSnapshot(snapshot, direct, total),
-                                txProgress: null,
-                            });
-                            return;
-                        }
-                        if (native === "staged") {
-                            published = nativeSnapshot(snapshot, direct, total, {
-                                loaded: offset,
-                                current: () => offset,
-                            });
-                            set({ snapshot: published, txProgress: { loaded: offset, total } });
-                        } else set({ txProgress: { loaded: offset, total } });
-                        continue;
-                    }
-                    const rows = page.rows;
-                    ledger.append(page);
-                    offset += rows.length;
-                    total = Math.max(page.total, offset);
-                    for (const row of rows) {
-                        if (!pending.has(row.id)) pending.set(row.id, row);
-                    }
-                    const loaded =
-                        requireSnapshot(get().snapshot).transactions.length + pending.size;
-                    const done = rows.length < TX_CHUNK || loaded >= total;
-                    if (done || now() - flushedAt >= TX_FLUSH_MS) flush(done);
-                    else set({ txProgress: { loaded, total } });
-                    if (done) return;
+            function appendPage(page: TransactionPage) {
+                const rows = page.rows;
+                ledger.append(page);
+                offset += rows.length;
+                total = Math.max(page.total, offset);
+                for (const row of rows) {
+                    if (!pending.has(row.id)) pending.set(row.id, row);
                 }
+                const loaded = requireSnapshot(get().snapshot).transactions.length + pending.size;
+                const done = rows.length < TX_CHUNK || loaded >= total;
+                if (done || now() - flushedAt >= TX_FLUSH_MS) flush(done);
+                else set({ txProgress: { loaded, total } });
+                return done;
+            }
+
+            async function appendNative(
+                page: TransactionPage,
+                direct: NonNullable<typeof directSeed>,
+            ) {
+                const packet = packets.get(page);
+                if (!packet || get().snapshot !== published || page.total !== total) {
+                    await get().fillTransactions(generation);
+                    return false;
+                }
+                const count = packet.count();
+                if (count !== Math.min(TX_CHUNK, total - offset))
+                    throw new Error("Ledger changed during refresh");
+                packets.delete(page);
+                addReportPage(direct, packet);
+                direct.append(packet);
+                offset += count;
+                if (offset === total) {
+                    if (local)
+                        void saveTable(identity.ownerToken, identity.revision, direct, total).catch(
+                            () => undefined,
+                        );
+                    set({
+                        snapshot: nativeSnapshot(snapshot, direct, total),
+                        txProgress: null,
+                    });
+                    return;
+                }
+                if (native === "staged") {
+                    published = nativeSnapshot(snapshot, direct, total, {
+                        loaded: offset,
+                        current: () => offset,
+                    });
+                    set({ snapshot: published, txProgress: { loaded: offset, total } });
+                } else set({ txProgress: { loaded: offset, total } });
+                return true;
+            }
+
+            async function retryLoad() {
+                if (!retryRevision) throw new Error("Ledger changed during refresh");
+                const error = await get().load({
+                    preserveView: true,
+                    ledgerEntry: native === "staged",
+                    retryRevision: false,
+                });
+                if (error !== null) throw new Error(error);
+                return;
+            }
+
+            async function nextPage(snapshot: Snapshot) {
+                const queued = pages?.get(offset);
+                const cached = queued && (await queued);
+                if (generation !== fillGeneration) return;
+                const page =
+                    cached ??
+                    (await api.transactions({
+                        limit: TX_CHUNK,
+                        offset,
+                        ...(revisions.has(snapshot) ? { snapshot } : {}),
+                    }));
+                if (generation !== fillGeneration) return;
+                if (ownerToken !== localStorage.getItem("monori_token"))
+                    throw new Error("Ledger session changed");
+
+                return page;
+            }
+
+            try {
+                async function fillPages() {
+                    for (;;) {
+                        const page = await nextPage(snapshot);
+                        if (!page) return;
+                        if (
+                            direct &&
+                            get().snapshot === published &&
+                            revisions.get(snapshot) !== revisions.get(page)
+                        ) {
+                            return await retryLoad();
+                        }
+                        if (direct) {
+                            const again = await appendNative(page, direct);
+                            if (again !== true) return;
+                            continue;
+                        }
+                        if (appendPage(page)) return;
+                    }
+                }
+                await fillPages();
             } catch (e) {
                 if (generation !== fillGeneration) return;
                 localTables.get(snapshot)?.fail();

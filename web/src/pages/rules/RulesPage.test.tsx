@@ -456,6 +456,11 @@ it("switches nested comparisons without leaking the previous upper bound", async
     await choose(1, "Direction");
     await choose(3, "income");
     await choose(1, "Date");
+    await choose(2, "year");
+    change("YYYY", "2026");
+    expect(screen.getByPlaceholderText("YYYY")).toHaveValue("2026");
+    await choose(2, "before");
+    expect(screen.getAllByRole("button", { name: "Date" })).toHaveLength(2);
     await choose(2, "month");
     await choose(3, "February");
     await choose(2, "between");
@@ -806,4 +811,13 @@ it("keeps Apply success separate from a failed Activity refresh without showing 
     click("Retry activity");
     expect(await screen.findByText("Undo run")).toBeEnabled();
     expect(engine.apply).toHaveBeenCalledOnce();
+});
+
+it("accepts inclusive endpoints and leaves an unfinished upper bound to the completeness check", () => {
+    const date = "2026-03-10";
+    expect(engine.issue({ field: "date", op: "between", value: date, end: date })).toBe("");
+    expect(engine.issue({ field: "date", op: "month", value: "02" })).toBe("");
+    expect(engine.issue({ field: "date", op: "before", value: date })).toBe("");
+    expect(engine.issue({ field: "amount", op: "between", value: "50", end: "50" })).toBe("");
+    expect(engine.issue({ field: "amount", op: "between", value: "50", end: "" })).toBe("");
 });

@@ -137,19 +137,28 @@ def test_release_consumes_images_from_successful_main_run() -> None:
         for step in main["jobs"]["image"]["steps"]
     )
     sha = "${{ github.event.workflow_run.head_sha }}"
-    assert checkout["with"]["ref"] == sha
+    assert checkout["with"]["ref"] == "${{ github.event.workflow_run.head_sha || github.sha }}"
+    assert "inputs.operation == 'recover-images'" in candidate["if"]
+    assert "github.ref_protected" in candidate["if"]
+    assert "--immutable-only" in str(publish["steps"])
     assert "needs.candidate.outputs.artifact" in str(publish["steps"])
     assert "sha256sum -c" in str(publish["steps"])
-    assert jobs["promote"]["needs"] == ["candidate", "publish", "dev"]
-    assert "needs.dev.result == 'success'" in jobs["promote"]["if"]
-    assert "vars.MONORI_DEV_GATE == '' && needs.dev.result == 'skipped'" in jobs["promote"]["if"]
+    assert "inputs.migration_reviewed" in jobs["production-maintenance"]["if"]
+    jobs = yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"]
+    assert jobs["promote"]["needs"] == ["prestable", "soak"]
+    gate = jobs["promote"]["if"]
+    assert "||" not in gate
+    assert "skipped" not in gate
+    for flag in ("MONORI_DEV_GATE", "MONORI_STAGED"):
+        assert f"vars.{flag} == 'enabled'" in gate
+    assert "github.run_attempt == 1" in gate
+    assert "needs.prestable.result == 'success'" in gate
     assert jobs["github-release"]["needs"] == "promote"
     promote = jobs["promote"]["steps"][-1]
     assert promote["env"]["SOURCE_SHA"] == sha
-    assert promote["env"]["BASE_SHA"] == "${{ needs.candidate.outputs.base }}"
+    assert promote["env"]["BASE_SHA"] == "${{ inputs.base }}"
     assert "deployment.py release" in promote["run"]
     assert jobs["promote"]["permissions"]["deployments"] == "write"
-    assert "inputs.migration_reviewed" in jobs["production-maintenance"]["if"]
 
 
 def test_baseline_reuses_checked_reports_without_rebuilding_the_project() -> None:
@@ -193,6 +202,17 @@ def test_mutation_sandbox_delivers_quality_graph() -> None:
     assert Path("qg.yaml").is_file()
 
 
+def test_shared_schema_migration_precedes_prestable() -> None:
+    jobs = yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"]
+    migrate = jobs["migrate"]
+    assert migrate["environment"] == {"name": "production-auto", "deployment": False}
+    assert migrate["permissions"]["deployments"] == "read"
+    assert "migrate.py" in migrate["steps"][-1]["run"]
+    assert "MIGRATION_URL" not in str(migrate)
+    assert jobs["prestable"]["needs"] == "migrate"
+    assert "needs.migrate.result == 'success'" in jobs["prestable"]["if"]
+
+
 def test_socrat_runner_routing() -> None:
     push = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())["jobs"]
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
@@ -233,7 +253,7 @@ def test_socrat_runner_routing() -> None:
     dev = release.pop("dev")
     assert dev["uses"] == "./.github/workflows/release-dev.yml"
     assert dev["needs"] == ["candidate", "publish"]
-    assert dev["if"] == "vars.MONORI_DEV_GATE == 'enabled'"
+    assert dev["if"] == "github.event_name == 'workflow_run' && vars.MONORI_DEV_GATE == 'enabled'"
     workflow = yaml.safe_load((ROOT / "release-dev.yml").read_text())
     assert workflow["concurrency"] == {"group": "monori-release-dev", "queue": "max"}
     browser = workflow["jobs"]["browser"]
@@ -241,6 +261,20 @@ def test_socrat_runner_routing() -> None:
     assert "environment" not in browser
     assert browser["strategy"]["matrix"]["shard"] == [1, 2]
     assert workflow["jobs"]["accept"]["needs"] == ["deploy", "browser"]
+    downstream = release.pop("downstream")
+    assert downstream["uses"] == "./.github/workflows/release-downstream.yml"
+    release.update(yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"])
+    migrate = release.pop("migrate")
+    assert migrate["runs-on"] == "ubuntu-latest"
+    prestable = release.pop("prestable")
+    assert prestable["environment"] == {"name": "prestable", "deployment": False}
+    assert "playwright" not in str(prestable).lower()
+    soak = release.pop("soak")
+    assert soak["needs"] == "prestable"
+    assert soak["permissions"] == {}
+    assert soak["environment"] == {"name": "production-soak", "deployment": False}
+    assert "secrets." not in str(soak)
+    assert "needs.soak.result == 'success'" in release["promote"]["if"]
     maintenance = release.pop("production-maintenance")
     assert maintenance["environment"] == {"name": "production", "deployment": False}
     for key, job in release.items():
@@ -288,3 +322,20 @@ gh() {
             assert output.read_text() == "reason=superseded\n"
             output.unlink()
         assert not output.exists()
+
+
+def test_downstream_lock_covers_all_writers_and_notes() -> None:
+    release = yaml.safe_load((ROOT / "github-release.yml").read_text())
+    assert "concurrency" not in release
+    jobs = release["jobs"]
+    downstream = jobs["downstream"]
+    assert downstream["needs"] == ["candidate", "publish", "dev"]
+    assert "needs.dev.result == 'success'" in downstream["if"]
+    assert downstream["with"]["manifest"] == "${{ needs.publish.outputs.manifest }}"
+    hotfix = yaml.safe_load((ROOT / "hotfix.yml").read_text())["jobs"]
+    lock = {"group": "monori-production-write", "queue": "max"}
+    assert downstream["concurrency"] == jobs["production-maintenance"]["concurrency"] == lock
+    assert any(job.get("concurrency") == lock for job in hotfix.values())
+    inner = yaml.safe_load((ROOT / "release-downstream.yml").read_text())
+    assert set(inner["jobs"]) == {"migrate", "prestable", "soak", "promote", "github-release"}
+    assert "concurrency" not in str(inner)

@@ -66,13 +66,7 @@ export function mergeTransferRows(
     expanded: Set<string> = new Set(),
     sort: LedgerSort = null,
 ): TransferTableItem[] {
-    const legs = new Map<string, Transaction[]>();
-    for (const t of all) {
-        if (!isTransfer(t)) continue;
-        const pair = legs.get(t.transferId) ?? [];
-        pair.push(t);
-        legs.set(t.transferId, pair);
-    }
+    const legs = transferLegs(all);
 
     const emitted = new Set<string>();
     const groups: TransferTableItem[][] = [];
@@ -131,3 +125,15 @@ export function transferDates(item: {
     return { date: item.out.date, sameDay: from === to };
 }
 import type { Transaction } from "../types.js";
+
+function transferLegs(all: Transaction[]) {
+    const legs = new Map<string, Transaction[]>();
+    for (const t of all) {
+        if (!isTransfer(t)) continue;
+        const pair = legs.get(t.transferId) ?? [];
+        pair.push(t);
+        legs.set(t.transferId, pair);
+    }
+
+    return legs;
+}

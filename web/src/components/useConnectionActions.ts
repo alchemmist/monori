@@ -2,6 +2,7 @@ import { CAPTCHA_REFRESH, RESEND_DELAY_SECONDS, type SignIn } from "./SyncCode.j
 import { useEffect } from "react";
 import { standard, submission } from "./syncPeriod.js";
 import { RUN_CHANGED, type TrackedRun } from "./useSyncProgress.js";
+import { ApiConflict } from "../apiTransport.js";
 import { api } from "../api.js";
 import type { Id, SyncResult, SyncCommand } from "../types.js";
 
@@ -18,6 +19,7 @@ export function useConnectionActions(
 ) {
     const {
         createConnection,
+        updateCredentials,
         syncConnection,
         backgroundSync,
         submitConnectionSms,
@@ -133,6 +135,25 @@ export function useConnectionActions(
         }
     };
 
+    const reenterFns = () => {
+        form.renewRequestKey();
+        form.setCredentials({});
+        setError("");
+        setStep("credentials");
+    };
+    const syncFailed = (error: unknown) => {
+        if (
+            isFns &&
+            error instanceof ApiConflict &&
+            error.message.startsWith("Saved connection data cannot be decrypted.")
+        ) {
+            setCode("");
+            reenterFns();
+            return;
+        }
+        setError(String(error));
+        setStep("error");
+    };
     const runSync = async (id: Id) => {
         const captureKey = previews ? requestKey : undefined;
         setPreviewRequestKey(captureKey);
@@ -156,8 +177,7 @@ export function useConnectionActions(
                   : await syncConnection(id);
             showResult(res, id, "foreground");
         } catch (e) {
-            setError(String(e));
-            setStep("error");
+            syncFailed(e);
         } finally {
             setBusy(false);
         }
@@ -172,6 +192,25 @@ export function useConnectionActions(
         return { fnsCredentials };
     }
     const { fnsCredentials } = taxLogin();
+    async function saveLogin(source: NonNullable<typeof connector>): Promise<Id> {
+        const { bank, kind, connectionParams } = source;
+        if (fnsCredentials) {
+            const conn =
+                form.connId === null
+                    ? await createConnection({ bank, kind, credentials: fnsCredentials })
+                    : await updateCredentials(form.connId, fnsCredentials);
+            form.setCredentials({});
+            return conn.id;
+        }
+        const conn = await createConnection({
+            bank,
+            kind,
+            credentials: Object.fromEntries(
+                connectionParams.map((p) => [p.name, String(credentials[p.name] ?? "").trim()]),
+            ),
+        });
+        return conn.id;
+    }
     const connect = async () => {
         if (!connector || (isFns && !fnsCredentials)) return;
         setBusy(true);
@@ -191,19 +230,7 @@ export function useConnectionActions(
                     })
                 ).id;
             } else if (needsCredentials) {
-                const conn = await createConnection({
-                    bank: connector.bank,
-                    kind: connector.kind,
-                    credentials:
-                        fnsCredentials ??
-                        Object.fromEntries(
-                            connector.connectionParams.map((p) => [
-                                p.name,
-                                String(credentials[p.name] ?? "").trim(),
-                            ]),
-                        ),
-                });
-                id = conn.id;
+                id = await saveLogin(connector);
             } else {
                 id = Number(loginChoice);
             }
@@ -267,8 +294,7 @@ export function useConnectionActions(
                 setStep("done");
             }
         } catch (e) {
-            setError(String(e));
-            setStep("error");
+            syncFailed(e);
         } finally {
             setBusy(false);
         }
@@ -363,6 +389,7 @@ export function useConnectionActions(
         stop,
         runSync,
         fnsCredentials,
+        reenterFns,
         connect,
         confirmSms,
         refDirty,

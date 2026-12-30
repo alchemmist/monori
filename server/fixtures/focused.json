@@ -1,0 +1,18 @@
+{
+    "goal": "Isolate one partially funded goal with a short deadline.",
+    "chart": "Exercise chart scaling with an extreme historical debit.",
+    "statement": "Detect repeated coffee on a dollar card with a known tail.",
+    "rule-history": "Keep rule history empty before applying the coffee rule.",
+    "rule-selection": "Limit selection to three uncategorized purchases without existing rules.",
+    "keywords": "Expose exactly one purchase matching two keyword categories.",
+    "split": "Start with two unsplit movements of opposite signs.",
+    "refund": "Link an unmatched credit to a specific receipt part.",
+    "workbook": "Round-trip a small workbook with known plan and keyword cells.",
+    "destination": "Import the workbook into a separate ledger without movements.",
+    "template": "Migrate a template against an existing salary card.",
+    "activity": "Isolate one planned category with one purchase.",
+    "opening": "Exercise opening balance against a plan without purchases.",
+    "unused": "Keep a category free of both plans and activity.",
+    "filters": "Keep exactly five rows across two years for filter counts.",
+    "bounds": "Test a zero lower bound without negative movements."
+}

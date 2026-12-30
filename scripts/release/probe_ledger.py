@@ -22,7 +22,11 @@ def main(root, phase):
     require(os.getenv("MONORI_DATABASE_URL") == expected, "Not a disposable database")
     from monori.server.app import main as api
 
-    require(Path(api.__file__).resolve().is_relative_to(root.resolve()), "Wrong backend version")
+    source = Path(api.__file__).resolve()
+    if sys.argv[3:] == ["--image"]:
+        require(source == Path("/app/server/app/main.py"), "Unexpected image entrypoint")
+    else:
+        require(source.is_relative_to(root.resolve()), "Wrong backend version")
     rows = [("seed", 120000), ("candidate", -20000), ("predecessor", -7500)]
     index = ["seed", "candidate", "predecessor", "confirm"].index(phase)
     credentials = {"email": "compat@example.com", "password": "synthetic-only-824"}
@@ -49,7 +53,14 @@ def main(root, phase):
                 "accounts",
                 {"name": "Synthetic", "type": "card", "currency": "RUB", "openingBalance": 0},
             )
-        snapshot = client.get("/api/snapshot").raise_for_status().json()
+        response = client.get("/api/snapshot").raise_for_status()
+        snapshot = response.json()
+        budget = client.get("/api/budgets/view?floor=2026").raise_for_status()
+        require(budget.content.startswith(b"MBV1"), "Invalid budget view")
+        require(
+            response.headers["x-monori-cursor"] == budget.headers["x-monori-cursor"],
+            "Budget and snapshot disagree on ledger revision",
+        )
         entries = sorted((row["description"], row["amount"]) for row in snapshot["transactions"])
         require(entries == sorted(rows[:index]), "Cross-version transaction mismatch")
         if index < len(rows):

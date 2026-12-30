@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
     authTokenSchema,
+    recurringScheduleSchema,
     snapshotSchema,
     syncResultSchema,
     transactionCreateSchema,
@@ -103,6 +104,20 @@ describe("API runtime contracts", () => {
         malformed.budgets[0]!.month = 13;
 
         expect(() => snapshotSchema.parse(malformed)).toThrow();
+    });
+
+    it("validates recurring intervals including both limits", () => {
+        const interval = recurringScheduleSchema.shape.interval;
+        expect(interval.safeParse(0).success).toBe(false);
+        expect(interval.parse(1)).toBe(1);
+        expect(interval.parse(366)).toBe(366);
+        expect(interval.safeParse(367).success).toBe(false);
+    });
+
+    it("accepts transactions created by recurring schedules", () => {
+        const ledger = structuredClone(snapshot);
+        ledger.transactions[0]!.source = "recurring";
+        expect(snapshotSchema.parse(ledger).transactions[0]?.source).toBe("recurring");
     });
 
     it("rejects misspelled domain values", () => {

@@ -9,7 +9,7 @@ from threading import BoundedSemaphore
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -96,7 +96,6 @@ def test_sdk_client(client: TestClient) -> None:
             streamable_http_client("https://testserver/api/mcp", http_client=http) as (
                 read,
                 write,
-                _,
             ),
             ClientSession(read, write) as session,
         ):
@@ -104,9 +103,9 @@ def test_sdk_client(client: TestClient) -> None:
             tools = await session.list_tools()
             assert any(tool.name == "get_snapshot" for tool in tools.tools)
             result = await session.call_tool("get_snapshot", {"light": True, "limit": 1})
-            assert not result.isError
+            assert not result.is_error
             invalid = await session.call_tool("delete_account", {"account_id": "../admin"})
-            assert invalid.isError
+            assert invalid.is_error
 
     asyncio.run(connect())
 

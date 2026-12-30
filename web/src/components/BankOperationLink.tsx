@@ -28,22 +28,7 @@ export default function BankOperationLink({
     const bank = routes.find(({ prefix }) => url.startsWith(prefix));
     if (!bank) return null;
     const path = url.slice(bank.prefix.length);
-    const pay = bank.letter === "Я";
-    const modal =
-        pay &&
-        /^history\?filterId=[a-zA-Z0-9_-]{1,128}&modal=(?:[a-zA-Z0-9_.-]|%3A|%2F|%2B|%3D){1,4096}$/.test(
-            path,
-        ) &&
-        !path.includes("%3A%2F%2F");
-    const detail = !pay && /^\?operationId=[0-9]{1,32}&operationTime=[0-9]{13}$/.test(path);
-    const id = pay ? path.replace(/^transactions-history\//, "") : path;
-    if (
-        !detail &&
-        !modal &&
-        ((pay && id === path) ||
-            !/^(?:[0-9]{1,32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(id))
-    )
-        return null;
+    if (!validBankPath(path, bank.letter === "Я")) return null;
     const label = `Open transaction in ${bank.name}${account !== "" ? ` — ${account}` : ""}`;
     const icon = (
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
@@ -86,4 +71,24 @@ export default function BankOperationLink({
             </ActionIcon>
         </Tooltip>
     );
+}
+
+function validBankPath(path: string, pay: boolean) {
+    const modal =
+        pay &&
+        /^history\?filterId=[a-zA-Z0-9_-]{1,128}&modal=(?:[a-zA-Z0-9_.-]|%3A|%2F|%2B|%3D){1,4096}$/.test(
+            path,
+        ) &&
+        !path.includes("%3A%2F%2F");
+    const detail = !pay && /^\?operationId=[0-9]{1,32}&operationTime=[0-9]{13}$/.test(path);
+    const id = pay ? path.replace(/^transactions-history\//, "") : path;
+    if (
+        !detail &&
+        !modal &&
+        ((pay && id === path) ||
+            !/^(?:[0-9]{1,32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(id))
+    )
+        return false;
+
+    return true;
 }

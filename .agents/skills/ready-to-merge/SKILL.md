@@ -18,12 +18,14 @@ and the language rules in [AGENTS.md](/AGENTS.md).
    run focused checks, commit and push the resolution to the PR branch. Recheck
    against the latest `origin/main` before continuing. If the intended behavior
    is unclear, stop and request clarification rather than guessing.
-2. **Open a draft.** Use the available GitHub integration (MCP, API or CLI) to
+2. **Create new PRs as drafts.** Use the available GitHub integration (MCP, API or CLI) to
    create the PR in draft state. GitHub MCP and the REST API support `draft: true`.
    Verify that the created PR is a draft before continuing.
    GitHub automatically requests code-owner review for non-draft PRs, so requesting
    a reviewer or marking a PR ready is the final handoff, after steps 3–5 pass.
-   Keep an existing PR in draft while fixing CI failures or actionable feedback.
+   Keep drafts in draft until step 6. **Never convert an open, non-draft PR
+   back to draft.** For an existing non-draft PR, skip creation and keep it open
+   through all subsequent CI failures, conflicts, feedback and blockers.
 3. **Process one review round.** Fetch all review threads, review submissions and
    PR discussion comments, including bot feedback and outdated unresolved threads.
    Paginate until every item has been inspected. Process unresolved feedback one
@@ -57,7 +59,8 @@ and the language rules in [AGENTS.md](/AGENTS.md).
    repeat the conflict check in step 1. If a fix was needed, repeat steps 3–5.
    Recheck that the head SHA is unchanged, required CI succeeded for that SHA,
    and every existing review item is addressed with no unresolved threads.
-   Only then mark the PR ready. Code-owner review is requested automatically;
+   Only then mark a draft ready for review (open, non-draft).
+   Code-owner review is requested automatically;
    avoid duplicate requests. A new push invalidates the previous readiness check.
 7. **Inspect the ready preview.** Follow the [preview and release handoff](/docs/development.md#preview-and-release-handoff).
    This happens after ready, not in draft. Compare the current head with the
@@ -72,6 +75,6 @@ and the language rules in [AGENTS.md](/AGENTS.md).
    review rounds are complete, no threads remain unresolved, and required
    approvals and branch protections are satisfied. If only human approval is
    pending, report **ready for review**, not ready to merge. If progress needs
-   external access, a maintainer decision or clarification, leave the PR in draft
+   external access, a maintainer decision or clarification, preserve the current PR state
    and report the concrete blocker and evidence. Never merge the PR, enable auto-merge
    or bypass protections as part of this skill.

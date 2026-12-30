@@ -2,7 +2,9 @@
 """Serve the built web app with an isolated, offline bank for the browser journey."""
 
 import os
+import sys
 from datetime import date
+from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
@@ -60,6 +62,17 @@ def serve() -> None:
             MONORI_SYNC_ARCHIVE="1",
             MONORI_SYNC_BACKGROUND="1",
         )
+        offline = import_module("monori.server.fixtures.offline")
+
+        pool = Path(root) / "pool"
+        records = offline.prepare_offline(Path(root) / "browser.db", visual=False)
+        (pool / "sync").mkdir(mode=0o700, parents=True)
+        for index, record in enumerate(records):
+            with (pool / "sync" / f"{index:04d}.json").open("x") as out:
+                os.fchmod(out.fileno(), 0o600)
+                out.write(record)
+
+        sys.stderr.write(f"Set E2E_HOUSEHOLDS={pool} for the local sync test.\n")
         base.available_connectors()
         base.REGISTRY.clear()
         base.register(OfflineBank)

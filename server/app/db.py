@@ -74,16 +74,24 @@ def _schema_signature(
     return signature
 
 
-def _current_schema_signature(*, before_rates: bool) -> SchemaSignature:
+def _current_schema_signature(*, existing: set[str]) -> SchemaSignature:
     """
-    Reconstruct either side of 0047 for interrupted schema creation before stamping.
+    Match unstamped fresh schemas from 0046, 0047 or 0048 before replaying migrations.
     """
     memory = sqlite3.connect(MEMORY_DATABASE)
     try:
         memory.executescript(schema_sql())
-        if before_rates:
-            memory.execute("DROP TABLE exchange_rates")
-            memory.execute("ALTER TABLE users DROP COLUMN base_currency")
+        if "recurring_transactions" not in existing:
+            memory.executescript("""
+                DROP TABLE recurring_occurrences;
+                DROP TABLE recurring_transactions;
+                ALTER TABLE users DROP COLUMN time_zone;
+            """)
+        if "exchange_rates" not in existing:
+            memory.executescript("""
+                DROP TABLE exchange_rates;
+                ALTER TABLE users DROP COLUMN base_currency;
+            """)
         tables = {
             str(row[0]) for row in memory.execute(TABLE_NAMES_SQL) if row[0] != SQLITE_SEQUENCE
         }
@@ -98,7 +106,7 @@ def _adopt_unversioned(
     tables: set[str],
     user_version: int,
 ) -> None:
-    current_schema = _current_schema_signature(before_rates="exchange_rates" not in tables)
+    current_schema = _current_schema_signature(existing=tables)
     current_tables = set(current_schema) - {OBJECTS_KEY}
     if current_tables <= tables:
         conn = sqlite3.connect(path)

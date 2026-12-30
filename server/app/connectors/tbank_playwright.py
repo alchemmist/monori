@@ -33,7 +33,6 @@ import os
 import pathlib
 import re
 import tempfile
-from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from typing import ClassVar, override
 from urllib.parse import quote, urlencode
@@ -66,8 +65,10 @@ from monori.server.app.connectors.tbank_feed import (
 from monori.server.app.connectors.tbank_feed import check_location as _check_location
 from monori.server.app.connectors.tbank_login import LOGIN_EXPIRED, LOGIN_FAILED, TBankLogin
 from monori.server.app.connectors.tbank_statement import (
+    STATEMENT_EMPTY,
     STATEMENT_INVALID,
     _attach_statement_links,
+    _legacy_rows,
     _parse_export,
     _range_statement,
     decode_statement,
@@ -78,7 +79,6 @@ from monori.server.app.sync_protocol import MAX_BATCH_BYTES
 ALL_TIME_START = date(2000, 1, 1)
 OPERATIONS_FAILED = "T-Bank could not open the operations export. Check the linked account."
 EXPORT_FAILED = "T-Bank did not download the CSV statement. Try a shorter period."
-STATEMENT_EMPTY = "TBank returned an empty statement. Check the selected account and export period."
 
 
 def _epoch_ms(instant: datetime) -> int:
@@ -167,6 +167,16 @@ class TBankPlaywrightConnector(TBankLogin):
             self._raise_if_auth_error(page)
             self._raise_if_access_denied(page)
 
+    def _retry_login(self, page: _Page, url: str) -> None:
+
+        self._skipped_sign_in = False
+        self.journey.mark("entry_retry")
+        self._login(page)
+        if self.cancelled.is_set() or not self.is_logged_in(page):
+            raise PublicConnectorError(LOGIN_FAILED)
+        self._checkpoint_cookies()
+        page.goto(url, wait_until="domcontentloaded")
+
     def _recover_open(self, page: _Page, url: str, error: Exception) -> None:
         """Recover a failed first navigation only before any credentials were submitted."""
         issue = scope_issue(page.url, url)
@@ -191,13 +201,7 @@ class TBankPlaywrightConnector(TBankLogin):
             return
         if issue not in (None, "scope_home") and page.url != "chrome-error://chromewebdata/":
             raise error
-        self._skipped_sign_in = False
-        self.journey.mark("entry_retry")
-        self._login(page)
-        if self.cancelled.is_set() or not self.is_logged_in(page):
-            raise PublicConnectorError(LOGIN_FAILED)
-        self._checkpoint_cookies()
-        page.goto(url, wait_until="domcontentloaded")
+        self._retry_login(page, url)
 
     def _open_period(self, page: _Page, url: str) -> None:
         """Reopen the original period once after a same-bank detour, before reading rows."""
@@ -228,6 +232,12 @@ class TBankPlaywrightConnector(TBankLogin):
                 raise PublicConnectorError(LOGIN_EXPIRED)
             _check_location(page, url)
 
+    def _archive_account(self, plan: PullPlan | None) -> str:
+
+        return (
+            (self.account_ref or "").strip() if plan and plan.period.start == ALL_TIME_START else ""
+        )
+
     def _read_operations(self, page: _Page, plan: PullPlan | None, url: str) -> list[SyncRow]:
         """Try the dedicated feed with the original filters before a linkless export."""
         try:
@@ -237,9 +247,7 @@ class TBankPlaywrightConnector(TBankLogin):
                 raise PublicConnectorError(OPERATIONS_FAILED) from None
         _check_location(page, url)
         direct = url.replace(self.URL_OPERATIONS, self.URL_OPERATIONS + "feed/", 1)
-        account = (
-            (self.account_ref or "").strip() if plan and plan.period.start == ALL_TIME_START else ""
-        )
+        account = self._archive_account(plan)
         with archive_links(page, url, account, self.cancelled.is_set) as collect:
             page.goto(direct, wait_until="domcontentloaded")
             self._raise_if_auth_error(page)
@@ -272,30 +280,35 @@ class TBankPlaywrightConnector(TBankLogin):
             self._open_period(page, url)
             return self._read_operations(page, plan, url)
 
+    def _fetch_period(self, page: _Page, plan: PullPlan, url: str) -> SyncBatch:
+
+        self.journey.mark("operations_open")
+        account = self._archive_account(plan)
+        with archive_links(page, url, account, self.cancelled.is_set) as collect:
+            self._open_period(page, url)
+            self.journey.mark("operations_read")
+            archive = collect() if account else ()
+            if archive:
+                self.journey.mark("feed_transactions")
+                return SyncBatch(
+                    window=plan.period,
+                    rows=tuple(
+                        row
+                        for row in archive
+                        if plan.period.contains(date.fromisoformat(row.date[:10]))
+                    ),
+                )
+            log.info("bank_sync bank=tbank stage=dom_fallback")
+            rows = self._period_feed(page, plan, url)
+
+        self.journey.mark("feed_transactions" if rows else "feed_no_items")
+        return SyncBatch(window=plan.period, rows=tuple(rows))
+
     def _read_period(self, page: _Page, plan: PullPlan, url: str) -> SyncBatch | None:
         """Restart a transient browser navigation once, never a login or download."""
         for attempt in range(2):
             try:
-                self.journey.mark("operations_open")
-                account = (
-                    (self.account_ref or "").strip() if plan.period.start == ALL_TIME_START else ""
-                )
-                with archive_links(page, url, account, self.cancelled.is_set) as collect:
-                    self._open_period(page, url)
-                    self.journey.mark("operations_read")
-                    archive = collect() if account else ()
-                    if archive:
-                        self.journey.mark("feed_transactions")
-                        return SyncBatch(
-                            window=plan.period,
-                            rows=tuple(
-                                row
-                                for row in archive
-                                if plan.period.contains(date.fromisoformat(row.date[:10]))
-                            ),
-                        )
-                    log.info("bank_sync bank=tbank stage=dom_fallback")
-                    rows = self._period_feed(page, plan, url)
+                return self._fetch_period(page, plan, url)
             except FeedUnavailableError:
                 return None
             except PlaywrightError as error:
@@ -322,11 +335,32 @@ class TBankPlaywrightConnector(TBankLogin):
                     "scope_home",
                 ):
                     break
-            else:
-                self.journey.mark("feed_transactions" if rows else "feed_no_items")
-                return SyncBatch(window=plan.period, rows=tuple(rows))
+
         msg = "T-Bank operations navigation was interrupted. Retry bank sync."
         raise PublicConnectorError(msg)
+
+    def _download_period_statement(
+        self, page: _Page, plan: PullPlan, url: str, details: tuple[SyncRow, ...]
+    ) -> SyncBatch:
+
+        with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
+            path = pathlib.Path(tmp.name)
+            try:
+                self._download_csv(page, path, url)
+            except PlaywrightError:
+                raise PublicConnectorError(EXPORT_FAILED) from None
+            if path.stat().st_size > MAX_BATCH_BYTES:
+                return SyncBatch(window=plan.period, rows=())
+            statement = _range_statement(decode_statement(path.read_bytes()), plan, self.journey)
+            if details:
+                _attach_statement_links(statement.rows, details)
+            log.info(
+                "bank_sync bank=tbank stage=statement_links collected=%d matched=%d rows=%d",
+                len(details),
+                sum(bool(row.bank_operation) for row in statement.rows),
+                len(statement.rows),
+            )
+            return statement
 
     @override
     def download_period(self, page: _Page, plan: PullPlan) -> SyncBatch:
@@ -354,24 +388,7 @@ class TBankPlaywrightConnector(TBankLogin):
         except PlaywrightError:
             self._raise_if_auth_error(page)
             raise PublicConnectorError(OPERATIONS_FAILED) from None
-        with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
-            path = pathlib.Path(tmp.name)
-            try:
-                self._download_csv(page, path, url)
-            except PlaywrightError:
-                raise PublicConnectorError(EXPORT_FAILED) from None
-            if path.stat().st_size > MAX_BATCH_BYTES:
-                return SyncBatch(window=plan.period, rows=())
-            statement = _range_statement(decode_statement(path.read_bytes()), plan, self.journey)
-            if details:
-                _attach_statement_links(statement.rows, details)
-            log.info(
-                "bank_sync bank=tbank stage=statement_links collected=%d matched=%d rows=%d",
-                len(details),
-                sum(bool(row.bank_operation) for row in statement.rows),
-                len(statement.rows),
-            )
-            return statement
+        return self._download_period_statement(page, plan, url, details)
 
     def _open_export(self, page: _Page, url: str) -> None:
         ready = page.locator(self.SEL_EXPORT_READY).first
@@ -428,21 +445,7 @@ class TBankPlaywrightConnector(TBankLogin):
             path = pathlib.Path(tmp.name)
             self._download_csv(page, path, url)
             text = decode_statement(path.read_bytes())
-        rows, errors = _parse_export(text, self.journey, legacy=True)
-        if errors:
-            reasons = ", ".join(
-                f"{reason}: {count}" for reason, count in Counter(e.error for e in errors).items()
-            )
-            header = statement_header(text)
-            columns = f" Columns: {' | '.join(header)}." if header else ""
-            message = f"{STATEMENT_INVALID} Invalid rows: {len(errors)} ({reasons}).{columns}"
-            raise PublicConnectorError(message)
-        if not rows:
-            raise PublicConnectorError(STATEMENT_EMPTY)
-        result = [row.to_sync_dict() for row in rows]
-        if details:
-            _attach_statement_links(tuple(result), details)
-        return result
+        return _legacy_rows(text, self.journey, details)
 
     def click_export_format(self, page: _Page) -> bool:
         """Try to choose CSV export in dropdown and report whether it was found."""
@@ -454,3 +457,13 @@ class TBankPlaywrightConnector(TBankLogin):
                 page.get_by_text(label, exact=False).first.click(timeout=2_500)
                 return True
         return False
+
+
+__all__ = [
+    "STATEMENT_EMPTY",
+    "STATEMENT_INVALID",
+    "_attach_statement_links",
+    "_parse_export",
+    "decode_statement",
+    "statement_header",
+]

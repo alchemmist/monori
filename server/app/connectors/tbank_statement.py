@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Validate CSV exports and attach operation identities to statement rows."""
+"""
+Decode and validate complete T-Bank CSV exports.
+"""
 
 import csv
 import io
@@ -26,6 +28,7 @@ from monori.server.app.importer import (
 )
 
 STATEMENT_INVALID = "The TBank statement could not be parsed. The export format may have changed."
+STATEMENT_EMPTY = "TBank returned an empty statement. Check the selected account and export period."
 
 
 def decode_statement(raw: bytes) -> str:
@@ -92,17 +95,7 @@ def _check_columns(header: list[str], journey: Journey) -> int:
 def _validate_export(text: str, journey: Journey, *, legacy: bool) -> tuple[str, str | None]:
     """Validate complete CSV records before passing them to the line-oriented importer."""
     source = io.StringIO(text, newline="")
-    lines = (line for line in source if line.strip())
-    first = next(lines, "")
-    if re.fullmatch(r"sep=[;,]", first.strip(), re.IGNORECASE):
-        first = next(lines, "")
-    if not first.strip():
-        _invalid_csv(journey, "csv_empty")
-    delimiter = next((char for char in first if char in "\t;,"), ",")
-    header = [
-        _column_name(part)
-        for part in next(csv.reader([first.strip()], delimiter=delimiter, strict=True))
-    ]
+    delimiter, header = _header(source, journey)
     fields = {HEADER_ALIASES.get(name) for name in header}
     if legacy and not {"op_date", "op_amount"} <= fields:
         if {"op_date", "amount"} <= fields:
@@ -112,19 +105,8 @@ def _validate_export(text: str, journey: Journey, *, legacy: bool) -> tuple[str,
         return text, None
     index = _check_columns(header, journey)
     header.insert(0, header.pop(index))
-    normalized = io.StringIO()
-    writer = csv.writer(normalized, delimiter=delimiter)
-    writer.writerow(header)
-    for row in csv.reader(source, delimiter=delimiter, strict=True):
-        if not row or (len(row) == 1 and not row[0].strip()):
-            continue
-        if len(row) != len(header):
-            _invalid_csv(journey, "csv_width")
-        row.insert(0, row.pop(index))
-        if _column_name(row[0]) in HEADER_FIRST_CELLS:
-            _invalid_csv(journey, "csv_repeated")
-        writer.writerow(" ".join(value.splitlines()) for value in row)
-    return normalized.getvalue(), delimiter
+
+    return _rewrite_csv(source, journey, header, index, delimiter)
 
 
 def _parse_export(
@@ -178,9 +160,69 @@ def _attach_statement_links(rows: tuple[SyncRow, ...], details: tuple[SyncRow, .
         detail = links.get(key(row))
         if detail is None or counts[key(row)] != 1:
             continue
-        card = masked_card(detail.card)
-        if card and masked_card(row.card) not in ("", card):
+        _apply_link(row, detail)
+
+
+def _header(source: io.StringIO, journey: Journey) -> tuple[str, list[str]]:
+
+    lines = (line for line in source if line.strip())
+    first = next(lines, "")
+    if re.fullmatch(r"sep=[;,]", first.strip(), re.IGNORECASE):
+        first = next(lines, "")
+    if not first.strip():
+        _invalid_csv(journey, "csv_empty")
+    delimiter = next((char for char in first if char in "\t;,"), ",")
+    header = [
+        _column_name(part)
+        for part in next(csv.reader([first.strip()], delimiter=delimiter, strict=True))
+    ]
+
+    return delimiter, header
+
+
+def _rewrite_csv(
+    source: io.StringIO, journey: Journey, header: list[str], index: int, delimiter: str
+) -> tuple[str, str]:
+    normalized = io.StringIO()
+    writer = csv.writer(normalized, delimiter=delimiter)
+    writer.writerow(header)
+
+    for row in csv.reader(source, delimiter=delimiter, strict=True):
+        if not row or (len(row) == 1 and not row[0].strip()):
             continue
-        if detail.mcc and row.mcc and detail.mcc != row.mcc:
-            continue
-        row.bank_operation = detail.bank_operation
+        if len(row) != len(header):
+            _invalid_csv(journey, "csv_width")
+        row.insert(0, row.pop(index))
+        if _column_name(row[0]) in HEADER_FIRST_CELLS:
+            _invalid_csv(journey, "csv_repeated")
+        writer.writerow(" ".join(value.splitlines()) for value in row)
+    return normalized.getvalue(), delimiter
+
+
+def _apply_link(row: SyncRow, detail: SyncRow) -> None:
+
+    card = masked_card(detail.card)
+    if card and masked_card(row.card) not in ("", card):
+        return
+    if detail.mcc and row.mcc and detail.mcc != row.mcc:
+        return
+    row.bank_operation = detail.bank_operation
+
+
+def _legacy_rows(text: str, journey: Journey, details: tuple[SyncRow, ...]) -> list[SyncRow]:
+
+    rows, errors = _parse_export(text, journey, legacy=True)
+    if errors:
+        reasons = ", ".join(
+            f"{reason}: {count}" for reason, count in Counter(e.error for e in errors).items()
+        )
+        header = statement_header(text)
+        columns = f" Columns: {' | '.join(header)}." if header else ""
+        message = f"{STATEMENT_INVALID} Invalid rows: {len(errors)} ({reasons}).{columns}"
+        raise PublicConnectorError(message)
+    if not rows:
+        raise PublicConnectorError(STATEMENT_EMPTY)
+    result = [row.to_sync_dict() for row in rows]
+    if details:
+        _attach_statement_links(tuple(result), details)
+    return result

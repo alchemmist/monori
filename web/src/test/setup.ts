@@ -67,6 +67,7 @@ window.ResizeObserver = ResizeObserverStub;
 class IntersectionObserverStub implements IntersectionObserver {
     readonly root = null;
     readonly rootMargin = "0px";
+    readonly scrollMargin = "0px";
     readonly thresholds = [0];
     observe() {}
     unobserve() {}
@@ -99,14 +100,19 @@ function defineMissingMethod(target: object, name: string, value: () => unknown)
     }
 }
 defineMissingMethod(window.HTMLElement.prototype, "scrollIntoView", () => {});
-defineMissingMethod(window.HTMLElement.prototype, "hasPointerCapture", () => false);
-defineMissingMethod(window.HTMLElement.prototype, "releasePointerCapture", () => {});
-defineMissingMethod(window.HTMLElement.prototype, "setPointerCapture", () => {});
+// Synthetic pointer events do not register active pointers with jsdom.
+window.HTMLElement.prototype.hasPointerCapture = () => false;
+window.HTMLElement.prototype.releasePointerCapture = () => {};
+window.HTMLElement.prototype.setPointerCapture = () => {};
 defineMissingMethod(window.HTMLElement.prototype, "animate", () => ({
     cancel: () => {},
     finished: Promise.resolve(),
 }));
 window.scrollTo = () => {};
+// Schedule frames on the test clock so fake timers cannot strand jsdom callbacks.
+window.requestAnimationFrame = (callback) =>
+    window.setTimeout(() => callback(performance.now()), 16);
+window.cancelAnimationFrame = (id) => window.clearTimeout(id);
 window.HTMLCanvasElement.prototype.getContext = () => null;
 Object.defineProperty(window.document, "fonts", {
     configurable: true,

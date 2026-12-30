@@ -172,6 +172,23 @@ class LocalRunner:
             del self._pending[cid]
         run.close()
 
+    def _complete(self, cid: int, run: _LocalRun, *, streaming: bool, parked: bool) -> None:
+
+        with self._lock:
+            if self._pending.get(cid) is not run:
+                if streaming:
+                    raise NoPendingLoginError
+                msg = "Sync attempt superseded"
+                raise ConnectorError(msg)
+            if parked:
+                run.parked = True
+                if streaming:
+                    run.deadline = monotonic() + 600
+            else:
+                del self._pending[cid]
+        if not parked:
+            run.close()
+
     def _advance(
         self,
         cid: int,
@@ -199,20 +216,7 @@ class LocalRunner:
             parked = True
             raise
         finally:
-            with self._lock:
-                if self._pending.get(cid) is not run:
-                    if streaming:
-                        raise NoPendingLoginError
-                    msg = "Sync attempt superseded"
-                    raise ConnectorError(msg)
-                if parked:
-                    run.parked = True
-                    if streaming:
-                        run.deadline = monotonic() + 600
-                else:
-                    del self._pending[cid]
-            if not parked:
-                run.close()
+            self._complete(cid, run, streaming=streaming, parked=parked)
 
     def discard_question(self, cid: int, key: AnswerKey) -> None:
         """Close only this parked question, never a successor on the same connection."""

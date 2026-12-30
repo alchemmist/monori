@@ -3,6 +3,7 @@
 
 import hashlib
 import logging
+from typing import NoReturn
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -158,11 +159,7 @@ def _sync_fns(
 ) -> SyncResponse | SyncStatusResponse:
     """Fence one account-independent pull. Never hold a database lock during FNS I/O."""
     cid = row.id
-    if isinstance(manual, SmsBody) and (
-        manual.challenge_id is not None or row.status != ConnectionStatus.AWAITING_SMS
-    ):
-        log.warning("bank=fns stage=resume error=no_pending_login")
-        raise HTTPException(409, FNS_SIGN_IN_EXPIRED)
+    _validate_fns_login(row, manual)
     context = SyncContext(
         c,
         row,
@@ -183,11 +180,7 @@ def _sync_fns(
             _mark_connected(c, cid, advance=advance)
             return response
     except NoPendingLoginError as error:
-        log.warning("bank=fns stage=resume error=no_pending_login")
-        dbmod.begin_write(c)
-        sync_lease.renew(c, cid, token)
-        _mark_error(c, cid, FNS_SIGN_IN_EXPIRED)
-        raise HTTPException(409, FNS_SIGN_IN_EXPIRED) from error
+        _expired_login(c, cid, token, error)
     except SmsRequiredError as challenge:
         dbmod.begin_write(c)
         sync_lease.renew(c, cid, token)
@@ -211,7 +204,7 @@ def _sync_fns(
     except ConnectorError as error:
         dbmod.begin_write(c)
         sync_lease.renew(c, cid, token)
-        if isinstance(error, PublicConnectorError) and str(error) == FNS_CONFIRMATION_REQUIRED:
+        if _confirmation_required(error):
             outcome = "confirmation_required"
         _fail(c, row, error)
     finally:
@@ -221,3 +214,27 @@ def _sync_fns(
             sync_schedule.finish(c, slot, outcome, claimed=True)
         sync_lease.release(c, cid, token)
         c.commit()
+
+
+def _expired_login(
+    c: dbmod.DatabaseConnection, cid: int, token: str, error: NoPendingLoginError
+) -> NoReturn:
+
+    log.warning("bank=fns stage=resume error=no_pending_login")
+    dbmod.begin_write(c)
+    sync_lease.renew(c, cid, token)
+    _mark_error(c, cid, FNS_SIGN_IN_EXPIRED)
+    raise HTTPException(409, FNS_SIGN_IN_EXPIRED) from error
+
+
+def _confirmation_required(error: ConnectorError) -> bool:
+
+    return isinstance(error, PublicConnectorError) and str(error) == FNS_CONFIRMATION_REQUIRED
+
+
+def _validate_fns_login(row: ConnectionRow, manual: SmsBody | PullPlan | None) -> None:
+    if isinstance(manual, SmsBody) and (
+        manual.challenge_id is not None or row.status != ConnectionStatus.AWAITING_SMS
+    ):
+        log.warning("bank=fns stage=resume error=no_pending_login")
+        raise HTTPException(409, FNS_SIGN_IN_EXPIRED)

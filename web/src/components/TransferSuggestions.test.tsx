@@ -121,6 +121,39 @@ describe("TransferSuggestions", () => {
         });
     });
 
+    it.each([true, false])(
+        "marks a missing description on either leg (outgoing: %s)",
+        async (outgoing) => {
+            stub({
+                suggestions: {
+                    rows: [{ ...pair, mismatch: true }],
+                    transactions: outgoing
+                        ? [{ ...outTx, description: "" }, inTx]
+                        : [outTx, { ...inTx, description: "" }],
+                },
+            });
+            render();
+            expect(
+                await screen.findByText(outgoing ? "— → ATM in" : "ATM out → —"),
+            ).toBeInTheDocument();
+        },
+    );
+
+    it("omits an empty description pair even when the category differs", async () => {
+        stub({
+            suggestions: {
+                rows: [{ ...pair, mismatch: true }],
+                transactions: [
+                    { ...outTx, description: "" },
+                    { ...inTx, description: "" },
+                ],
+            },
+        });
+        render();
+        await screen.findByRole("button", { name: "Merge" });
+        expect(screen.queryByText("— → —")).toBeNull();
+    });
+
     it("scans, then lists a suggested pair with its route and dates", async () => {
         stub();
         render();
@@ -132,7 +165,7 @@ describe("TransferSuggestions", () => {
         );
         expect(screen.getByText("Cash")).toBeInTheDocument();
         expect(screen.getByText("2 days apart", { exact: false })).toBeInTheDocument();
-        expect(screen.getByText("ATM out → ATM in")).toBeInTheDocument();
+        expect(screen.getByText("ATM out → ATM in")).toHaveClass("t-secondary");
     });
 
     it("reports how many pairs a scan merged unasked", async () => {

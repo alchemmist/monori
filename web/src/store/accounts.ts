@@ -58,28 +58,34 @@ export function createAccountActions({
             return id;
         },
 
-        async patchAccount(id, patch) {
+        async patchAccount(id, { currency, ...patch }) {
             const snapshot = requireSnapshot(get().snapshot);
+            assertAccountCurrency(snapshot, id, currency);
             if (!isDemo()) await api.patchAccount(id, patch);
             else if (
                 patch.offBudget !== undefined &&
                 isTracking(snapshot, id) !== patch.offBudget
             ) {
-                const transactions = [...snapshot.transactions, ...(get().hiddenTx ?? [])];
-                const txAccounts = new Map<Transaction["refundOfId"], Id>(
-                    transactions.map((t) => [t.id, t.accountId]),
-                );
-                for (const refund of transactions) {
-                    const purchaseAccount = txAccounts.get(refund.refundOfId);
-                    if (purchaseAccount == null || purchaseAccount === refund.accountId) continue;
-                    if (purchaseAccount !== id && refund.accountId !== id) continue;
-                    const other = purchaseAccount === id ? refund.accountId : purchaseAccount;
-                    if (isTracking(snapshot, other) !== patch.offBudget) {
-                        throw new Error(
-                            "Unlink refunds between accounts before changing budget participation",
-                        );
+                function validateRefunds() {
+                    const transactions = [...snapshot.transactions, ...(get().hiddenTx ?? [])];
+                    const txAccounts = new Map<Transaction["refundOfId"], Id>(
+                        transactions.map((t) => [t.id, t.accountId]),
+                    );
+                    for (const refund of transactions) {
+                        const purchaseAccount = txAccounts.get(refund.refundOfId);
+                        if (purchaseAccount == null || purchaseAccount === refund.accountId)
+                            continue;
+                        if (purchaseAccount !== id && refund.accountId !== id) continue;
+                        const other = purchaseAccount === id ? refund.accountId : purchaseAccount;
+                        if (isTracking(snapshot, other) !== patch.offBudget) {
+                            throw new Error(
+                                "Unlink refunds between accounts before changing budget participation",
+                            );
+                        }
                     }
                 }
+
+                validateRefunds();
             }
             const current = requireSnapshot(get().snapshot);
             const accounts = current.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a));
@@ -190,6 +196,13 @@ export function createAccountActions({
         },
     };
 }
+
+function assertAccountCurrency(snapshot: Snapshot, id: Id, currency: AccountPatch["currency"]) {
+    if (currency != null && snapshot.accounts.find((a) => a.id === id)?.currency !== currency) {
+        throw new Error("Account currency cannot be changed");
+    }
+}
+
 function hasAccountHistory(snapshot: Snapshot, hidden: Transaction[] | null, id: Id) {
     const belongs = (t: Transaction) => t.accountId === id;
     return snapshot.transactions.some(belongs) || hidden?.some(belongs) === true;

@@ -38,6 +38,31 @@ def _history_matches(
     if not words:
         return matches, conflicts, digest.hexdigest()
     sign = 1 if category.type == "income" else -1
+    names, rules = _other_categories(c, uid, category, sign)
+    for key, tx, assigned, facts in eligible_rows(c, uid):
+        if facts.amount * sign <= 0:
+            continue
+        description = facts.description
+        normalized = description.lower()
+        if not any(word in normalized for word in words):
+            continue
+        matches[tx] = assigned
+        winner = next(engine.matching(facts), None)
+        others = _competing_categories(
+            rules, normalized, winner.category if winner else None, category.id
+        )
+        if others:
+            conflicts[tx] = HistoryConflict(
+                tx, description, [names[k] for k in others], matches[tx]
+            )
+        digest.update(_KEYWORD_ROW.dump_json((key, tx, assigned, facts, others)))
+    return matches, conflicts, digest.hexdigest()
+
+
+def _other_categories(
+    c: DatabaseConnection, uid: int, category: CategoryOwnershipRecord, sign: int
+) -> tuple[dict[int, str], dict[int, set[str]]]:
+
     names = {}
     rules = {}
     for row in c.execute(
@@ -52,21 +77,16 @@ def _history_matches(
         names[cid] = row_str(row, "name")
         if keys := _keywords(row_str(row, "keywords")):
             rules[cid] = keys
-    for key, tx, assigned, facts in eligible_rows(c, uid):
-        if facts.amount * sign <= 0:
-            continue
-        description = facts.description
-        normalized = description.lower()
-        if not any(word in normalized for word in words):
-            continue
-        matches[tx] = assigned
-        winner = next(engine.matching(facts), None)
-        others = [cid for cid, keys in rules.items() if any(key in normalized for key in keys)]
-        if winner and winner.category != category.id and winner.category not in others:
-            others.insert(0, winner.category)
-        if others:
-            conflicts[tx] = HistoryConflict(
-                tx, description, [names[k] for k in others], matches[tx]
-            )
-        digest.update(_KEYWORD_ROW.dump_json((key, tx, assigned, facts, others)))
-    return matches, conflicts, digest.hexdigest()
+
+    return names, rules
+
+
+def _competing_categories(
+    rules: dict[int, set[str]], normalized: str, winner: int | None, selected: int
+) -> list[int]:
+
+    others = [cid for cid, keys in rules.items() if any(key in normalized for key in keys)]
+    if winner is not None and winner != selected and winner not in others:
+        others.insert(0, winner)
+
+    return others

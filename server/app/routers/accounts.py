@@ -31,6 +31,18 @@ HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 MAX_ICON_IMAGE = 300_000
 MAX_CARD_TAIL_DIGITS = 8
 
+_ACCOUNT_FIELD_UPDATES = {
+    "name": "UPDATE accounts SET name=? WHERE id=?",
+    "type": "UPDATE accounts SET type=? WHERE id=?",
+    "off_budget": "UPDATE accounts SET off_budget=? WHERE id=?",
+    "icon": "UPDATE accounts SET icon=? WHERE id=?",
+    "color": "UPDATE accounts SET color=? WHERE id=?",
+    "opening_balance": "UPDATE accounts SET opening_balance=? WHERE id=?",
+    "opening_date": "UPDATE accounts SET opening_date=? WHERE id=?",
+    "archived": "UPDATE accounts SET archived=? WHERE id=?",
+    "bank_ref": "UPDATE accounts SET bank_ref=? WHERE id=?",
+}
+
 
 def _owned_connection(c: DatabaseConnection, connection_id: int, uid: int) -> None:
     if not c.execute(
@@ -111,19 +123,8 @@ def create_account(
     _validate_icon_image(body.icon_image)
     c = conn()
     try:
-        if c.execute(
-            "SELECT id FROM accounts WHERE user_id=? AND name=?",
-            (uid, body.name),
-        ).fetchone():
-            raise HTTPException(409, "account with this name already exists")
-        connection_id = body.connection_id
-        if connection_id:
-            _owned_connection(c, connection_id, uid)
-        max_sort_row = c.execute(
-            "SELECT COALESCE(MAX(sort),0) AS max_sort FROM accounts WHERE user_id=?",
-            (uid,),
-        ).fetchone()
-        max_sort = row_int(max_sort_row, "max_sort") if max_sort_row is not None else 0
+        connection_id = _check_account(c, uid, body)
+        max_sort = _last_position(c, uid)
         cur = c.execute(
             """
             INSERT INTO accounts
@@ -165,7 +166,9 @@ def patch_account(
     c = conn()
     try:
         begin_write(c)
-        _require_account(c, account_id, uid)
+        currency = _require_account(c, account_id, uid)
+        if patch.currency is not None and patch.currency != currency:
+            raise HTTPException(409, "account currency cannot be changed")
         _validate_account_patch(patch)
         _update_account_fields(c, account_id, uid, patch)
         if (
@@ -190,12 +193,13 @@ def patch_account(
         c.close()
 
 
-def _require_account(c: DatabaseConnection, account_id: int, uid: int) -> None:
-    if not c.execute(
-        "SELECT id FROM accounts WHERE id=? AND user_id=?",
-        (account_id, uid),
-    ).fetchone():
+def _require_account(c: DatabaseConnection, account_id: int, uid: int) -> str:
+    row = c.execute(
+        "SELECT currency FROM accounts WHERE id=? AND user_id=?", (account_id, uid)
+    ).fetchone()
+    if row is None:
         raise HTTPException(404, "account not found")
+    return row_str(row, "currency")
 
 
 def _validate_account_patch(patch: AccountPatch) -> None:
@@ -206,36 +210,23 @@ def _validate_account_patch(patch: AccountPatch) -> None:
 
 
 def _update_account_fields(
-    c: DatabaseConnection,
-    account_id: int,
-    uid: int,
-    patch: AccountPatch,
+    c: DatabaseConnection, account_id: int, uid: int, patch: AccountPatch
 ) -> None:
     _ensure_account_name_available(c, account_id, uid, patch.name)
-    fields = (
-        ("UPDATE accounts SET name=? WHERE id=?", patch.name),
-        ("UPDATE accounts SET type=? WHERE id=?", patch.type),
-        (
-            "UPDATE accounts SET off_budget=? WHERE id=?",
-            None if patch.off_budget is None else int(patch.off_budget),
-        ),
-        ("UPDATE accounts SET icon=? WHERE id=?", patch.icon),
-        ("UPDATE accounts SET color=? WHERE id=?", patch.color),
-        ("UPDATE accounts SET currency=? WHERE id=?", patch.currency),
-        ("UPDATE accounts SET opening_balance=? WHERE id=?", patch.opening_balance),
-        ("UPDATE accounts SET opening_date=? WHERE id=?", patch.opening_date),
-        (
-            "UPDATE accounts SET archived=? WHERE id=?",
-            None if patch.archived is None else int(patch.archived),
-        ),
-        (
-            "UPDATE accounts SET bank_ref=? WHERE id=?",
-            None if patch.bank_ref is None else patch.bank_ref.strip(),
-        ),
-    )
-    for sql, value in fields:
+    fields: dict[str, str | int | None] = {
+        "name": patch.name,
+        "type": patch.type,
+        "off_budget": None if patch.off_budget is None else int(patch.off_budget),
+        "icon": patch.icon,
+        "color": patch.color,
+        "opening_balance": patch.opening_balance,
+        "opening_date": patch.opening_date,
+        "archived": None if patch.archived is None else int(patch.archived),
+        "bank_ref": None if patch.bank_ref is None else patch.bank_ref.strip(),
+    }
+    for field, value in fields.items():
         if value is not None:
-            c.execute(sql, (value, account_id))
+            c.execute(_ACCOUNT_FIELD_UPDATES[field], (value, account_id))
     _update_icon_image(c, account_id, patch.icon_image)
 
 
@@ -483,3 +474,25 @@ def reconcile_history(
         ]
     finally:
         c.close()
+
+
+def _check_account(c: DatabaseConnection, uid: int, body: AccountBody) -> int | None:
+
+    if c.execute(
+        "SELECT id FROM accounts WHERE user_id=? AND name=?",
+        (uid, body.name),
+    ).fetchone():
+        raise HTTPException(409, "account with this name already exists")
+    connection_id = body.connection_id
+    if connection_id:
+        _owned_connection(c, connection_id, uid)
+
+    return connection_id
+
+
+def _last_position(c: DatabaseConnection, uid: int) -> int:
+    max_sort_row = c.execute(
+        "SELECT COALESCE(MAX(sort),0) AS max_sort FROM accounts WHERE user_id=?",
+        (uid,),
+    ).fetchone()
+    return row_int(max_sort_row, "max_sort") if max_sort_row is not None else 0

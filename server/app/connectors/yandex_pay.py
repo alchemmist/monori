@@ -12,10 +12,9 @@ import logging
 import os
 from datetime import UTC, date, datetime
 from time import monotonic
-from typing import TYPE_CHECKING, ClassVar, Literal, cast, override
+from typing import ClassVar, Literal, override
 from zoneinfo import ZoneInfo
 
-from monori.server.app.connectors.bank_links import operation_ref
 from monori.server.app.connectors.base import (
     ConnectorError,
     ConnectorParam,
@@ -31,8 +30,8 @@ from monori.server.app.connectors.playwright import (
 )
 from monori.server.app.connectors.yandex_cards import HISTORY_READ_FAILED, _detail_card
 from monori.server.app.connectors.yandex_feed import (
-    HISTORY_FORMAT_CHANGED,
     _Feed,
+    _history_rows,
     _HistoryHtmlParser,
     _UncertainHistoryError,
     history_years,
@@ -57,9 +56,6 @@ from monori.server.app.connectors.yandex_login import (
     YandexLogin,
 )
 from monori.server.app.connectors.yandex_pin import StalledPinError
-
-if TYPE_CHECKING:
-    from monori.common import JsonValue
 
 NO_TRANSACTIONS = "Yandex Pay returned no transactions"
 FILTER_MISSING = "Yandex Pay account history filter is unavailable"
@@ -181,17 +177,24 @@ class YandexPayConnector(YandexLogin):
             budget -= monotonic() - start
         return budget
 
+    def _deadline_reached(self, deadline: float) -> bool:
+
+        if self.cancelled.is_set():
+            msg = "History sync cancelled"
+            raise ConnectorError(msg)
+        if monotonic() >= deadline:
+            self.journey.mark("feed_deadline")
+            return True
+
+        return False
+
     def _read_period(self, page: Page, plan: PullPlan, today: date) -> SyncBatch | None:
         feed = _Feed(plan.period)
         card_budget = CARD_BUDGET_SECONDS
         deadline = monotonic() + HISTORY_TIMEOUT_SECONDS
         for view in range(HISTORY_VIEW_LIMIT):
             for delay in HISTORY_POLL_MS:
-                if self.cancelled.is_set():
-                    msg = "History sync cancelled"
-                    raise ConnectorError(msg)
-                if monotonic() >= deadline:
-                    self.journey.mark("feed_deadline")
+                if self._deadline_reached(deadline):
                     return feed.result()
                 self.pause(page, delay)
                 first = len(feed.rows)
@@ -307,27 +310,9 @@ class YandexPayConnector(YandexLogin):
             raise PublicConnectorError(FILTER_MISSING)
         parser = _HistoryHtmlParser()
         parser.feed(page.content())
-        payload = parser.items
+
         today = datetime.now(UTC).date()
-        date_texts = [str(item.get("date", "")) for item in payload]
-        years = history_years(date_texts, year=today.year, reference_date=today)
-        rows: list[SyncRow] = []
-        for item, item_year, anchor in zip(payload, years, parser.anchors, strict=True):
-            titles = [str(value) for value in cast("list[JsonValue]", item.get("titles", []))]
-            amount = str(item.get("amount", ""))
-            date_text = str(item.get("date", ""))
-            if not titles or not titles[0] or not amount or not date_text:
-                raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
-            titles.append(amount)
-            try:
-                row = parse_payment_item(titles, [date_text], year=item_year, reference_date=today)
-                row.card = str(item.get("card", ""))
-                row.bank_operation = operation_ref("yandex_pay", anchor)
-            except (ConnectorError, ValueError) as error:
-                raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from error
-            rows.append(row)
-        if not rows:
-            raise PublicConnectorError(NO_TRANSACTIONS)
+        rows = _history_rows(parser, today)
         self._read_cards(page, rows, CARD_BUDGET_SECONDS)
         return rows
 

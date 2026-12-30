@@ -2,6 +2,7 @@
 """Manage refund suggestions and links, including split credits."""
 
 import json
+from collections.abc import Sequence
 from dataclasses import replace
 from typing import Annotated
 
@@ -18,6 +19,7 @@ from monori.server.app.db_records import (
     row_int,
     row_str,
 )
+from monori.server.app.db_types import DatabaseRow
 from monori.server.app.deps import (
     SplitResponse,
     TransactionResponse,
@@ -169,21 +171,7 @@ def refund_suggestions(
             " ORDER BY t.date DESC,t.id DESC",
             (refund.account_id, uid, refund.date),
         ).fetchall()
-        descriptions = [refund.description, *(row_str(row, "description") for row in rows)]
-        result = json.loads(monori_mfk.calculate(json.dumps({"refund_keys": descriptions})))
-        key, *keys = TypeAdapter(list[str]).validate_python(result["value"])
-        matches = []
-        others = []
-        for row, merchant in zip(rows, keys, strict=True):
-            if key and merchant == key:
-                matches.append(row)
-            elif (
-                include_all
-                or row_int(row, "id") == current_id
-                or -row_int(row, "amount") == refund.amount
-            ):
-                others.append(row)
-        suggestions = matches + others
+        suggestions = _prioritize(rows, refund, current_id, include_all=include_all)
         candidates = serialize_transactions(c.cursor(), suggestions)
         eligible = _eligible_parts(c, uid, refund, candidates)
         selected = []
@@ -222,23 +210,7 @@ def link_refund(
         refund_tx_id = _extract_credit(c, refund, body)
         if c.execute("SELECT 1 FROM splits WHERE transaction_id=?", (refund_tx_id,)).fetchone():
             raise HTTPException(400, "split transactions cannot be refunds")
-        parts = {
-            row_str(r, "uid"): (row_int(r, "category_id"), row_int(r, "amount"))
-            for r in c.execute(
-                "SELECT CAST(uid AS TEXT) AS uid, category_id, amount"
-                " FROM splits WHERE transaction_id=?",
-                (body.original_id,),
-            )
-        }
-        category, debit = original.category_id, original.amount
-        if body.part_uid is not None:
-            if body.part_uid not in parts:
-                raise HTTPException(409, "split part not found on this purchase")
-            category, debit = parts[body.part_uid]
-        elif parts:
-            raise HTTPException(400, "select one split part for the refund")
-        if category is not None:
-            _resolve_category(c, category, uid, debit)
+        category = _purchase_category(c, uid, original, body)
         c.execute(
             "INSERT INTO refund_links (refund_tx_id,original_tx_id,part_uid) VALUES (?,?,?)"
             " ON CONFLICT(refund_tx_id) DO UPDATE SET original_tx_id=excluded.original_tx_id,"
@@ -284,3 +256,53 @@ def unlink_refund(
         return RefundUnlinkResponse(ok=True, category_id=None)
     finally:
         c.close()
+
+
+def _prioritize(
+    rows: Sequence[DatabaseRow],
+    refund: TransactionRecord,
+    current_id: int | None,
+    *,
+    include_all: bool,
+) -> list[DatabaseRow]:
+
+    descriptions = [refund.description, *(row_str(row, "description") for row in rows)]
+    result = json.loads(monori_mfk.calculate(json.dumps({"refund_keys": descriptions})))
+    key, *keys = TypeAdapter(list[str]).validate_python(result["value"])
+    matches = []
+    others = []
+    for row, merchant in zip(rows, keys, strict=True):
+        if key and merchant == key:
+            matches.append(row)
+        elif (
+            include_all
+            or row_int(row, "id") == current_id
+            or -row_int(row, "amount") == refund.amount
+        ):
+            others.append(row)
+    return matches + others
+
+
+def _purchase_category(
+    c: dbmod.DatabaseConnection, uid: int, original: TransactionRecord, body: RefundBody
+) -> int | None:
+
+    parts = {
+        row_str(r, "uid"): (row_int(r, "category_id"), row_int(r, "amount"))
+        for r in c.execute(
+            "SELECT CAST(uid AS TEXT) AS uid, category_id, amount"
+            " FROM splits WHERE transaction_id=?",
+            (body.original_id,),
+        )
+    }
+    category, debit = original.category_id, original.amount
+    if body.part_uid is not None:
+        if body.part_uid not in parts:
+            raise HTTPException(409, "split part not found on this purchase")
+        category, debit = parts[body.part_uid]
+    elif parts:
+        raise HTTPException(400, "select one split part for the refund")
+    if category is not None:
+        _resolve_category(c, category, uid, debit)
+
+    return category

@@ -43,39 +43,75 @@ export function SyncPeriodPicker({
     const [opened, setOpened] = useState(false);
     const [month, setMonth] = useState(calendar.today);
     const range = selectedRange(calendar, selection, archiveSync);
-    const { start, end } = range && "start" in range ? range : selection;
-    const text =
-        selection.draft ?? (start ? fmtDate(start) + (end ? separator + fmtDate(end) : "") : "");
-    const [left = "", ...rest] = text.split(separator);
-    const right = rest.length ? rest.join(separator) : undefined;
-    const hint =
-        right === undefined ? dateHint(left, true) + separator + dateHint("") : dateHint(right);
+    function displayRange() {
+        const { start, end } = range && "start" in range ? range : selection;
+        const text =
+            selection.draft ??
+            (start ? fmtDate(start) + (end ? separator + fmtDate(end) : "") : "");
+        const [left = "", ...rest] = text.split(separator);
+        const right = rest.length ? rest.join(separator) : undefined;
+        const hint =
+            right === undefined ? dateHint(left, true) + separator + dateHint("") : dateHint(right);
+
+        return { start, end, text, hint };
+    }
+
+    const { start, end, text, hint } = displayRange();
     const incomplete = range === null && (!start || !end);
     const gap = selection.choice === "next_gap";
     const changeDates = (start: string, end: string) =>
         onChange({ choice: gap ? "next_gap" : "custom", start, end });
     const today = calendar.today;
     const year = dayjs(today).subtract(1, "year").add(1, "day").format("YYYY-MM-DD");
-    const shortcuts: [string, Selection | null, string?][] = [
-        ["Last day", { choice: "custom", start: today, end: today }],
-        ["Last week", { ...standard, choice: "last_7_days" }],
-        ["Last month", { ...standard, choice: "last_month" }],
-        ["Last year", { choice: "custom", start: year, end: today }],
-        [
-            "All time",
-            archiveSync
-                ? { ...standard, choice: "all_available" }
-                : longHistory
-                  ? { choice: "custom", start: historyStart, end: today }
-                  : null,
-            "This bank cannot confirm the start of its archive",
-        ],
-    ];
-    if (verifiedRefresh)
-        shortcuts.push(
-            ["Incremental refresh", { ...standard, choice: "incremental" }],
-            ["Fill next gap", { choice: "next_gap", start, end }],
-        );
+    function presetChoices() {
+        const shortcuts: [string, Selection | null, string?][] = [
+            ["Last day", { choice: "custom", start: today, end: today }],
+            ["Last week", { ...standard, choice: "last_7_days" }],
+            ["Last month", { ...standard, choice: "last_month" }],
+            ["Last year", { choice: "custom", start: year, end: today }],
+            [
+                "All time",
+                archiveSync
+                    ? { ...standard, choice: "all_available" }
+                    : longHistory
+                      ? { choice: "custom", start: historyStart, end: today }
+                      : null,
+                "This bank cannot confirm the start of its archive",
+            ],
+        ];
+        if (verifiedRefresh)
+            shortcuts.push(
+                ["Incremental refresh", { ...standard, choice: "incremental" }],
+                ["Fill next gap", { choice: "next_gap", start, end }],
+            );
+
+        return { shortcuts };
+    }
+
+    const { shortcuts } = presetChoices();
+    function describeRange() {
+        return incomplete
+            ? "Choose both dates · DD.MM.YYYY"
+            : range === null
+              ? `Choose both dates in order, through ${fmtDate(today)} at the latest.`
+              : range?.kind === "all_available"
+                ? "The bank must confirm the start of each account’s archive after sign-in."
+                : range?.kind === "incremental"
+                  ? "Recheck recent verified days and read through today."
+                  : gap
+                    ? "Find the first gap within these dates."
+                    : range
+                      ? longHistory && start === historyStart && end === today
+                          ? "The bank may return only part of its history."
+                          : `Inclusive · ${calendar.timezone}`
+                      : "Standard sync · No specific date range";
+    }
+    function calendarDates(): [string | null, string | null] {
+        return range === null && end
+            ? [null, null]
+            : [validDay(start) ? start : null, validDay(end) ? end : null];
+    }
+
     return (
         <div className="sync-period">
             <TextInput
@@ -134,14 +170,7 @@ export function SyncPeriodPicker({
                                     date={month}
                                     onDateChange={setMonth}
                                     maxDate={today}
-                                    value={
-                                        range === null && end
-                                            ? [null, null]
-                                            : [
-                                                  validDay(start) ? start : null,
-                                                  validDay(end) ? end : null,
-                                              ]
-                                    }
+                                    value={calendarDates()}
                                     onChange={([a, b]) => {
                                         changeDates(a ?? "", b ?? "");
                                         if (b !== null) setOpened(false);
@@ -175,21 +204,7 @@ export function SyncPeriodPicker({
             </div>
             <div className="sync-period__note" aria-live="polite">
                 <Txt caption tone={range === null && !incomplete ? "danger" : "secondary"}>
-                    {incomplete
-                        ? "Choose both dates · DD.MM.YYYY"
-                        : range === null
-                          ? `Choose both dates in order, through ${fmtDate(today)} at the latest.`
-                          : range?.kind === "all_available"
-                            ? "The bank must confirm the start of each account’s archive after sign-in."
-                            : range?.kind === "incremental"
-                              ? "Recheck recent verified days and read through today."
-                              : gap
-                                ? "Find the first gap within these dates."
-                                : range
-                                  ? longHistory && start === historyStart && end === today
-                                      ? "The bank may return only part of its history."
-                                      : `Inclusive · ${calendar.timezone}`
-                                  : "Standard sync · No specific date range"}
+                    {describeRange()}
                 </Txt>
                 {selection.choice !== "standard" && (
                     <button type="button" disabled={disabled} onClick={() => onChange(standard)}>

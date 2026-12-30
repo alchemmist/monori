@@ -106,23 +106,46 @@ export default function ReceiptDialog({
             setBusy(false);
         }
     }
-    return (
-        <AppDialog title="FNS receipt" onClose={onClose}>
-            <Stack gap="md">
-                <Text fw={500}>
-                    {tx.description} · {fmtDate(tx.date)} · {rubExact(tx.amount)} {currency}
-                </Text>
-                {!eligible && (
-                    <Text size="sm">
-                        Receipt linking requires a RUB transaction on a RUB account.
+    function renderActions() {
+        return (
+            <>
+                {linked && !choice && (
+                    <Button
+                        variant="subtle"
+                        disabled={busy}
+                        onClick={() => void decide(linked, false)}
+                    >
+                        Unlink receipt
+                    </Button>
+                )}
+                {choice && (
+                    <Group justify="flex-end">
+                        {!choice.manual && (
+                            <Button
+                                disabled={busy}
+                                variant="subtle"
+                                onClick={() => void decide(choice, false)}
+                            >
+                                Exclude from auto-match
+                            </Button>
+                        )}
+                        <Button disabled={busy} onClick={() => void decide(choice, true)}>
+                            {linked ? "Replace receipt" : "Link receipt"}
+                        </Button>
+                    </Group>
+                )}
+                {eligible && !busy && entries.length === 0 && !error && (
+                    <Text>
+                        No available receipts. Use FNS receipts in the Transactions dock to connect
+                        and sync.
                     </Text>
                 )}
-                {readFailed && <Button onClick={reload}>Retry loading receipts</Button>}
-                {error && (
-                    <Txt role="alert" tone="danger" block>
-                        {error}
-                    </Txt>
-                )}
+            </>
+        );
+    }
+    function renderMatches() {
+        return (
+            <>
                 {busy ? (
                     <Text role="status">Loading receipts…</Text>
                 ) : (
@@ -156,6 +179,27 @@ export default function ReceiptDialog({
                         ]}
                     />
                 )}
+            </>
+        );
+    }
+    return (
+        <AppDialog title="FNS receipt" onClose={onClose}>
+            <Stack gap="md">
+                <Text fw={500}>
+                    {tx.description} · {fmtDate(tx.date)} · {rubExact(tx.amount)} {currency}
+                </Text>
+                {!eligible && (
+                    <Text size="sm">
+                        Receipt linking requires a RUB transaction on a RUB account.
+                    </Text>
+                )}
+                {readFailed && <Button onClick={reload}>Retry loading receipts</Button>}
+                {error && (
+                    <Txt role="alert" tone="danger" block>
+                        {error}
+                    </Txt>
+                )}
+                {renderMatches()}
                 {shown && (
                     <Text size="sm" style={{ overflowWrap: "anywhere" }}>
                         {operationLabels[shown.operation]} · Total {rubExact(shown.total)} ₽
@@ -165,37 +209,7 @@ export default function ReceiptDialog({
                         {shown.place} · INN {shown.inn} · ID {shown.key}
                     </Text>
                 )}
-                {linked && !choice && (
-                    <Button
-                        variant="subtle"
-                        disabled={busy}
-                        onClick={() => void decide(linked, false)}
-                    >
-                        Unlink receipt
-                    </Button>
-                )}
-                {choice && (
-                    <Group justify="flex-end">
-                        {!choice.manual && (
-                            <Button
-                                disabled={busy}
-                                variant="subtle"
-                                onClick={() => void decide(choice, false)}
-                            >
-                                Exclude from auto-match
-                            </Button>
-                        )}
-                        <Button disabled={busy} onClick={() => void decide(choice, true)}>
-                            {linked ? "Replace receipt" : "Link receipt"}
-                        </Button>
-                    </Group>
-                )}
-                {eligible && !busy && entries.length === 0 && !error && (
-                    <Text>
-                        No available receipts. Use FNS receipts in the Transactions dock to connect
-                        and sync.
-                    </Text>
-                )}
+                {renderActions()}
             </Stack>
         </AppDialog>
     );

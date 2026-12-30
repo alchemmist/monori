@@ -112,33 +112,47 @@ export default function InlineSelect(props: InlineSelectProps) {
         .filter((datum): datum is string | SelectOption => !isSection(datum))
         .map(norm);
     const allOpts = [...loose, ...inputSections.flatMap((section) => section.options.map(norm))];
-    const currentValue = multiple === true ? (value[0] ?? props.resetValue) : value;
+    function selectedValue() {
+        return multiple === true ? (value[0] ?? props.resetValue) : value;
+    }
+
+    const currentValue = selectedValue();
     const current = allOpts.find((o) => o.value === currentValue);
 
     // Keep groups intact, ranking each by its best option. A group name
     // match also reveals its remaining options after direct label hits.
-    const blocks: { section?: SelectSection; options: SelectOption[]; rank: number }[] = [];
-    for (const option of loose) {
-        const rank = q ? searchRank(option.label, q) : 0;
-        if (rank !== Infinity) blocks.push({ options: [option], rank });
-    }
-    for (const section of inputSections) {
-        if (!q) {
-            if (section.options.length)
-                blocks.push({ section, options: section.options.map(norm), rank: 0 });
-            continue;
+    function rankedOptions() {
+        const blocks: { section?: SelectSection; options: SelectOption[]; rank: number }[] = [];
+        for (const option of loose) {
+            const rank = q ? searchRank(option.label, q) : 0;
+            if (rank !== Infinity) blocks.push({ options: [option], rank });
         }
-        const groupHit = searchRank(section.group, q) !== Infinity;
-        const matches = section.options
-            .map(norm)
-            .map((option) => ({ option, rank: searchRank(option.label, q) }))
-            .filter(({ rank }) => groupHit || rank !== Infinity)
-            .sort((a, b) => a.rank - b.rank);
-        if (matches[0]) {
-            blocks.push({ section, options: matches.map((m) => m.option), rank: matches[0].rank });
+        for (const section of inputSections) {
+            if (!q) {
+                if (section.options.length)
+                    blocks.push({ section, options: section.options.map(norm), rank: 0 });
+                continue;
+            }
+            const groupHit = searchRank(section.group, q) !== Infinity;
+            const matches = section.options
+                .map(norm)
+                .map((option) => ({ option, rank: searchRank(option.label, q) }))
+                .filter(({ rank }) => groupHit || rank !== Infinity)
+                .sort((a, b) => a.rank - b.rank);
+            if (matches[0]) {
+                blocks.push({
+                    section,
+                    options: matches.map((m) => m.option),
+                    rank: matches[0].rank,
+                });
+            }
         }
+        if (q) blocks.sort((a, b) => a.rank - b.rank);
+
+        return blocks;
     }
-    if (q) blocks.sort((a, b) => a.rank - b.rank);
+
+    const blocks = rankedOptions();
 
     const { dropdownOpened, resetSelectedOption, selectFirstOption } = combobox;
     useLayoutEffect(() => {
@@ -174,8 +188,24 @@ export default function InlineSelect(props: InlineSelectProps) {
         );
     };
 
+    function renderTrigger() {
+        return iconTrigger ? (
+            iconTrigger.icon
+        ) : (
+            <>
+                {props.leftSection}
+                {label != null && label !== "" && <span className="gsel__label">{label}</span>}
+                <span className={`gsel__text${current ? "" : " gsel__text_empty"}`}>
+                    {current?.label ?? placeholder}
+                    {multiple === true && value.length > 1 && ` +${value.length - 1}`}
+                </span>
+                <ChevronDown width={14} height={14} className="gsel__chev" />
+            </>
+        );
+    }
     return (
         <Combobox
+            keepMounted={false}
             store={combobox}
             position={iconTrigger ? "bottom-end" : "bottom-start"}
             shadow="md"
@@ -215,26 +245,10 @@ export default function InlineSelect(props: InlineSelectProps) {
                     style={style}
                     onClick={() => combobox.toggleDropdown()}
                 >
-                    {iconTrigger ? (
-                        iconTrigger.icon
-                    ) : (
-                        <>
-                            {props.leftSection}
-                            {label != null && label !== "" && (
-                                <span className="gsel__label">{label}</span>
-                            )}
-                            <span className={`gsel__text${current ? "" : " gsel__text_empty"}`}>
-                                {current?.label ?? placeholder}
-                                {multiple === true && value.length > 1 && ` +${value.length - 1}`}
-                            </span>
-                            <ChevronDown width={14} height={14} className="gsel__chev" />
-                        </>
-                    )}
+                    {renderTrigger()}
                 </button>
             </Combobox.Target>
             <Combobox.Dropdown className="gsel__drop">
-                {/* the dropdown node stays mounted (hidden) for every instance, so
-                    with dozens of row selects the options only render while open */}
                 {combobox.dropdownOpened && (
                     <>
                         {searchable && (

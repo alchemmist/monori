@@ -94,81 +94,52 @@ export default function AdminSqlTab({ onClose }: { onClose: () => void }) {
         }
     };
 
-    const footer = (
-        <>
-            <Txt tone="secondary" caption style={{ marginRight: "auto", alignSelf: "center" }}>
-                ⌘/Ctrl + Enter · ⇧ for a dry run
-            </Txt>
-            {pendingWrite != null && pendingWrite !== "" ? (
-                <Button size="l" variant="subtle" onClick={() => setPendingWrite(null)}>
-                    Cancel
-                </Button>
-            ) : (
+    function renderActions() {
+        return (
+            <>
+                <Txt tone="secondary" caption style={{ marginRight: "auto", alignSelf: "center" }}>
+                    ⌘/Ctrl + Enter · ⇧ for a dry run
+                </Txt>
+                {pendingWrite != null && pendingWrite !== "" ? (
+                    <Button size="l" variant="subtle" onClick={() => setPendingWrite(null)}>
+                        Cancel
+                    </Button>
+                ) : (
+                    <Button
+                        size="l"
+                        variant="subtle"
+                        loading={busy}
+                        disabled={sql.trim() === ""}
+                        onClick={() => void run(false, true)}
+                        title="Run inside a transaction and roll it back — nothing is committed"
+                    >
+                        Dry run
+                    </Button>
+                )}
                 <Button
                     size="l"
-                    variant="subtle"
+                    variant="filled"
+                    {...(isPendingWrite(pendingWrite)
+                        ? {
+                              color: "var(--m-expense)",
+                              style: { "--button-color": "var(--m-accent-contrast)" },
+                          }
+                        : {})}
                     loading={busy}
                     disabled={sql.trim() === ""}
-                    onClick={() => void run(false, true)}
-                    title="Run inside a transaction and roll it back — nothing is committed"
+                    onClick={() => void run(Boolean(pendingWrite))}
                 >
-                    Dry run
+                    {isPendingWrite(pendingWrite) ? "Apply write" : "Run"}
                 </Button>
-            )}
-            <Button
-                size="l"
-                variant="filled"
-                {...(isPendingWrite(pendingWrite)
-                    ? {
-                          color: "var(--m-expense)",
-                          style: { "--button-color": "var(--m-accent-contrast)" },
-                      }
-                    : {})}
-                loading={busy}
-                disabled={sql.trim() === ""}
-                onClick={() => void run(Boolean(pendingWrite))}
-            >
-                {isPendingWrite(pendingWrite) ? "Apply write" : "Run"}
-            </Button>
-        </>
-    );
+            </>
+        );
+    }
 
-    return (
-        <Tab title="SQL console" strip="SQL" onClose={onClose} footer={footer} width={60}>
-            {/* a plain Textarea, not the inline-label FTextArea: SQL is written
-                on several lines and wants the whole box */}
-            <Textarea
-                ref={areaRef}
-                autosize
-                aria-label="SQL statement"
-                minRows={4}
-                maxRows={14}
-                spellCheck={false}
-                value={sql}
-                onChange={(e) => {
-                    setSql(e.currentTarget.value);
-                    setPendingWrite(null);
-                }}
-                onKeyDown={onKeyDown}
-                placeholder="SELECT * FROM transactions ORDER BY date DESC LIMIT 20"
-                className="sql-console__editor"
-            />
+    const footer = renderActions();
 
-            {pendingWrite != null && pendingWrite !== "" && (
-                <div className="sql-console__warn">{pendingWrite}</div>
-            )}
-            {error != null && error !== "" && <div className="sql-console__error">{error}</div>}
-
-            {result?.kind === "dry" && (
-                <div className="sql-console__dry">
-                    Rolled back — nothing was written.{" "}
-                    {result.wouldWrite === true
-                        ? `Applying this would affect ${rowsLabel(result.rowCount)}.`
-                        : `The query returned ${rowsLabel(result.rowCount)}.`}
-                </div>
-            )}
-
-            {result != null && (
+    function renderResult() {
+        return (
+            result != null && (
                 <>
                     <Txt tone="secondary" caption block>
                         {result.kind === "write" ||
@@ -230,7 +201,45 @@ export default function AdminSqlTab({ onClose }: { onClose: () => void }) {
                         </div>
                     )}
                 </>
+            )
+        );
+    }
+    return (
+        <Tab title="SQL console" strip="SQL" onClose={onClose} footer={footer} width={60}>
+            {/* a plain Textarea, not the inline-label FTextArea: SQL is written
+                on several lines and wants the whole box */}
+            <Textarea
+                ref={areaRef}
+                autosize
+                aria-label="SQL statement"
+                minRows={4}
+                maxRows={14}
+                spellCheck={false}
+                value={sql}
+                onChange={(e) => {
+                    setSql(e.currentTarget.value);
+                    setPendingWrite(null);
+                }}
+                onKeyDown={onKeyDown}
+                placeholder="SELECT * FROM transactions ORDER BY date DESC LIMIT 20"
+                className="sql-console__editor"
+            />
+
+            {pendingWrite != null && pendingWrite !== "" && (
+                <div className="sql-console__warn">{pendingWrite}</div>
             )}
+            {error != null && error !== "" && <div className="sql-console__error">{error}</div>}
+
+            {result?.kind === "dry" && (
+                <div className="sql-console__dry">
+                    Rolled back — nothing was written.{" "}
+                    {result.wouldWrite === true
+                        ? `Applying this would affect ${rowsLabel(result.rowCount)}.`
+                        : `The query returned ${rowsLabel(result.rowCount)}.`}
+                </div>
+            )}
+
+            {renderResult()}
 
             {history.length > 0 && (
                 // folded away by default: the log grows fast and the results are

@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Parse Yandex Pay history cards and track complete days across overlapping viewports."""
+"""
+Parse Yandex Pay history and reconcile scrolling views.
+"""
 
 from __future__ import annotations
 
@@ -23,6 +25,8 @@ if TYPE_CHECKING:
     from monori.common import JsonValue
     from monori.server.app.connectors.diagnostics import Stage
 
+MIN_TITLES = 2
+NO_TRANSACTIONS = "Yandex Pay returned no transactions"
 MONTHS = {
     "января": 1,
     "февраля": 2,
@@ -70,7 +74,6 @@ AMOUNT_MISSING = "Yandex Pay transaction amount is missing"
 DATE_MISSING = "Yandex Pay transaction date is missing"
 ITEM_INVALID = "Yandex Pay transaction item has an unexpected structure"
 HISTORY_FORMAT_CHANGED = "Yandex Pay history format changed"
-MIN_TITLES = 2
 
 
 class _HistoryHtmlParser(HTMLParser):
@@ -94,6 +97,24 @@ class _HistoryHtmlParser(HTMLParser):
         self.anchors: list[str] = []
         self.anchor = ""
 
+    def _metadata(self, attributes: dict[str, str | None]) -> None:
+
+        if self.in_item and (not self.in_paragraph or self.paragraphs):
+            self.metadata.extend(
+                attributes.get(key) or "" for key in ("aria-label", "alt", "title")
+            )
+
+    def _start_item(self, tag: str, attributes: dict[str, str | None]) -> None:
+
+        if self.in_main and tag == "a" and attributes.get("aria-haspopup") == "true":
+            self.in_item = True
+            self.anchor = attributes.get("href") or ""
+            self.paragraphs = []
+            self.metadata = []
+        elif self.in_item and tag == "p":
+            self.in_paragraph = True
+            self.text = ""
+
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = dict(attrs)
@@ -105,19 +126,28 @@ class _HistoryHtmlParser(HTMLParser):
             self.text = ""
         elif self.in_heading and tag == "time":
             self.heading_time = attributes.get("datetime") or ""
-        elif self.in_main and tag == "a" and attributes.get("aria-haspopup") == "true":
-            self.in_item = True
-            self.anchor = attributes.get("href") or ""
-            self.paragraphs = []
-            self.metadata = []
-        elif self.in_item and tag == "p":
-            self.in_paragraph = True
-            self.text = ""
+        else:
+            self._start_item(tag, attributes)
 
-        if self.in_item and (not self.in_paragraph or self.paragraphs):
-            self.metadata.extend(
-                attributes.get(key) or "" for key in ("aria-label", "alt", "title")
-            )
+        self._metadata(attributes)
+
+    def _finish_item(self) -> None:
+
+        amount = next((value for value in self.paragraphs[1:] if AMOUNT_RE.search(value)), "")
+        card = card_from_metadata(
+            " ".join([p for p in self.paragraphs[1:] if p != amount] + self.metadata)
+        )
+        self.times.append(self.heading_time)
+        self.anchors.append(self.anchor)
+        self.items.append(
+            {
+                "titles": cast("list[JsonValue]", self.paragraphs[:1]),
+                **({"card": card} if card else {}),
+                "amount": amount,
+                "date": self.heading,
+            }
+        )
+        self.in_item = False
 
     @override
     def handle_endtag(self, tag: str) -> None:
@@ -128,21 +158,7 @@ class _HistoryHtmlParser(HTMLParser):
             self.paragraphs.append(" ".join(self.text.split()))
             self.in_paragraph = False
         elif tag == "a" and self.in_item:
-            amount = next((value for value in self.paragraphs[1:] if AMOUNT_RE.search(value)), "")
-            card = card_from_metadata(
-                " ".join([p for p in self.paragraphs[1:] if p != amount] + self.metadata)
-            )
-            self.times.append(self.heading_time)
-            self.anchors.append(self.anchor)
-            self.items.append(
-                {
-                    "titles": cast("list[JsonValue]", self.paragraphs[:1]),
-                    **({"card": card} if card else {}),
-                    "amount": amount,
-                    "date": self.heading,
-                }
-            )
-            self.in_item = False
+            self._finish_item()
         elif tag == "main":
             self.in_main = False
 
@@ -184,26 +200,7 @@ def parse_date(value: str, *, year: int, reference_date: date | None = None) -> 
     elif normalized in {"вчера", "yesterday"}:
         result = today - timedelta(days=1)
     else:
-        match = DATE_RE.search(normalized)
-        if match is not None and match.group(2) in MONTHS:
-            result = date(
-                int(match.group(3) or year),
-                MONTHS[match.group(2)],
-                int(match.group(1)),
-            )
-        else:
-            english = EN_DATE_RE.search(normalized)
-            if english is not None and english.group(1) in EN_MONTHS:
-                result = date(
-                    int(english.group(3) or year),
-                    EN_MONTHS[english.group(1)],
-                    int(english.group(2)),
-                )
-            else:
-                month_year = MONTH_YEAR_RE.search(normalized)
-                if month_year is None or month_year.group(1) not in MONTHS:
-                    raise ConnectorError(DATE_MISSING)
-                result = date(int(month_year.group(2)), MONTHS[month_year.group(1)], 1)
+        result = _calendar_day(normalized, year)
     return f"{result.isoformat()}T00:00:00"
 
 
@@ -237,24 +234,7 @@ def history_years(
     today = reference_date or datetime.now(UTC).date()
     previous = (today.month, today.day) if year == today.year else None
     for heading in headings:
-        normalized = heading.strip().lower()
-        date_match = DATE_RE.search(normalized)
-        english_match = EN_DATE_RE.search(normalized)
-        month_day: tuple[int, int] | None
-        if date_match is not None and date_match.group(2) in MONTHS:
-            month_day = (MONTHS[date_match.group(2)], int(date_match.group(1)))
-            explicit_year = date_match.group(3)
-        elif english_match is not None and english_match.group(1) in EN_MONTHS:
-            month_day = (EN_MONTHS[english_match.group(1)], int(english_match.group(2)))
-            explicit_year = english_match.group(3)
-        else:
-            relative = today - timedelta(days=1 if normalized in {"вчера", "yesterday"} else 0)
-            if normalized in {"сегодня", "today", "вчера", "yesterday"}:
-                explicit_year = str(relative.year)
-                month_day = (relative.month, relative.day)
-            else:
-                month_day = None
-                explicit_year = None
+        explicit_year, month_day = _heading_parts(heading, today)
         if explicit_year is not None:
             current_year = int(explicit_year)
         elif month_day is not None and previous is not None and month_day > previous:
@@ -306,25 +286,12 @@ def _dated_heading(heading: str, today: date, machine: str) -> date:
 def _viewport(
     html: str, today: date, previous: list[_Payment]
 ) -> tuple[list[_Payment], Stage | None]:
-    parser = _HistoryHtmlParser()
-    parser.feed(html)
-    parser.close()
-    if parser.in_item or parser.in_heading:
-        raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
+    parser = _parsed_history(html)
     known = {item.anchor: item.day for item in previous if item.anchor}
     items: list[_Payment] = []
     day: date | None = None
     for raw, anchor, machine in zip(parser.items, parser.anchors, parser.times, strict=True):
-        titles = raw["titles"]
-        amount = str(raw["amount"])
-        heading = str(raw["date"])
-        if (
-            not isinstance(titles, list)
-            or not titles
-            or not titles[0]
-            or not AMOUNT_RE.fullmatch(amount.removesuffix("₽").strip())
-        ):
-            raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
+        title, amount, heading = _item_fields(raw)
         try:
             if heading:
                 day = _dated_heading(heading, today, machine)
@@ -335,7 +302,7 @@ def _viewport(
             row = SyncRow(
                 f"{day.isoformat()}T00:00:00",
                 parse_amount(amount),
-                str(titles[0]),
+                title,
                 "",
                 "",
                 str(raw.get("card", "")),
@@ -346,7 +313,7 @@ def _viewport(
             return items, error.stage
         except (ValueError, ConnectorError):
             raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from None
-        if day > today or (items and day > items[-1].day):
+        if not _in_feed_order(day, today, items):
             return items, "feed_order"
         items.append(_Payment(day, row, anchor))
     return items, None
@@ -358,16 +325,7 @@ def _new_payments(previous: list[_Payment], current: list[_Payment]) -> list[_Pa
         return current
     if not current or previous == current:
         return []
-    tail = previous[-1].anchor
-    matches = [i for i, item in enumerate(current) if item.anchor == tail]
-    if (
-        not tail
-        or tail == "#"
-        or len(matches) != 1
-        or any(item.anchor == tail for item in previous[:-1])
-    ):
-        raise _UncertainHistoryError
-    overlap = matches[0] + 1
+    overlap = _anchor_overlap(previous, current)
     if current[:overlap] != previous[-overlap:]:
         raise _UncertainHistoryError
     return current[overlap:]
@@ -388,6 +346,13 @@ class _Feed:
             raise _UncertainHistoryError(boundary)
         return action
 
+    def _remember(self, item: _Payment) -> None:
+
+        if item.anchor:
+            if item.anchor in self.day_anchors:
+                raise _UncertainHistoryError
+            self.day_anchors.add(item.anchor)
+
     def _consume(self, current: list[_Payment]) -> Literal["wait", "scroll", "stop"]:
         fresh = _new_payments(self.previous, current)
         if not fresh:
@@ -398,10 +363,7 @@ class _Feed:
                 self.closed = len(self.rows)
                 last = item.day
                 self.day_anchors.clear()
-            if item.anchor:
-                if item.anchor in self.day_anchors:
-                    raise _UncertainHistoryError
-                self.day_anchors.add(item.anchor)
+            self._remember(item)
             if self.window.start is not None and item.day < self.window.start:
                 return "stop"
             if self.window.contains(item.day):
@@ -414,3 +376,123 @@ class _Feed:
     def result(self) -> SyncBatch:
         """Withhold the trailing day because it may continue on the next page."""
         return SyncBatch(window=self.window, rows=tuple(self.rows[: self.closed]))
+
+
+def _calendar_day(normalized: str, year: int) -> date:
+
+    match = DATE_RE.search(normalized)
+    if match is not None and match.group(2) in MONTHS:
+        result = date(
+            int(match.group(3) or year),
+            MONTHS[match.group(2)],
+            int(match.group(1)),
+        )
+    else:
+        english = EN_DATE_RE.search(normalized)
+        if english is not None and english.group(1) in EN_MONTHS:
+            result = date(
+                int(english.group(3) or year),
+                EN_MONTHS[english.group(1)],
+                int(english.group(2)),
+            )
+        else:
+            month_year = MONTH_YEAR_RE.search(normalized)
+            if month_year is None or month_year.group(1) not in MONTHS:
+                raise ConnectorError(DATE_MISSING)
+            result = date(int(month_year.group(2)), MONTHS[month_year.group(1)], 1)
+
+    return result
+
+
+def _heading_parts(heading: str, today: date) -> tuple[str | None, tuple[int, int] | None]:
+
+    normalized = heading.strip().lower()
+    date_match = DATE_RE.search(normalized)
+    english_match = EN_DATE_RE.search(normalized)
+    month_day: tuple[int, int] | None
+    if date_match is not None and date_match.group(2) in MONTHS:
+        month_day = (MONTHS[date_match.group(2)], int(date_match.group(1)))
+        explicit_year = date_match.group(3)
+    elif english_match is not None and english_match.group(1) in EN_MONTHS:
+        month_day = (EN_MONTHS[english_match.group(1)], int(english_match.group(2)))
+        explicit_year = english_match.group(3)
+    else:
+        relative = today - timedelta(days=1 if normalized in {"вчера", "yesterday"} else 0)
+        if normalized in {"сегодня", "today", "вчера", "yesterday"}:
+            explicit_year = str(relative.year)
+            month_day = (relative.month, relative.day)
+        else:
+            month_day = None
+            explicit_year = None
+
+    return explicit_year, month_day
+
+
+def _item_fields(raw: dict[str, JsonValue]) -> tuple[str, str, str]:
+
+    titles = raw["titles"]
+    amount = str(raw["amount"])
+    heading = str(raw["date"])
+    if (
+        not isinstance(titles, list)
+        or not titles
+        or not titles[0]
+        or not AMOUNT_RE.fullmatch(amount.removesuffix("₽").strip())
+    ):
+        raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
+
+    return str(titles[0]), amount, heading
+
+
+def _parsed_history(html: str) -> _HistoryHtmlParser:
+
+    parser = _HistoryHtmlParser()
+    parser.feed(html)
+    parser.close()
+    if parser.in_item or parser.in_heading:
+        raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
+
+    return parser
+
+
+def _anchor_overlap(previous: list[_Payment], current: list[_Payment]) -> int:
+
+    tail = previous[-1].anchor
+    matches = [i for i, item in enumerate(current) if item.anchor == tail]
+    if (
+        not tail
+        or tail == "#"
+        or len(matches) != 1
+        or any(item.anchor == tail for item in previous[:-1])
+    ):
+        raise _UncertainHistoryError
+    return matches[0] + 1
+
+
+def _history_rows(parser: _HistoryHtmlParser, today: date) -> list[SyncRow]:
+    payload = parser.items
+    date_texts = [str(item.get("date", "")) for item in payload]
+    years = history_years(date_texts, year=today.year, reference_date=today)
+    rows: list[SyncRow] = []
+    for item, item_year, anchor in zip(payload, years, parser.anchors, strict=True):
+        titles = [str(value) for value in cast("list[JsonValue]", item.get("titles", []))]
+        amount = str(item.get("amount", ""))
+        date_text = str(item.get("date", ""))
+        if not titles or not titles[0] or not amount or not date_text:
+            raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
+        titles.append(amount)
+        try:
+            row = parse_payment_item(titles, [date_text], year=item_year, reference_date=today)
+            row.card = str(item.get("card", ""))
+            row.bank_operation = operation_ref("yandex_pay", anchor)
+        except (ConnectorError, ValueError) as error:
+            raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from error
+        rows.append(row)
+    if not rows:
+        raise PublicConnectorError(NO_TRANSACTIONS)
+
+    return rows
+
+
+def _in_feed_order(day: date, today: date, items: list[_Payment]) -> bool:
+    return day <= today and (not items or day <= items[-1].day)

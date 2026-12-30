@@ -66,7 +66,7 @@ export function createTransactionActions({
 }): TransactionActions {
     return {
         setTxCategory(txId, categoryId) {
-            void get().updateTransaction(txId, { categoryId: categoryId ?? null });
+            void get().updateTransaction(txId, { categoryId });
         },
 
         /** Record a transaction by hand. The row is merged straight into the loaded
@@ -125,58 +125,74 @@ export function createTransactionActions({
                 await local.resume();
                 if (!currentSession(stamp)) return;
             }
-
             const stamp = sessionStamp();
             const replacementEpoch = epochs.snapshotReplacement;
             const snapshot = requireSnapshot(get().snapshot);
             const before = snapshot.transactions.find((t) => t.id === txId);
-            if (!before || (local && localTables.has(snapshot))) {
-                if (local)
+            function editable(row: typeof before): row is Transaction {
+                if (!row || (local && localTables.has(snapshot))) {
+                    if (local)
+                        get().notify({
+                            title: "Transaction was not saved",
+                            theme: "danger",
+                            content: "Reload the transaction history and retry the edit.",
+                        });
+                    return false;
+                }
+                return true;
+            }
+            if (!editable(before)) return;
+            const crossesBoundary = () => {
+                if (
+                    isDemo() &&
+                    patch.accountId != null &&
+                    isTracking(snapshot, before.accountId) !==
+                        isTracking(snapshot, patch.accountId) &&
+                    (before.refundOfId != null ||
+                        snapshot.transactions.some((t) => t.refundOfId === txId) ||
+                        get().hiddenTx?.some((t) => t.refundOfId === txId) === true)
+                ) {
                     get().notify({
-                        title: "Transaction was not saved",
+                        title: "Refunds cannot cross the budget boundary",
                         theme: "danger",
-                        content: "Reload the transaction history and retry the edit.",
                     });
-                return;
+                    return true;
+                }
+                return false;
+            };
+
+            if (crossesBoundary()) return;
+            function rejectRefund(amount: number | undefined) {
+                if (before?.refundOfId != null && amount !== undefined && amount <= 0) {
+                    set({
+                        toast: {
+                            title: "Failed to update transaction",
+                            theme: "danger",
+                            content: "A linked refund must remain positive",
+                        },
+                    });
+                    return true;
+                }
+                return false;
             }
-            if (
-                isDemo() &&
-                patch.accountId != null &&
-                isTracking(snapshot, before.accountId) !== isTracking(snapshot, patch.accountId) &&
-                (before.refundOfId != null ||
-                    snapshot.transactions.some((t) => t.refundOfId === txId) ||
-                    get().hiddenTx?.some((t) => t.refundOfId === txId) === true)
-            ) {
-                get().notify({
-                    title: "Refunds cannot cross the budget boundary",
-                    theme: "danger",
-                });
-                return;
-            }
-            if (before.refundOfId != null && patch.amount !== undefined && patch.amount <= 0) {
-                set({
-                    toast: {
-                        title: "Failed to update transaction",
-                        theme: "danger",
-                        content: "A linked refund must remain positive",
-                    },
-                });
-                return;
-            }
+
+            if (rejectRefund(patch.amount)) return;
             const revision = (nextTxFieldRevision += 1);
             const revisions =
                 txFieldRevisions.get(txId) ?? new Map<keyof TransactionPatch, number>();
             const patchKeys = TRANSACTION_PATCH_KEYS.filter((key) => patch[key] !== undefined);
             patchKeys.forEach((key) => revisions.set(key, revision));
             txFieldRevisions.set(txId, revisions);
-            const refundCategories =
-                patch.categoryId === undefined
+            function linkedCategories() {
+                return patch.categoryId === undefined
                     ? new Map<number, Id | null>()
                     : new Map(
                           snapshot.transactions
                               .filter((transaction) => transaction.refundOfId === txId)
                               .map((transaction) => [transaction.id, transaction.categoryId]),
                       );
+            }
+            const refundCategories = linkedCategories();
             const rows = snapshot.transactions.map((transaction) => {
                 if (transaction.id === txId) return { ...transaction, ...patch };
                 if (refundCategories.has(transaction.id))
@@ -186,11 +202,14 @@ export function createTransactionActions({
             rows.sort(compareTx);
             set({ snapshot: { ...snapshot, transactions: rows } });
             if (isDemo()) return;
-            try {
-                await chainedPatchTx(
-                    txId,
-                    patch.categoryId === null ? { ...patch, categoryId: 0 } : patch,
-                );
+            function releasePatch() {
+                patchKeys.forEach((key) => {
+                    if (revisions.get(key) === revision) revisions.delete(key);
+                });
+                if (!revisions.size) txFieldRevisions.delete(txId);
+            }
+
+            function publishAfterReload() {
                 if (
                     stamp.epoch === epochs.session &&
                     replacementEpoch !== epochs.snapshotReplacement
@@ -218,43 +237,51 @@ export function createTransactionActions({
                     set({ snapshot: { ...current, transactions: transactions.sort(compareTx) } });
                     restartActiveFill();
                 }
-            } catch (e) {
-                if (stamp.epoch !== epochs.session) return;
-                set({
-                    toast: {
-                        title: "Failed to update transaction",
-                        theme: "danger",
-                        content: String(e),
-                    },
-                });
-                if (replacementEpoch !== epochs.snapshotReplacement) return;
-                const cur = requireSnapshot(get().snapshot);
-                const undo = Object.fromEntries(
-                    patchKeys
-                        .filter((key) => revisions.get(key) === revision)
-                        .map((key) => [key, before[key]]),
+            }
+
+            try {
+                await chainedPatchTx(
+                    txId,
+                    patch.categoryId === null ? { ...patch, categoryId: 0 } : patch,
                 );
-                const back = cur.transactions
-                    .map((transaction) => {
-                        if (transaction.id === txId) return { ...transaction, ...undo };
-                        const categoryId = refundCategories.get(transaction.id);
-                        if (
-                            categoryId === undefined ||
-                            revisions.get("categoryId") !== revision ||
-                            transaction.refundOfId !== txId
-                        )
-                            return transaction;
-                        return { ...transaction, categoryId };
-                    })
-                    .sort(compareTx);
-                set({
-                    snapshot: { ...cur, transactions: back },
-                });
+                publishAfterReload();
+            } catch (e) {
+                const undoPatch = () => {
+                    if (stamp.epoch !== epochs.session) return;
+                    set({
+                        toast: {
+                            title: "Failed to update transaction",
+                            theme: "danger",
+                            content: String(e),
+                        },
+                    });
+                    if (replacementEpoch !== epochs.snapshotReplacement) return;
+                    const cur = requireSnapshot(get().snapshot);
+                    const undo = Object.fromEntries(
+                        patchKeys
+                            .filter((key) => revisions.get(key) === revision)
+                            .map((key) => [key, before[key]]),
+                    );
+                    const back = cur.transactions
+                        .map((transaction) => {
+                            if (transaction.id === txId) return { ...transaction, ...undo };
+                            const categoryId = refundCategories.get(transaction.id);
+                            if (
+                                categoryId === undefined ||
+                                revisions.get("categoryId") !== revision ||
+                                transaction.refundOfId !== txId
+                            )
+                                return transaction;
+                            return { ...transaction, categoryId };
+                        })
+                        .sort(compareTx);
+                    set({
+                        snapshot: { ...cur, transactions: back },
+                    });
+                };
+                undoPatch();
             } finally {
-                patchKeys.forEach((key) => {
-                    if (revisions.get(key) === revision) revisions.delete(key);
-                });
-                if (!revisions.size) txFieldRevisions.delete(txId);
+                releasePatch();
             }
         },
 

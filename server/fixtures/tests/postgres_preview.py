@@ -105,3 +105,56 @@ def test_refusal_precedes_schema(preview: str, password: str, pg_target: str) ->
         _run(preview, password)
     with psycopg.connect(preview) as db:
         assert db.execute("SELECT to_regclass('public.users')").fetchone() == (None,)
+
+
+def test_legacy_recurring_preview(preview: str, password: str) -> None:
+    copy = _run(preview, password)
+    payment = copy.ids["purchase.pending"]
+    with psycopg.connect(preview) as db:
+        db.execute("""
+            ALTER TABLE users DROP COLUMN base_currency, DROP COLUMN time_zone;
+            DROP TABLE exchange_rates;
+            ALTER TABLE recurring_occurrences DROP COLUMN reminder_snapshot;
+            CREATE FUNCTION check_recurring_sign() RETURNS trigger LANGUAGE plpgsql
+                AS $$ BEGIN RETURN NEW; END $$;
+            CREATE TRIGGER recurring_category_sign BEFORE UPDATE OF group_id ON categories
+                FOR EACH ROW EXECUTE FUNCTION check_recurring_sign();
+            CREATE TRIGGER recurring_group_sign BEFORE UPDATE OF type_id ON category_groups
+                FOR EACH ROW EXECUTE FUNCTION check_recurring_sign();
+            UPDATE alembic_version SET version_num='0047';
+            INSERT INTO recurring_transactions
+                (user_id,account_id,amount,frequency,start_date,next_date,auto_create,created_at)
+                SELECT user_id,id,-300,'daily','2026-01-01','2026-01-03',0,'2026-01-01'
+                FROM accounts LIMIT 1;
+            INSERT INTO recurring_occurrences VALUES (1,'2026-01-02',NULL,1);
+        """)
+        db.execute("INSERT INTO recurring_occurrences VALUES (1,'2026-01-01',%s,0)", (payment,))
+    with closing(Connection(preview)) as broken, broken.raw.transaction(force_rollback=True):
+        broken.execute(
+            "ALTER TABLE recurring_occurrences DROP CONSTRAINT recurring_occurrences_pkey"
+        )
+        with pytest.raises(RefusedError, match="0047"):
+            _migrate(broken)
+        assert broken.execute("SELECT version_num FROM alembic_version").fetchall() == [("0047",)]
+        assert broken.execute("SELECT to_regclass('exchange_rates')").fetchone() == (None,)
+    assert _run(preview, password).ids == copy.ids
+    with psycopg.connect(preview) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0048",)]
+        assert db.execute("SELECT base_currency,time_zone FROM users").fetchall() == [
+            ("RUB", "UTC")
+        ]
+        assert db.execute("SELECT * FROM exchange_rates").fetchall() == []
+        assert db.execute("SELECT to_regprocedure('check_recurring_sign()')").fetchone() == (None,)
+        assert db.execute("""
+            SELECT id,amount,next_date,due_date,transaction_id,reminder_pending,
+                   reminder_snapshot::json->>'nextDate',reminder_snapshot::json->>'amount'
+            FROM recurring_transactions JOIN recurring_occurrences ON recurring_id=id
+            ORDER BY due_date
+        """).fetchall() == [
+            (1, -300, "2026-01-03", "2026-01-01", payment, 0, None, None),
+            (1, -300, "2026-01-03", "2026-01-02", None, 1, "2026-01-02", "-300"),
+        ]
+        with pytest.raises(psycopg.errors.UniqueViolation), db.transaction():
+            db.execute("INSERT INTO recurring_occurrences VALUES (1,'2026-01-01')")
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            db.execute("INSERT INTO recurring_occurrences VALUES (1,'2026-01-03',%s)", (payment,))

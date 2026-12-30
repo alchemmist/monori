@@ -104,14 +104,7 @@ def create_category(
             raise HTTPException(400, "goalTarget is required for goal categories")
         if _name_taken(c, uid, body.group_id, name):
             raise HTTPException(409, "category with this name already exists")
-        max_sort_row = c.execute(
-            "SELECT COALESCE(MAX(c.sort),0) AS sort FROM categories c"
-            " JOIN category_groups g ON g.id = c.group_id WHERE g.user_id=?",
-            (uid,),
-        ).fetchone()
-        if max_sort_row is None:
-            raise ValueError
-        max_sort = row_int(max_sort_row, "sort")
+        max_sort = _latest_sort(c, uid)
         cur = c.execute(
             "INSERT INTO categories (group_id, name, keywords, sort, goal_target, goal_status,"
             " goal_target_date) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -194,20 +187,15 @@ def _move_category(
     ).fetchone()
     if not target_group:
         raise HTTPException(400, "unknown group")
-    name_row = c.execute("SELECT name FROM categories WHERE id=?", (cat_id,)).fetchone()
-    if name_row is None:
-        raise HTTPException(404, "category not found")
-    if _name_taken(c, uid, patch.group_id, row_str(name_row, "name"), except_id=cat_id):
-        raise HTTPException(409, "category with this name already exists")
+    _validate_move_name(c, uid, cat_id, patch.group_id)
     target = GoalGroupRecord.from_row(target_group)
-    if target.is_goal and not patch.goal_target_provided and category.goal_target is None:
-        raise HTTPException(400, "goalTarget is required for goal categories")
+    _check_target_goal(target, patch, category)
     if (
         row_int(target_group, "transaction_sign") != (1 if category.type == "income" else -1)
         and c.execute(
             "SELECT 1 FROM transfers WHERE user_id=? AND ? IN (out_category_id, in_category_id)"
-            " LIMIT 1",
-            (uid, cat_id),
+            " UNION ALL SELECT 1 FROM recurring_transactions WHERE category_id=? LIMIT 1",
+            (uid, cat_id, cat_id),
         ).fetchone()
     ):
         raise HTTPException(409, "cannot change the direction of a used category")
@@ -447,15 +435,50 @@ def keyword_history(
             if body.token != token:
                 c.rollback()
                 raise HTTPException(409, "Matches changed. Preview the history again.")
-            updates = [
-                (cat_id, tx)
-                for tx, old in matches.items()
-                if (body.include_conflicts or tx not in conflicts)
-                and (old is None or (body.overwrite and old != cat_id))
-            ]
+            updates = _history_updates(body, cat_id, matches, set(conflicts))
             if updates:
                 c.executemany("UPDATE transactions SET category_id=? WHERE id=?", updates)
             c.commit()
         return preview
     finally:
         c.close()
+
+
+def _latest_sort(c: DatabaseConnection, uid: int) -> int:
+
+    max_sort_row = c.execute(
+        "SELECT COALESCE(MAX(c.sort),0) AS sort FROM categories c"
+        " JOIN category_groups g ON g.id = c.group_id WHERE g.user_id=?",
+        (uid,),
+    ).fetchone()
+    if max_sort_row is None:
+        raise ValueError
+    return row_int(max_sort_row, "sort")
+
+
+def _validate_move_name(c: DatabaseConnection, uid: int, cat_id: int, group_id: int) -> None:
+
+    name_row = c.execute("SELECT name FROM categories WHERE id=?", (cat_id,)).fetchone()
+    if name_row is None:
+        raise HTTPException(404, "category not found")
+    if _name_taken(c, uid, group_id, row_str(name_row, "name"), except_id=cat_id):
+        raise HTTPException(409, "category with this name already exists")
+
+
+def _history_updates(
+    body: HistoryRequest, cat_id: int, matches: dict[int, int | None], conflicts: set[int]
+) -> list[tuple[int, int]]:
+
+    return [
+        (cat_id, tx)
+        for tx, old in matches.items()
+        if (body.include_conflicts or tx not in conflicts)
+        and (old is None or (body.overwrite and old != cat_id))
+    ]
+
+
+def _check_target_goal(
+    target: GoalGroupRecord, patch: CategoryPatch, category: CategoryOwnershipRecord
+) -> None:
+    if target.is_goal and not patch.goal_target_provided and category.goal_target is None:
+        raise HTTPException(400, "goalTarget is required for goal categories")

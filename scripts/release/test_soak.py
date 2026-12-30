@@ -1,0 +1,114 @@
+# Copyright (c) 2026
+import os
+import unittest
+from unittest.mock import patch
+
+import soak
+
+
+class SoakTest(unittest.TestCase):
+    def setUp(self):
+        self.release = {"base": "a" * 40, "revision": "b" * 40, "publisher": "17"}
+        self.run_info = {
+            "status": "in_progress",
+            "conclusion": None,
+            "run_attempt": 1,
+            "event": "workflow_run",
+            "path": ".github/workflows/github-release.yml",
+            "head_branch": "main",
+        }
+        self.rules = {
+            "can_admins_bypass": True,
+            "protection_rules": [{"type": "wait_timer", "wait_timer": 60}],
+        }
+        self.policy = {"total_count": 1, "branch_policies": [{"name": "main", "type": "branch"}]}
+        self.record = {
+            "id": 71,
+            "sha": "b" * 40,
+            "payload": {"manifest": "19", "runId": 17},
+            "creator": {"login": "github-actions[bot]"},
+        }
+        self.status = {"state": "success", "creator": {"login": "github-actions[bot]"}}
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                GITHUB_RUN_ATTEMPT="1",
+                APPROVED_PAIR="a" * 40 + ":" + "b" * 40,
+                MANIFEST_ID="19",
+                PRODUCTION_ID="72",
+            )
+        )
+        self.enterContext(patch.object(soak, "api", side_effect=self.respond))
+        self.enterContext(
+            patch.object(
+                soak,
+                "current_deployment",
+                return_value={"id": 72, "sha": "b" * 40, "payload": {"run": "17"}},
+            )
+        )
+        self.compatibility = self.enterContext(patch.object(soak, "check_compatibility"))
+        self.live = self.enterContext(patch.object(soak, "production", return_value="a" * 40))
+        self.enterContext(patch.object(soak.Path, "read_text", return_value="pins"))
+        self.enterContext(patch.object(soak, "gitops", return_value=("a" * 40, {})))
+        self.health = self.enterContext(patch.object(soak, "healthy", return_value=True))
+
+    def respond(self, path):
+        if path.endswith("/runs/17"):
+            return self.run_info
+        if path.endswith("/production-soak"):
+            return self.rules
+        if path.endswith("/deployment-branch-policies"):
+            return self.policy
+        if path.endswith("/71/statuses?per_page=1"):
+            return [self.status]
+        if "environment=prestable" in path:
+            return [self.record]
+        raise AssertionError(path)
+
+    def test_expiry_and_cancel(self):
+        soak.check_run(self.release)
+        soak.check_run(self.release, committing=True)
+        for field, value in (
+            ("status", "completed"),
+            ("conclusion", "cancelled"),
+            ("run_attempt", 2),
+            ("head_branch", "other"),
+        ):
+            with (
+                self.subTest(field=field),
+                patch.dict(self.run_info, {field: value}),
+                self.assertRaises(SystemExit),
+            ):
+                soak.check_run(self.release, committing=True)
+
+    def test_compatibility_required_at_both_boundaries(self):
+        self.compatibility.side_effect = SystemExit("No compatibility evidence")
+        for committing in (False, True):
+            with self.assertRaises(SystemExit):
+                soak.check_run(self.release, committing=committing)
+        self.live.assert_not_called()
+
+    def test_drift(self):
+        for settings, changes in (
+            (self.rules, {"protection_rules": []}),
+            (self.policy, {"total_count": 2}),
+            (os.environ, {"APPROVED_PAIR": "stale"}),
+        ):
+            with patch.dict(settings, changes), self.assertRaises(SystemExit):
+                soak.check_run(self.release)
+        self.live.return_value = "c" * 40
+        with self.assertRaises(SystemExit):
+            soak.check_run(self.release)
+        self.health.return_value = False
+        with self.assertRaises(SystemExit):
+            soak.check_run(self.release, committing=True)
+
+    def test_slot_must_still_belong_to_current_run_and_not_be_vetoed(self):
+        soak.check_slot(self.release, "71")
+        for target, changes in (
+            (self.record, {"id": 72}),
+            (self.record["payload"], {"manifest": "20"}),
+            (self.status, {"state": "inactive"}),
+        ):
+            with patch.dict(target, changes), self.assertRaises(SystemExit):
+                soak.check_slot(self.release, "71")

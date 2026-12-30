@@ -5,9 +5,9 @@ a savings account. Every transaction belongs to exactly one account, so monori
 can track each balance separately and tell your app's picture apart from any one
 bank's.
 
-If you are upgrading from an earlier version, there is nothing to do: a default
-**T-Bank** account is created automatically and all your existing transactions
-are moved onto it, so everything behaves exactly as before.
+New registrations start with Cash. For older databases, distinguish the
+[accounts migration](data-model.md#accounts-migration) from
+[assigning unowned records](configuration.md#existing-installations-and-unowned-data).
 
 For connected accounts, see [Choosing what to sync](sync-history.md) before
 linking multiple accounts or rechecking a statement.
@@ -25,8 +25,9 @@ Accounts live on the **Accounts** page in the sidebar. Each one has:
   entirely. An image you've already added to one account can be reused on another
   straight from the picker. Uploaded images are downscaled and stored inline with
   the account,
-- a **currency** — a label only for now; monori is single-currency and does no
-  conversion (full multi-currency is tracked in issue #29),
+- a **currency** — choose it when creating the account. It is read-only after
+  creation, even before the first transaction. Monori does not convert balances
+  and mixed currencies prevent Budget and analytics projections,
 - an **opening balance** — what the account held before the first recorded
   transaction. For budget accounts, it also counts as money to hand out on the
   [Budget](budgeting.md) page. Tracking balances are excluded,
@@ -40,15 +41,15 @@ should go: they are reassigned to another account, never lost. Because every
 transaction must belong to an account, you cannot delete a non-empty account
 without choosing a target, and you cannot delete the last remaining account.
 
+If recurring payments are enabled, deleting an account also deletes its
+schedules and reminder history. Reassigning transactions does not move schedules.
+
 ### Balances
 
-An account's **running balance** is its opening balance plus its categorized
-transactions, its transfer legs and its reconcile adjustments. An uncategorized
-row that is not part of a transfer is money the ledger has not accepted yet:
-the budget ignores it, and so does the balance — assigning or clearing a
-category moves both views together, never one without the other. Balances show
-as cards on the [Dashboard](dashboard-analytics.md), and the dashboard's
-account filter narrows every chart to a single account.
+For reconciliation start with the opening balance. Adjustments count even
+when hidden. Other rows must be visible and categorized, split, linked as a
+transfer or marked with transfer source. Ordinary uncategorized payments
+do not count. A tracking balance is still real even when excluded from Budget.
 
 ## Tracking accounts
 
@@ -87,16 +88,15 @@ into the destination — merged into one transfer entity. **Both rows stay real
 transactions**, which is the point: the bank sends them itself, and keeping them
 means a re-sync recognizes them instead of importing them again. Both legs are
 uncategorized, regardless of which accounts participate in the budget.
-Total account balances are unchanged, since the two legs cancel out.
+Equal and opposite legs cancel in the combined balance.
 
 ### Transfers monori finds for you
 
-Most transfers are never created by hand: the bank delivers both legs and monori
-pairs them up. After every import and every sync it looks for an outflow and an
-inflow of exactly the same amount on two different accounts. A pair a day or
-less apart is merged straight away; a looser match is offered under **Find
-transfers** on the Transactions page, where it can be confirmed or dismissed —
-and a dismissed pair is never offered again.
+Statement detection looks for opposite equal amounts on different accounts.
+Splits, adjustments and linked refunds are excluded. Eligible pairs within a
+day can merge automatically, except when one description suggests a transfer
+and the other is nonblank without a transfer hint. Review mismatches and looser
+matches under **Find transfers**. Dismissing a pair excludes it from detection.
 
 A transfer with a fee (1000 out, 995 in) is never matched automatically, because
 guessing which difference is a fee and which is a coincidence is not something

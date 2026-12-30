@@ -2,13 +2,15 @@
 """Verify isolation, publication and refusal for the browser credential pool."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 import psycopg
 import pytest
 
 from monori.server.fixtures.browser import provision
-from monori.server.fixtures.postgres import RefusedError
+from monori.server.fixtures.postgres import RefusedError, seed
 from monori.server.fixtures.story import generate
 from monori.server.fixtures.tests.postgres import sign_in
 
@@ -59,3 +61,36 @@ def test_no_partial_pool(tmp_path: Path) -> None:
     with pytest.raises(RefusedError, match="empty disposable cluster"):
         provision(pool, _ORIGIN, 2)
     assert set(tmp_path.iterdir()) == before
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_concurrent_attempts_and_reviewer(
+    tmp_path: Path, pg_target: str, password: str, order: tuple[int, int]
+) -> None:
+    with psycopg.connect(pg_target) as db:
+        db.execute("DROP SCHEMA public CASCADE")
+        db.execute("CREATE SCHEMA public")
+    pool = tmp_path / "attempts"
+    provision(pool, _ORIGIN, 3)
+    key = "purchase.pending"
+    reviewer = seed(generate(), password, name="reviewer")
+    accounts = [("reviewer", password, reviewer.ids[key])]
+    for path in sorted(pool.iterdir()):
+        record = json.loads(path.read_text())
+        accounts.append((record["email"].split("@")[0], record["password"], record["ids"][key]))
+    assert len({tx for _, _, tx in accounts}) == 4
+    ready = Barrier(2, timeout=15)
+
+    def edit(worker: int) -> None:
+        name, secret, tx = accounts[worker + 1]
+        client = sign_in(name, secret)
+        ready.wait()
+        response = client.patch(f"/api/transactions/{tx}", json={"comment": f"worker {worker}"})
+        assert response.status_code == 200
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        list(workers.map(edit, order))
+    expected = ["For Mum 🌷", "worker 0", "worker 1", "For Mum 🌷"]
+    for (name, secret, tx), comment in reversed(list(zip(accounts, expected, strict=True))):
+        rows = sign_in(name, secret).get("/api/snapshot").json()["transactions"]
+        assert [row["comment"] for row in rows if row["id"] == tx] == [comment]

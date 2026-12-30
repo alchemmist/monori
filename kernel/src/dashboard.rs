@@ -38,21 +38,7 @@ impl Timeline {
     pub fn output(&self, request: &Dashboard, monthly: &Map<Period, [i128; 2]>) -> Result<Value> {
         let date = day(&request.today)?;
         let now = Period::of(date);
-        for keys in [&request.cumulative, &request.stack] {
-            if keys
-                .windows(2)
-                .any(|k| k[0] >= k[1] || k[0].len() != k[1].len())
-            {
-                return Err(err("invalid_range", "dashboard"));
-            }
-            for key in keys {
-                if key.len() == 7 {
-                    Period::parse(key)?;
-                } else {
-                    day(key)?;
-                }
-            }
-        }
+        request.validate_windows()?;
         let mut running = 0;
         let mut cumulative = Map::new();
         for key in &request.cumulative {
@@ -71,16 +57,7 @@ impl Timeline {
                 );
             }
         }
-        let mut rates = Map::new();
-        let (mut year_net, mut all_net) = (0, 0);
-        for (p, [income, expense]) in monthly {
-            let net = income - expense;
-            all_net += net;
-            if p.0 / 12 == date.year() {
-                year_net += net;
-            }
-            rates.insert(p.label(), ratio(net, (*income).max(0))?);
-        }
+        let (rates, year_net, all_net) = net_by_month(monthly, date.year())?;
         let (mut earned, mut spent, mut count) = (0, 0, 0);
         for (_, [income, expense]) in monthly.range(..now).rev().take(12) {
             earned += income;
@@ -95,4 +72,40 @@ impl Timeline {
             json!({"cumulative":cumulative,"groups":groups,"rates":rates,"netYtd":money(year_net)?,"saved12":money(earned-spent)?,"savings":ratio(earned-spent,earned.max(0))?,"average":ratio(spent,count)?,"runway":ratio(all_net*count,spent.max(0))?,"current":money(current)?,"previous":money(expense(Period(now.0-1)))?,"daily":ratio(current,elapsed)?,"forecast":ratio(current*days,elapsed)?}),
         )
     }
+}
+impl Dashboard {
+    fn validate_windows(&self) -> Result<()> {
+        for keys in [&self.cumulative, &self.stack] {
+            if keys
+                .windows(2)
+                .any(|k| k[0] >= k[1] || k[0].len() != k[1].len())
+            {
+                return Err(err("invalid_range", "dashboard"));
+            }
+            for key in keys {
+                if key.len() == 7 {
+                    Period::parse(key)?;
+                } else {
+                    day(key)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+fn net_by_month(
+    monthly: &Map<Period, [i128; 2]>,
+    year: i32,
+) -> Result<(Map<String, Value>, i128, i128)> {
+    let mut rates = Map::new();
+    let (mut year_net, mut all_net) = (0, 0);
+    for (p, [income, expense]) in monthly {
+        let net = income - expense;
+        all_net += net;
+        if p.0 / 12 == year {
+            year_net += net;
+        }
+        rates.insert(p.label(), ratio(net, (*income).max(0))?);
+    }
+    Ok((rates, year_net, all_net))
 }

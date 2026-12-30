@@ -40,6 +40,20 @@ def _cell(value: Cell | bytes) -> Cell:
     return value
 
 
+def _preview(
+    cursor: sqlite3.Cursor, columns: list[str], limit: int, offset: int
+) -> dict[str, list[str] | list[list[Cell]] | bool]:
+
+    page: list[list[Cell]] = []
+    for i, record in enumerate(cursor):
+        if i < offset:
+            continue
+        if len(page) == min(limit, 200):
+            return {"columns": columns, "rows": page, "truncated": True}
+        page.append([_cell(value) for value in record])
+    return {"columns": columns, "rows": page, "truncated": False}
+
+
 def select_transactions(
     sql: str, rows: list[list[int | str | None]], limit: int, offset: int
 ) -> list[int] | dict[str, list[str] | list[list[Cell]] | bool]:
@@ -63,27 +77,26 @@ def select_transactions(
         columns = [col[0] for col in cursor.description or ()]
         names = [name.lower() for name in columns]
         if columns and "id" not in names:
-            page: list[list[Cell]] = []
-            for i, record in enumerate(cursor):
-                if i < offset:
-                    continue
-                if len(page) == min(limit, 200):
-                    return {"columns": columns, "rows": page, "truncated": True}
-                page.append([_cell(value) for value in record])
-            return {"columns": columns, "rows": page, "truncated": False}
-        if names.count("id") != 1:
-            message = "Return exactly one id column from transactions."
+            return _preview(cursor, columns, limit, offset)
+        return _ledger_ids(cursor, names, rows)
+
+
+def _ledger_ids(
+    cursor: sqlite3.Cursor, names: list[str], rows: list[list[int | str | None]]
+) -> list[int]:
+    if names.count("id") != 1:
+        message = "Return exactly one id column from transactions."
+        raise ValueError(message)
+    index = names.index("id")
+    allowed = {row[0] for row in rows}
+    matches: dict[int, None] = {}
+    for row in cursor:
+        key = row[index]
+        if type(key) is not int or key not in allowed:
+            message = "Expected transaction IDs from this ledger."
             raise ValueError(message)
-        index = names.index("id")
-        allowed = {row[0] for row in rows}
-        matches: dict[int, None] = {}
-        for row in cursor:
-            key = row[index]
-            if type(key) is not int or key not in allowed:
-                message = "Expected transaction IDs from this ledger."
-                raise ValueError(message)
-            matches[key] = None
-        return list(matches)
+        matches[key] = None
+    return list(matches)
 
 
 if __name__ == "__main__":

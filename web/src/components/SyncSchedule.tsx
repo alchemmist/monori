@@ -95,7 +95,39 @@ export function SyncSchedule({
     }
     if (schedule === undefined) return error ? <div role="alert">{error}</div> : null;
     if (!available && !schedule) return null;
-    const locked = disabled || saving || schedule?.outcome === "running" || error !== "";
+    function isLocked() {
+        return disabled || saving || schedule?.outcome === "running" || error !== "";
+    }
+
+    const locked = isLocked();
+    function renderControls(current: Exclude<typeof schedule, undefined>) {
+        return (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {available && (
+                    <Button
+                        type="button"
+                        size="s"
+                        variant="subtle"
+                        disabled={locked || (current?.enabled === true && current.hours === hours)}
+                        onClick={() => void save(false)}
+                    >
+                        {schedule?.enabled === true ? "Update interval" : "Enable schedule"}
+                    </Button>
+                )}
+                {(current || error !== "") && (
+                    <Button
+                        type="button"
+                        size="s"
+                        variant="subtle"
+                        disabled={saving}
+                        onClick={() => void save(true)}
+                    >
+                        Remove schedule
+                    </Button>
+                )}
+            </div>
+        );
+    }
     return (
         <section aria-label="Automatic sync" style={{ display: "grid", gap: 6, minWidth: 0 }}>
             <Txt block role="status">
@@ -125,32 +157,7 @@ export function SyncSchedule({
                     </Txt>
                 </>
             )}
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {available && (
-                    <Button
-                        type="button"
-                        size="s"
-                        variant="subtle"
-                        disabled={
-                            locked || (schedule?.enabled === true && schedule.hours === hours)
-                        }
-                        onClick={() => void save(false)}
-                    >
-                        {schedule?.enabled === true ? "Update interval" : "Enable schedule"}
-                    </Button>
-                )}
-                {(schedule || error !== "") && (
-                    <Button
-                        type="button"
-                        size="s"
-                        variant="subtle"
-                        disabled={saving}
-                        onClick={() => void save(true)}
-                    >
-                        Remove schedule
-                    </Button>
-                )}
-            </div>
+            {renderControls(schedule)}
             {error && <div role="alert">{error}</div>}
         </section>
     );

@@ -49,8 +49,7 @@ export function currencyName(entries: Currency[], code: string | null | undefine
     return entries.find((entry) => entry.code === normalized)?.name ?? normalized;
 }
 
-/** Options for a select; an unknown code (older account, imported data) is kept
- * as its own option so editing an account never silently rewrites it. */
+/** Keep an unknown initial code as its own option in a prefilled select. */
 export function currencyOptions(entries: Currency[], current?: string | null) {
     const options = entries
         .filter((c) => c.accountPicker)

@@ -10,14 +10,10 @@ from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app import db as dbmod
+from monori.server.app import db_records
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import begin_write
-from monori.server.app.db_records import (
-    TransactionRecord,
-    db_int,
-    row_int,
-    row_str,
-)
+from monori.server.app.db_types import DatabaseRow
 from monori.server.app.deps import (
     IdResponse,
     conn,
@@ -87,7 +83,7 @@ def create_transaction(
         c.close()
 
 
-def _validate_transfer_patch(transaction: TransactionRecord, patch: TxPatch) -> None:
+def _validate_transfer_patch(transaction: db_records.TransactionRecord, patch: TxPatch) -> None:
     if transaction.transfer_id is None:
         return
     if patch.amount not in (None, transaction.amount):
@@ -118,7 +114,7 @@ def patch_transaction(
         ).fetchone()
         if not row:
             raise HTTPException(404, "transaction not found")
-        transaction = TransactionRecord.from_row(row)
+        transaction = db_records.TransactionRecord.from_row(row)
         date = patch.date if patch.date is not None else transaction.date
         amount = patch.amount if patch.amount is not None else transaction.amount
         _validate_transfer_patch(transaction, patch)
@@ -126,21 +122,8 @@ def patch_transaction(
             "SELECT original_tx_id FROM refund_links WHERE refund_tx_id=?", (tx_id,)
         ).fetchone()
         is_refund = link is not None
-        if is_refund and amount <= 0:
-            raise HTTPException(400, "a linked refund must remain positive")
-        if (
-            amount != transaction.amount
-            and c.execute("SELECT 1 FROM splits WHERE transaction_id=?", (tx_id,)).fetchone()
-        ):
-            raise HTTPException(400, "edit the split parts before changing the total amount")
-        description = (
-            patch.description if patch.description is not None else transaction.description
-        )
-        bank_category = (
-            patch.bank_category if patch.bank_category is not None else transaction.bank_category
-        )
-        mcc = patch.mcc if patch.mcc is not None else transaction.mcc
-        comment = patch.comment if patch.comment is not None else transaction.comment
+        _check_amount(c, tx_id, transaction, amount, is_refund=is_refund)
+        description, bank_category, mcc, comment = _edited_details(patch, transaction)
         category = _edited_category(
             c,
             patch,
@@ -173,7 +156,7 @@ def patch_transaction(
                 tx_id,
             ),
         )
-        _validate_links(c, tx_id if link is None else row_int(link, "original_tx_id"))
+        _validate_links(c, tx_id if link is None else db_records.row_int(link, "original_tx_id"))
         if not is_refund and category != transaction.category_id:
             c.execute(
                 "UPDATE transactions SET category_id=? WHERE id IN"
@@ -211,7 +194,9 @@ def replace_splits(
         c.close()
 
 
-def _split_parent(c: dbmod.DatabaseConnection, tx_id: int, uid: int) -> TransactionRecord:
+def _split_parent(
+    c: dbmod.DatabaseConnection, tx_id: int, uid: int
+) -> db_records.TransactionRecord:
     row = c.execute(
         "SELECT t.* FROM transactions t JOIN accounts a ON a.id=t.account_id"
         " WHERE t.id=? AND a.user_id=?",
@@ -219,7 +204,7 @@ def _split_parent(c: dbmod.DatabaseConnection, tx_id: int, uid: int) -> Transact
     ).fetchone()
     if row is None:
         raise HTTPException(404, "transaction not found")
-    transaction = TransactionRecord.from_row(row)
+    transaction = db_records.TransactionRecord.from_row(row)
     if transaction.transfer_id is not None:
         raise HTTPException(400, "transfer transactions cannot be split")
     return transaction
@@ -227,7 +212,7 @@ def _split_parent(c: dbmod.DatabaseConnection, tx_id: int, uid: int) -> Transact
 
 def _validate_split_parts(
     c: dbmod.DatabaseConnection,
-    transaction: TransactionRecord,
+    transaction: db_records.TransactionRecord,
     parts: list[SplitPart],
     uid: int,
 ) -> None:
@@ -253,7 +238,7 @@ def _validate_split_parts(
 
 def _replace_split_rows(c: dbmod.DatabaseConnection, tx_id: int, parts: list[SplitPart]) -> None:
     existing = {
-        row_str(r, "uid"): row_int(r, "id")
+        db_records.row_str(r, "uid"): db_records.row_int(r, "id")
         for r in c.execute(
             "SELECT id, CAST(uid AS TEXT) AS uid FROM splits WHERE transaction_id=?", (tx_id,)
         )
@@ -261,18 +246,7 @@ def _replace_split_rows(c: dbmod.DatabaseConnection, tx_id: int, parts: list[Spl
     retained = [part.uid for part in parts if part.uid is not None]
     if len(set(retained)) != len(retained) or not set(retained).issubset(existing):
         raise HTTPException(409, "split parts changed; reload the transaction")
-    for target in c.execute(
-        """
-        SELECT CAST(s.uid AS TEXT) AS uid,s.category_id FROM splits s
-        JOIN refund_links r ON r.part_uid=s.uid WHERE s.transaction_id=?
-        """,
-        (tx_id,),
-    ):
-        if not any(
-            p.uid == row_str(target, "uid") and p.category_id == row_int(target, "category_id")
-            for p in parts
-        ):
-            raise HTTPException(409, "unlink the refund before deleting or recategorizing its part")
+    _validate_refund_parts(c, tx_id, parts)
     c.execute("UPDATE splits SET sort=-sort-1 WHERE transaction_id=?", (tx_id,))
     for sort, part in enumerate(parts):
         if part.uid is not None:
@@ -394,23 +368,7 @@ def bulk_transactions(
                     " WHERE t.id=? AND a.user_id=?",
                     (tx_id, uid),
                 ).fetchone()
-                if row is not None and db_int(row["is_split"], "is_split"):
-                    raise HTTPException(400, "remove the split before categorizing the parent")
-                if row is not None and category is not None:
-                    _resolve_category(
-                        c,
-                        category,
-                        uid,
-                        row_int(row, "amount"),
-                        is_refund=bool(row["is_refund"]),
-                    )
-                if (
-                    row is not None
-                    and row["original_id"] is not None
-                    and row_int(row, "original_id") not in selected
-                    and category != row["original_category"]
-                ):
-                    raise HTTPException(400, "refund category must match the original purchase")
+                _validate_bulk_category(c, uid, row, category, selected)
             for tx_id in body.ids:
                 affected += c.execute(
                     "UPDATE transactions SET category_id=? WHERE id=?"
@@ -426,3 +384,79 @@ def bulk_transactions(
         return BulkResponse(affected=affected)
     finally:
         c.close()
+
+
+def _check_amount(
+    c: dbmod.DatabaseConnection,
+    tx_id: int,
+    transaction: db_records.TransactionRecord,
+    amount: int,
+    *,
+    is_refund: bool,
+) -> None:
+
+    if is_refund and amount <= 0:
+        raise HTTPException(400, "a linked refund must remain positive")
+    if (
+        amount != transaction.amount
+        and c.execute("SELECT 1 FROM splits WHERE transaction_id=?", (tx_id,)).fetchone()
+    ):
+        raise HTTPException(400, "edit the split parts before changing the total amount")
+
+
+def _edited_details(
+    patch: TxPatch, transaction: db_records.TransactionRecord
+) -> tuple[str, str, str, str]:
+
+    description = patch.description if patch.description is not None else transaction.description
+    bank_category = (
+        patch.bank_category if patch.bank_category is not None else transaction.bank_category
+    )
+    mcc = patch.mcc if patch.mcc is not None else transaction.mcc
+    comment = patch.comment if patch.comment is not None else transaction.comment
+
+    return description, bank_category, mcc, comment
+
+
+def _validate_refund_parts(c: dbmod.DatabaseConnection, tx_id: int, parts: list[SplitPart]) -> None:
+
+    for target in c.execute(
+        """
+        SELECT CAST(s.uid AS TEXT) AS uid,s.category_id FROM splits s
+        JOIN refund_links r ON r.part_uid=s.uid WHERE s.transaction_id=?
+        """,
+        (tx_id,),
+    ):
+        if not any(
+            p.uid == db_records.row_str(target, "uid")
+            and p.category_id == db_records.row_int(target, "category_id")
+            for p in parts
+        ):
+            raise HTTPException(409, "unlink the refund before deleting or recategorizing its part")
+
+
+def _validate_bulk_category(
+    c: dbmod.DatabaseConnection,
+    uid: int,
+    row: DatabaseRow | None,
+    category: int | None,
+    selected: set[int],
+) -> None:
+
+    if row is not None and db_records.db_int(row["is_split"], "is_split"):
+        raise HTTPException(400, "remove the split before categorizing the parent")
+    if row is not None and category is not None:
+        _resolve_category(
+            c,
+            category,
+            uid,
+            db_records.row_int(row, "amount"),
+            is_refund=bool(row["is_refund"]),
+        )
+    if (
+        row is not None
+        and row["original_id"] is not None
+        and db_records.row_int(row, "original_id") not in selected
+        and category != row["original_category"]
+    ):
+        raise HTTPException(400, "refund category must match the original purchase")

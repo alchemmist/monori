@@ -141,41 +141,51 @@ function SuggestionCard({
         const slide = kind === "dismiss";
         if (!slide && (!source || !target || from === to)) return;
         setBusy(true);
-        const animate =
-            typeof node.animate === "function" &&
-            !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        const exit = animate
-            ? node.animate(
-                  slide
-                      ? [
-                            { height: `${node.offsetHeight}px`, transform: "translateX(0)" },
-                            {
-                                height: `${node.offsetHeight}px`,
-                                transform: "translateX(105%)",
-                                offset: 0.55,
-                            },
-                            { height: "0px", transform: "translateX(105%)" },
-                        ]
-                      : [{ height: `${node.offsetHeight}px` }, { height: "0px" }],
-                  {
-                      duration: slide ? 280 : 200,
-                      easing: slide ? "ease-in-out" : "cubic-bezier(.3,0,.2,1)",
-                      fill: "forwards",
-                  },
-              )
-            : null;
+        const animateChoice = () => {
+            const animate =
+                typeof node.animate === "function" &&
+                !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            const exit = animate
+                ? node.animate(
+                      slide
+                          ? [
+                                { height: `${node.offsetHeight}px`, transform: "translateX(0)" },
+                                {
+                                    height: `${node.offsetHeight}px`,
+                                    transform: "translateX(105%)",
+                                    offset: 0.55,
+                                },
+                                { height: "0px", transform: "translateX(105%)" },
+                            ]
+                          : [{ height: `${node.offsetHeight}px` }, { height: "0px" }],
+                      {
+                          duration: slide ? 280 : 200,
+                          easing: slide ? "ease-in-out" : "cubic-bezier(.3,0,.2,1)",
+                          fill: "forwards",
+                      },
+                  )
+                : null;
+
+            return { exit };
+        };
+
+        const { exit } = animateChoice();
         if (!exit) node.hidden = true;
         try {
-            const request = slide
-                ? dismissTransferSuggestion(out.id, inLeg.id)
-                : changed
-                  ? linkTransfer(out.id, inLeg.id, {
-                        originalAccounts: [out.accountId, inLeg.accountId],
-                        accountNames: [source!.name, target!.name],
-                        ...(from !== out.accountId && { fromAccountId: from }),
-                        ...(to !== inLeg.accountId && { toAccountId: to }),
-                    })
-                  : linkTransfer(out.id, inLeg.id);
+            function submitChoice() {
+                return slide
+                    ? dismissTransferSuggestion(out.id, inLeg.id)
+                    : changed
+                      ? linkTransfer(out.id, inLeg.id, {
+                            originalAccounts: [out.accountId, inLeg.accountId],
+                            accountNames: [source!.name, target!.name],
+                            ...(from !== out.accountId && { fromAccountId: from }),
+                            ...(to !== inLeg.accountId && { toAccountId: to }),
+                        })
+                      : linkTransfer(out.id, inLeg.id);
+            }
+
+            const request = submitChoice();
             await Promise.all([request, exit?.finished.catch(() => undefined)]);
             onRemove();
         } catch (e) {
@@ -185,6 +195,16 @@ function SuggestionCard({
             notify({ title: "Failed to update the pair", theme: "danger", content: String(e) });
         }
     };
+    function renderDescription() {
+        return (
+            (out.description !== "" || inLeg.description !== "") && (
+                <Txt caption tone={pair.mismatch === true ? "danger" : "secondary"}>
+                    {out.description === "" ? "—" : out.description} →{" "}
+                    {inLeg.description === "" ? "—" : inLeg.description}
+                </Txt>
+            )
+        );
+    }
     return (
         <div ref={slot} className="tx-suggestion-slot" inert={busy || undefined}>
             <div className="tx-suggestion">
@@ -214,12 +234,7 @@ function SuggestionCard({
                         {pair.days === 1 ? "1 day apart" : `${pair.days} days apart`}
                     </Txt>
                 </div>
-                {(out.description !== "" || inLeg.description !== "") && (
-                    <Txt caption tone={pair.mismatch === true ? "danger" : "secondary"}>
-                        {out.description === "" ? "—" : out.description} →{" "}
-                        {inLeg.description === "" ? "—" : inLeg.description}
-                    </Txt>
-                )}
+                {renderDescription()}
                 <div className="tx-suggestion__actions">
                     <Tooltip label="Choose two different accounts to merge" disabled={from !== to}>
                         <span style={{ display: "inline-flex" }}>

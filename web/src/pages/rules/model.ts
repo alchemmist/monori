@@ -150,24 +150,13 @@ export const convert = (revision: number, entries: [number, string[]][]) =>
 export function issue(n: Condition): string {
     const upper = n.op === "between" ? n.end : undefined;
     if (n.op === "year" && n.value === "0000") return "Use a year from 0001 to 9999.";
-    if (
-        n.field === "date" &&
-        n.op !== "year" &&
-        n.op !== "month" &&
-        [n.value, upper].some((v) => v != null && (!v || parseDateInput(v) !== v))
-    )
-        return "Enter a valid date (dd.mm.yyyy).";
+    if (invalidDate(n, upper)) return "Enter a valid date (dd.mm.yyyy).";
     if (
         n.field === "amount" &&
         [n.value, upper].some((v) => v != null && v.trim() !== "" && !/^\d+$/.test(v))
     )
         return "Enter a non-negative amount.";
-    if (
-        upper != null &&
-        upper !== "" &&
-        (n.field === "amount" ? Number(upper) < Number(n.value) : upper < n.value)
-    )
-        return "The upper bound must not be below the lower bound.";
+    if (reversedRange(n, upper)) return "The upper bound must not be below the lower bound.";
     return "";
 }
 export function complete(group: Group): boolean {
@@ -178,5 +167,22 @@ export function complete(group: Group): boolean {
               (n.op !== "between" || Boolean(n.end)) &&
               (n.op !== "year" || /^\d{4}$/.test(n.value)) &&
               issue(n) === "",
+    );
+}
+
+function invalidDate(n: Condition, upper: string | undefined) {
+    return (
+        n.field === "date" &&
+        n.op !== "year" &&
+        n.op !== "month" &&
+        [n.value, upper].some((v) => v != null && (!v || parseDateInput(v) !== v))
+    );
+}
+
+function reversedRange(n: Condition, upper: string | undefined) {
+    return (
+        upper != null &&
+        upper !== "" &&
+        (n.field === "amount" ? Number(upper) < Number(n.value) : upper < n.value)
     );
 }

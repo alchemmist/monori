@@ -21,6 +21,22 @@ class TrainTest(unittest.TestCase):
             "run_attempt": 1,
         }
 
+    def test_hotfix_starting_after_dispatch_defers_admission(self):
+        request = dict(self.request, trigger="workflow_dispatch")
+        with (
+            patch.object(
+                train,
+                "api",
+                side_effect=[{"workflow_runs": []}, {"workflow_runs": [{"status": "in_progress"}]}],
+            ) as api,
+            patch.object(train, "raw"),
+            patch.object(train, "gitops", return_value=(self.base, {})),
+            patch.object(train, "production") as production,
+        ):
+            self.assertEqual(train.resolve(request)["reason"], "busy")
+            self.assertIn("/hotfix.yml/", api.call_args.args[0])
+            production.assert_not_called()
+
     def test_continuous_pushes_do_not_displace_candidate(self):
         self.assertEqual(train.reason(self.request, self.base, []), "admitted")
         later = {**self.request, "head_sha": "e" * 40}
@@ -41,6 +57,26 @@ class TrainTest(unittest.TestCase):
         for count in (1, 2):
             self.assertEqual(train.reason(self.request, self.base, [timeout] * count), "admitted")
         self.assertEqual(train.reason(self.request, self.base, [timeout] * 3), "retry-exhausted")
+
+    def test_recovery_requires_exact_original_main_success(self):
+        run = dict(self.run, status="completed", repository={"full_name": train.REPO})
+        with patch.object(train, "api", return_value=run) as api:
+            with self.assertRaises(SystemExit):
+                train.recovery_run("71/jobs")
+            api.assert_not_called()
+            self.assertEqual(train.recovery_run("71"), run)
+            for change in (
+                {"id": 72},
+                {"run_attempt": 2},
+                {"conclusion": "failure"},
+                {"head_branch": "topic"},
+                {"event": "pull_request"},
+                {"path": "other"},
+                {"head_repository": {"full_name": "other/repo"}},
+            ):
+                api.return_value = {**run, **change}
+                with self.subTest(change=change), self.assertRaises(SystemExit):
+                    train.recovery_run("71")
 
     def test_green_skip_never_claims_an_artifact(self):
         evidence = {"total_count": 1, "jobs": [{"name": "qg-verified", "conclusion": "skipped"}]}

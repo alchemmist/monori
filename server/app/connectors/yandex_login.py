@@ -12,7 +12,6 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.playwright import (
     FrameLocator,
-    Locator,
     Page,
     PlaywrightError,
     PlaywrightTimeoutError,
@@ -35,12 +34,6 @@ if TYPE_CHECKING:
 PAY_ALERT = "Yandex Pay showed an alert after confirmation. Check the Pay app before retrying."
 PAY_EXPIRED = "Yandex Pay reported an expired code. Restart sign-in for a new code."
 PAY_REJECTED = "Yandex Pay rejected the confirmation code. Restart sign-in and use the latest code."
-PAY_RESEND = re.compile(
-    r"^(?:resend(?: (?:sms|code|sms code))?|send (?:sms|code) again|"
-    r"(?:отправить|получить|запросить) (?:код |смс |sms )?(?:ещ[её] раз|повторно|снова)|"
-    r"(?:повторно |снова )?(?:отправить|получить|запросить) (?:новый |другой )?(?:код|смс|sms))$",
-    re.IGNORECASE,
-)
 PAY_RESEND_FAILED = "Yandex Pay could not resend the SMS. Check the Pay app before retrying."
 LOGIN_FAILED = "Yandex ID login did not reach payment history"
 PAY_LABELS = ("Pay card", "Карта Пэй", "Pay", "Пэй")
@@ -88,6 +81,17 @@ class YandexLogin(YandexIdentity):
             self.journey.mark("browser_error")
             raise PublicConnectorError(LOGIN_FAILED) from None
 
+    def _can_probe(self, page: Page) -> bool:
+
+        if not page.url.startswith("https://bank.yandex.ru/"):
+            self.journey.mark("pay_offsite")
+            return False
+        if self._pin_prompt(page) != "Enter your Yandex Pay PIN.":
+            self.journey.mark("pay_pin_not_entry")
+            return False
+
+        return True
+
     def _recover_pin_history(self, page: Page) -> bool:
         """
         Probe the same session once, outside the authentication loop. Never drive a new form.
@@ -98,11 +102,7 @@ class YandexLogin(YandexIdentity):
         )
         dialogs = ":is(dialog, [role='dialog']):visible"
         try:
-            if not page.url.startswith("https://bank.yandex.ru/"):
-                self.journey.mark("pay_offsite")
-                return False
-            if self._pin_prompt(page) != "Enter your Yandex Pay PIN.":
-                self.journey.mark("pay_pin_not_entry")
+            if not self._can_probe(page):
                 return False
             guards: tuple[tuple[str, Stage], ...] = (
                 (f"[aria-invalid='true']:visible, {PAY_ALERT_SELECTOR}", "pay_alert"),
@@ -207,13 +207,14 @@ class YandexLogin(YandexIdentity):
 
         return None
 
-    @staticmethod
-    def _resend_control(scope: Page | FrameLocator) -> Locator | None:
-        for role in ("button", "link"):
-            control = scope.get_by_role(role, name=PAY_RESEND)
-            if control.count() == 1:
-                return control
-        return None
+    def _retry_code(self, page: Page, scope: Page | FrameLocator, error: str) -> bool:
+
+        if error == PAY_REJECTED and self.drive_code_step(page, scope, rejected=True):
+            for _ in range(10):
+                self.pause(page, 500)
+                if self._pay_error(page, scope) != PAY_REJECTED:
+                    return True
+        raise PublicConnectorError(error)
 
     def _recover_pay_code(self, page: Page, scope: Page | FrameLocator) -> bool:
         error = self._pay_error(page, scope)
@@ -221,12 +222,7 @@ class YandexLogin(YandexIdentity):
             return False
         control = self._resend_control(scope)
         if not control:
-            if error == PAY_REJECTED and self.drive_code_step(page, scope, rejected=True):
-                for _ in range(10):
-                    self.pause(page, 500)
-                    if self._pay_error(page, scope) != PAY_REJECTED:
-                        return True
-            raise PublicConnectorError(error)
+            return self._retry_code(page, scope, error)
         url = page.url
         prompt = (
             "Your Yandex Pay code expired. Select Resend SMS to request a new code."
@@ -272,6 +268,35 @@ class YandexLogin(YandexIdentity):
             return True
         return any(page.get_by_text(label, exact=True).count() for label in HISTORY_CONTROLS)
 
+    def _redirect_history(self, page: Page, *, reopened: bool) -> bool:
+
+        if not reopened and page.url.partition("?")[0] in {
+            "https://bank.yandex.ru/",
+            "https://bank.yandex.ru/my",
+            "https://bank.yandex.ru/my/",
+        }:
+            reopened = True
+            self.journey.mark("history_redirect")
+            self._open_login_history(page)
+
+        return reopened
+
+    def _advance_login(self, page: Page) -> bool:
+
+        if self._pay_retry(page):
+            return True
+        if self.drive_pin_step(page):
+            self.pause(page, 1500)
+            return True
+
+        return False
+
+    def _idle_position(self, page: Page, previous: str, count: int) -> tuple[str, int]:
+        url = page.url
+        if not self._idle_pay_page(page):
+            return url, 0
+        return url, count + 1 if previous == url else 1
+
     def _login(self, page: Page) -> None:
         self._pay_typed = False
         self._open_login_history(page)
@@ -280,12 +305,8 @@ class YandexLogin(YandexIdentity):
         idle_url = ""
         idle = 0
         for _ in range(30):
-            if self._pay_retry(page):
+            if self._advance_login(page):
                 idle = 0
-                continue
-            if self.drive_pin_step(page):
-                idle = 0
-                self.pause(page, 1500)
                 continue
             if self._login_history_ready(page, reopened=reopened):
                 return
@@ -294,23 +315,13 @@ class YandexLogin(YandexIdentity):
                 idle = 0
                 continue
             if self._pay_typed and not reopened:
-                url = page.url
-                idle = idle + 1 if idle_url == url else 1
-                idle_url = url
-                if not self._idle_pay_page(page):
-                    idle = 0
+                idle_url, idle = self._idle_position(page, idle_url, idle)
                 if idle >= PAY_IDLE_POLLS:
                     reopened = True
                     self.journey.mark("pay_reopen")
                     self._open_login_history(page)
-            elif not reopened and page.url.partition("?")[0] in {
-                "https://bank.yandex.ru/",
-                "https://bank.yandex.ru/my",
-                "https://bank.yandex.ru/my/",
-            }:
-                reopened = True
-                self.journey.mark("history_redirect")
-                self._open_login_history(page)
+            else:
+                reopened = self._redirect_history(page, reopened=reopened)
             self.pause(page, 1500)
         reason = {
             "pay_alert": PAY_ALERT,
@@ -322,13 +333,3 @@ class YandexLogin(YandexIdentity):
         }.get(self.journey.last or "", LOGIN_FAILED)
         self.journey.mark("login_exhausted")
         raise PublicConnectorError(reason)
-
-    def _handle_login_form(self, page: Page) -> bool:
-        if "/auth/suggest" in page.url and self.choose_suggested_account(page):
-            return True
-        if self.choose_code_method(page):
-            return True
-        if not self.drive_auth_step(page):
-            return False
-        self.pause(page, 1500)
-        return True

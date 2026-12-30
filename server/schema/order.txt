@@ -6,3 +6,4 @@ workspace.sql
 receipts.sql
 ledger.sql
 exchange_rates.sql
+recurring.sql

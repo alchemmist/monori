@@ -1,10 +1,9 @@
 # Dashboard & analytics
 
 The **Dashboard** page has two halves: a set of charts and KPIs up top, and a
-full annual report below. Everything is derived in the browser from the snapshot
-by the pure functions in `web/src/engine/analytics.js`, using **categorized**
-transactions only — uncategorized rows and income categories are handled
-appropriately per chart, and income is excluded from expense analysis.
+full annual report below. The TypeScript adapters in `web/src/engine/` use the Rust
+finance kernel compiled to WASM. A calculation failure is not zero spending.
+Budget and analytics require accounts in one currency.
 
 ## Arrange the dashboard
 
@@ -49,7 +48,7 @@ A row of headline numbers:
 The per-category view of a whole year lives in the annual report below, as
 **Categories through the year**.
 
-Charts are rendered with the Gravity UI charts library and share a theme so
+Charts are rendered with the Mantine charts library and share a theme so
 colors line up across views. Each is wrapped in an error boundary so a single
 bad chart cannot take the page down.
 

@@ -103,7 +103,7 @@ describe("ConnectionDialog", () => {
         expect(await screen.findByText(/Connects to Demo Bank/)).toBeInTheDocument();
         const connect = screen.getByRole("button", { name: "Connect & sync" });
         expect(connect).toBeDisabled();
-        await user.type(screen.getByLabelText("Login"), "alice");
+        await user.type(screen.getByLabelText("Login"), " alice ");
         await user.clear(screen.getByLabelText("Bank account"));
         await user.type(screen.getByLabelText("Bank account"), " 40817 ");
         await user.click(connect);
@@ -140,6 +140,7 @@ describe("ConnectionDialog", () => {
         expect(sync).not.toHaveBeenCalled();
         await user.click(screen.getByRole("button", { name: "Retry" }));
         expect(await screen.findByText("Error: read failed")).toBeVisible();
+        expect(screen.queryByText("Re-enter FNS credentials")).toBeNull();
         expect(patch).toHaveBeenNthCalledWith(2, 1, { connectionId: 7, bankRef: "40817" });
         await user.click(screen.getByRole("button", { name: "Retry" }));
         expect(await screen.findByLabelText("SMS code")).toBeVisible();
@@ -159,6 +160,7 @@ describe("ConnectionDialog", () => {
                 resolveSync = resolve;
             });
             const sync = vi.spyOn(useStore.getState(), "syncConnection").mockReturnValue(pending);
+            vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
             const preview = vi.spyOn(api, "browserPreview").mockResolvedValue(new Blob());
             const { user } = renderUI(
                 <ConnectionDialog
@@ -694,6 +696,7 @@ describe("ConnectionDialog", () => {
             for (let second = 0; second < 59; second += 1) {
                 await act(() => vi.advanceTimersByTimeAsync(1000));
             }
+            await act(() => vi.advanceTimersByTimeAsync(20));
             expect(vi.getTimerCount()).toBe(0);
             const enabledResend = screen.getByRole("button", { name: "Resend SMS" });
             expect(enabledResend).toBeEnabled();
@@ -1426,6 +1429,7 @@ describe("Manual sync", () => {
         expect(show()).toBeDisabled();
         expect(screen.getByText(/Choose both dates/)).toBeVisible();
         await user.click(screen.getByRole("button", { name: "Open calendar" }));
+        await act(() => vi.dynamicImportSettled());
         expect(await screen.findByRole("button", { name: "7 March 2024" })).toBeDisabled();
         await user.click(screen.getByRole("button", { name: "1 March 2024" }));
         await user.click(screen.getByRole("button", { name: "6 March 2024" }));

@@ -36,17 +36,7 @@ export const json =
     <Schema extends z.ZodType>(schema: Schema, session = readToken()) =>
     async (response: Response): Promise<z.output<Schema>> => {
         if (!response.ok) {
-            if (
-                response.status === 401 &&
-                !response.url.includes("/api/auth/") &&
-                session != null &&
-                session !== "" &&
-                session === readToken()
-            ) {
-                forgetLedger();
-                localStorage.removeItem("monori_token");
-                window.location.replace("/login");
-            }
+            expireSession(response, session);
             let detail = `${response.status} ${response.statusText}`;
             try {
                 const body: unknown = await response.json();
@@ -84,4 +74,18 @@ export interface OkResponse {
 
 export interface IdResponse {
     id: Id;
+}
+
+function expireSession(response: Response, session: string | null) {
+    if (
+        response.status === 401 &&
+        !response.url.includes("/api/auth/") &&
+        session != null &&
+        session !== "" &&
+        session === readToken()
+    ) {
+        forgetLedger();
+        localStorage.removeItem("monori_token");
+        window.location.replace("/login");
+    }
 }

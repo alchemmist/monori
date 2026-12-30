@@ -91,36 +91,45 @@ export function createRefundActions({
                 const refund = before.transactions.find((transaction) => transaction.id === txId);
                 if (!refund) throw new Error("Refund transaction no longer exists");
                 if (source) {
-                    if (source.uid == null || isDemo())
-                        throw new Error("Select a saved split part");
-                    await api.linkRefund(txId, originalId, partUid, source);
-                    if (stamp.epoch !== epochs.session) return;
-                    const error = await get().load({ preserveView: true });
-                    if (error !== null)
-                        get().notify({
-                            title: "Refund saved. Reload to refresh transactions.",
-                            content: error,
-                            theme: "danger",
-                        });
-                    return;
+                    const linkSource = async () => {
+                        if (source.uid == null || isDemo())
+                            throw new Error("Select a saved split part");
+                        await api.linkRefund(txId, originalId, partUid, source);
+                        if (stamp.epoch !== epochs.session) return;
+                        const error = await get().load({ preserveView: true });
+                        if (error !== null)
+                            get().notify({
+                                title: "Refund saved. Reload to refresh transactions.",
+                                content: error,
+                                theme: "danger",
+                            });
+                        return;
+                    };
+                    return linkSource();
                 }
                 let refundOfId = originalId;
                 let refundPartId = partUid ?? null;
                 let categoryId: Id | null;
                 if (isDemo()) {
-                    const original = before.transactions.find((t) => t.id === originalId);
-                    if (!original) throw new Error("Purchase no longer exists");
-                    if (partUid === undefined) categoryId = original.categoryId ?? null;
-                    else {
-                        const part = original.splits?.find(
-                            (p) => (p.uid ?? String(p.id)) === partUid,
-                        );
-                        if (!part) throw new Error("Split part no longer exists");
-                        categoryId = part.categoryId;
-                    }
-                    const eligible = refundTargets(before, refund)[originalId];
-                    if (eligible?.includes(refundPartId) !== true)
-                        throw new Error("Purchase no longer eligible for this refund");
+                    const demoCategory = () => {
+                        const original = before.transactions.find((t) => t.id === originalId);
+                        if (!original) throw new Error("Purchase no longer exists");
+                        if (partUid === undefined) ({ categoryId = null } = original);
+                        else {
+                            const part = original.splits?.find(
+                                (p) => (p.uid ?? String(p.id)) === partUid,
+                            );
+                            if (!part) throw new Error("Split part no longer exists");
+                            categoryId = part.categoryId;
+                        }
+                        const eligible = refundTargets(before, refund)[originalId];
+                        if (eligible?.includes(refundPartId) !== true)
+                            throw new Error("Purchase no longer eligible for this refund");
+
+                        return categoryId;
+                    };
+
+                    categoryId = demoCategory();
                 } else {
                     const result =
                         partUid === undefined
@@ -219,16 +228,19 @@ function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, 
         linked: Target[] = [];
     if (refund.transferId != null || (refund.splits?.length ?? 0) > 0) return {};
     const currencies = new Map(snapshot.accounts.map((a) => [a.id, a.currency]));
-    for (const t of snapshot.transactions) {
-        if (t.id === refund.id) continue;
-        if (t.refundOfId != null) linked.push([t.refundOfId, t.refundPartId ?? null, t.amount]);
-        if (
+    function eligible(t: Transaction) {
+        return !(
             t.transferId != null ||
             t.date > refund.date ||
             currencies.get(t.accountId) !== currencies.get(refund.accountId) ||
             isTracking(snapshot, t.accountId) !== isTracking(snapshot, refund.accountId)
-        )
-            continue;
+        );
+    }
+
+    for (const t of snapshot.transactions) {
+        if (t.id === refund.id) continue;
+        if (t.refundOfId != null) linked.push([t.refundOfId, t.refundPartId ?? null, t.amount]);
+        if (!eligible(t)) continue;
         if (t.splits && Boolean(t.splits.length)) {
             for (const p of t.splits) purchases.push([t.id, p.uid ?? String(p.id), p.amount]);
         } else purchases.push([t.id, null, t.amount]);
