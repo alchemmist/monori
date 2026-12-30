@@ -308,6 +308,12 @@ def run(mode):
             and gitops(raw("alchemmist/homelab", VALUES, "main")) == (sha, images)
         ):
             require(current_deployment()["id"] == number, "Superseded; inspect production")
+            previous_schema = raw(REPO, "server/postgres/revision", base).strip()
+            candidate_schema = raw(REPO, "server/postgres/revision", sha).strip()
+            require(
+                re.fullmatch(r"[0-9]{4}", previous_schema) and previous_schema == candidate_schema,
+                "Automatic rollback blocked: verify live schema and recover production manually",
+            )
             os.environ.update(BASE_SHA=sha, TARGET_ID=os.environ["PREVIOUS"])
             run("rollback")
         raise
