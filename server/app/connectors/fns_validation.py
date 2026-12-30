@@ -7,8 +7,16 @@ import httpx
 
 from monori.common import decode_json
 from monori.server.app.connectors.playwright import PlaywrightError, PlaywrightTimeoutError
+from monori.server.app.fns import FNS_TIMEOUT
 
 _FIELDS = ("limit", "offset", "dateFrom", "dateTo", "orderBy", "inn", "kktOwner")
+
+
+def service_error(status: int | None) -> str:
+    """Map provider failures without revealing response contents."""
+    if status in {HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.GATEWAY_TIMEOUT}:
+        return FNS_TIMEOUT
+    return "FNS is unavailable. Try syncing again later."
 
 
 def browser_failure(error: Exception) -> str:

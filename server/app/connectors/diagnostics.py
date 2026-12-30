@@ -32,6 +32,7 @@ Stage = Literal[
     "tls_certificate",
     "entry_retry",
     "fns_captcha",
+    "fns_sms_start",
     "fns_sms",
     "fns_renew",
     "fns_receipts",
