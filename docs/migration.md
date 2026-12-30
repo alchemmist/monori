@@ -250,3 +250,11 @@ must map uniquely, belong to the same account and already have the same expense
 category. Splits, transfers, adjustments, stale hashes and existing links are
 skipped. A group exceeding the remaining purchase amount is skipped as a whole.
 Rerunning does not duplicate links. No operation is recategorized.
+
+### Workbook amount precision
+
+For ordinary decimal text (up to 18 whole digits and two fractional digits)
+and simple addition/subtraction formulas made of those terms, the importer
+sums integer kopecks. Non-finite numeric text is not an amount. Numeric Excel
+cells may already have lost precision; this does not repair them or change
+legacy fractional-kopeck rounding. Month-end stamps include December 9999.

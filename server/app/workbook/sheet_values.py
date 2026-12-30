@@ -1,7 +1,9 @@
 # Copyright (c) 2026
 """Shared workbook row contracts and cell conversions."""
 
+import calendar
 import datetime as dt
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Literal
@@ -200,21 +202,28 @@ def _kop(cell: Cell | MergedCell | None) -> int | None:
         if not cleaned:
             return None
 
-        if SUM_FORMULA_RE.match(cleaned):
-            terms = re.findall(r"[-+]?\d+(?:\.\d+)?", cleaned[1:])
-            return spec.kop_from_rub(sum(float(t) for t in terms))
+        formula = SUM_FORMULA_RE.fullmatch(cleaned)
+        terms = re.findall(r"[-+]?\d+(?:\.\d+)?", cleaned[1:]) if formula else [cleaned]
+        # Never route cent-exact terms through binary floating point. Keep the
+        # existing workbook rounding convention for fractional kopecks.
+        if all(re.fullmatch(r"[-+]?\d{1,18}(?:\.\d{1,2})?", term) for term in terms):
+            return sum(_exact_kopecks(term) for term in terms)
         try:
-            value = float(cleaned)
+            value = sum(float(term) for term in terms)
         except ValueError:
             return None
-    if not isinstance(value, int | float):
+    if not isinstance(value, int | float) or not math.isfinite(value * 100):
         return None
     return spec.kop_from_rub(value)
 
 
+def _exact_kopecks(term: str) -> int:
+    whole, _, fraction = term.partition(".")
+    return int(whole + fraction.ljust(2, "0"))
+
+
 def _last_day(year: int, month: int) -> dt.date:
-    end = dt.date(year + 1, 1, 1) if month == MONTHS_IN_YEAR else dt.date(year, month + 1, 1)
-    return end - dt.timedelta(days=1)
+    return dt.date(year, month, calendar.monthrange(year, month)[1])
 
 
 def _stamp(year: int, month: int) -> str:
