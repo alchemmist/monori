@@ -35,4 +35,12 @@ Stage new Markdown files explicitly so Git-based checks see them. From the root:
 - `make lint-md` checks Markdown style after web dependency installation. `make lint-docs` compares the generated SQLite diagram. `make docs-links` also checks external URLs and is the existing [Quality Graph](../../qg.yaml) entry.
 - Exercise the changed route from [AGENTS.md](../../AGENTS.md) and follow a real example to source and tests. Check any command's prerequisites and effects before running it. Distinguish tests run from suggested diagnostic steps. Link checks do not prove browser routing, semantic accuracy or deployed state.
 
+The Python mutation check runs [wiki navigation tests](../../ci/tests/test_wiki.py)
+before evaluating mutants. A `FileNotFoundError` for `mutants/AGENTS.md` or
+`mutants/docs/README.md` means the sandbox lacks test inputs. Check both copy
+steps: [the launcher](../../scripts/mutmut.sh) stages `AGENTS.md`, the router
+and `docs/wiki` in a temporary workspace. The `also_copy` list in
+[pyproject.toml](../../pyproject.toml) copies `AGENTS.md` and that workspace's
+`docs` directory into `mutants/`, not the full checkout's documentation.
+
 For periodic audits, compare recent changes by subsystem with these routes. Sample one read, one write, one failure and one upgrade. Remove obsolete instructions, preserve useful historical evidence, and avoid cosmetic churn.
