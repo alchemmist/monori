@@ -16,6 +16,7 @@ from pydantic import TypeAdapter
 
 from monori.server.app.admin import admin_emails
 from monori.server.app.db_records import db_int, db_str
+from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import snapshot
 from monori.server.app.emails import canonical_email
 from monori.server.app.importer import tx_hash
@@ -125,16 +126,30 @@ def _existing(db: Connection, email: str, password: str, story: Story) -> Copy |
     return None
 
 
-def _catalog(db: Connection, story: Story, uid: int) -> dict[str, int]:
+def _catalog(
+    db: DatabaseConnection,
+    story: Story,
+    uid: int,
+    *,
+    prefix: str = "",
+    names: set[str] | None = None,
+) -> dict[str, int]:
     ids: dict[str, int] = {}
     for pos, account in enumerate(story.accounts, 1):
+        name = account.name
+        if names is not None:
+            index = 1
+            while name in names:
+                index += 1
+                name = f"{account.name} (Demo {index})"
+            names.add(name)
         ids[account.key] = db_int(
             db.execute(
                 "INSERT INTO accounts(user_id,name,type,opening_balance,off_budget,archived,sort) "
                 "VALUES (?,?,?,?,?,?,?)",
                 (
                     uid,
-                    account.name,
+                    name,
                     account.kind,
                     account.opening,
                     int(account.off_budget),
@@ -143,7 +158,8 @@ def _catalog(db: Connection, story: Story, uid: int) -> dict[str, int]:
                 ),
             ).lastrowid
         )
-    db.execute("UPDATE users SET default_account_id=? WHERE id=?", (ids["account.main"], uid))
+    if not prefix:
+        db.execute("UPDATE users SET default_account_id=? WHERE id=?", (ids["account.main"], uid))
     groups: dict[str, int] = {}
     periods = sorted({(e.day.year, e.day.month) for e in story.entries})
     for pos, category in enumerate(story.categories, 1):
@@ -152,7 +168,7 @@ def _catalog(db: Connection, story: Story, uid: int) -> dict[str, int]:
                 db.execute(
                     "INSERT INTO category_groups(user_id,name,sort,type_id) "
                     "SELECT ?,?,?,id FROM category_group_types WHERE type=?",
-                    (uid, category.group, len(groups) + 1, category.kind),
+                    (uid, prefix + category.group, len(groups) + 1, category.kind),
                 ).lastrowid
             )
         cid = db_int(
@@ -170,12 +186,14 @@ def _catalog(db: Connection, story: Story, uid: int) -> dict[str, int]:
     return ids
 
 
-def _goals(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> None:
+def _goals(
+    db: DatabaseConnection, story: Story, uid: int, ids: dict[str, int], *, prefix: str = ""
+) -> None:
     group = db_int(
         db.execute(
             "INSERT INTO category_groups(user_id,name,sort,type_id) "
-            "SELECT ?,'Savings',?,id FROM category_group_types WHERE type='goal'",
-            (uid, len({c.group for c in story.categories}) + 1),
+            "SELECT ?,?,?,id FROM category_group_types WHERE type='goal'",
+            (uid, prefix + "Savings", len({c.group for c in story.categories}) + 1),
         ).lastrowid
     )
     for pos, goal in enumerate(story.goals, 1):
@@ -202,7 +220,7 @@ def _goals(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> None:
         )
 
 
-def _rules(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> None:
+def _rules(db: DatabaseConnection, story: Story, uid: int, ids: dict[str, int]) -> None:
     document = Rules(
         revision=0,
         rules=[
@@ -227,7 +245,7 @@ def _rules(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> None:
     )
 
 
-def _dashboard(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> None:
+def _dashboard(db: DatabaseConnection, story: Story, uid: int, ids: dict[str, int]) -> None:
     items = []
     for card in story.cards:
         key = f"account:{ids[card.key]}" if card.key.startswith("account.") else card.key
@@ -239,7 +257,7 @@ def _dashboard(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> N
     )
 
 
-def _ledger(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> None:
+def _ledger(db: DatabaseConnection, story: Story, uid: int, ids: dict[str, int]) -> None:
     import_purchases(db, story.evidence, ids)
     for entry in story.entries:
         if entry.key in IMPORT_KEYS:
@@ -288,12 +306,8 @@ def _ledger(db: Connection, story: Story, uid: int, ids: dict[str, int]) -> None
                 )
 
 
-def _create(db: Connection, story: Story, email: str, password: str) -> Copy:
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS public.fixture_copies ("
-        "email text PRIMARY KEY,user_id bigint UNIQUE NOT NULL REFERENCES users(id),"
-        "fingerprint text NOT NULL,version integer NOT NULL,lookup text NOT NULL)"
-    )
+def materialize(db: DatabaseConnection, story: Story, email: str, password: str) -> Copy:
+    """Install the same full household in an empty, isolated account on either engine."""
     db.execute(
         "INSERT INTO category_group_types(type,transaction_sign,is_goal) VALUES "
         "('income',1,0),('expense',-1,0),('goal',-1,1) ON CONFLICT(type) DO NOTHING"
@@ -316,6 +330,17 @@ def _create(db: Connection, story: Story, email: str, password: str) -> Copy:
     }:
         msg = "Snapshot membership differs from story"
         raise RefusedError(msg)
+    return Copy(uid, ids, created=True)
+
+
+def _create(db: Connection, story: Story, email: str, password: str) -> Copy:
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS public.fixture_copies ("
+        "email text PRIMARY KEY,user_id bigint UNIQUE NOT NULL REFERENCES users(id),"
+        "fingerprint text NOT NULL,version integer NOT NULL,lookup text NOT NULL)"
+    )
+    copy = materialize(db, story, email, password)
+    uid, ids = copy.user_id, copy.ids
     db.execute(
         "INSERT INTO fixture_copies(email,user_id,fingerprint,version,lookup) VALUES (?,?,?,?,?)",
         (email, uid, story.fingerprint(), story.version, json.dumps(ids, sort_keys=True)),

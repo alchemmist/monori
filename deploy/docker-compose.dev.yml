@@ -11,6 +11,7 @@ services:
         working_dir: /app
         environment:
             UV_PROJECT_ENVIRONMENT: /opt/venv
+            MONORI_DEMO_MODE: rw
             UV_LINK_MODE: copy
             # inotify events don't cross the podman-machine/virtiofs boundary on macOS
             WATCHFILES_FORCE_POLLING: "true"
