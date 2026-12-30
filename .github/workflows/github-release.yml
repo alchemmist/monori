@@ -37,7 +37,7 @@ run-name: Release ${{ github.sha }}
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.event_name == 'issues' && (github.event.issue.number != 853 || github.actor != 'alchemmist') && github.run_id || 'monori-release' }}
+  group: ${{ github.event_name == 'issues' && (github.event.issue.number != 853 || github.actor != 'alchemmist' || !startsWith(github.event.issue.body, 'Socrat Release requested for main ')) && github.run_id || 'monori-release' }}
   cancel-in-progress: false
 jobs:
   workflow-graph:
@@ -5512,7 +5512,7 @@ jobs:
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   qg-admit:
-    if: github.repository == 'alchemmist/monori' && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.ref_protected && github.workflow_sha == github.sha && github.run_attempt == '1' && (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && (inputs.operation == 'release' || (github.event_name == 'issues' && github.event.issue.number == 853 && github.actor == 'alchemmist' && github.event.issue.title == 'Release clock heartbeat' && github.event.changes.body != null))
+    if: github.repository == 'alchemmist/monori' && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.ref_protected && github.workflow_sha == github.sha && github.run_attempt == '1' && (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && (inputs.operation == 'release' || (github.event_name == 'issues' && github.event.issue.number == 853 && github.actor == 'alchemmist' && github.event.issue.title == 'Release clock heartbeat' && github.event.changes.body != null && startsWith(github.event.issue.body, 'Socrat Release requested for main ')))
     runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     environment:
       name: qg-admission
