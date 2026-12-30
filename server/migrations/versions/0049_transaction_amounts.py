@@ -22,6 +22,33 @@ def _begin_write() -> None:
         op.execute("BEGIN IMMEDIATE")
 
 
+def _has_canonical_amount_columns(columns: tuple[str, str]) -> bool:
+    """
+    Accept only the exact trailing definitions produced by the 0049 bootstrap.
+
+    SQLite omits CHECK expressions from table_xinfo, so matching metadata alone
+    cannot establish compatibility. Reject even reformatted definitions.
+    """
+    db = op.get_bind()
+    existing = db.exec_driver_sql(
+        'SELECT name, type, "notnull", dflt_value, pk, hidden'
+        " FROM pragma_table_xinfo('transactions')"
+        " WHERE name IN ('base_amount', 'actual_account_debit') ORDER BY cid"
+    ).all()
+    if not existing:
+        return False
+    schema = db.exec_driver_sql(
+        "SELECT sql FROM sqlite_schema WHERE type='table' AND name='transactions'"
+    ).scalar_one()
+    if existing != [
+        ("base_amount", "INTEGER", 0, None, 0, 0),
+        ("actual_account_debit", "INTEGER", 0, None, 0, 0),
+    ] or not schema.endswith(", " + ", ".join(columns) + ")"):
+        msg = "Found incompatible transaction amount columns before 0049"
+        raise RuntimeError(msg)
+    return True
+
+
 def upgrade() -> None:
     """
     Replay safely on a validated current schema adopted before its first stamp.
@@ -41,22 +68,7 @@ actual_account_debit INTEGER CHECK (
 )
         """.strip(),
     )
-    db = op.get_bind()
-    existing = db.exec_driver_sql(
-        'SELECT name, type, "notnull", dflt_value, pk, hidden'
-        " FROM pragma_table_xinfo('transactions')"
-        " WHERE name IN ('base_amount', 'actual_account_debit') ORDER BY cid"
-    ).all()
-    if existing:
-        schema = db.exec_driver_sql(
-            "SELECT sql FROM sqlite_schema WHERE type='table' AND name='transactions'"
-        ).scalar_one()
-        if existing != [
-            ("base_amount", "INTEGER", 0, None, 0, 0),
-            ("actual_account_debit", "INTEGER", 0, None, 0, 0),
-        ] or not schema.endswith(", " + ", ".join(columns) + ")"):
-            msg = "Found incompatible transaction amount columns before 0049"
-            raise RuntimeError(msg)
+    if _has_canonical_amount_columns(columns):
         return
     for column in columns:
         op.execute(f"ALTER TABLE transactions ADD COLUMN {column}")

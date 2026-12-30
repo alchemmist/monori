@@ -18,6 +18,12 @@ before the Alembic switch (which tracked migrations with SQLite's
 `PRAGMA user_version`) are adopted automatically: they are stamped at the
 matching revision and upgraded from there (see the accounts migration below).
 
+If the transaction amount columns already exist when SQLite replays 0049,
+only the canonical bootstrap definitions from `server/schema/transaction_amounts.sql`
+are supported. They must be the final two columns in that order, with the same
+whitespace and `CHECK` expressions. `PRAGMA table_xinfo` does not expose those
+checks, so matching types, nullability and defaults alone are not enough.
+
 ## Schema diagram
 
 The diagram below is generated from the complete SQLite schema — it is the real shape
