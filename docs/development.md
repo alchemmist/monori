@@ -192,12 +192,14 @@ because an absent `wiki/` directory would make its glob silently empty.
 
 Put operator CLI tests in `scripts/tests/`. Both `make pytest-unit` and default
 pytest discovery include this directory. `make t-back` runs only `server/tests`.
-The release and PostgreSQL suites have separate setup requirements. To exercise
-the inventory against a disposable cluster, put the PostgreSQL server and client
-binaries on `PATH` and run from the repository root:
+The release and PostgreSQL suites have separate setup requirements. From the
+repository root, exercise the valuation preflight on SQLite, then both currency
+commands on a disposable cluster (PostgreSQL server and client binaries on `PATH`):
 
 ```sh
-bash scripts/pgtests/run.sh scripts/tests/test_legacy_currency_inventory.py -k legacy_currency_inventory
+uv run --locked --group test python -m pytest -q scripts/tests/test_currency_valuation_preflight.py
+bash scripts/pgtests/run.sh scripts/tests/test_legacy_currency_inventory.py \
+    scripts/tests/test_currency_valuation_preflight.py -k 'legacy_currency_inventory or currency_valuation_preflight'
 ```
 
 The Python unit job also runs the intercepted Chromium connector tests: they live in

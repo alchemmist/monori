@@ -32,7 +32,9 @@ WHERE base_amount IS NOT NULL OR actual_account_amount IS NOT NULL;
 Compare ledger metadata, import fingerprints, balances and quotes with the
 backup. A 0049 SQLite copy preserves both columns exactly, including negative
 expenses, positive credits, explicit zero and NULL.
-Do not populate or consume these [amounts](data-model.md#transactions) yet.
+Do not populate or consume these [amounts](data-model.md#transactions) in the
+application yet. The [read-only preflight](currencies.md#read-only-historical-valuation-preflight)
+checks a copy without changing either column.
 SQLite refuses a downgrade to 0048 while either column contains any value.
 For PostgreSQL roll back an uncommitted migration or restore the verified
 pre-upgrade backup before reopening writes. After writes resume, roll forward.

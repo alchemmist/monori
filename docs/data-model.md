@@ -553,7 +553,8 @@ independent of the original debit.
 
 This revision adds storage only: no history inference, backfill, API fields,
 valuation or change to balances, reports or deduplication. Keep both columns
-unused until legacy writers are drained and all write paths maintain them.
+unused by the application until legacy writers are drained and all write paths
+maintain them. Run the read-only operator preflight only on a copy.
 
 Indexes: `date`, `hash`, `category_id`, `account_id`.
 
