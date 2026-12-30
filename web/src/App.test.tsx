@@ -157,6 +157,18 @@ describe("App", () => {
         expect(await screen.findByRole("tooltip")).toHaveTextContent(/Sample data/);
     });
 
+    it("opens the desktop demo tooltip with a touch pointer", async () => {
+        renderDemo();
+        const demo = await screen.findByRole("img", { name: /Demo mode/ });
+        act(() => {
+            demo.dispatchEvent(
+                new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }),
+            );
+            demo.dispatchEvent(new MouseEvent("mouseenter"));
+        });
+        expect(await screen.findByRole("tooltip")).toHaveTextContent("Demo mode");
+    });
+
     it("shows the sample date on keyboard focus and omits it when unavailable", async () => {
         renderDemo();
         const snapshot = useStore.getState().snapshot!;
