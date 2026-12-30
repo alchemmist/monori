@@ -204,6 +204,30 @@ def test_parse_cbr_skips_quotes_outside_signed_64_bit_range(nominal: str, value:
     assert parse_cbr(payload) == {}
 
 
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        (httpx.Timeout(None), httpx.Timeout(10)),
+        (
+            httpx.Timeout(30, connect=1.5, write=0, pool=None),
+            httpx.Timeout(10, connect=1.5, write=0),
+        ),
+        (httpx.Timeout(float("inf"), read=2), httpx.Timeout(10, read=2)),
+    ],
+)
+def test_fetch_cbr_bounds_each_timeout_without_changing_the_shared_client(
+    configured: httpx.Timeout, expected: httpx.Timeout
+) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.extensions["timeout"] == expected.as_dict()
+        return httpx.Response(200, text=CBR_FEED)
+
+    original = configured.as_dict()
+    with httpx.Client(transport=httpx.MockTransport(respond), timeout=configured) as client:
+        assert fetch_cbr("2025-07-01", client)[1]["USD"] == (196321, 2500)
+        assert client.timeout.as_dict() == original
+
+
 def test_fetch_cbr_requests_the_utc_day_and_closes_its_own_client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -325,8 +349,9 @@ def test_backfill_defaults_to_today_and_the_previous_thirty_days(
         assert backfill(quotes, client=client) == 31
 
 
-def test_backfill_stops_at_the_first_http_failure_and_keeps_prior_quotes(
-    quotes: DatabaseConnection,
+@pytest.mark.parametrize(("status", "body"), [(503, CBR_FEED), (200, "<ValCurs>")])
+def test_backfill_stops_at_the_first_feed_failure_and_keeps_prior_quotes(
+    quotes: DatabaseConnection, status: int, body: str
 ) -> None:
     asked: list[str] = []
 
@@ -334,7 +359,7 @@ def test_backfill_stops_at_the_first_http_failure_and_keeps_prior_quotes(
         asked.append(request.url.params["date_req"])
         if len(asked) == 1:
             return httpx.Response(200, text=CBR_FEED.replace("01.07.2025", "03.07.2025"))
-        return httpx.Response(503, text=CBR_FEED)
+        return httpx.Response(status, text=body)
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         assert backfill(quotes, days_back=2, today="2025-07-03", client=client) == 1

@@ -242,6 +242,14 @@ def parse_cbr(payload: str | bytes) -> dict[str, Rate]:
     return {} if bulletin is None else bulletin[1]
 
 
+def _cbr_timeout(configured: httpx.Timeout) -> httpx.Timeout:
+    limits = {
+        phase: seconds if seconds is not None and 0 <= seconds < CBR_TIMEOUT else CBR_TIMEOUT
+        for phase, seconds in configured.as_dict().items()
+    }
+    return httpx.Timeout(**limits)
+
+
 def fetch_cbr(
     day: str | None = None, client: httpx.Client | None = None
 ) -> tuple[str, dict[str, Rate]]:
@@ -254,7 +262,7 @@ def fetch_cbr(
         with httpx.Client(timeout=CBR_TIMEOUT) as owned:
             response = owned.get(CBR_URL, params=params)
     else:
-        response = client.get(CBR_URL, params=params)
+        response = client.get(CBR_URL, params=params, timeout=_cbr_timeout(client.timeout))
     response.raise_for_status()
     bulletin = _cbr_bulletin(response.content)
     if bulletin is None:
