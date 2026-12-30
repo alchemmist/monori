@@ -72,3 +72,21 @@ Run `make mfk-parity` for the Rust properties and catalog through all bindings. 
 ### Manual statement links (Monori adapter only)
 
 T1 remains strict for standalone commands, automatically matched pairs and generated transfer legs. Monori also permits a user to link two independently recorded, opposite-signed bank observations on different accounts even if their magnitudes differ. Only `origin: manual` with neither leg generated (`source: transfer`) enables this import rule. Post each observed amount on its own date. The signed difference remains in clearing even after both dates; it is not an inferred fee, income, expense, FX conversion or assignment. For example, a debit of 100 and credit of 90 leave bank −10 and clearing +10. Reconciliation uses the actual bank legs.
+
+## Differential history checks
+
+[Histories](tests/histories.rs) exercises L1, B1 and B2 after each sequential
+apply, including replacement, deletion, archive toggles, year rollover and leap
+day. With only accepted income and expense entries and expense envelopes,
+available equals cumulative bank cash minus the **signed** remaining envelopes.
+This independent check does not generalize to goal deficits, adjustments or
+tracking balances. Separate R2 cases compare dashboard, grid and ledger after a
+cross-year refund. [Conversion tests](tests/conversion.rs) compare distances to
+neighboring integers with bounded quotes and signed i64 amounts.
+
+Run `cargo test -p mfk-tests` for eight 100-step histories (seed 424242), 256
+refund cases (424244) and 4096 conversion cases (424243). Run `cargo test -p
+mfk-tests --test histories -- --ignored` separately for eight 2000-step
+histories. Proptest shrinks generated inputs; for fixed-length histories it
+shrinks the individual edits, not the length. Preserve failures as standalone
+regressions before fixing the implementation.
