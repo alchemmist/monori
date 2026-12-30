@@ -92,7 +92,7 @@ def _check_cluster(db: Connection, root: Path) -> None:
 
 
 def _verify_schema(db: Connection) -> None:
-    if db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0048",)]:
+    if db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0049",)]:
         msg = "Unsupported PostgreSQL revision; review the fixture mapping"
         raise RefusedError(msg)
 

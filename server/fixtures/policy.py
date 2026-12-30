@@ -168,7 +168,7 @@ TABLES = {
         (
             "id date amount description bank_category mcc category_id? account_id "
             "transfer_id? comment hash source batch_id? hidden uid bank_operation? currency"
-            " card import_account_id? import_hash?"
+            " card import_account_id? import_hash? base_amount? actual_account_debit?"
         ),
         "account",
         961,
@@ -244,6 +244,7 @@ CHECKS = {
         "CHECK ((frequency = ANY (ARRAY['daily'::text, 'weekly'::text, "
         "'monthly'::text, 'yearly'::text])))"
     ),
+    "transactions.transactions_actual_account_debit_check": "CHECK ((actual_account_debit >= 0))",
     "recurring_transactions.recurring_transactions_interval_check": 'CHECK (("interval" > 0))',
 }
 
@@ -259,6 +260,8 @@ EXCEPTIONS = {
         "The baseline models whole purchases; part refunds have isolated tests."
     ),
     "splits.comment": "The parent supplies context, not part-specific annotations.",
+    "transactions.base_amount": "The reporting amount is reserved, not populated by writers.",
+    "transactions.actual_account_debit": "The RUB-only household has no cross-currency debit.",
     "transactions.batch_id": "A paste is independent of workbook or sync batches.",
     "transactions.bank_operation": "No remote banking operation or provider URL is retained.",
     "transactions.card": "The importer discards the synthetic invalid one-digit card suffix.",

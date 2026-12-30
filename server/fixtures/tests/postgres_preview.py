@@ -112,6 +112,7 @@ def test_legacy_recurring_preview(preview: str, password: str) -> None:
     payment = copy.ids["purchase.pending"]
     with psycopg.connect(preview) as db:
         db.execute("""
+            ALTER TABLE transactions DROP COLUMN base_amount, DROP COLUMN actual_account_debit;
             ALTER TABLE users DROP COLUMN base_currency, DROP COLUMN time_zone;
             DROP TABLE exchange_rates;
             ALTER TABLE recurring_occurrences DROP COLUMN reminder_snapshot;
@@ -139,7 +140,11 @@ def test_legacy_recurring_preview(preview: str, password: str) -> None:
         assert broken.execute("SELECT to_regclass('exchange_rates')").fetchone() == (None,)
     assert _run(preview, password).ids == copy.ids
     with psycopg.connect(preview) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0048",)]
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0049",)]
+        assert db.execute(
+            "SELECT count(*) FROM transactions"
+            " WHERE base_amount IS NOT NULL OR actual_account_debit IS NOT NULL"
+        ).fetchone() == (0,)
         assert db.execute("SELECT base_currency,time_zone FROM users").fetchall() == [
             ("RUB", "UTC")
         ]

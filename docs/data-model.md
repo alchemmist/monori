@@ -123,6 +123,8 @@ erDiagram
         INTEGER import_account_id FK "-> accounts.id"
         TEXT import_hash
         TEXT uid "required"
+        INTEGER base_amount
+        INTEGER actual_account_debit
     }
     splits {
         INTEGER id PK
@@ -516,6 +518,8 @@ The ledger.
 | `id` | INTEGER PK | |
 | `date` | TEXT | ISO-8601 datetime |
 | `amount` | INTEGER | signed kopecks; negative = expense |
+| `base_amount` | INTEGER | nullable signed amount in the user's reporting currency, in minor units |
+| `actual_account_debit` | INTEGER | nullable user-entered expense magnitude in account minor units |
 | `description` | TEXT | default `''` |
 | `bank_category` | TEXT | the bank's own label; default `''` |
 | `mcc` | TEXT | merchant category code; default `''` |
@@ -526,6 +530,19 @@ The ledger.
 | `hash` | TEXT | current account-scoped digest; see below |
 | `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets` / `workbook` / `recurring`; default `import` |
 | `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; nullable; statement paste leaves this unset |
+
+Revision 0049 reserves two independent 64-bit integers (`BIGINT` on PostgreSQL).
+Both default to `NULL` on new and existing rows. A `NULL` reporting amount means
+unpriced, not zero. An actual debit is an optional nonnegative override only for
+an expense whose currency differs from the financial account's. It is not a
+calculated balance change, a reporting amount or a shared quote. For example,
+a RUB 9,000 purchase on a USD account could have `amount = -900000` and a
+user-entered `actual_account_debit = 10200` (USD 102). The original amount and
+currency stay intact. With RUB reporting, the expense would still be RUB 9,000.
+
+This revision adds storage only: no history inference, backfill, API fields,
+valuation or change to balances, reports or deduplication. Keep both columns
+unused until legacy writers are drained and all write paths maintain them.
 
 Indexes: `date`, `hash`, `category_id`, `account_id`.
 
