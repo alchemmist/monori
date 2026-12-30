@@ -22,7 +22,11 @@ def main(root, phase):
     require(os.getenv("MONORI_DATABASE_URL") == expected, "Not a disposable database")
     from monori.server.app import main as api
 
-    require(Path(api.__file__).resolve().is_relative_to(root.resolve()), "Wrong backend version")
+    source = Path(api.__file__).resolve()
+    if sys.argv[3:] == ["--image"]:
+        require(source == Path("/app/server/app/main.py"), "Unexpected image entrypoint")
+    else:
+        require(source.is_relative_to(root.resolve()), "Wrong backend version")
     rows = [("seed", 120000), ("candidate", -20000), ("predecessor", -7500)]
     index = ["seed", "candidate", "predecessor", "confirm"].index(phase)
     credentials = {"email": "compat@example.com", "password": "synthetic-only-824"}
