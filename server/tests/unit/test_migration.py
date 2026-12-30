@@ -271,6 +271,19 @@ def test_adopting_unstamped_schema_clears_only_live_transfer_categories(
         assert conn.execute("SELECT out_category_id FROM transfers").fetchone()[0] == 2
 
 
+def test_unstamped_schema_rejects_reusable_user_ids(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "missing-sequence.db"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(schema_sql().replace("PRIMARY KEY AUTOINCREMENT", "PRIMARY KEY"))
+    with pytest.raises(RuntimeError, match="incompatible schema metadata"):
+        connect(path)
+    with closing(sqlite3.connect(path)) as db:
+        assert (
+            db.execute("SELECT 1 FROM sqlite_schema WHERE name='alembic_version'").fetchone()
+            is None
+        )
+
+
 def test_schema_signature_preserves_columns_foreign_keys_and_objects() -> None:
     conn = sqlite3.connect(":memory:")
     conn.executescript(
