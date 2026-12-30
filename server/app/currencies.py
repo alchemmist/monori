@@ -48,13 +48,6 @@ def normalize(code: str | None, fallback: str = DEFAULT_CURRENCY) -> str:
     return code or fallback
 
 
-def is_known(code: str | None) -> bool:
-    """
-    Return whether the normalized code belongs to the supported catalog.
-    """
-    return normalize(code, "") in CURRENCIES
-
-
 def validate(code: str | None, fallback: str = DEFAULT_CURRENCY) -> str:
     """
     Normalize a code coming from a request, rejecting anything not on the list.

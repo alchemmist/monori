@@ -6,7 +6,6 @@ from monori.server.app.currencies import (
     DEFAULT_CURRENCY,
     PIVOT_CURRENCY,
     catalog,
-    is_known,
     normalize,
     symbol,
     validate,
@@ -24,11 +23,8 @@ def test_normalize_trims_and_upcases() -> None:
 def test_unknown_codes_survive_normalization_but_fail_validation() -> None:
 
     assert normalize("xyz") == "XYZ"
-    assert not is_known("XYZ")
-
-    assert not is_known("")
-    assert not is_known(None)
-    assert is_known(" rub ")
+    assert normalize("", "") == ""
+    assert normalize(" rub ", "") == "RUB"
     with pytest.raises(HTTPException) as e:
         validate(" xyz ")
     assert e.value.status_code == 400

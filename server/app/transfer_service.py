@@ -297,11 +297,6 @@ def _detach_transfers(c: DatabaseConnection, uid: int, selection: str) -> bool:
     return bool(transfers)
 
 
-def detach_leg(c: DatabaseConnection, uid: int, tx_id: int) -> bool:
-    """Split the transfer containing this transaction, keeping both legs."""
-    return _detach_transfers(c, uid, json.dumps([tx_id]))
-
-
 def delete_transactions(c: DatabaseConnection, uid: int, ids: list[int]) -> int:
     """Detach and delete owned transactions under one lock, leaving commit to the caller."""
     deleted = 0

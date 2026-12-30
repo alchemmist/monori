@@ -16,7 +16,6 @@ def _use_tmp_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_round_trip_with_env_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MONORI_ENCRYPTION_KEY", Fernet.generate_key().decode())
-    assert crypto.available() is True
     secret = {"phone": "+70000000000", "password": "hunter2"}
     blob = crypto.encrypt(secret)
     assert isinstance(blob, bytes)
@@ -37,7 +36,6 @@ def test_generate_key_is_usable(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_auto_provisions_key_without_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _use_tmp_db(tmp_path, monkeypatch)
-    assert crypto.available() is True
     blob = crypto.encrypt({"a": 1})
     assert crypto.decrypt(blob) == {"a": 1}
     key_file = tmp_path / ".encryption_key"

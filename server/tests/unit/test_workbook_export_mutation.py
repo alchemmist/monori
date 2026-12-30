@@ -16,6 +16,7 @@ from monori.server.app.domain_types import (
     TransactionSource,
 )
 from monori.server.app.workbook import export, spec
+from monori.server.tests.unit.workbook_factories import workbook_category as _category
 
 
 def _account(record_id: int, name: str, currency: str) -> AccountResponse:
@@ -41,21 +42,6 @@ def _account(record_id: int, name: str, currency: str) -> AccountResponse:
 def _group(record_id: int, name: str, kind: CategoryGroupKind) -> GroupResponse:
     """Build a category group response."""
     return GroupResponse(id=record_id, name=name, sort=1, kind=kind)
-
-
-def _category(record_id: int, group_id: int, name: str) -> CategoryResponse:
-    """Build a category response with no goal metadata."""
-    return CategoryResponse(
-        id=record_id,
-        name=name,
-        keywords="k",
-        sort=1,
-        archived=False,
-        group_id=group_id,
-        goal_target=None,
-        goal_status=None,
-        goal_target_date=None,
-    )
 
 
 def _transaction(
