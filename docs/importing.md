@@ -38,7 +38,10 @@ bank statement before making corrections.
 
 Lines with fewer than 12 columns, an unparseable date or amount, or an unsupported
 settlement currency (for example `840` instead of `USD`) are reported as parse
-errors and excluded from preview. Review those errors before importing the rest.
+errors and excluded from preview. This includes impossible calendar dates and
+times such as `29.02.2023` or `24:00:00`. Such rows also produce row errors
+in the workbook transaction sheet rather than interrupting the entire preview.
+Review those errors before importing the rest.
 
 ## Auto-categorization
 
