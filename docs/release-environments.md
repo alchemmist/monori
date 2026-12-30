@@ -331,3 +331,25 @@ a run. The upper bound is the checked-out promoted commit, not a later main tip.
 The summary uses first-parent PR and direct changes; the attached `CHANGELOG.md`
 includes every reachable commit in the range. The summary tries `muse-auto`,
 then `v-deepseek-uc`, then deterministic titles if inference is unavailable.
+
+## Isolated backend image pair
+
+For an additional runtime check, verify the Actions artifact SHA256, then load
+both `back.tar` OCI archives in Podman. Preserve each image under a distinct
+local name before loading another archive. Compare the predecessor manifest
+digest with every serving backend image ID. Use the actual candidate manifest
+digest from publication. Run from a reviewed Monori checkout:
+
+```bash
+bash scripts/release/rehearse-images.sh /path/to/verified-homelab \
+  "$(podman image inspect postgres:15 --format '{{.Id}}')" \
+  "$OLD_SHA" "$OLD_DIGEST" "$CANDIDATE_SHA" "$CANDIDATE_DIGEST"
+```
+
+The harness won't pull images. It validates immutable local image IDs, OCI
+revision labels and architecture before launching a socket-only PostgreSQL
+with a fresh volume, no published ports and no container network. Each API
+probe runs the image's own Python and dependencies. Only the local disposable
+schema owner runs the pinned schema hook. The test removes its database and
+socket volume on exit. This is not a bank sync test, a backup restore trial,
+or a substitute for deployment and compatibility receipts.
