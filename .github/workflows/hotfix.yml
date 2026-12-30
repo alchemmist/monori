@@ -135,7 +135,7 @@ jobs:
             !cancelled() && !inputs.publish_only && needs.check.result == 'success' &&
             (needs.publish.result == 'success' || (inputs.existing != '' && needs.publish.result == 'skipped'))
         runs-on: ubuntu-latest
-        timeout-minutes: 40
+        timeout-minutes: 80
         environment:
             name: production
             deployment: false

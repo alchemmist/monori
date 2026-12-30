@@ -50,6 +50,25 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(train.reason(request, self.sha, [run], 71), "admitted")
         self.assertEqual(train.reason(request, self.sha, [run], 70), "busy")
 
+    def test_rollout_checks_again_after_slow_cache_and_at_deadline(self):
+        with (
+            patch.object(deployment.time, "monotonic", side_effect=[0, 899, 901, 2160]),
+            patch.object(deployment.time, "sleep") as sleep,
+            patch.object(deployment, "healthy", side_effect=[False, True]),
+            patch.object(deployment, "raw"),
+            patch.object(deployment, "gitops", return_value=(self.sha, self.images)),
+        ):
+            deployment.wait_for_rollout(self.sha, self.images)
+            sleep.assert_called_once_with(10)
+
+    def test_rollout_still_fails_if_final_probe_is_unhealthy(self):
+        with (
+            patch.object(deployment.time, "monotonic", side_effect=[0, 2160]),
+            patch.object(deployment, "healthy", return_value=False),
+            self.assertRaisesRegex(SystemExit, "No matching healthy rollout"),
+        ):
+            deployment.wait_for_rollout(self.sha, self.images)
+
     def test_require_exact_images_and_health(self):
         self.assertTrue(deployment.synced(self.app, self.images))
         for key in ("sync", "health", "resources", "summary"):

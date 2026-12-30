@@ -77,7 +77,7 @@ def healthy(images):
             hooks = [
                 item.get("name")
                 for item in (operation.get("syncResult") or {}).get("resources", [])
-                if item.get("hookPhase") in ("Running", "Pending")
+                if item.get("hookType") and item.get("hookPhase") in ("Running", "Pending")
             ]
             print(
                 "Waiting for Argo CD:",
@@ -108,8 +108,9 @@ def public_revision(sha):
 
 
 def wait_for_rollout(sha, images, *, check_revision=False):
-    deadline = time.monotonic() + 900
-    while time.monotonic() < deadline:
+    deadline = time.monotonic() + 36 * 60
+    while True:
+        final_probe = time.monotonic() >= deadline
         try:
             if healthy(images) and (not check_revision or public_revision(sha)):
                 require(
@@ -123,8 +124,9 @@ def wait_for_rollout(sha, images, *, check_revision=False):
             print(f"Rollout probe HTTP {error.code}", flush=True)
         except (OSError, ValueError) as error:
             print(f"Rollout probe failed: {type(error).__name__}", flush=True)
-        time.sleep(10)
-    raise SystemExit("No matching healthy rollout within 15 minutes")
+        if final_probe:
+            raise SystemExit("No matching healthy rollout within 36 minutes")
+        time.sleep(min(10, max(0, deadline - time.monotonic())))
 
 
 def post(path, body):
