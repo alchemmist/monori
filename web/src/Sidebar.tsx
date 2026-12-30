@@ -1,8 +1,10 @@
 import { demoSession } from "./demo/session.js";
 import { useLayoutEffect, useRef, useState } from "react";
+import { useMediaQuery } from "@mantine/hooks";
 import { NavLink } from "react-router-dom";
 
 import {
+    Ellipsis,
     ChartColumn,
     ListUl,
     Tags,
@@ -120,6 +122,23 @@ export function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
         return stop;
     }, [collapsed, railLayout]);
 
+    const mobile = useMediaQuery("(max-width: 760px)");
+    const links = NAV.filter(
+        (item) => item.id !== "rules" || !basePath || demoSession()?.writable === true,
+    ).map(({ id, title, icon: Icon }) => (
+        <NavLink
+            key={id}
+            to={`${basePath}${PAGE_PATHS[id]}`}
+            onPointerEnter={id === "dashboard" ? warmDashboard : undefined}
+            onFocus={id === "dashboard" ? warmDashboard : undefined}
+            className={({ isActive }) => `sidebar__item ${isActive ? "sidebar__item_active" : ""}`}
+            title={collapsed ? title : undefined}
+        >
+            <Icon width={16} height={16} />
+            <span className="sidebar__label">{title}</span>
+        </NavLink>
+    ));
+    const moreActive = !NAV.slice(0, 4).some(({ id }) => id === page);
     return (
         <nav
             ref={navRef}
@@ -134,24 +153,17 @@ export function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
                     </span>
                 </div>
             </div>
-            {NAV.filter(
-                (item) => item.id !== "rules" || !basePath || demoSession()?.writable === true,
-            ).map(({ id, title, icon: Icon }) => (
-                <NavLink
-                    key={id}
-                    to={`${basePath}${PAGE_PATHS[id]}`}
-                    onPointerEnter={id === "dashboard" ? warmDashboard : undefined}
-                    onFocus={id === "dashboard" ? warmDashboard : undefined}
-                    className={({ isActive }) =>
-                        `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
-                    }
-                    title={collapsed ? title : undefined}
+            {mobile ? links.slice(0, 4) : links}
+            {mobile && (
+                <button
+                    type="button"
+                    className={`sidebar__item ${moreActive ? "sidebar__item_active" : ""}`}
+                    popoverTarget="sidebar-more"
                 >
-                    <Icon width={16} height={16} />
-                    <span className="sidebar__label">{title}</span>
-                </NavLink>
-            ))}
-
+                    <Ellipsis width={20} height={20} />
+                    <span className="sidebar__label">More</span>
+                </button>
+            )}
             <div className="sidebar__gap" />
             {SOON.map(({ title, icon: Icon }) => (
                 <div
@@ -165,7 +177,16 @@ export function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
                 </div>
             ))}
 
-            <div className="sidebar__bottom">
+            <div
+                className="sidebar__bottom"
+                id="sidebar-more"
+                popover={mobile ? "auto" : undefined}
+                onClick={(event) => {
+                    if (mobile && event.target instanceof Element && event.target.closest("a"))
+                        event.currentTarget.hidePopover();
+                }}
+            >
+                {mobile && links.slice(4)}
                 {user?.isAdmin === true && (
                     <NavLink
                         className={`sidebar__item ${page === "admin" ? "sidebar__item_active" : ""}`}

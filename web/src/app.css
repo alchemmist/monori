@@ -243,3 +243,66 @@
         gap: 8px;
     }
 }
+
+@media (width <= 760px) {
+    .sidebar__bottom:popover-open {
+        display: flex;
+        position: fixed;
+        inset: auto 8px calc(var(--tab-bar-height) + 6px) auto;
+        margin: 0;
+        padding: 6px;
+        max-height: calc(100dvh - var(--tab-bar-height) - 24px);
+        overflow: auto;
+        overscroll-behavior: contain;
+        border: 1px solid var(--m-border);
+        border-radius: var(--m-radius);
+        color: var(--m-text);
+        background: var(--m-surface);
+        box-shadow: 0 4px 20px rgb(0 0 0 / 14%);
+    }
+
+    .sidebar .sidebar__bottom .sidebar__item {
+        flex: none;
+        flex-direction: row;
+        justify-content: flex-start;
+        min-height: 44px;
+        gap: 10px;
+        padding-inline: 14px;
+    }
+
+    .sidebar .sidebar__bottom .sidebar__label {
+        font-size: 14px;
+        line-height: 1.4;
+    }
+
+    .sidebar__collapse {
+        display: none;
+    }
+
+    .sidebar > a[href$="/transactions"] {
+        flex-grow: 1.25;
+    }
+
+    .demo-banner {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 0 8px;
+        padding: 8px 10px 0;
+    }
+
+    .demo-banner > span:nth-child(2) {
+        grid-column: 2 / -1;
+    }
+
+    .demo-banner__hide,
+    .demo-banner__link {
+        display: grid;
+        place-items: center;
+        min-height: 40px;
+        min-width: 44px;
+    }
+
+    .demo-banner__hide {
+        grid-column: 2;
+    }
+}

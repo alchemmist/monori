@@ -446,3 +446,21 @@
         padding: 0 6px;
     }
 }
+
+@media (any-pointer: coarse) {
+    .yg-row-menu {
+        opacity: 1;
+    }
+}
+
+/* Let the toolbar scroll away when the sticky totals would fill the pane. */
+@media (height <= 520px) {
+    .year-grid-wrap {
+        min-height: calc(100dvh - var(--yg-bottom-inset));
+        margin-bottom: calc(var(--yg-bottom-inset) - var(--pad-b));
+    }
+
+    .year-grid thead {
+        position: static;
+    }
+}

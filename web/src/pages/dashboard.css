@@ -376,3 +376,11 @@
         padding-top: 18px;
     }
 }
+
+/* The non-fluid pie uses a 98px outer radius even when rem units grow. */
+.chart-donut .mantine-DonutChart-root:not(.dash-grid-ring) {
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    max-height: 260px;
+}
