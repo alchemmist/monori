@@ -444,9 +444,9 @@ Parse the provider decimal exactly and divide by its nominal unit count before
 storage. For example, `123.45` RUB per 100 units gives `12345 / 10000`, or
 `2469 / 2000` after reduction. Reject a quote if either reduced component
 exceeds `9223372036854775807`; never round or pass through a float. The backend
-will handle provider I/O, persistence and dated lookup using `idx_rates_code`
-on `(code, day)`. It will pass the selected exact rates to MFK for conversion,
-cross rates, rounding and valuation via the native Python and WASM bindings.
+stores Bank of Russia quotes under the publication day, not the request day.
+Dated lookup uses `idx_rates_code` on `(code, day)` and never fetches quotes.
+The native MFK binding converts minor units using the selected exact rates.
 
 The primary key `(day, code)` identifies one instance-wide quote for all users.
 Only an instance administrator may set a `manual` override. It replaces the

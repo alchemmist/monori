@@ -3,18 +3,30 @@
 Resolve stored ruble quotes for the financial kernel.
 
 The source label ``cbr`` identifies the Central Bank of the Russian Federation
-(Bank of Russia). This module does not fetch quotes.
+(Bank of Russia). Only explicit feed requests use the network.
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from fractions import Fraction
 
+import httpx
 import monori_mfk
+from defusedxml.ElementTree import ParseError, fromstring
 
 from .currencies import CURRENCIES, PIVOT_CURRENCY, normalize
 from .db_records import row_int, row_str
 from .db_types import DatabaseConnection, DatabaseRow
+
+CBR_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
+CBR_TIMEOUT = 10
+
+PUBLICATION_DATE_RE = re.compile(r"[0-9]{2}\.[0-9]{2}\.[0-9]{4}")
+CHAR_CODE_RE = re.compile(r"[A-Za-z]{3}")
+NOMINAL_RE = re.compile(r"[1-9][0-9]{0,18}|[1-9][0-9]{0,2}(?: [0-9]{3}){1,6}")
+VALUE_RE = re.compile(r"(?:0|[1-9][0-9]{0,63})[.,][0-9]{1,64}")
 
 SOURCE_CBR = "cbr"
 SOURCE_MANUAL = "manual"
@@ -194,3 +206,118 @@ def rate_table(c: DatabaseConnection, day: str | None = None) -> list[dict[str, 
             }
         )
     return table
+
+
+def _cbr_bulletin(payload: str | bytes) -> tuple[str | None, dict[str, Rate]] | None:
+    try:
+        root = fromstring(payload, forbid_dtd=True)
+    except (ParseError, LookupError, ValueError):
+        return None
+    if root.tag != "ValCurs":
+        return None
+    rates = {}
+    for entry in root.findall("Valute"):
+        code = entry.findtext("CharCode", "").strip()
+        nominal = entry.findtext("Nominal", "").strip()
+        value = entry.findtext("Value", "").strip()
+        if not (
+            CHAR_CODE_RE.fullmatch(code)
+            and NOMINAL_RE.fullmatch(nominal)
+            and VALUE_RE.fullmatch(value)
+        ):
+            continue
+        units = int(nominal.replace(" ", ""))
+        total = Fraction(value.replace(",", "."))
+        rate = (total / units).as_integer_ratio()
+        if _valid_rate(rate):
+            rates[code.upper()] = rate
+    return root.get("Date"), rates
+
+
+def parse_cbr(payload: str | bytes) -> dict[str, Rate]:
+    """
+    Return exact RUB-per-unit quotes from one well-formed CBR bulletin.
+    """
+    bulletin = _cbr_bulletin(payload)
+    return {} if bulletin is None else bulletin[1]
+
+
+def fetch_cbr(
+    day: str | None = None, client: httpx.Client | None = None
+) -> tuple[str, dict[str, Rate]]:
+    """
+    Fetch one CBR bulletin and return its actual date, which can precede the request.
+    """
+    requested = _calendar_day(today_iso() if day is None else day)
+    params = {"date_req": requested.strftime("%d/%m/%Y")}
+    if client is None:
+        with httpx.Client(timeout=CBR_TIMEOUT) as owned:
+            response = owned.get(CBR_URL, params=params)
+    else:
+        response = client.get(CBR_URL, params=params)
+    response.raise_for_status()
+    bulletin = _cbr_bulletin(response.content)
+    if bulletin is None:
+        message = "CBR feed has invalid XML"
+        raise httpx.DecodingError(message, request=response.request)
+    published, rates = bulletin
+    if published is None or not PUBLICATION_DATE_RE.fullmatch(published):
+        message = "CBR feed has no publication date"
+        raise httpx.DecodingError(message, request=response.request)
+    try:
+        publication = datetime.strptime(published, "%d.%m.%Y").replace(tzinfo=UTC).date()
+    except ValueError as error:
+        message = "CBR feed has an invalid publication date"
+        raise httpx.DecodingError(message, request=response.request) from error
+    if publication > requested:
+        message = "CBR feed publication is later than the requested day"
+        raise httpx.DecodingError(message, request=response.request)
+    return publication.isoformat(), rates
+
+
+def refresh(
+    c: DatabaseConnection,
+    day: str | None = None,
+    client: httpx.Client | None = None,
+) -> StoreStats:
+    """
+    Store parsed quotes under their publication date and report upsert outcomes.
+    """
+    publication_day, rates = fetch_cbr(day, client=client)
+    return store_rates(c, publication_day, rates, source=SOURCE_CBR)
+
+
+def missing_days(c: DatabaseConnection, days_back: int = 30, today: str | None = None) -> list[str]:
+    """
+    List calendar days without a CBR publication in the inclusive window, newest first.
+    """
+    end = _calendar_day(today_iso() if today is None else today)
+    start = end - timedelta(days=days_back)
+    have = {
+        row_str(row, "day")
+        for row in c.execute(
+            "SELECT DISTINCT day FROM exchange_rates WHERE day BETWEEN ? AND ? AND source=?",
+            (start.isoformat(), end.isoformat(), SOURCE_CBR),
+        )
+    }
+    days = ((end - timedelta(days=offset)).isoformat() for offset in range(days_back + 1))
+    return [day for day in days if day not in have]
+
+
+def backfill(
+    c: DatabaseConnection,
+    days_back: int = 30,
+    today: str | None = None,
+    client: httpx.Client | None = None,
+) -> int:
+    """
+    Count successful fetches up to the first feed failure, retaining earlier work.
+    """
+    fetched = 0
+    for day in missing_days(c, days_back, today):
+        try:
+            refresh(c, day, client=client)
+        except httpx.HTTPError:
+            break
+        fetched += 1
+    return fetched
