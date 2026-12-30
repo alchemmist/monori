@@ -7,7 +7,7 @@ import pytest
 from alembic import command
 from sqlalchemy.exc import IntegrityError
 
-from monori.server.app.db import _alembic_config, connect, schema_sql
+from monori.server.app.db import PACKAGE_DIR, _alembic_config, connect, schema_sql
 from monori.server.tests.refund_history import seed_refund_history
 from monori.server.tests.unit.test_migration import _int_scalar, _revision, _row
 
@@ -144,7 +144,7 @@ def test_0049_rejects_stamped_columns_with_zero_defaults(tmp_path: Path) -> None
     config = _alembic_config(path)
     command.upgrade(config, "0048")
     with closing(sqlite3.connect(path)) as db:
-        fragment = Path(__file__).parents[2] / "schema/transaction_amounts.sql"
+        fragment = PACKAGE_DIR / "schema/transaction_amounts.sql"
         db.executescript(fragment.read_text().replace(");", ") DEFAULT 0;"))
         assert [row[4] for row in db.execute("PRAGMA table_info(transactions)")][-2:] == ["0", "0"]
     with pytest.raises(RuntimeError, match="incompatible transaction amount columns"):
