@@ -21,16 +21,17 @@ both new columns. In a combined upgrade, the migration checks pending deferred
 constraints (including 0045 import identities) before altering `transactions`.
 The lock, schema and revision change are atomic. After an interruption retry
 only at 0048 with neither column present. At 0049 verify both columns are
-nullable `BIGINT` with no default. Investigate any other state before proceeding.
+nullable signed `BIGINT` with no default. Investigate any other state before proceeding.
 On an upgrade (not a copy already at 0049), this must return zero:
 
 ```sql
 SELECT count(*) FROM transactions
-WHERE base_amount IS NOT NULL OR actual_account_debit IS NOT NULL;
+WHERE base_amount IS NOT NULL OR actual_account_amount IS NOT NULL;
 ```
 
 Compare ledger metadata, import fingerprints, balances and quotes with the
-backup. A 0049 SQLite copy preserves both columns exactly, including NULL.
+backup. A 0049 SQLite copy preserves both columns exactly, including negative
+expenses, positive credits, explicit zero and NULL.
 Do not populate or consume these [amounts](data-model.md#transactions) yet.
 SQLite refuses a downgrade to 0048 while either column contains any value.
 For PostgreSQL roll back an uncommitted migration or restore the verified

@@ -53,10 +53,14 @@ def pg_source(tmp_path, request):
                 db.execute("UPDATE transactions SET hash='edited',currency='USD' WHERE id=1")
             if request.param == "0049":
                 db.execute(
-                    "UPDATE transactions SET base_amount=?,actual_account_debit=? WHERE id=1",
-                    (-(2**63), 2**63 - 1),
+                    "UPDATE transactions SET base_amount=?,actual_account_amount=? WHERE id=1",
+                    (-(2**63), -(2**63)),
                 )
-                db.execute("UPDATE transactions SET base_amount=0 WHERE id=2")
+                db.execute(
+                    "UPDATE transactions SET base_amount=0,actual_account_amount=? WHERE id=2",
+                    (2**63 - 1,),
+                )
+                db.execute("UPDATE transactions SET actual_account_amount=0 WHERE id=3")
     return path
 
 
@@ -80,7 +84,7 @@ def _transaction_amounts(db, migrations, version):
         assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0048",)]
         assert not db.execute(
             "SELECT 1 FROM information_schema.columns WHERE table_name='transactions'"
-            " AND column_name IN ('base_amount','actual_account_debit')"
+            " AND column_name IN ('base_amount','actual_account_amount')"
         ).fetchall()
     if version < "0049":
         before = db.execute("SELECT * FROM transactions ORDER BY id").fetchall()
@@ -90,15 +94,15 @@ def _transaction_amounts(db, migrations, version):
         ]
     else:
         assert db.execute(
-            "SELECT base_amount,actual_account_debit FROM transactions ORDER BY id"
-        ).fetchall() == [(-(2**63), 2**63 - 1), (0, None), (None, None), (None, None)]
+            "SELECT base_amount,actual_account_amount FROM transactions ORDER BY id"
+        ).fetchall() == [(-(2**63), -(2**63)), (0, 2**63 - 1), (None, 0), (None, None)]
     if version >= "0048":
         assert db.execute(
             "SELECT amount,currency,hash,import_account_id,import_hash FROM transactions WHERE id=1"
         ).fetchone() == (-500, "USD", "edited", 10, "purchase")
         with pytest.raises(psycopg.errors.RaiseException, match="requires revision 0048"), db.transaction():
             db.execute(migration)
-        for column in ("base_amount", "actual_account_debit"):
+        for column in ("base_amount", "actual_account_amount"):
             for privilege in ("SELECT", "INSERT", "UPDATE"):
                 assert db.execute(
                     "SELECT has_column_privilege('monori_app','transactions',%s,%s)", (column, privilege)
@@ -106,10 +110,14 @@ def _transaction_amounts(db, migrations, version):
         with db.transaction(force_rollback=True):
             assert db.execute(
                 "INSERT INTO transactions (id,date,amount,account_id,hash)"
-                " VALUES (12,'2026-01-03',-50,10,'legacy') RETURNING base_amount,actual_account_debit"
+                " VALUES (12,'2026-01-03',-50,10,'legacy') RETURNING base_amount,actual_account_amount"
             ).fetchone() == (None, None)
-        with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
-            db.execute("UPDATE transactions SET actual_account_debit=-1 WHERE id=1")
+            for tx_id, actual in ((1, -10000), (2, 9700), (1, 0), (1, None)):
+                assert db.execute(
+                    "UPDATE transactions SET actual_account_amount=%s WHERE id=%s"
+                    " RETURNING actual_account_amount",
+                    (actual, tx_id),
+                ).fetchone() == (actual,)
 
 
 def test_refund_upgrade(pg_target, pg_source):

@@ -82,7 +82,7 @@ def _current_schema_signature(*, existing: set[str], before_amounts: bool) -> Sc
     try:
         memory.executescript(schema_sql())
         if before_amounts:
-            memory.execute("ALTER TABLE transactions DROP COLUMN actual_account_debit")
+            memory.execute("ALTER TABLE transactions DROP COLUMN actual_account_amount")
             memory.execute("ALTER TABLE transactions DROP COLUMN base_amount")
         if "recurring_transactions" not in existing:
             memory.executescript("""

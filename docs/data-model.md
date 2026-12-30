@@ -130,7 +130,7 @@ erDiagram
         TEXT import_hash
         TEXT uid "required"
         INTEGER base_amount
-        INTEGER actual_account_debit
+        INTEGER actual_account_amount
     }
     splits {
         INTEGER id PK
@@ -525,7 +525,7 @@ The ledger.
 | `date` | TEXT | ISO-8601 datetime |
 | `amount` | INTEGER | signed kopecks; negative = expense |
 | `base_amount` | INTEGER | nullable signed amount in the user's reporting currency, in minor units |
-| `actual_account_debit` | INTEGER | nullable user-entered expense magnitude in account minor units |
+| `actual_account_amount` | INTEGER | nullable signed override in financial account minor units |
 | `description` | TEXT | default `''` |
 | `bank_category` | TEXT | the bank's own label; default `''` |
 | `mcc` | TEXT | merchant category code; default `''` |
@@ -539,12 +539,17 @@ The ledger.
 
 Revision 0049 reserves two independent 64-bit integers (`BIGINT` on PostgreSQL).
 Both default to `NULL` on new and existing rows. A `NULL` reporting amount means
-unpriced, not zero. An actual debit is an optional nonnegative override only for
-an expense whose currency differs from the financial account's. It is not a
-calculated balance change, a reporting amount or a shared quote. For example,
-a RUB 9,000 purchase on a USD account could have `amount = -900000` and a
-user-entered `actual_account_debit = 10200` (USD 102). The original amount and
-currency stay intact. With RUB reporting, the expense would still be RUB 9,000.
+unpriced. A `NULL` `actual_account_amount` means no override, distinct from
+an explicit zero. This optional user-entered amount records what the bank
+actually posted in account minor units for a foreign-currency transaction:
+negative for an expense, positive for a refund or income. It does not replace
+the original amount or currency, determine `base_amount` or set a shared rate.
+
+For example, on a USD account a 3,000 TRY purchase can post as −100 USD
+(`amount = -300000`, `actual_account_amount = -10000`). A full 3,000 TRY
+refund can post as +97 USD (`amount = 300000`, `actual_account_amount = 9700`).
+Both transactions retain `currency = TRY`. The refund's bank credit is
+independent of the original debit.
 
 This revision adds storage only: no history inference, backfill, API fields,
 valuation or change to balances, reports or deduplication. Keep both columns

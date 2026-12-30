@@ -54,7 +54,7 @@ schedules, merchant conditions and their priority, not the database-generated ID
 
 The 0047 migration adds a reporting currency and global exchange rates. This household is
 RUB-only, so keep the RUB default and leave the shared rates untouched. Leave both
-0049 transaction amounts (`base_amount`, `actual_account_debit`) NULL. A version 1 or 2 copy
+0049 transaction amounts (`base_amount`, `actual_account_amount`) NULL. A version 1 or 2 copy
 is not migrated in place: use a different name or a fresh disposable cluster.
 
 ## Statement and receipt provenance
