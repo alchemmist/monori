@@ -1,7 +1,8 @@
+import { demoRoute } from "../demo/session.js";
 import { Link } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@mantine/core";
-import { isDemo, useStore } from "../store.js";
+import { useStore } from "../store.js";
 import { reconciliationDelta } from "../engine/kernel.js";
 import { exactAmountInput, parseExactRub } from "../format.js";
 import Tab from "../ui/Tab.jsx";
@@ -165,7 +166,7 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
                                     {event.adjustmentTxId != null && (
                                         <Link
                                             onClick={onClose}
-                                            to={`${isDemo() ? "/demo" : ""}/transactions?transactionId=${event.adjustmentTxId}`}
+                                            to={`${demoRoute() ? "/demo" : ""}/transactions?transactionId=${event.adjustmentTxId}`}
                                         >
                                             Adjustment #{event.adjustmentTxId}{" "}
                                             <span aria-hidden="true">↗</span>

@@ -1,3 +1,4 @@
+import { demoSession } from "../demo/session.js";
 import { BudgetUnavailable } from "./BudgetUnavailable.jsx";
 import { useBudgetEditor, useBudgetYear } from "./useBudgetEditor.js";
 import { GoalUrgency, DistributeGoalDialog } from "./BudgetGoals.js";
@@ -112,7 +113,7 @@ function BudgetContent({
                     variant="light"
                     loading={creatingYear}
                     onClick={() => void createNextYear()}
-                    disabled={!canCreateYear}
+                    disabled={!canCreateYear || demoSession()?.writable === false}
                     aria-hidden={!canCreateYear}
                     tabIndex={canCreateYear ? 0 : -1}
                 >

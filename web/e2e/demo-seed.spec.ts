@@ -1,13 +1,6 @@
 import { test, expect, openApp, gotoSection } from "./fixtures/fixtures.js";
 import { demoSnapshot } from "../src/demo/demoData.js";
 
-// The "Add demo data" button replays the bundled demo dataset into the signed-in
-// account through the regular API (web/src/demo/seedDemo.js). Because it rides on
-// the real endpoints, it silently rots whenever an API contract shifts under it —
-// a past bug dropped every transaction and transfer while still creating accounts,
-// categories and budgets. This test drives the actual button and checks the whole
-// dataset lands, so any future drift shows up as a red test instead of an empty
-// ledger nobody notices.
 test("Add demo data seeds the whole demo dataset through the API", async ({ page, user }) => {
     const remote = test.info().project.use.baseURL?.startsWith("https://") === true;
     const seedTimeout = remote ? 300_000 : 15_000;
@@ -19,7 +12,6 @@ test("Add demo data seeds the whole demo dataset through the API", async ({ page
     await gotoSection(page, "Settings");
     await page.getByRole("button", { name: "Add demo data" }).click();
 
-    // The full seed makes sequential API calls that can exceed 5s under parallel load.
     await expect(page.getByText("Demo data added")).toBeVisible({ timeout: seedTimeout });
     await expect(page.getByText("Could not add demo data")).toHaveCount(0);
 
@@ -59,16 +51,30 @@ test("Add demo data seeds the whole demo dataset through the API", async ({ page
     expect(replay.budgets).toEqual(after.budgets);
 });
 
-test("public demo loads the published ledger without any account requests", async ({ page }) => {
+test("demo authenticates independently and reads the real ledger", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("monori_token", "personal"));
     const calls: string[] = [];
-    await page.route("**/api/**", async (route) => {
-        calls.push(route.request().url());
-        await route.abort();
+    page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (path.startsWith("/api/")) {
+            calls.push(path);
+            expect(request.headers()["authorization"]).not.toBe("Bearer personal");
+        }
     });
-    await page.goto("/demo/budget");
+    await page.goto("/demo");
     await expect(page.getByText(/Sample data as of 2026-06-15/)).toBeVisible();
     await expect(page.getByText("House deposit", { exact: true }).first()).toBeVisible();
     await page.goto("/demo/transactions");
+    await expect(page.locator(".tx-count")).toContainText("816 transactions");
+    await page.getByLabel("Search description or comment").fill("Green Market");
     await expect(page.getByText("Green Market", { exact: true }).first()).toBeVisible();
-    expect(calls).toEqual([]);
+    expect(calls).toEqual(
+        expect.arrayContaining([
+            "/api/auth/demo",
+            "/api/auth/me",
+            "/api/snapshot",
+            "/api/transactions",
+        ]),
+    );
+    expect(await page.evaluate(() => localStorage.getItem("monori_token"))).toBe("personal");
 });
