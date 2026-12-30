@@ -214,7 +214,7 @@ def test_shared_schema_migration_precedes_prestable() -> None:
     assert "needs.migrate.result == 'success'" in jobs["prestable"]["if"]
 
 
-def split_jobs(jobs: dict) -> tuple[dict, dict]:
+def split_jobs[T](jobs: dict[str, T]) -> tuple[dict[str, T], dict[str, T]]:
     """Partition the generated graph and privileged consumers without filtering unknown jobs."""
     stages = {"candidate", "publish", "dev", "downstream", "production-maintenance"}
     return {k: v for k, v in jobs.items() if k not in stages}, {k: jobs[k] for k in stages}

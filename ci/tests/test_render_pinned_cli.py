@@ -11,6 +11,7 @@ FIXTURE = textwrap.dedent(
     """
     jobs:
       qg-admit:
+        if: "github.ref_protected"
         steps:
           - name: Resolve
             run: |

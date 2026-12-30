@@ -41,7 +41,7 @@ def test_python_gates_run_inside_the_locked_uv_environment() -> None:
 
 
 def test_mfk_parity_installs_its_managed_interpreter_before_building_the_wheel() -> None:
-    for workflow in ("quality-graph", "quality-graph-train"):
+    for workflow in ("quality-graph", "github-release"):
         jobs = yaml.safe_load(Path(f".github/workflows/{workflow}.yml").read_text())["jobs"]
         steps = jobs["mfk-parity"]["steps"]
         command = next(step["run"] for step in steps if step.get("id") == "quality-command")
@@ -462,16 +462,24 @@ def test_review_graph_has_one_entry_and_staged_branches() -> None:
 
 
 def test_artifact_consumers_wait_for_their_producers() -> None:
-    for workflow in ("quality-graph", "quality-graph-train"):
+    for workflow in ("quality-graph", "github-release"):
         jobs = yaml.safe_load(Path(f".github/workflows/{workflow}.yml").read_text())["jobs"]
+        if workflow == "github-release":
+            publish = jobs.pop("publish")
+            assert publish["needs"] == "candidate"
+            assert publish["permissions"]["packages"] == "write"
+            assert jobs["candidate"]["needs"] == ["qg-verified", "qg-admission-result"]
+            for call in ("dev", "downstream"):
+                assert "publish" in jobs[call]["needs"]
+                assert jobs[call]["with"]["manifest"] == "${{ needs.publish.outputs.manifest }}"
         producers = {
             step["with"]["name"]: name
             for name, job in jobs.items()
-            for step in job["steps"]
+            for step in job.get("steps", [])
             if step.get("uses", "").startswith("actions/upload-artifact@")
         }
         for name, job in jobs.items():
-            for step in job["steps"]:
+            for step in job.get("steps", []):
                 if step.get("uses", "").startswith("actions/download-artifact@"):
                     assert producers[step["with"]["name"]] in job["needs"], name
             assert job.get("permissions", {}).get("packages") != "write"

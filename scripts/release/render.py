@@ -147,9 +147,13 @@ def main():
             generated.splitlines()[0]
             + "\n"
             + (templates / "entry.yaml").read_text()
+            + "jobs:\n"
             + generated.split("\njobs:\n", 1)[1]
-            + (templates / "stages.yaml").read_text()
+            + textwrap.indent((templates / "stages.yaml").read_text(), "  ")
         )
+        raw = target.read_text()
+        formatted = yaml.dump(yaml.safe_load(raw), Dumper=WorkflowDumper, sort_keys=False, width=1000)
+        target.write_text(raw.splitlines()[0] + "\n" + formatted)
         train.unlink()
         ignore = root / ".prettierignore"
         ignore.write_text(ignore.read_text().replace(TRAIN.name, target.name))
