@@ -308,7 +308,12 @@ exclusivity. Never paste verbose Kubernetes responses into issues.
 ## Recover a missing registry publication
 
 A successful train with no matching production deployment holds the next train.
-Check the watchdog summary, the exact train and the Release run history first.
+For an original successful latest train, the integrated watchdog waits five
+minutes for GitHub event delivery. Until the train is 24 hours old it may request
+immutable registry recovery on a confirmed baseline with no active hotfix. An
+existing matching Release or recovery run, even cancelled, suppresses dispatch.
+Recovery cannot promote or clear the hold. Check the watchdog summary, the exact
+train and the Release run history before intervening.
 For a missing handoff only, dispatch `github-release.yml` on protected `main`
 with `operation=recover-images` and `train_id` set to the original run ID.
 The publisher rechecks the latest lease, first attempt, jobs, GitOps predecessor,

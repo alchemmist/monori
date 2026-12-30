@@ -73,6 +73,9 @@ jobs:
                   fi
     publish:
         needs: candidate
+        concurrency:
+            group: monori-registry-${{ needs.candidate.outputs.revision }}
+            queue: max
         outputs:
             manifest: ${{ steps.manifest.outputs.artifact-id }}
             attempt: ${{ steps.seal.outputs.attempt }}

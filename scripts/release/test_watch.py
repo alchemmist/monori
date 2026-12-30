@@ -2,6 +2,7 @@
 """Offline release watcher transitions."""
 
 import unittest
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import watch
@@ -41,12 +42,50 @@ class WatchTest(unittest.TestCase):
             patch.dict(watch.os.environ, RELEASE_WATCH="true"),
             patch.object(watch, "journal", return_value=({}, None)),
             patch.object(watch, "runs", side_effect=[[], [manual], []]),
-            patch.object(watch, "api", side_effect=[{"sha": "b" * 40}, [record], [{"state": "failure"}]]),
+            patch.object(
+                watch, "api", side_effect=[{"sha": "b" * 40}, [record], [{"state": "failure"}]]
+            ),
             patch.object(watch, "save") as save,
             self.assertRaisesRegex(RuntimeError, "deployment 71 .*rollback status failure.*run 18"),
         ):
             watch.main()
         save.assert_not_called()
+
+    def test_lost_event_recovers_only_registry_and_respects_cancellation(self):
+        now = datetime.now(UTC)
+        bot = {"login": "github-actions[bot]"}
+        train = dict(
+            id=45,
+            run_attempt=1,
+            event="workflow_dispatch",
+            head_sha="b" * 40,
+            updated_at=(now - timedelta(minutes=6)).isoformat(),
+        )
+        deployment = dict(id=18, creator=bot, payload={"mode": "reconcile"})
+        with (
+            patch.object(watch, "api", return_value=[dict(state="success", creator=bot)]) as api,
+            patch.object(watch, "runs", return_value=[]) as runs,
+        ):
+            for title in ("Release " + train["head_sha"], "Release main / recover train 45"):
+                cancelled = dict(display_title=title, conclusion="cancelled")
+                self.assertFalse(watch.recover_delivery(train, [cancelled], deployment, now))
+            for delta in (-5, 1440):
+                self.assertFalse(
+                    watch.recover_delivery(train, [], deployment, now + timedelta(minutes=delta))
+                )
+            api.assert_not_called()
+            self.assertTrue(watch.recover_delivery(train, [], deployment, now))
+            api.assert_called_with(
+                "actions/workflows/github-release.yml/dispatches",
+                "POST",
+                ref="main",
+                inputs={"operation": "recover-images", "train_id": "45", "bump": "patch"},
+            )
+            runs.return_value = [{"status": "waiting"}]
+            self.assertFalse(watch.recover_delivery(train, [], deployment, now))
+            runs.return_value = []
+            api.return_value = [{"state": "failure"}]
+            self.assertFalse(watch.recover_delivery(train, [], deployment, now))
 
     def test_decisions(self):
         run = dict(status="completed", head_sha="new", conclusion="failure", created_at="1")
