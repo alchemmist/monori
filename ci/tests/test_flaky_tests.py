@@ -815,6 +815,25 @@ def test_duplicate_selected_identities_are_rejected() -> None:
         discover_repository("main", DuplicateExecutor())
 
 
+def test_discovery_preserves_full_patch_but_attempts_keep_only_the_tail() -> None:
+    patch = PATCH + "+" + "x" * MAX_ATTEMPT_OUTPUT
+    result = SubprocessExecutor().run(
+        (sys.executable, "-c", f"import sys; sys.stdout.write({patch!r})"), ".", 10
+    )
+    assert result.output == patch
+    assert "server/tests/test_budget.py" in added_test_lines(result.output)
+    case = CollectedTest(
+        RunnerStack.PYTEST,
+        Lane.FAST,
+        "server/tests/test_budget.py",
+        11,
+        "server/tests/test_budget.py::test_new_budget",
+        "test_new_budget",
+    )
+    attempt = PytestRunner(FakeExecutor(result)).run(case, 1)
+    assert attempt.output == "x" * MAX_ATTEMPT_OUTPUT
+
+
 def test_playwright_collection_preserves_large_json_without_stderr() -> None:
     result = SubprocessExecutor().run(
         (

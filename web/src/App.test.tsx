@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App.jsx";
-import { demoRoute, sessionToken } from "./demo/session.js";
+import * as session from "./demo/session.js";
 import { api, readToken } from "./api.js";
 import {
     renderUI,
@@ -77,7 +77,7 @@ function LocationPage() {
 
 function renderRoute(path: string) {
     setPath(path);
-    if (demoRoute()) prepareDemo();
+    if (session.demoRoute()) prepareDemo();
     return renderUI(
         <MemoryRouter initialEntries={[path]}>
             <Routes>
@@ -112,7 +112,7 @@ it.each([
     setPath(path);
     if (token === "session") {
         localStorage.setItem("monori_token", token);
-        vi.mocked(readToken).mockImplementation(sessionToken);
+        vi.mocked(readToken).mockImplementation(session.sessionToken);
     } else vi.mocked(readToken).mockReturnValue(token);
     useStore.setState({ load: vi.fn(async () => null), checkAuth: vi.fn(async () => {}) });
     const ready = vi.spyOn(kernel, "ensureKernelReady").mockResolvedValue();
@@ -154,6 +154,16 @@ describe("App", () => {
         expect(screen.getByText(/Sample data/)).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "hide" }));
         expect(screen.queryByText("Demo")).not.toBeInTheDocument();
+    });
+
+    it("explains the lifetime of edits in a writable demo", async () => {
+        vi.spyOn(session, "demoSession").mockReturnValue({
+            token: "demo.test",
+            writable: true,
+            asOf: "2026-06-15",
+        });
+        renderDemo();
+        expect(await screen.findByText(/edits saved for this session only/)).toBeInTheDocument();
     });
 
     it("shows every navigation destination and marks Budget as the landing page", async () => {

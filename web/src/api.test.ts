@@ -4,6 +4,7 @@ import type { Mock } from "vitest";
 import { BudgetBasis, LedgerPage } from "../mfk/mfk_wasm.js";
 import { cursors } from "./live.js";
 import { api, readToken } from "./api.js";
+import { openDemoSession } from "./demo/session.js";
 
 const ok = (body: unknown = {}) => ({
     ok: true,
@@ -1620,6 +1621,21 @@ describe("api", () => {
             fetch.mockResolvedValueOnce(unauthorized("/api/announcements"));
             await expect(api.announcements("")).rejects.toThrow("401 Unauthorized");
             expect(replace).not.toHaveBeenCalled();
+        });
+
+        it("reloads an expired demo without dropping the personal token", async () => {
+            const reload = vi.fn();
+            vi.stubGlobal("location", { pathname: "/demo/budget", reload, replace });
+            localStorage.setItem("monori_token", "personal");
+            fetch.mockResolvedValueOnce(
+                Response.json({ token: "demo.expired", asOf: "2026-06-15", writable: true }),
+            );
+            await openDemoSession();
+            fetch.mockResolvedValueOnce(unauthorized("/api/snapshot"));
+            await expect(api.snapshot()).rejects.toThrow("401 Unauthorized");
+            expect(reload).toHaveBeenCalledOnce();
+            expect(replace).not.toHaveBeenCalled();
+            expect(localStorage.getItem("monori_token")).toBe("personal");
         });
 
         it("drops the token and sends the user to the login page", async () => {

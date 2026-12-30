@@ -56,6 +56,17 @@ describe("isDemo", () => {
 });
 
 describe("checkAuth", () => {
+    it("reports a failed demo handshake without falling back to personal credentials", async () => {
+        window.history.replaceState({}, "", "/demo");
+        localStorage.setItem("monori_token", "personal");
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 503 }));
+        const me = vi.spyOn(api, "authMe");
+        await useStore.getState().checkAuth();
+        expect(useStore.getState().authError).toBe("Cannot open demo. Check your connection.");
+        expect(me).not.toHaveBeenCalled();
+        expect(localStorage.getItem("monori_token")).toBe("personal");
+    });
+
     it("opens a real demo identity without sending or replacing personal credentials", async () => {
         window.history.replaceState({}, "", "/demo");
         localStorage.setItem("monori_token", "personal");
@@ -195,6 +206,15 @@ describe("login, register and logout", () => {
         await expect(useStore.getState().register("a@b.c", "pw")).rejects.toThrow("taken");
         expect(login).not.toHaveBeenCalled();
         expect(useStore.getState().user).toBeNull();
+    });
+
+    it("leaves the demo without signing out the personal account", () => {
+        const assign = vi.fn();
+        vi.stubGlobal("location", { pathname: "/demo/budget", assign });
+        localStorage.setItem("monori_token", "personal");
+        useStore.getState().logout();
+        expect(assign).toHaveBeenCalledWith("/welcome");
+        expect(localStorage.getItem("monori_token")).toBe("personal");
     });
 
     it("wipes the token, the user and the tabs on logout", () => {
