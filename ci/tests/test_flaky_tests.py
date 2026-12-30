@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -905,3 +906,19 @@ def test_main_writes_manifest_and_appends_github_output(
         output.read_text() == f"previous=1\nhas_slow={str(slow).lower()}\ntest_count={len(tests)}\n"
     )
     assert capsys.readouterr().out == f"Discovered {len(tests)} newly added test cases\n"
+
+
+def test_parallel_attempts_preserve_order_and_failure() -> None:
+    pair = Barrier(2, timeout=5)
+
+    class PairedRunner:
+        def run(self, test: CollectedTest, attempt: int) -> AttemptResult:
+            assert test.stack is RunnerStack.PYTEST
+            pair.wait()
+            status = AttemptStatus.FAILED if attempt == 2 else AttemptStatus.PASSED
+            return AttemptResult(attempt, status, 0.0)
+
+    case = CollectedTest(RunnerStack.PYTEST, Lane.FAST, "server/tests/a.py", 3, "a", "a")
+    (result,) = repeat_tests((case,), {RunnerStack.PYTEST: PairedRunner()}, workers=2)
+    assert [attempt.number for attempt in result.attempts] == list(range(1, 11))
+    assert result.unstable

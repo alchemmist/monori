@@ -218,6 +218,9 @@ rather than hide a whole domain or status code.
 On relevant changes, the `Flaky test detection` Quality Graph check finds
 test definitions added under `server/tests`, `web/src`, and `web/e2e`. Every collected runner case,
 including each expanded parameterized case, runs ten times in a fresh process with retries disabled.
+Pytest and Vitest share up to four concurrent attempts (limited by CPU count). Playwright
+runs one attempt at a time because its processes clean the same output directory.
+When neither `web/src` nor `web/e2e` changed, this job skips npm and the WASM build.
 Any failed, timed-out, or crashed attempt is a sticky blocking finding for the current head SHA.
 Repository administrators can approve individual findings, all current findings, or one file through
 the standard `/qg ignore` controls. This check is intentionally available only as a standalone
