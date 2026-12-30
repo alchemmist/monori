@@ -295,7 +295,12 @@ def parse_date(raw: str) -> datetime | None:
     if not m:
         return None
     d, mo, y, hh, mm, ss = m.groups()
-    return datetime(int(y), int(mo), int(d), int(hh or 0), int(mm or 0), int(ss or 0), tzinfo=UTC)
+    try:
+        return datetime(
+            int(y), int(mo), int(d), int(hh or 0), int(mm or 0), int(ss or 0), tzinfo=UTC
+        )
+    except ValueError:
+        return None
 
 
 def parse_amount_kop(raw: str) -> int | None:
