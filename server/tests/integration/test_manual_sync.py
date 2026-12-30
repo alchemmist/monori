@@ -11,6 +11,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import psycopg
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -20,6 +21,7 @@ from monori.server.app import db, sync_lease
 from monori.server.app.connectors import base
 from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncRow
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
+from monori.server.app.pg_runtime import Connection
 from monori.server.app.routers import connections, manual_sync
 from monori.server.app.routers import sync_receipts as receipts
 from monori.server.app.routers import sync_runtime as runtime
@@ -766,15 +768,34 @@ def test_http_retry_after_rollback(
         monkeypatch.setattr(runtime, "get_runner", lambda: worker)
     path = f"/api/connections/{cid}/sync"
     with closing(db.connect()) as c:
-        c.execute(
-            "CREATE TRIGGER reject_receipt BEFORE INSERT ON sync_receipts"
-            " BEGIN SELECT RAISE(ABORT,'no receipt'); END"
-        )
+        if isinstance(c, Connection):
+            c.execute(
+                "CREATE FUNCTION reject_receipt() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                "BEGIN RAISE EXCEPTION 'no receipt'; END; $$"
+            )
+            c.execute(
+                "CREATE TRIGGER reject_receipt BEFORE INSERT ON sync_receipts "
+                "FOR EACH ROW EXECUTE FUNCTION reject_receipt()"
+            )
+        else:
+            c.execute(
+                "CREATE TRIGGER reject_receipt BEFORE INSERT ON sync_receipts"
+                " BEGIN SELECT RAISE(ABORT,'no receipt'); END"
+            )
         c.commit()
-        with pytest.raises(sqlite3.IntegrityError, match="no receipt"):
+        failure = (
+            psycopg.errors.RaiseException if isinstance(c, Connection) else sqlite3.IntegrityError
+        )
+        with pytest.raises(failure, match="no receipt"):
             client.post(path, json=CUSTOM, headers=KEY)
         assert c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 0
-        c.execute("DROP TRIGGER reject_receipt")
+        assert c.execute("SELECT COUNT(*) FROM import_batches").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM sync_receipts").fetchone()[0] == 0
+        if isinstance(c, Connection):
+            c.execute("DROP TRIGGER reject_receipt ON sync_receipts")
+            c.execute("DROP FUNCTION reject_receipt()")
+        else:
+            c.execute("DROP TRIGGER reject_receipt")
         c.commit()
     done = client.post(path, json=CUSTOM, headers=KEY).json()
     assert done["inserted"] == 1
