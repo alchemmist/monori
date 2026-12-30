@@ -157,6 +157,21 @@ describe("App", () => {
         expect(await screen.findByRole("tooltip")).toHaveTextContent(/Sample data/);
     });
 
+    it("shows the sample date on keyboard focus and omits it when unavailable", async () => {
+        renderDemo();
+        const snapshot = useStore.getState().snapshot!;
+        act(() => useStore.setState({ snapshot: { ...snapshot, demoAsOf: "2026-06-15" } }));
+        const demo = await screen.findByRole("img", { name: /Sample data as of 2026-06-15/ });
+        act(() => demo.focus());
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(
+            "Sample data as of 2026-06-15",
+        );
+        const undated = { ...snapshot };
+        delete undated.demoAsOf;
+        act(() => useStore.setState({ snapshot: undated }));
+        expect(demo).toHaveAccessibleName("Demo mode. Sample data. This demo is read-only.");
+    });
+
     it("explains the lifetime of edits in a writable demo", async () => {
         vi.spyOn(session, "demoSession").mockReturnValue({
             token: "demo.test",
