@@ -242,14 +242,15 @@ describe("load", () => {
         expect(useStore.getState().snapshot!.transactions[0]!.id).toBe(2);
     });
 
-    it("serves the demo snapshot without any network call", async () => {
+    it("loads the demo through the regular paged API", async () => {
         window.history.replaceState({}, "", "/demo");
-        const snapshot = vi.spyOn(api, "snapshot");
+        stubServer(12, 4);
         useStore.setState({ error: "stale", txProgress: { loaded: 1, total: 9 } });
 
         await useStore.getState().load();
 
-        expect(snapshot).not.toHaveBeenCalled();
+        expect(api.snapshot).toHaveBeenCalled();
+        expect(api.transactions).toHaveBeenCalled();
         expect(useStore.getState()).toMatchObject({
             loading: false,
             error: null,

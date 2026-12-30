@@ -1,3 +1,4 @@
+import { sessionToken, demoSession, demoRoute } from "../demo/session.js";
 import type { Snapshot } from "../types.js";
 import {
     type Pages,
@@ -35,9 +36,8 @@ export function invalidateLoad() {
 export function createLoadingActions({
     get,
     set,
-    isDemo,
     pendingWrites,
-}: Pick<ActionContext, "get" | "set" | "isDemo"> & {
+}: Pick<ActionContext, "get" | "set"> & {
     pendingWrites: () => Promise<void>;
 }): LoadingActions {
     return {
@@ -54,9 +54,10 @@ export function createLoadingActions({
             // claimed before the await, so two overlapping loads (React StrictMode
             // remounts, a reload during a fill) leave only the last one filling
             const request: typeof loadGeneration = (loadGeneration = { pendingSnapshot: true });
-            const ownerToken = localStorage.getItem("monori_token");
+            const ownerToken = sessionToken();
             const previous = get().snapshot;
-            const sameSession = () => ownerToken === localStorage.getItem("monori_token");
+            const demoOwner = demoRoute();
+            const sameSession = () => demoOwner === demoRoute() && ownerToken === sessionToken();
             const checkSession = () => {
                 if (!sameSession())
                     throw new SessionChangedError("Session changed. Reload the page.");
@@ -92,27 +93,7 @@ export function createLoadingActions({
                 return error;
             }
 
-            async function openDemo() {
-                const [{ createDemoView }] = await Promise.all([
-                    import("../demo/demoData.js"),
-                    ensureKernelReady(),
-                ]);
-                if (request !== loadGeneration || !isDemo()) return null;
-                restartPaging();
-                const snapshot = createDemoView();
-                epochs.snapshotReplacement = {};
-                set({
-                    snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },
-                    kernelPending: false,
-                    loading: false,
-                    error: null,
-                    txProgress: null,
-                });
-                return null;
-            }
-
             try {
-                if (isDemo()) return await openDemo();
                 async function readLedger() {
                     if (get().snapshot?.budgetView) await pendingWrites();
                     const kernel = ensureKernelReady();
@@ -150,6 +131,8 @@ export function createLoadingActions({
                 if (typeof loaded === "string") return loaded;
                 const { snapshot, kernel } = loaded;
                 async function initializeLedger(snapshot: Snapshot) {
+                    const demo = demoSession();
+                    if (demo) snapshot.demoAsOf = demo.asOf;
                     const bootstrap = snapshot.budgetView?.initial != null;
                     if (!bootstrap) await kernel;
                     function outdated() {

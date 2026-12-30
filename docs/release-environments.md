@@ -197,6 +197,17 @@ environment and never writes to the actual deployment applications.
 
 For a reversible production incident, see the [hotfix runbook](hotfix.md).
 
+## Prestable SSO admission
+
+Prestable admits exactly the same SSO users as production. There is no
+additional developer, operator or GitHub role requirement. This does not open
+access to every account in the identity provider. Preserve production's SSO-only
+user IDs, issuer and linked subject mapping. Use a distinct Prestable OIDC client,
+secret and callback. No password fallback, new registration or email-based
+linking is allowed. Compare the effective policies before enabling ingress;
+if an existing user receives a different subject, stop rather than creating
+a second account or weakening authentication. Do not run browser E2E on shared data.
+
 ## Staged promotion runbook (not activated)
 
 The `production-soak` environment is a secret-free timer restricted to the
@@ -308,10 +319,60 @@ exclusivity. Never paste verbose Kubernetes responses into issues.
 ## Recover a missing registry publication
 
 A successful train with no matching production deployment holds the next train.
-Check the watchdog summary, the exact train and the Release run history first.
+For an original successful latest train, the integrated watchdog waits five
+minutes for GitHub event delivery. Until the train is 24 hours old it may request
+immutable registry recovery on a confirmed baseline with no active hotfix. An
+existing matching Release or recovery run, even cancelled, suppresses dispatch.
+Recovery cannot promote or clear the hold. Check the watchdog summary, the exact
+train and the Release run history before intervening.
 For a missing handoff only, dispatch `github-release.yml` on protected `main`
 with `operation=recover-images` and `train_id` set to the original run ID.
 The publisher rechecks the latest lease, first attempt, jobs, GitOps predecessor,
 graph receipt and archive digest. It writes SHA tags and the release manifest,
 not rolling tags, deployments, notes or a new admission. This does not resolve
 a production hold. Never clear a lease or enable a stage to rescue an old run.
+
+## Release history boundary
+
+The publisher reads all pages of published GitHub Releases and selects the
+highest stable `vMAJOR.MINOR.PATCH`. Drafts, prereleases, tag-only refs, hotfix
+deployments and reconciliation records never advance the notes baseline. A
+conflicting next tag stops publication for inspection; never move it to unblock
+a run. The upper bound is the checked-out promoted commit, not a later main tip.
+The summary uses first-parent PR and direct changes; the attached `CHANGELOG.md`
+includes every reachable commit in the range. The summary tries `muse-auto`,
+then `v-deepseek-uc`, then deterministic titles if inference is unavailable.
+
+## Isolated backend image pair
+
+For an additional runtime check, verify the Actions artifact SHA256, then load
+both `back.tar` OCI archives in Podman. Preserve each image under a distinct
+local name before loading another archive. Compare the predecessor manifest
+digest with every serving backend image ID. Use the actual candidate manifest
+digest from publication. Run from a reviewed Monori checkout:
+
+```bash
+bash scripts/release/rehearse-images.sh /path/to/verified-homelab \
+  "$(podman image inspect postgres:15 --format '{{.Id}}')" \
+  "$OLD_SHA" "$OLD_DIGEST" "$CANDIDATE_SHA" "$CANDIDATE_DIGEST"
+```
+
+The harness won't pull images. It validates immutable local image IDs, OCI
+revision labels and architecture before launching a socket-only PostgreSQL
+with a fresh volume, no published ports and no container network. Each API
+probe runs the image's own Python and dependencies. Only the local disposable
+schema owner runs the pinned schema hook. The test removes its database and
+socket volume on exit. This is not a bank sync test, a backup restore trial,
+or a substitute for deployment and compatibility receipts.
+
+## Remote Chromium diagnostics
+
+Each started PR or Dev shard uploads only `shard-report.json` for seven days,
+including after an assertion failure. Artifact names bind the target, run ID,
+attempt and shard. The report lists each collected test ID, file, line,
+outcome and per-attempt status and duration. Inspect skipped and flaky results
+separately. Raw errors, attachments, traces, credentials, test titles and page
+contents are not part of this artifact. A report is not deployment evidence:
+require both successful shards and the separate fresh rollout observation.
+The ordinary remote config discovers `.spec.ts` files, not the private
+`.household.ts` suite. Do not mark the latter covered by a remote report.

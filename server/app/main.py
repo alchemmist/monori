@@ -21,6 +21,7 @@ from starlette.responses import Response
 
 from monori.server.app import (
     currencies,
+    demo,
     live,
     load_trace,
     mcp_server,
@@ -59,6 +60,7 @@ from monori.server.app.routers import (
     transactions,
     transfers,
 )
+from monori.server.fixtures.append import append
 
 
 @contextlib.asynccontextmanager
@@ -89,6 +91,8 @@ async def _scheduler() -> AsyncIterator[None]:
 app = FastAPI(lifespan=lifespan, title="monori", docs_url="/api-docs", redoc_url="/api-redoc")
 
 
+app.add_api_route("/api/demo-data", append, methods=["POST"], dependencies=[Depends(live.identify)])
+app.add_api_route("/api/auth/demo", demo.start, methods=["POST"])
 app.include_router(auth_router.router)
 app.include_router(dashboard.router)
 app.include_router(oidc.router)
@@ -105,6 +109,10 @@ async def count_feature_usage(
     call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
     """Share the pool for startup reads, not background workers or arbitrary writes."""
+    if request.url.path != "/api/auth/demo" and request.headers.get("authorization", "").startswith(
+        "Bearer demo."
+    ):
+        return await demo.dispatch(request, call_next)
     pool = getattr(request.state, "monori_pool", None)
     with pg_runtime.request_pool(pool if load_trace.is_startup_read(request) else None):
         return await _usage(request, call_next)

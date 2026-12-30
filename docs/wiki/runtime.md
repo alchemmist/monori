@@ -12,7 +12,7 @@ flowchart LR
     API -->|optional private HTTP| Worker[Sync service]
 ```
 
-[Example Compose](../../deploy/docker-compose.example.yml) separates [nginx](../../deploy/nginx.conf), back and browser sync. This is not a map of hosted environments. [FastAPI](../../server/app/main.py) can alternatively serve a built SPA when the static directory exists at import. Register routes **before** the unknown `/api` fallback, not behind the SPA. The [React root](../../web/src/Root.tsx) separates public routes, login and demo from [application navigation](../../web/src/App.tsx); a working demo does not validate API authentication or persistence.
+[Example Compose](../../deploy/docker-compose.example.yml) separates [nginx](../../deploy/nginx.conf), back and browser sync. This is not a map of hosted environments. [FastAPI](../../server/app/main.py) can alternatively serve a built SPA when the static directory exists at import. Register routes **before** the unknown `/api` fallback, not behind the SPA. The [React root](../../web/src/Root.tsx) separates public routes, login and demo from [application navigation](../../web/src/App.tsx); the [live demo](../../server/fixtures/README.md#live-demo-accounts) authenticates into a temporary server database. Its successful startup does not validate personal login or the configured personal ledger.
 
 ## Identity and storage
 

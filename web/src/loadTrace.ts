@@ -1,3 +1,4 @@
+import { sessionToken } from "./demo/session.js";
 // Correlate only the initial signed-in load. No persistent or cross-login identifier.
 const limit = 120_000;
 let parent: string | null = null;
@@ -11,7 +12,7 @@ export function endLoad() {
 }
 
 export function beginLoad(response: Response, token: string) {
-    session = localStorage.getItem("monori_token");
+    session = sessionToken();
     if (location.pathname !== "/budget" && location.pathname !== "/") reported = true;
     parent = response.ok && session === token ? response.headers.get("X-Monori-Parent") : null;
 }
@@ -31,7 +32,7 @@ export function reportBudget() {
     const traceparent = parent;
     requestAnimationFrame(() =>
         requestAnimationFrame(() => {
-            const token = localStorage.getItem("monori_token");
+            const token = sessionToken();
             const paint = Math.round(performance.now());
             if (
                 token === null ||

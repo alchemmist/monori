@@ -7,6 +7,10 @@ and negotiated binary responses.
 
 ## Authentication
 
+`POST /api/auth/demo` with `X-Monori-Demo: 1` opens the [isolated demo](configuration.md#environment-variables) without credentials. Send a previous demo bearer to resume. Returns `{token, writable, asOf}` with `Cache-Control: no-store`. Use the bearer for `GET /api/auth/me` and financial APIs. It is not a user JWT. Disallowed operations return 403; expired tokens return 401. A full writable pool returns 503.
+
+`POST /api/demo-data` takes no body and requires a **personal** login. It appends the Golden Dataset in one transaction and returns `{imported, transfers, skipped}`. An existing complete copy returns zero counts; incompatible imports return 409.
+
 Private budget routes require a user JWT. The currency catalog, login entry
 points and OpenAPI helpers are public. [MCP](mcp.md) uses personal tokens.
 [SSO-only policy](configuration.md#api-authentication) disables registration

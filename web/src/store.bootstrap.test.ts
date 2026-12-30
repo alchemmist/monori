@@ -4,7 +4,6 @@ import * as kernel from "./engine/kernel.js";
 import { useStore, refreshLive } from "./store.js";
 import { budgetFixture, budgetBootstrapFixture } from "./test/budgetView.js";
 import { resetStore, setPath, buildSnapshot, tx } from "./test/render.js";
-import * as demo from "./demo/demoData.js";
 
 beforeEach(() => {
     resetStore();
@@ -313,14 +312,14 @@ it("retains the light ledger request for routes without a budget floor", async (
 it.each(["superseded", "left"])("discards demo startup when it is %s", async (reason) => {
     setPath("/demo/budget");
     const gate = stalledKernel();
-    const create = vi.spyOn(demo, "createDemoView").mockReturnValue(buildSnapshot());
+    const fetch = vi.spyOn(api, "snapshot").mockResolvedValue(buildSnapshot());
     const first = useStore.getState().load();
     const next = reason === "superseded" ? useStore.getState().load() : undefined;
     if (reason === "left") setPath("/login");
     gate.resume();
     await first;
     if (next) await next;
-    expect(create).toHaveBeenCalledTimes(reason === "superseded" ? 1 : 0);
+    expect(fetch).toHaveBeenCalledTimes(reason === "superseded" ? 2 : 1);
     if (reason === "left") expect(useStore.getState().snapshot).toBeNull();
 });
 

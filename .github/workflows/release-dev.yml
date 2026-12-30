@@ -92,6 +92,7 @@ jobs:
               run: |
                   jq '{target:"dev",revision,images}' "$RUNNER_TEMP/candidate/release.json" > "$RUNNER_TEMP/candidate/candidate.json"
                   for attempt in {1..60}; do
+                    echo "Checking Dev rollout, attempt $attempt/60"
                     if python3 ../source/scripts/release/observe_stage.py dev "$RUNNER_TEMP/candidate/release.json" > "$RUNNER_TEMP/candidate/before.json"; then exit 0; fi
                     sleep 15
                   done
@@ -129,10 +130,19 @@ jobs:
                   uv sync --locked --only-group ci
                   .venv/bin/python -m monori.ci.quality_graph.checks.e2e_target "$RUNNER_TEMP/candidate/candidate.json" "$RUNNER_TEMP/candidate/before.json" --admit >> "$GITHUB_ENV"
             - name: Run shared Chromium tests without GitOps or database credentials
+              id: browser
               env:
                   SHARD: ${{ matrix.shard }}
                   E2E_TARGET: dev
               run: bash scripts/run-e2e-shard.sh
+            - name: Retain sanitized Chromium results even on test failure
+              if: ${{ !cancelled() && steps.browser.outcome != 'skipped' }}
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              with:
+                  name: dev-browser-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+                  path: ${{ runner.temp }}/browser/shard-report.json
+                  if-no-files-found: error
+                  retention-days: 7
     accept:
         needs: [deploy, browser]
         runs-on: ubuntu-latest
