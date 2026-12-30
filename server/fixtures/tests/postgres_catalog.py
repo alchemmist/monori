@@ -48,17 +48,17 @@ def test_household_leaves_transaction_amounts_null(pg_target: str, password: str
     copy = seed(generate(), password)
     with closing(Connection(pg_target)) as db:
         assert db.execute(
-            "SELECT count(*),count(t.base_amount),count(t.actual_account_debit)"
+            "SELECT count(*),count(t.base_amount),count(t.actual_account_amount)"
             " FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE a.user_id=?",
             (copy.user_id,),
         ).fetchone() == (961, 0, 0)
         db.execute(
-            "UPDATE transactions SET base_amount=-100,actual_account_debit=100 WHERE id=?",
+            "UPDATE transactions SET base_amount=-100,actual_account_amount=-100 WHERE id=?",
             (copy.ids["purchase.pending"],),
         )
         errors = "\n".join(inspect_coverage(db, copy.user_id).errors)
     assert "transactions.base_amount: stale or unjustified" in errors
-    assert "transactions.actual_account_debit: stale or unjustified" in errors
+    assert "transactions.actual_account_amount: stale or unjustified" in errors
 
 
 def test_household_has_no_recurring_schedule(pg_target: str, password: str) -> None:

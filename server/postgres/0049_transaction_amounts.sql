@@ -9,6 +9,6 @@ BEGIN
     SET CONSTRAINTS ALL IMMEDIATE;
     ALTER TABLE transactions
         ADD COLUMN base_amount BIGINT,
-        ADD COLUMN actual_account_debit BIGINT CHECK (actual_account_debit >= 0);
+        ADD COLUMN actual_account_amount BIGINT;
     UPDATE alembic_version SET version_num = '0049' WHERE version_num = '0048';
 END $$;

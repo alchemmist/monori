@@ -223,7 +223,7 @@ def test_adopting_unstamped_schema_clears_only_live_transfer_categories(
             assert "exchange_rates" not in schema
         elif revision == "0048":
             schema = schema.partition("BEGIN;\nALTER TABLE transactions ADD COLUMN base_amount")[0]
-            assert "actual_account_debit" not in schema
+            assert "actual_account_amount" not in schema
         raw.executescript(schema)
         if not before_rates:
             raw.execute("INSERT INTO exchange_rates VALUES ('2026-01-03','USD',321,4,'manual')")
@@ -254,7 +254,7 @@ def test_adopting_unstamped_schema_clears_only_live_transfer_categories(
             _int_scalar(
                 conn,
                 "SELECT count(*) FROM transactions"
-                " WHERE base_amount IS NULL AND actual_account_debit IS NULL",
+                " WHERE base_amount IS NULL AND actual_account_amount IS NULL",
             )
             == 3
         )
