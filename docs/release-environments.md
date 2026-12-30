@@ -197,6 +197,17 @@ environment and never writes to the actual deployment applications.
 
 For a reversible production incident, see the [hotfix runbook](hotfix.md).
 
+## Prestable SSO admission
+
+Prestable admits exactly the same SSO users as production. There is no
+additional developer, operator or GitHub role requirement. This does not open
+access to every account in the identity provider. Preserve production's SSO-only
+user IDs, issuer and linked subject mapping. Use a distinct Prestable OIDC client,
+secret and callback. No password fallback, new registration or email-based
+linking is allowed. Compare the effective policies before enabling ingress;
+if an existing user receives a different subject, stop rather than creating
+a second account or weakening authentication. Do not run browser E2E on shared data.
+
 ## Staged promotion runbook (not activated)
 
 The `production-soak` environment is a secret-free timer restricted to the
