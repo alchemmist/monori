@@ -40,7 +40,9 @@ def test_non_admitted_tick_cancels_only_its_own_run() -> None:
 def test_train_admits_full_graph_before_building_images() -> None:
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
     main = yaml.safe_load((ROOT / "github-release.yml").read_text())
-    assert main["on"]["issues"] == {"types": ["edited"]}
+    assert main["on"]["repository_dispatch"] == {"types": ["monori-release"]}
+    assert main["concurrency"] == {"group": "monori-release", "cancel-in-progress": False}
+    assert "github.actor == 'alchemmist'" in main["jobs"]["qg-admit"]["if"]
     assert main["on"]["workflow_dispatch"]["inputs"]["operation"]["default"] == "release"
     assert not (ROOT / "quality-graph-push.yml").exists()
     assert not (ROOT / "quality-graph-push-check.yml").exists()
@@ -119,7 +121,7 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     main = yaml.safe_load((ROOT / "github-release.yml").read_text())
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())
     assert main["name"] == "Release"
-    assert set(release["on"]) == {"issues", "workflow_dispatch"}
+    assert set(release["on"]) == {"repository_dispatch", "workflow_dispatch"}
     assert not (ROOT / "quality-graph-train.yml").exists()
     assert not (ROOT / "release-watch.yml").exists()
     jobs = release["jobs"]
@@ -227,7 +229,7 @@ def test_socrat_runner_routing() -> None:
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
     route = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
     guard = (
-        "(github.event_name == 'issues' || github.event_name == 'workflow_dispatch') "
+        "(github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch') "
         "&& github.ref == 'refs/heads/main' && github.ref_protected"
     )
     portable = "${{ " + guard + " && " + route + " }}"
@@ -257,7 +259,7 @@ def test_socrat_runner_routing() -> None:
         assert job["runs-on"] == overrides.get(key, portable), key
     for job in review.values():
         if "monori-main" in job["runs-on"]:
-            assert job["runs-on"] == portable.replace("'issues'", "'schedule'")
+            assert job["runs-on"] == portable.replace("'repository_dispatch'", "'schedule'")
     assert release.pop("candidate")["runs-on"] == "ubuntu-latest"
     dev = release.pop("dev")
     assert dev["uses"] == "./.github/workflows/release-dev.yml"
@@ -346,7 +348,7 @@ gh() {
 def test_downstream_lock_covers_all_writers_and_notes() -> None:
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())
     assert release["concurrency"]["cancel-in-progress"] is False
-    assert "|| 'monori-release'" in release["concurrency"]["group"]
+    assert release["concurrency"]["group"] == "monori-release"
     jobs = release["jobs"]
     downstream = jobs["downstream"]
     assert downstream["needs"] == ["candidate", "publish", "dev"]

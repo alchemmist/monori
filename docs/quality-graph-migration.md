@@ -126,7 +126,9 @@ receive the additional permissions they need.
 ### Production release
 
 Run `gh workflow run github-release.yml --ref main -f operation=release -f bump=patch`.
-The n8n clock checks every five minutes and edits #853 only for a new main SHA after Release finishes. Run-level concurrency serializes
+The n8n clock checks every five minutes and sends a `monori-release`
+repository dispatch for a new main SHA after Release finishes. Issue #853 is a
+receipt only; editing any issue cannot start Release. Run-level concurrency serializes
 candidates. Admission pins the protected main SHA. Verification, publication,
 Dev, browser shards, migration, Prestable, the one-hour environment timer,
 production promotion and notes share a run ID. Dev and downstream are internal

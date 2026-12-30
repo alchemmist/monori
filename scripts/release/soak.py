@@ -52,7 +52,7 @@ def check_run(release, *, committing=False):
         "Start a fresh candidate after cancellation",
     )
     require(
-        run["event"] in ("workflow_dispatch", "issues", "schedule")
+        run["event"] in ("workflow_dispatch", "issues", "repository_dispatch", "schedule")
         and run["head_sha"] == release["revision"]
         and str(run["id"]) == release["publisher"]
         and run["path"] == ".github/workflows/github-release.yml",
