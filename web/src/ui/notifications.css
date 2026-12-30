@@ -339,3 +339,9 @@ body:has(.ui-tab__footer) .inbox-tab {
     top: 100%;
     transform: scaleY(-1);
 }
+
+@media (width <= 760px) {
+    body:has(.layout) .inbox-tab {
+        bottom: calc(78px + env(safe-area-inset-bottom));
+    }
+}

@@ -130,3 +130,41 @@ test.describe("populated ledger", () => {
         await capture(page, "rule-preview");
     });
 });
+
+test.describe("mobile demo", () => {
+    test.use({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
+
+    test("transaction controls and touch navigation", async ({ page }) => {
+        await page.goto("/demo/transactions");
+        await expect(page.locator(".tx-summary")).toContainText("816");
+        await expect(page.getByText("Green Market").first()).toBeVisible();
+        await capture(page, "mobile-transactions");
+        await page.getByRole("button", { name: "More", exact: true }).tap();
+        const menu = page.locator(".sidebar__bottom");
+        await expect(menu.getByText("Settings")).toBeVisible();
+        await capture(page, "mobile-more");
+        await menu.getByText("Categories").tap();
+        await expect(menu).toBeHidden();
+        await expect(page.locator(".kb-card").first()).toBeVisible();
+        await capture(page, "mobile-categories");
+        await page.locator(".kb-newgroup__half_income").tap();
+        await expect(page.getByRole("dialog")).toContainText("New group");
+    });
+});
+
+test.describe("short landscape", () => {
+    test.use({ viewport: { width: 640, height: 320 }, hasTouch: true, isMobile: true });
+
+    test("year grid scrolls past totals", async ({ page }) => {
+        await page.goto("/demo/budget");
+        const pane = page.locator(".year-grid-wrap");
+        await expect(pane.getByText("Groceries", { exact: true }).first()).toBeVisible();
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await pane.evaluate((node) => {
+            node.scrollIntoView({ block: "start" });
+            node.scrollTop = 180;
+        });
+        await expect(pane).toBeInViewport({ ratio: 0.95 });
+        await capture(page, "mobile-year-scroll");
+    });
+});

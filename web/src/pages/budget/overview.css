@@ -208,3 +208,10 @@
 .budget-grid tr:last-child td {
     border-bottom: none;
 }
+
+@media (width <= 760px) {
+    .budget-toolbar__unused {
+        width: max-content;
+        min-width: 116px;
+    }
+}
