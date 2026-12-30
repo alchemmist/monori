@@ -91,12 +91,22 @@ date wins over both refresh and backfill.
 well-formed unsupported and pivot quotes count as `invalid`. A bulletin whose
 supported quotes are all protected by manual overrides still succeeds.
 
-Backfill checks today and the preceding 30 days by default, newest first.
-A manual-only day still needs the feed. A day without a publication remains a
-gap even if the request succeeded. Backfill counts successful requests, not
-rows written. It stops on the first feed failure and leaves earlier results
-in the caller's transaction. Database errors propagate so the caller can roll
-back a partially written bulletin. No scheduler or API invokes these helpers.
+`backfill` checks today and the preceding 30 days by default, newest first.
+`missing_days` checks for stored CBR publications, not past requests. A weekend
+or holiday returning an older publication and a manual-only day remain retryable.
+There is no request cache: a later run can pick up a delayed bulletin. Never
+create a quote on the requested date to suppress a retry.
+
+Backfill reuses one HTTP client, closing it only if it created it. It stops
+at the first feed failure, then writes the earlier validated bulletins. Call
+it before opening a write transaction so network waits do not hold a write
+lock. Database errors propagate. The caller owns commit and rollback, including
+rollback of partial writes on database failure.
+
+`BackfillResult` reports `attempted` and `successful` requests, aggregate
+`StoreStats` in `stats`, and the first `failed_day` and `failure` (`transport`,
+`http_status` or `invalid_feed`). Without a failure both fields are `None`;
+without gaps both counts are zero. No scheduler or API invokes these helpers.
 
 The offline `CBR_FEED` fixture in `server/tests/unit/test_rates_cbr.py` uses
 nominals and values from the [Bank of Russia publication for

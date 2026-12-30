@@ -14,7 +14,7 @@ import pytest
 from monori.server.app import bank_of_russia, db, rate_refresh
 from monori.server.app.bank_of_russia import fetch_cbr, parse_cbr
 from monori.server.app.db_types import DatabaseConnection
-from monori.server.app.rate_refresh import backfill, missing_days, refresh
+from monori.server.app.rate_refresh import BackfillResult, backfill, missing_days, refresh
 from monori.server.app.rates import (
     SOURCE_CBR,
     SOURCE_MANUAL,
@@ -199,10 +199,11 @@ def test_refresh_leaves_damaged_publication_retryable(quotes: DatabaseConnection
     assert stored_rate(quotes, "USD", day) is None
     assert missing_days(quotes, 0, day) == [day]
     with _feed_client(_bulletin(entries)) as client:
-        assert backfill(quotes, 0, day, client) == 1
+        result = backfill(quotes, 0, day, client)
     assert missing_days(quotes, 0, day) == []
     assert rate_on(quotes, "EUR", day) == ((92, 1), day, SOURCE_CBR)
     assert rate_on(quotes, "GBP", day) == ((101, 1), day, SOURCE_MANUAL)
+    assert result.stats == StoreStats(3, 2, 1, 0)
 
 
 @pytest.mark.parametrize(
@@ -213,10 +214,14 @@ def test_backfill_rejects_bulletins_without_usable_quotes(
 ) -> None:
     day = "2025-07-01"
     with _feed_client(_bulletin(entries)) as client:
-        with pytest.raises(httpx.DecodingError):
+        with pytest.raises(
+            httpx.DecodingError, match=r"^CBR feed has invalid or missing quotes$"
+        ) as error:
             refresh(quotes, day, client)
-        assert backfill(quotes, 0, day, client) == 0
+        assert error.value.request.url.params["date_req"] == "01/07/2025"
+        result = backfill(quotes, 0, day, client)
     assert quotes.execute("SELECT 1 FROM exchange_rates").fetchone() is None
+    assert result == BackfillResult(1, 0, StoreStats(0, 0, 0, 0), day, "invalid_feed")
 
 
 def test_backfill_accepts_equivalent_duplicates_and_all_protected_quotes(
@@ -225,8 +230,9 @@ def test_backfill_accepts_equivalent_duplicates_and_all_protected_quotes(
     day = "2025-07-01"
     store_rates(quotes, day, {"USD": (81, 1)}, SOURCE_MANUAL)
     with _feed_client(_bulletin(USD + USD.replace("78,5", "78.500"))) as client:
-        assert backfill(quotes, 0, day, client) == 1
+        result = backfill(quotes, 0, day, client)
     assert rate_on(quotes, "USD", day) == ((81, 1), day, SOURCE_MANUAL)
+    assert result == BackfillResult(1, 1, StoreStats(1, 0, 1, 0), None, None)
 
 
 def test_parse_cbr_reduces_the_decimal_and_nominal_together() -> None:
@@ -389,11 +395,24 @@ def test_backfill_includes_manual_only_days_but_skips_publications(
         return httpx.Response(200, text=CBR_FEED.replace("01.07.2025", day.replace("/", ".")))
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        assert backfill(quotes, days_back=2, today="2025-07-03", client=client) == 2
+        assert backfill(quotes, days_back=2, today="2025-07-03", client=client) == BackfillResult(
+            2, 2, StoreStats(24, 23, 1, 0), None, None
+        )
+        assert not client.is_closed
     assert asked == ["03/07/2025", "01/07/2025"]
     assert missing_days(quotes, days_back=2, today="2025-07-03") == []
     assert rate_on(quotes, "USD", "2025-07-01") == ((181, 2), "2025-07-01", SOURCE_MANUAL)
     assert rate_on(quotes, "EUR", "2025-07-01") == ((57667, 625), "2025-07-01", SOURCE_CBR)
+
+
+def test_backfill_without_gaps_needs_no_client(
+    quotes: DatabaseConnection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    day = "2025-07-01"
+    store_rates(quotes, day, {"USD": (81, 1)}, SOURCE_CBR)
+    monkeypatch.setattr(httpx, "Client", lambda **_kwargs: pytest.fail("unexpected client"))
+    result = backfill(quotes, 0, day)
+    assert result == BackfillResult(0, 0, StoreStats(0, 0, 0, 0), None, None)
 
 
 def test_backfill_defaults_to_today_and_the_previous_thirty_days(
@@ -404,26 +423,40 @@ def test_backfill_defaults_to_today_and_the_previous_thirty_days(
     assert len(days) == 31
     assert (days[0], days[-1]) == ("2025-07-31", "2025-07-01")
     with _feed_client(CBR_FEED.replace("01.07.2025", "30.06.2025")) as client:
-        assert backfill(quotes, client=client) == 31
+        assert backfill(quotes, client=client).successful == 31
 
 
-@pytest.mark.parametrize(("status", "body"), [(503, CBR_FEED), (200, "<ValCurs>")])
+@pytest.mark.parametrize(
+    ("status", "body"), [(503, CBR_FEED), (200, "<ValCurs>"), (200, _bulletin(USD + "<Valute/>"))]
+)
 def test_backfill_stops_at_the_first_feed_failure_and_keeps_prior_quotes(
     quotes: DatabaseConnection, status: int, body: str
 ) -> None:
     asked: list[str] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
+        assert isinstance(quotes, sqlite3.Connection)
+        assert not quotes.in_transaction
         asked.append(request.url.params["date_req"])
         if len(asked) == 1:
             return httpx.Response(200, text=CBR_FEED.replace("01.07.2025", "03.07.2025"))
         return httpx.Response(status, text=body)
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        assert backfill(quotes, days_back=2, today="2025-07-03", client=client) == 1
+        result = backfill(quotes, days_back=2, today="2025-07-03", client=client)
+        assert not client.is_closed
+    assert result == BackfillResult(
+        2,
+        1,
+        StoreStats(12, 12, 0, 0),
+        "2025-07-02",
+        "http_status" if status == 503 else "invalid_feed",
+    )
     assert asked == ["03/07/2025", "02/07/2025"]
     assert rate_on(quotes, "USD", "2025-07-03") == ((196321, 2500), "2025-07-03", SOURCE_CBR)
     assert missing_days(quotes, days_back=2, today="2025-07-03") == ["2025-07-02", "2025-07-01"]
+    quotes.rollback()
+    assert stored_rate(quotes, "USD", "2025-07-03") is None
 
 
 def test_backfill_stops_when_offline(quotes: DatabaseConnection) -> None:
@@ -432,7 +465,9 @@ def test_backfill_stops_when_offline(quotes: DatabaseConnection) -> None:
         raise httpx.ConnectError(message, request=request)
 
     with httpx.Client(transport=httpx.MockTransport(offline)) as client:
-        assert backfill(quotes, today="2025-07-01", client=client) == 0
+        assert backfill(quotes, today="2025-07-01", client=client) == BackfillResult(
+            1, 0, StoreStats(0, 0, 0, 0), "2025-07-01", "transport"
+        )
     assert quotes.execute("SELECT 1 FROM exchange_rates LIMIT 1").fetchone() is None
 
 
@@ -448,3 +483,24 @@ def test_backfill_propagates_database_failure_for_caller_rollback(
     assert stored_rate(quotes, "USD", "2025-07-01") is not None
     quotes.rollback()
     assert quotes.execute("SELECT 1 FROM exchange_rates LIMIT 1").fetchone() is None
+
+
+@pytest.mark.parametrize("last_status", [200, 503])
+def test_backfill_reuses_and_closes_one_owned_client(
+    quotes: DatabaseConnection, monkeypatch: pytest.MonkeyPatch, last_status: int
+) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        status = 200 if request.url.params["date_req"] == "02/07/2025" else last_status
+        return httpx.Response(status, text=CBR_FEED)
+
+    client = httpx.Client(transport=httpx.MockTransport(respond))
+
+    def owned(*, timeout: float) -> httpx.Client:
+        assert timeout == 10
+        return client
+
+    monkeypatch.setattr(httpx, "Client", owned)
+    result = backfill(quotes, 1, "2025-07-02")
+    assert client.is_closed
+    assert result.attempted == 2
+    assert result.successful == (2 if last_status == 200 else 1)
