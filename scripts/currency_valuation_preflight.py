@@ -134,7 +134,8 @@ def _outcomes(entry: _Entry, source: str, day: str | None, rates: Rates) -> tupl
 
 
 def _counts(
-    transactions: Iterable[tuple[object, ...]], quotes: Iterable[tuple[str, str, int, int]]
+    transactions: Iterable[tuple[str | int | None, ...]],
+    quotes: Iterable[tuple[str, str, int, int]],
 ) -> Report:
     """Merge ordered streams, keeping only the last publication per registry code."""
     resolution: Counter[str] = Counter()
