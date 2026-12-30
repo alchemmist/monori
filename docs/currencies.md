@@ -63,10 +63,14 @@ or alter the totals shown in the app.
 
 The internal refresh helper requests the daily XML feed for a calendar day.
 Feed requests and backfill require `YYYY-MM-DD` dates, not timestamps.
-Omitting the date selects today in UTC. The parser reads XML bytes using the
-declared encoding and requires one well-formed `ValCurs` document. It rejects
-DTDs and malformed XML before writing. Only direct `Valute` children supply
-quotes; comments and nested entries are ignored.
+Omitting the date selects today in UTC. Feed requests cap each HTTPX timeout
+(connect, read, write and pool) at ten seconds, preserving shorter timeouts
+without changing a shared client. This is not a total request deadline.
+
+The parser reads XML bytes using the declared encoding and requires one
+well-formed `ValCurs` document. It rejects DTDs and malformed XML before
+writing. Only direct `Valute` children supply quotes; comments and nested
+entries are ignored.
 
 The parser reads `Value` as decimal text and divides by `Nominal` without
 rounding or using floating point. It skips malformed entries and quotes whose
