@@ -107,3 +107,40 @@ def test_native_bootstrap_rejects_partial_year_and_invalid_packet() -> None:
     )
     with pytest.raises(ValueError, match="invalid_range"):
         monori_mfk.budget_table(packet, 2026)
+
+
+def test_warm_grid_restates_purchase_after_late_refund_and_backdate(
+    api: Api, client: TestClient
+) -> None:
+    category = api.category("Food", api.group("Living"))
+    purchase = api.tx("2024-01-01", -500, TransactionOptions(category_id=category))
+    refund = api.tx("2024-02-29", 200)
+    url = "/api/budgets/view?floor=2023&year=2024"
+
+    def spending() -> tuple[int, int, int]:
+        frame = client.get(url).content
+        assert frame[:4] == b"MBV2"
+        meta_size, table_size, _ = struct.unpack_from("<III", frame, 4)
+        start = 16 + meta_size
+        table = frame[start : start + table_size]
+        basis = client.get("/api/budgets/basis?floor=2023-01").content
+        assert table == monori_mfk.budget_table(basis, 2024)
+        assert client.get(url).content == frame
+        # One category, one group: five header words, thirteen per month.
+        values = [word[0] for word in struct.iter_unpack("<q", table)]
+        return values[6 + 11 * 13], values[6 + 12 * 13], values[6 + 13 * 13]
+
+    assert spending() == (0, -500, 0)
+    link = f"/api/transactions/{refund}/refund"
+    assert client.put(link, json={"originalId": purchase}).status_code == 200
+    assert spending() == (0, -300, 0)
+    path = f"/api/transactions/{purchase}"
+    change = {"date": "2023-12-31T23:59:59-05:00", "amount": -600}
+    assert client.patch(path, json=change).status_code == 200
+    assert spending() == (-400, 0, 0)
+    assert client.patch(path, json={"amount": -199}).status_code == 400
+    assert spending() == (-400, 0, 0)
+    assert client.delete(link).status_code == 200
+    assert spending() == (-600, 0, 0)
+    assert client.delete(path).status_code == 200
+    assert spending() == (0, 0, 0)
