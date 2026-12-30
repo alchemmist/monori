@@ -140,8 +140,7 @@ E2E_COPIES=36 bash scripts/pgtests/run.sh --browser --repeat-each=2 --retries=0
 
 This is an explicit suite, not a fallback for a missing development deployment.
 `*.household.ts` cases run via `playwright.household.config.ts`; `*.spec.ts`
-continues to run against ordinary dev/preview servers. Use `/demo` for read-only
-reports and filters, a fresh household for authenticated writes on historical data,
+continues to run against ordinary dev/preview servers. Use [live `/demo`](../../server/fixtures/README.md#live-demo-accounts) for reports, filters and session-scoped edits on writable targets, a fresh PostgreSQL household for authenticated writes on historical data,
 and an empty registration for registration, onboarding and empty-state contracts.
 The small authenticated budget refresh regression still checks exact HTTP calls
 and a second writer. Moving that test to `/demo` would remove its subject.

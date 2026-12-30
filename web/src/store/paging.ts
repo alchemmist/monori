@@ -1,3 +1,4 @@
+import { sessionToken } from "../demo/session.js";
 import { localTables, saveTable, restoreTable } from "../engine/localTable.js";
 import { addReportPage } from "../engine/reportWorker.js";
 import {
@@ -51,7 +52,7 @@ function warmLedger(owner: Snapshot, token: string | null) {
         let offset = snapshot.transactions.length;
         while (
             warming === job &&
-            token === localStorage.getItem("monori_token") &&
+            token === sessionToken() &&
             offset < (snapshot.transactionsTotal ?? offset)
         ) {
             const pending = api
@@ -110,7 +111,7 @@ export function createPagingActions({
             set({ txProgress: { loaded: offset, total } });
             // chunks wait here until a flush, so a fast link doesn't re-run the
             // derived math once per chunk
-            const ownerToken = localStorage.getItem("monori_token");
+            const ownerToken = sessionToken();
             const revision = revisions.get(snapshot);
             function canRestore(snapshot: Snapshot) {
                 return (
@@ -142,11 +143,7 @@ export function createPagingActions({
                         await get().fillTransactions(generation, pages, true, retryRevision);
                     },
                 ).catch(() => undefined);
-                if (
-                    generation !== fillGeneration ||
-                    ownerToken !== localStorage.getItem("monori_token")
-                )
-                    return true;
+                if (generation !== fillGeneration || ownerToken !== sessionToken()) return true;
                 if (index && get().snapshot === snapshot) {
                     localTables.set(snapshot, index);
                     set({ txProgress: null });
@@ -269,8 +266,7 @@ export function createPagingActions({
                         ...(revisions.has(snapshot) ? { snapshot } : {}),
                     }));
                 if (generation !== fillGeneration) return;
-                if (ownerToken !== localStorage.getItem("monori_token"))
-                    throw new Error("Ledger session changed");
+                if (ownerToken !== sessionToken()) throw new Error("Ledger session changed");
 
                 return page;
             }

@@ -1,3 +1,4 @@
+import { demoSession } from "../demo/session.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActionIcon, Button, Group } from "@mantine/core";
 import { Grip, Pencil } from "@gravity-ui/icons";
@@ -291,7 +292,7 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                             variant="default"
                             aria-label="Edit layout"
                             title="Edit layout"
-                            disabled={!saved}
+                            disabled={!saved || demoSession()?.writable === false}
                             onClick={() => setDraft(items)}
                         >
                             <Pencil />

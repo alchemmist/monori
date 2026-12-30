@@ -1,3 +1,4 @@
+import { demoSession } from "./demo/session.js";
 import { useLayoutEffect, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
 
@@ -133,23 +134,23 @@ export function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
                     </span>
                 </div>
             </div>
-            {NAV.filter((item) => item.id !== "rules" || !basePath).map(
-                ({ id, title, icon: Icon }) => (
-                    <NavLink
-                        key={id}
-                        to={`${basePath}${PAGE_PATHS[id]}`}
-                        onPointerEnter={id === "dashboard" ? warmDashboard : undefined}
-                        onFocus={id === "dashboard" ? warmDashboard : undefined}
-                        className={({ isActive }) =>
-                            `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
-                        }
-                        title={collapsed ? title : undefined}
-                    >
-                        <Icon width={16} height={16} />
-                        <span className="sidebar__label">{title}</span>
-                    </NavLink>
-                ),
-            )}
+            {NAV.filter(
+                (item) => item.id !== "rules" || !basePath || demoSession()?.writable === true,
+            ).map(({ id, title, icon: Icon }) => (
+                <NavLink
+                    key={id}
+                    to={`${basePath}${PAGE_PATHS[id]}`}
+                    onPointerEnter={id === "dashboard" ? warmDashboard : undefined}
+                    onFocus={id === "dashboard" ? warmDashboard : undefined}
+                    className={({ isActive }) =>
+                        `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
+                    }
+                    title={collapsed ? title : undefined}
+                >
+                    <Icon width={16} height={16} />
+                    <span className="sidebar__label">{title}</span>
+                </NavLink>
+            ))}
 
             <div className="sidebar__gap" />
             {SOON.map(({ title, icon: Icon }) => (

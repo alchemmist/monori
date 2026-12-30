@@ -28,9 +28,9 @@ const testTheme = mergeThemeOverrides(theme, {
  * Component tests render one screen in jsdom against the zustand store, which
  * is the app's only source of data. Two ways to fill it:
  *
- *   - `atDemo()` puts the app on /demo, where the store runs entirely off the
- *     bundled sample dataset and never touches the network — this is what page
- *     tests use, so they exercise the real store code paths;
+ *   - `atDemo()` installs the exported test oracle without opening a server
+ *     session. Only component tests run these local actions; a real browser
+ *     authenticates before the workspace is rendered.
  *   - `seed({...})` writes a hand-built snapshot straight into the store, for
  *     the empty states and edge shapes the demo data does not contain.
  *

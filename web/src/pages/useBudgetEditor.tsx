@@ -1,3 +1,4 @@
+import { demoSession } from "../demo/session.js";
 import { reportDate } from "../demo/reportDate.js";
 import { reportBudget } from "../loadTrace.js";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -128,6 +129,7 @@ export function useBudgetEditor(
         targetMonth: number,
         amount: number,
     ) => {
+        if (demoSession()?.writable === false) return;
         const target = range.get(targetYear);
         const previous = normalizeKop(
             target?.byCategory.get(categoryId)?.[targetMonth - 1]?.budgeted ?? 0,
