@@ -348,3 +348,14 @@ def test_payment_currency_does_not_depend_on_header() -> None:
         rows, errors = parse_statement(source)
         assert not errors
         assert [(r.amount, r.currency) for r in rows] == [(-90000, "RUB")]
+
+
+def test_invalid_calendar_and_clock_do_not_discard_valid_statement_rows() -> None:
+    line = SAMPLE_TSV.splitlines()[0]
+    text = "\n".join(
+        line.replace("03.07.2026 19:48:24", stamp)
+        for stamp in ("29.02.1900", "29.02.2000 23:59:59", "01.01.2026 24:00:00")
+    )
+    rows, errors = parse_statement(text)
+    assert [row.date for row in rows] == ["2000-02-29T23:59:59"]
+    assert [error.line for error in errors] == [1, 3]

@@ -468,3 +468,14 @@ def test_unsafe_workbook_amount_rejected_before_writes(
     assert not api.snapshot().transactions
     preview = _upload(client, "/api/import/workbook/preview", buf.getvalue())
     assert preview.status_code == 400
+
+
+def test_bad_calendar_day_is_a_workbook_row_error(client: TestClient) -> None:
+    book = load_workbook(BytesIO(_mixed_currency_book()))
+    book["Transactions"]["A2"] = "29.02.2023"
+    buf = BytesIO()
+    book.save(buf)
+    response = _upload(client, "/api/import/workbook/preview", buf.getvalue())
+    assert response.status_code == 200
+    assert response.json()["transactions"] == 1
+    assert response.json()["errors"] == [{"row": 2, "error": "unparseable date or amount"}]
