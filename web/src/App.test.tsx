@@ -276,16 +276,32 @@ describe("App", () => {
         expect(years.at(-1)).toBe(String(CURRENT_YEAR + 1));
     });
 
-    it("closes the mobile More menu when navigating to Categories", async () => {
+    function mockMobileViewport() {
         const media = window.matchMedia.bind(window);
         vi.spyOn(window, "matchMedia").mockImplementation((query) =>
             Object.assign(media(query), { matches: query === "(max-width: 760px)" }),
         );
+    }
+
+    it("shows the session limit in More for writable demos", async () => {
+        mockMobileViewport();
+        vi.spyOn(session, "demoSession").mockReturnValue({
+            token: "demo.test",
+            writable: true,
+            asOf: "2026-06-15",
+        });
+        renderDemo();
+        expect(await screen.findByText("Demo · Session only")).toBeInTheDocument();
+    });
+
+    it("closes the mobile More menu when navigating to Categories", async () => {
+        mockMobileViewport();
         const { user } = renderDemo();
         const more = await screen.findByRole("button", { name: "More" });
         const menu = document.getElementById(more.getAttribute("popovertarget")!)!;
         expect(menu).toHaveAttribute("popover", "auto");
         await user.click(more);
+        expect(menu).toHaveTextContent("Demo · Read-only");
         const hide = vi.fn();
         Object.defineProperty(menu, "hidePopover", { value: hide });
         const categories = screen.getByText("Categories");
