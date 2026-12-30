@@ -25,5 +25,6 @@ class TestWiki(unittest.TestCase):
         links = routes((DOCS / "README.md").read_text(encoding="utf-8"))
         for name in ("entities", "symptoms", "maintenance"):
             assert f"wiki/{name}.md" in links
+            assert (DOCS / "wiki" / f"{name}.md").is_file()
         for page in (DOCS / "wiki").glob("*.md"):
             assert page.relative_to(DOCS).as_posix() in links
