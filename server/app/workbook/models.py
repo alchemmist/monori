@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import ConfigDict, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
-from monori.server.app.value_types import BudgetMonth, BudgetYear
+from monori.server.app.value_types import BudgetMonth, BudgetYear, Money
 
 _CONFIG = ConfigDict(extra="forbid", frozen=True)
 
@@ -36,7 +36,7 @@ class WorkbookTransaction:
     """Represent WorkbookTransaction."""
 
     date: str
-    amount: int
+    amount: Money
     description: str
     currency: str
     bank_category: str = ""
@@ -54,7 +54,7 @@ class WorkbookBudget:
     category: str
     year: BudgetYear
     month: BudgetMonth
-    amount: int
+    amount: Money
     group: str = ""
 
 
