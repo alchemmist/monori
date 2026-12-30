@@ -1457,3 +1457,21 @@ def test_seam_category_missing_from_carry_sheet_is_left_alone() -> None:
     assert parsed.errors == []
     toys = [tx for tx in parsed.transactions if tx.description == "Toys"]
     assert toys == []
+
+
+@pytest.mark.parametrize("text", ["NaN", "-Infinity", "1e999"])
+def test_nonfinite_cell_is_not_money(text: str) -> None:
+    ws = Workbook().active
+    assert ws is not None
+    assert _kop(ws.cell(1, 1, text)) is None
+
+
+@pytest.mark.parametrize("text", ["90071992547409.90", "=90071992547409.90-90071992547409.89"])
+def test_cent_exact_text_and_formula(text: str) -> None:
+    ws = Workbook().active
+    assert ws is not None
+    assert _kop(ws.cell(1, 1, text)) == (1 if text.startswith("=") else 9007199254740990)
+
+
+def test_last_supported_december() -> None:
+    assert _stamp(9999, 12) == "9999-12-31T12:00:00"
