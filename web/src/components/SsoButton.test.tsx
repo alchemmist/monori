@@ -1,3 +1,4 @@
+import { androidReturn } from "./androidReturn.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import SsoButton, { SsoCallback } from "./SsoButton.jsx";
@@ -38,5 +39,22 @@ it("does not exchange an unsolicited callback and scrubs the URL", async () => {
         "/login",
     );
     expect(window.location.search).toBe("");
+    expect(request).not.toHaveBeenCalled();
+});
+
+it("offers a manual Android return without exchanging or retaining the query in history", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Android" });
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    window.history.replaceState(null, "", "/oidc/callback?state=test&code=ok");
+    const url = new URL("https://example.org/oidc/callback?state=test&code=ok&access_token=secret");
+    expect(androidReturn(url, "Android")).toBe(
+        "intent://example.org/oidc/callback?state=test&code=ok#Intent;scheme=https;package=io.monori.app;end",
+    );
+    url.searchParams.append("state", "dup");
+    expect(androidReturn(url, "Android")).toBeUndefined();
+    vi.stubGlobal("location", new URL("https://example.org/oidc/callback?state=test&code=ok"));
+    render(<SsoCallback />);
+    expect(await screen.findByRole("button", { name: "Open Monori" })).toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
 });
