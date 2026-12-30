@@ -126,12 +126,11 @@ receive the additional permissions they need.
 ### Production release
 
 Run `gh workflow run github-release.yml --ref main -f operation=release -f bump=patch`.
-GitHub also schedules Release every five minutes. Run-level concurrency serializes
+The n8n clock checks every five minutes and edits #853 only for a new main SHA after Release finishes. Run-level concurrency serializes
 candidates. Admission pins the protected main SHA. Verification, publication,
 Dev, browser shards, migration, Prestable, the one-hour environment timer,
 production promotion and notes share a run ID. Dev and downstream are internal
-workflow calls only. There is no workflow completion trigger, watchdog, external
-clock, journal lease repair or manual dispatch between stages. Stop the run to
+workflow calls only. There is no workflow completion trigger, watchdog, journal lease repair or manual dispatch between stages. Stop the run to
 veto promotion. Use the same entry point for exceptional reconcile or rollback.
 
 `Admission: admitted` means checks can start, not that they passed. Only `qg-verified`

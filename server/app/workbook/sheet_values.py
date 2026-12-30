@@ -201,8 +201,6 @@ def _kop(cell: Cell | MergedCell | None) -> int | None:
         cleaned = re.sub(r"[\s\u00a0\u202f]", "", value).replace(",", ".")
         formula = SUM_FORMULA_RE.fullmatch(cleaned)
         terms = re.findall(r"[-+]?\d+(?:\.\d+)?", cleaned[1:]) if formula else [cleaned]
-        # Never route cent-exact terms through binary floating point. Keep the
-        # existing workbook rounding convention for fractional kopecks.
         if all(re.fullmatch(r"[-+]?\d{1,18}(?:\.\d{1,2})?", term) for term in terms):
             return sum(_exact_kopecks(term) for term in terms)
         try:
