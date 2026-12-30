@@ -1,9 +1,10 @@
 # Copyright (c) 2026
+import os
 import re
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(os.environ.get("MONORI_REPOSITORY_ROOT", Path(__file__).resolve().parents[2]))
 DOCS = ROOT / "docs"
 
 
