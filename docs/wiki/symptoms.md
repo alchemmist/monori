@@ -4,6 +4,7 @@ These are diagnostic branches from code and tests, not incident reports. Inspect
 
 | Observation | First useful check | Reference |
 | --- | --- | --- |
+| Android SSO returns to a browser instead of the app | If the browser has no pending web transaction, use **Open Monori** on the HTTPS callback. The app must still hold the originating transaction. Restart from the app if it was closed. A 502 on the policy endpoint is a separate upstream error. | [Callback](../../web/src/components/SsoButton.tsx), [Android return](../../web/src/components/androidReturn.ts) |
 | `Password sign-in is disabled` / `Account creation is disabled` (403) | Distinguish SSO-only policy from a 401 bad password. Empty allowlist denies JWT sessions, not existing MCP tokens. Verify linked local IDs; do not create a replacement budget. | [SSO setup](../../README.md#optional-single-sign-on-oidc), [login](../../server/app/routers/auth_router.py) |
 | New user sees only Cash after upgrade | Registration no longer adopts old rows. Verify database selection and ownership on a copy. | [Operator mapping](../configuration.md#existing-installations-and-unowned-data), [history](decisions.md#ownership-is-not-registration-order) |
 | Bank sessions unreadable after restore, or all JWTs invalid | Check encryption key continuity for the former, signing secret and login policy for the latter. PostgreSQL does not store generated key files. | [Backup requirements](../data-model.md#backups) |

@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Lock } from "@gravity-ui/icons";
 import { useLoginPolicy } from "../useLoginPolicy.js";
+import { androidReturn } from "./androidReturn.js";
 import { z } from "zod";
 
 const transactionKey = "monori_oidc_transaction";
@@ -71,10 +72,15 @@ export function SsoAction({ link = false }: { link?: boolean }) {
 }
 
 async function finish() {
-    const query = new URLSearchParams(window.location.search);
+    const page = new URL(window.location.href);
+    const query = page.searchParams;
     window.history.replaceState(null, "", window.location.pathname);
     const saved = sessionStorage.getItem(transactionKey);
     sessionStorage.removeItem(transactionKey);
+    if (saved == null) {
+        const target = androidReturn(page, navigator.userAgent);
+        if (target !== undefined) return target;
+    }
     if (saved == null || !query.has("code") || !query.has("state"))
         throw new Error("SSO was cancelled or the request expired.");
     const { link, transaction } = pending.parse(JSON.parse(saved));
@@ -96,12 +102,13 @@ async function finish() {
     window.location.replace(link ? "/settings" : "/budget");
 }
 
-let completion: Promise<void> | undefined;
 export function SsoCallback() {
     const [error, setError] = useState("");
+    const [target, setTarget] = useState<string>();
+    const completion = useRef<ReturnType<typeof finish> | null>(null);
     useEffect(() => {
-        completion ??= finish();
-        void completion.catch((e: unknown) =>
+        completion.current ??= finish();
+        void completion.current.then(setTarget, (e: unknown) =>
             setError(e instanceof Error ? e.message : "Sign-in failed."),
         );
     }, []);
@@ -111,9 +118,23 @@ export function SsoCallback() {
                 <h1 className="login__brand" aria-label="Monori">
                     もの<span>り</span>
                 </h1>
-                <p role="status" className={error ? undefined : "login__pending"}>
-                    {error || "Completing sign-in…"}
+                <p
+                    role="status"
+                    className={error || target !== undefined ? undefined : "login__pending"}
+                >
+                    {target !== undefined
+                        ? "Return to the Android app to finish signing in."
+                        : error || "Completing sign-in…"}
                 </p>
+                {target !== undefined && (
+                    <button
+                        className="login__sso"
+                        type="button"
+                        onClick={() => window.location.assign(target)}
+                    >
+                        Open Monori
+                    </button>
+                )}
                 {error && <a href="/login">Return to sign in</a>}
             </div>
         </main>

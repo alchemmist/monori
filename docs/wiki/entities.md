@@ -24,7 +24,7 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 | T-Bank, Yandex Pay, Split, `bankRef`, `MONORI_MANUAL_PERIODS` | [Support matrix](../sync-history.md#support-matrix) | [adapters](../../server/app/connectors/), [source selection](../../server/app/routers/sync_claims.py) |
 | `MONORI_CONNECTIONS_READ_ONLY`, `MONORI_SYNC_URL`, runner, lease, ACK, coverage, schedules | [Sync path](runtime.md#import-and-sync) | [protocol](../../server/app/sync_protocol.py), [lease](../../server/app/sync_lease.py), [coverage](../../server/app/sync_coverage.py) |
 | `MONORI_DB`, `MONORI_DATABASE_URL`, Alembic | [Schema changes](changes.md#change-persistent-state) | [selection](../../server/app/db.py), [adapter](../../server/app/pg_runtime.py) |
-| JWT, `MONORI_AUTH_SECRET`, retired `MONORI_API_TOKEN`, SSO | [Policy](../configuration.md#api-authentication) | [sessions](../../server/app/security.py), [OIDC](../../server/app/routers/oidc.py) |
+| JWT, `MONORI_AUTH_SECRET`, retired `MONORI_API_TOKEN`, SSO, [Android callback](../../web/src/components/androidReturn.ts) | [Policy](../configuration.md#api-authentication) | [sessions](../../server/app/security.py), [OIDC](../../server/app/routers/oidc.py) |
 | `MONORI_ENCRYPTION_KEY`, bank sessions | [Backups](../data-model.md#backups) | [crypto](../../server/app/crypto.py) |
 | `MONORI_ADMIN_EMAILS`, usage, announcements, SQL console | [Configuration](../configuration.md) | [admin](../../server/app/admin.py), [announcements](../../server/app/routers/announcements.py), [PG console](../../server/app/pg_console.py) |
 | MCP, personal token, finance tools | [Connect and revoke](../mcp.md) | [tokens](../../server/app/routers/mcp_access.py), [catalog](../../server/app/mcp_server.py) |
