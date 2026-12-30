@@ -5557,13 +5557,17 @@ jobs:
     name: 'Admission: ${{ needs.qg-admit.outputs.reason }}'
     needs:
       - qg-admit
-    runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       actions: write
-    timeout-minutes: 2
+    timeout-minutes: 180
     steps:
       - if: needs.qg-admit.outputs.reason == 'admitted'
-        run: echo "Candidate admitted; verification is pending." >> "$GITHUB_STEP_SUMMARY"
+        name: Stop Release on first failed check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: "#!/usr/bin/env bash\n# Embedded at generation time. This job never checks out or executes candidate code.\nset -euo pipefail\nrun=\"repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"\nwhile :; do\n  if ! jobs=$(gh api --paginate --slurp \"$run/jobs?per_page=100\" | jq -ce '[.[].jobs[]]'); then\n    echo '::warning::Job status unavailable; retrying without assuming failure'\n    sleep 15\n    continue\n  fi\n  failed=$(jq -r '[.[] | select(.conclusion == \"failure\" or .conclusion == \"timed_out\" or .conclusion == \"startup_failure\" or .conclusion == \"action_required\" or .conclusion == \"stale\")] | .[].id' <<<\"$jobs\")\n  if [[ -n $failed ]]; then\n    echo \"Stopping Release $GITHUB_RUN_ID after failed jobs: $failed\" | tee -a \"$GITHUB_STEP_SUMMARY\"\n    gh api -X POST \"$run/cancel\" --silent || {\n      sleep 10\n      continue\n    }\n    sleep 45\n    gh api -X POST \"$run/force-cancel\" --silent\n    exit 1\n  fi\n  if jq -e 'any(.[]; .name == \"qg-verified\"\
+          \ and .status == \"completed\")' <<<\"$jobs\" >/dev/null; then\n    jq -e 'any(.[]; .name == \"qg-verified\" and .conclusion == \"success\")' <<<\"$jobs\" >/dev/null\n    exit 0\n  fi\n  sleep 15\ndone\n"
       - if: needs.qg-admit.outputs.reason != 'admitted'
         env:
           GH_TOKEN: ${{ github.token }}

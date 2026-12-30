@@ -283,3 +283,15 @@ These checks compare line patterns, not program semantics. Parameterized cases c
 as one declaration. Reformatting or consolidating tests can affect counts, and new
 assertions can offset deleted ones. Inspect the base and head when a check fails.
 Run `node --test ci/tests/integrity.test.mjs` for regression fixtures.
+
+### Stop on first failure
+
+The admitted Release has a GitHub-hosted admission job with `actions: write`
+and no checkout. It checks all job pages every 15 seconds through `qg-verified`.
+The first terminal failed or timed-out check requests cancellation of this run
+only. A transient API error is retried, not interpreted as a failed test.
+The failed job logs and artifacts remain the source of evidence even if the run
+is marked cancelled. Dev browser shards use native matrix fail-fast. Downstream
+jobs remain sequential: never force-cancel a database migration or production
+rollout from the CI monitor. An operator cancellation without failed checks
+is not an application incident. A subsequent main push does not preempt a run.
