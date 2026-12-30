@@ -154,6 +154,15 @@ describe("TransferSuggestions", () => {
         expect(screen.queryByText("— → —")).toBeNull();
     });
 
+    it("keeps the suggested pair inside the demo workspace", async () => {
+        vi.stubGlobal("location", { pathname: "/demo/transactions" });
+        stub();
+        render();
+        expect(
+            await screen.findByRole("link", { name: "Show pair in transactions" }),
+        ).toHaveAttribute("href", "/demo/transactions?transferPair=10,11");
+    });
+
     it("scans, then lists a suggested pair with its route and dates", async () => {
         stub();
         render();
