@@ -31,17 +31,18 @@ run-name: Release ${{ github.sha }}
           - major
         default: patch
         required: true
-  schedule:
-    - cron: '*/5 * * * *'
+  issues:
+    types:
+      - edited
 permissions:
   contents: read
 concurrency:
-  group: monori-release
+  group: ${{ github.event_name == 'issues' && (github.event.issue.number != 853 || github.actor != 'alchemmist') && github.run_id || 'monori-release' }}
   cancel-in-progress: false
 jobs:
   workflow-graph:
     name: Workflow graph validation
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -112,7 +113,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   fixture-contract:
     name: Fixture Contract
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -199,7 +200,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   test-count:
     name: Test declaration count
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -277,7 +278,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   test-disabled:
     name: Disabled tests
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -351,7 +352,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   assertion-count:
     name: Assertion statement count
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -425,7 +426,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   assertion-stubs:
     name: Constant assertion stubs
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -499,7 +500,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-disabled:
     name: Disabled web lint rules
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -573,7 +574,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   quality-floors:
     name: Coverage and mutation floors
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -647,7 +648,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   file-size:
     name: Source file line limit
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -722,7 +723,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   audit-secrets:
     name: Gitleaks
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -788,7 +789,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   prettier:
     name: Prettier
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -855,7 +856,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-md:
     name: Markdownlint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -984,7 +985,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   ci-unit:
     name: Python pytest - workflows and quality gates (with coverage)
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1063,7 +1064,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-yaml:
     name: Yamllint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1129,7 +1130,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-actions:
     name: Actionlint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1194,7 +1195,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   shellcheck:
     name: Shellcheck
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1259,7 +1260,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   shfmt:
     name: Shfmt
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1324,7 +1325,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-docker:
     name: Hadolint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1389,7 +1390,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   suppressions:
     name: Lint suppression gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1458,7 +1459,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-ruff-format:
     name: Python Ruff format
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1524,7 +1525,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   triple-quotes:
     name: Triple-quoted string style
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1593,7 +1594,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   object-annotations:
     name: Python object annotation gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1662,7 +1663,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-ruff:
     name: Python Ruff
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1728,7 +1729,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-lint-no-comments:
     name: Python lint no comments
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1794,7 +1795,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-bandit:
     name: Python Bandit
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1860,7 +1861,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-vulture:
     name: Vulture
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1926,7 +1927,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   type-casts:
     name: Unsafe type cast gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -1992,7 +1993,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   time-bombs:
     name: Time bomb guardrail
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2061,7 +2062,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   rust-fmt:
     name: Rustfmt
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2131,7 +2132,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   rust-clippy:
     name: Rust Clippy
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2201,7 +2202,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   rust-cargo-test:
     name: Rust cargo test
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2271,7 +2272,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   mfk-proofs:
     name: Mfk proofs
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2337,7 +2338,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   rust-cargo-replay:
     name: Rust cargo replay
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2407,7 +2408,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   mfk-parity:
     name: Mfk parity
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2496,7 +2497,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-sql-general:
     name: SQLFluff
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2562,7 +2563,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-docs:
     name: Schema diagram
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2623,7 +2624,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-sql-postgres:
     name: SQLFluff (PostgreSQL)
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2689,7 +2690,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   postgres-finance:
     name: Postgres finance
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2770,7 +2771,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-mypy:
     name: Mypy
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2845,7 +2846,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   audit-deps-py:
     name: pip-audit
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2920,7 +2921,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-htmlhint:
     name: HTMLHint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -2992,7 +2993,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   shared-select:
     name: Shared select gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3068,7 +3069,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   shared-calendar:
     name: Shared calendar gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3144,7 +3145,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-oxlint:
     name: Oxlint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3216,7 +3217,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-stylelint:
     name: Stylelint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3288,7 +3289,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   rounded-left-accent:
     name: Rounded left accent gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3367,7 +3368,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   hardcoded-colors:
     name: Hardcoded color gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3439,7 +3440,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   wasm-build:
     name: Compile MFK for WebAssembly
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3503,7 +3504,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-eslint:
     name: ESLint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3579,7 +3580,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   mfk-compare:
     name: Mfk compare
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3651,7 +3652,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-typescript:
     name: TypeScript
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3727,7 +3728,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-oxlint-types:
     name: Oxlint (type-aware)
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3803,7 +3804,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   semgrep:
     name: Semgrep
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3870,7 +3871,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-knip:
     name: Knip
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -3942,7 +3943,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   spell:
     name: Codespell
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -4008,7 +4009,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-pytest-unit:
     name: Python pytest unit
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -4093,7 +4094,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-pytest-integration:
     name: Python pytest integration
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -4176,7 +4177,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-coverage:
     name: Python coverage
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -4260,7 +4261,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-vitest-unit:
     name: Web Vitest unit
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -4340,7 +4341,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-vitest-components:
     name: Web Vitest components
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -4420,7 +4421,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-coverage:
     name: Web coverage
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -4667,7 +4668,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   build:
     name: Build frontend
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -4746,7 +4747,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   bundle-size:
     name: Frontend bundle size
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -4917,7 +4918,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   flaky-tests:
     name: Flaky test detection
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -4998,7 +4999,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   audit-web:
     name: npm audit (web)
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -5074,7 +5075,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   audit-perf:
     name: npm audit (perf)
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -5221,7 +5222,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   coverage-full:
     name: Save coverage baseline
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -5297,7 +5298,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   accept:
     name: Release Accept (accept)
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -5511,7 +5512,7 @@ jobs:
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   qg-admit:
-    if: github.repository == 'alchemmist/monori' && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.ref_protected && github.workflow_sha == github.sha && github.run_attempt == '1' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.event_name == 'schedule' || inputs.operation == 'release')
+    if: github.repository == 'alchemmist/monori' && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.ref_protected && github.workflow_sha == github.sha && github.run_attempt == '1' && (github.event_name == 'issues' || github.event_name == 'workflow_dispatch') && (inputs.operation == 'release' || (github.event_name == 'issues' && github.event.issue.number == 853 && github.actor == 'alchemmist' && github.event.issue.title == 'Release clock heartbeat' && github.event.changes.body != null))
     runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     environment:
       name: qg-admission
@@ -5527,8 +5528,8 @@ jobs:
         run: "set -euo pipefail\ncd \"$RUNNER_TEMP\"\ncurl -fsSL --retry 1 --max-time 45 --proto '=https' --proto-redir '=https' \\\n  https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz -o cli.tar.gz\necho '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e  cli.tar.gz' | sha256sum -c -\nmkdir -p cli\ntar -xzf cli.tar.gz --strip-components=2 -C cli gh_2.108.0_linux_amd64/bin/gh\necho \"$RUNNER_TEMP/cli\" >> \"$GITHUB_PATH\"\n"
       - id: resolve
         shell: bash
-        run: "set -euo pipefail\njq -n '{repository:env.GITHUB_REPOSITORY, flow:env.FLOW, trigger:env.GITHUB_EVENT_NAME,\n  base_ref:env.GITHUB_REF, head_sha:env.GITHUB_SHA, graph_digest:env.GRAPH,\n  run_id:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT}' > request.json\nbranch=$(gh api \"repos/$GITHUB_REPOSITORY/branches/$GITHUB_REF_NAME\")\njq -e '.protected == true and (.commit.sha | test(\"^[0-9a-f]{40}$\"))' <<< \"$branch\" >/dev/null\nif ! jq -e '.commit.sha == env.GITHUB_SHA' <<< \"$branch\" >/dev/null; then\n  echo 'reason=superseded' >> \"$GITHUB_OUTPUT\"\n  echo 'Main advanced before admission. No lease acquired.' >> \"$GITHUB_STEP_SUMMARY\"\n  exit 0\nfi\ngh api \"repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$GITHUB_SHA\" -H 'Accept: application/vnd.github.raw+json' > train.py\npython3 -I train.py resolve > state.json\njq -se 'length == 1 and (.[0] | type == \"object\")' state.json >/dev/null\njq -e '.request == input and (.reason | test(\"^[a-z-]+$\")) and\
-          \ (.base_sha | type == \"string\" and test(\"^[0-9a-f]{40}$\") and length == 40)' state.json request.json >/dev/null\nbase=$(jq -r .base_sha state.json)\nreason=$(jq -er '.reason | select(contains(\"\\n\") | not)' state.json)\ncase \"$reason\" in\n  admitted)\n    export BASE_SHA=\"$base\"\n    gh api \"repos/$GITHUB_REPOSITORY/compare/$base...$GITHUB_SHA\" |\n      jq -e '.status == \"ahead\" and .base_commit.sha == env.BASE_SHA and\n        .merge_base_commit.sha == env.BASE_SHA' >/dev/null ;;\n  unchanged) test \"$base\" = \"$GITHUB_SHA\" ;;\n  quality-failed|retry-exhausted) test \"$base\" != \"$GITHUB_SHA\" ;;\n  busy) ;;\n  *) exit 1 ;;\nesac\njq '. + (input | {reason,base_sha})' request.json state.json > admission.json\nprintf 'reason=%s\\nbase=%s\\n' \"$reason\" \"$base\" >> \"$GITHUB_OUTPUT\"\nprintf 'Release train: **%s** %s \u2192 %s\\n' \"$reason\" \"$base\" \"$GITHUB_SHA\" >> \"$GITHUB_STEP_SUMMARY\"\n"
+        run: "set -euo pipefail\njq -n '{repository:env.GITHUB_REPOSITORY, flow:env.FLOW, trigger:env.GITHUB_EVENT_NAME,\n  base_ref:env.GITHUB_REF, head_sha:env.GITHUB_SHA, graph_digest:env.GRAPH,\n  run_id:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT}' > request.json\nbranch=$(gh api \"repos/$GITHUB_REPOSITORY/branches/$GITHUB_REF_NAME\")\njq -e '.protected == true and (.commit.sha | test(\"^[0-9a-f]{40}$\"))' <<< \"$branch\" >/dev/null\ntip=$(jq -er .commit.sha <<< \"$branch\")\nif [[ $tip != \"$GITHUB_SHA\" ]]; then\n  gh api \"repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$tip\" |\n    jq -e '.status == \"ahead\" and .merge_base_commit.sha == env.GITHUB_SHA' >/dev/null\nfi\ngh api \"repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$GITHUB_SHA\" -H 'Accept: application/vnd.github.raw+json' > train.py\npython3 -I train.py resolve > state.json\njq -se 'length == 1 and (.[0] | type == \"object\")' state.json >/dev/null\njq -e '.request == input and (.reason | test(\"\
+          ^[a-z-]+$\")) and (.base_sha | type == \"string\" and test(\"^[0-9a-f]{40}$\") and length == 40)' state.json request.json >/dev/null\nbase=$(jq -r .base_sha state.json)\nreason=$(jq -er '.reason | select(contains(\"\\n\") | not)' state.json)\ncase \"$reason\" in\n  admitted)\n    export BASE_SHA=\"$base\"\n    gh api \"repos/$GITHUB_REPOSITORY/compare/$base...$GITHUB_SHA\" |\n      jq -e '.status == \"ahead\" and .base_commit.sha == env.BASE_SHA and\n        .merge_base_commit.sha == env.BASE_SHA' >/dev/null ;;\n  unchanged) test \"$base\" = \"$GITHUB_SHA\" ;;\n  quality-failed|retry-exhausted) test \"$base\" != \"$GITHUB_SHA\" ;;\n  busy) ;;\n  *) exit 1 ;;\nesac\njq '. + (input | {reason,base_sha})' request.json state.json > admission.json\nprintf 'reason=%s\\nbase=%s\\n' \"$reason\" \"$base\" >> \"$GITHUB_OUTPUT\"\nprintf 'Release train: **%s** %s \u2192 %s\\n' \"$reason\" \"$base\" \"$GITHUB_SHA\" >> \"$GITHUB_STEP_SUMMARY\"\n"
         env:
           FLOW: release
           GRAPH: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
@@ -5538,7 +5539,6 @@ jobs:
           name: qg-admission-${{ github.run_attempt }}
           path: admission.json
           if-no-files-found: error
-        if: steps.resolve.outputs.reason != 'superseded'
       - name: Reserve this candidate until verification and GitOps handoff finish
         if: steps.resolve.outputs.reason == 'admitted'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

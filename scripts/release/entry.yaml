@@ -24,10 +24,10 @@ run-name: Release ${{ github.sha }}
                 options: [patch, minor, major]
                 default: patch
                 required: true
-    schedule:
-        - cron: "*/5 * * * *"
+    issues:
+        types: [edited]
 permissions:
     contents: read
 concurrency:
-    group: monori-release
+    group: ${{ github.event_name == 'issues' && (github.event.issue.number != 853 || github.actor != 'alchemmist') && github.run_id || 'monori-release' }}
     cancel-in-progress: false

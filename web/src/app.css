@@ -258,7 +258,7 @@
         border-radius: var(--m-radius);
         color: var(--m-text);
         background: var(--m-surface);
-        box-shadow: 0 4px 20px rgb(0 0 0 / 14%);
+        box-shadow: var(--glass-shadow);
     }
 
     .sidebar .sidebar__bottom .sidebar__item {

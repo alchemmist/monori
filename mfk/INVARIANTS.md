@@ -85,9 +85,8 @@ cross-year refund. [Conversion tests](tests/conversion.rs) compare distances to
 neighboring integers with bounded quotes and signed i64 amounts.
 
 Run `cargo test -p mfk-tests` for eight 100-step histories (seed 424242), 256
-refund cases (424244) and 4096 conversion cases (424243). Run `cargo test -p
-mfk-tests --test histories -- --ignored` separately for eight 2000-step
-histories. On failure Proptest can remove blocks, remove individual edits and
+refund cases (424244) and 4096 conversion cases (424243). The same suite also exercises eight
+2000-step histories. On failure Proptest can remove blocks, remove individual edits and
 shrink their parameters. History shrinking is bounded by 10,000 attempts or
 60 seconds, not a guarantee of a globally minimal case. Preserve failures as
 standalone regressions before fixing the implementation.

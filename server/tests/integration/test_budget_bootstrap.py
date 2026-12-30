@@ -126,7 +126,6 @@ def test_warm_grid_restates_purchase_after_late_refund_and_backdate(
         basis = client.get("/api/budgets/basis?floor=2023-01").content
         assert table == monori_mfk.budget_table(basis, 2024)
         assert client.get(url).content == frame
-        # One category, one group: five header words, thirteen per month.
         values = [word[0] for word in struct.iter_unpack("<q", table)]
         return values[6 + 11 * 13], values[6 + 12 * 13], values[6 + 13 * 13]
 

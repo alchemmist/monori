@@ -139,7 +139,6 @@ proptest! {
     #[test]
     fn short_history(steps in history(100)) { replay(steps); }
     #[test]
-    #[ignore = "long financial histories"]
     fn long_history(steps in history(2000)) { replay(steps); }
 }
 
