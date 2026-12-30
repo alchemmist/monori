@@ -16,6 +16,7 @@ from monori.server.app.db_records import (
     db_int,
 )
 from monori.server.app.deps import (
+    LEGACY_TRANSACTION_SELECT,
     begin_ledger_read,
     conn,
     serialize_transactions,
@@ -116,16 +117,15 @@ def _next_window(
 ) -> TransactionListResponse:
     """Seek below a verified predecessor instead of sorting the entire prefix again."""
     with load_trace.stage("db.transactions.page"):
-        query = (
-            "SELECT * FROM transactions INDEXED BY idx_tx_date "
-            "WHERE (date,id) < (?,?) AND hidden=0 "
-            "AND account_id IN (SELECT id FROM accounts WHERE user_id=?) "
-            "ORDER BY date DESC,id DESC LIMIT ?"
-            if isinstance(c, sqlite3.Connection)
-            else "SELECT * FROM transactions WHERE (date,id) < (?,?) AND hidden=0 "
+        source = " FROM transactions t"
+        if isinstance(c, sqlite3.Connection):
+            source += " INDEXED BY idx_tx_date"
+        window = (
+            " WHERE (date,id) < (?,?) AND hidden=0 "
             "AND account_id IN (SELECT id FROM accounts WHERE user_id=?) "
             "ORDER BY date DESC,id DESC LIMIT ?"
         )
+        query = LEGACY_TRANSACTION_SELECT + source + window
         rows = c.execute(query, (previous.date, previous.last_id, user_id, limit))
         with load_trace.stage("transactions.hydrate"):
             return TransactionListResponse(
@@ -150,17 +150,17 @@ def _read_page(
         "offset": filters.offset,
     }
     where = """
-        FROM transactions
+        FROM transactions t
         WHERE account_id IN (SELECT id FROM accounts WHERE user_id=:uid)
           AND hidden = :hidden
           AND (:from IS NULL OR date(date) >= date(:from))
           AND (:to IS NULL OR date(date) <= date(:to))
           AND (:uncat = 0 OR (category_id IS NULL AND NOT EXISTS (
-                SELECT 1 FROM splits s WHERE s.transaction_id=transactions.id
+                SELECT 1 FROM splits s WHERE s.transaction_id=t.id
               )))
           AND (:uncat = 1 OR :cat IS NULL OR category_id = :cat OR EXISTS (
                 SELECT 1 FROM splits s
-                WHERE s.transaction_id=transactions.id AND s.category_id=:cat
+                WHERE s.transaction_id=t.id AND s.category_id=:cat
               ))
           AND (:acct IS NULL OR account_id = :acct)
           AND (:q IS NULL OR LOWER(description) LIKE :q)
@@ -174,10 +174,10 @@ def _read_page(
     order = " ORDER BY date DESC, id DESC"
     page = where + order + " LIMIT :limit OFFSET :offset"
     if isinstance(c, sqlite3.Connection) and filters.offset >= filters.limit:
-        prefix = "SELECT * FROM transactions WHERE id IN (SELECT id"
+        prefix = LEGACY_TRANSACTION_SELECT + " FROM transactions t WHERE id IN (SELECT id"
         query = prefix + page + ")" + order
     else:
-        query = "SELECT *" + page
+        query = LEGACY_TRANSACTION_SELECT + page
     with load_trace.stage("db.transactions.page"):
         rows = c.execute(query, params)
         cursor = c.cursor()

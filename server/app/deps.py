@@ -40,6 +40,7 @@ from monori.server.app.pg_runtime import Connection
 from monori.server.app.transfer_service import list_transfers
 
 __all__ = [
+    "LEGACY_TRANSACTION_SELECT",
     "LIGHT_SNAPSHOT_TX_LIMIT",
     "TX_COLUMNS",
     "AccountResponse",
@@ -266,11 +267,13 @@ def serialize_budget(budget: BudgetRecord) -> BudgetResponse:
 
 LIGHT_SNAPSHOT_TX_LIMIT = 500
 
-TX_COLUMNS = (
+LEGACY_TRANSACTION_SELECT = (
     "SELECT t.id, t.date, t.amount, t.description, t.bank_category, t.mcc,"
     " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden,"
     " t.bank_operation, t.currency, t.card"
-    " FROM transactions t JOIN accounts a ON a.id = t.account_id"
+)
+TX_COLUMNS = (
+    LEGACY_TRANSACTION_SELECT + " FROM transactions t JOIN accounts a ON a.id = t.account_id"
     " WHERE a.user_id=? AND t.hidden = 0"
 )
 
