@@ -37,6 +37,17 @@ def test_non_admitted_tick_cancels_only_its_own_run() -> None:
     assert all("uses" not in step for step in outcome["steps"])
 
 
+def test_release_requires_full_production_graph() -> None:
+    graph = yaml.safe_load(Path("qg.yaml").read_text())
+    review_flow = graph["flows"]["review"]
+    release_flow = graph["flows"]["release"]
+    assert review_flow["dag"] == "quality"
+    assert release_flow["dag"] == "production"
+    assert review_flow["selection"] == "selective"
+    assert release_flow["selection"] == "full"
+    assert release_flow["nodes"]["accept"]["after-required"] is True
+
+
 def test_train_admits_full_graph_before_building_images() -> None:
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
     main = yaml.safe_load((ROOT / "github-release.yml").read_text())
@@ -47,14 +58,6 @@ def test_train_admits_full_graph_before_building_images() -> None:
     assert not (ROOT / "quality-graph-push.yml").exists()
     assert not (ROOT / "quality-graph-push-check.yml").exists()
     jobs = main["jobs"]
-    graph = yaml.safe_load(Path("qg.yaml").read_text())
-    review_flow = graph["flows"]["review"]
-    release_flow = graph["flows"]["release"]
-    assert review_flow["dag"] == "quality"
-    assert release_flow["dag"] == "production"
-    assert review_flow["selection"] == "selective"
-    assert release_flow["selection"] == "full"
-    assert release_flow["nodes"]["accept"]["after-required"] is True
     checks = {name for name, job in review.items() if "QG_OPERATION_ID" in job.get("env", {})}
     assert review.keys() - checks == {"qg_paths"}
     review_only = {"pr-size", "python-mutation", "web-mutation", "jscpd", "rust-code-analysis"}
