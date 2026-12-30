@@ -212,7 +212,9 @@ def _kop(cell: Cell | MergedCell | None) -> int | None:
             value = sum(float(term) for term in terms)
         except ValueError:
             return None
-    if not isinstance(value, int | float) or not math.isfinite(value * 100):
+    if isinstance(value, int):
+        return value * 100
+    if not isinstance(value, float) or not math.isfinite(value * 100):
         return None
     return spec.kop_from_rub(value)
 

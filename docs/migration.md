@@ -255,9 +255,12 @@ Rerunning does not duplicate links. No operation is recategorized.
 
 For ordinary decimal text (up to 18 whole digits and two fractional digits)
 and simple addition/subtraction formulas made of those terms, the importer
-sums integer kopecks. Non-finite numeric text is not an amount. Numeric Excel
-cells may already have lost precision; this does not repair them or change
-legacy fractional-kopeck rounding. Month-end stamps include December 9999.
+sums integer kopecks. This applies to formula **text** reaching the parser;
+for Excel formula cells the reader uses cached values, not an Excel evaluator.
+Integer cells are scaled without conversion to floating point. Non-finite
+numeric text is not an amount. Floating-point Excel cells may already have
+lost precision; this does not repair them or change legacy fractional-kopeck
+rounding. Month-end stamps include December 9999.
 
 Workbook preview and commit reject transactions and budget cells outside
 ±9,007,199,254,740,991 minor units before writing any rows. This is the same
