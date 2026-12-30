@@ -132,8 +132,11 @@ wake the serialized watchdog. While `RELEASE_WATCH=true`, issue #852 holds
 pending repair work and a release cannot restart before human merge. The native
 train schedule yields to this coordinator. The protected admission job pins the
 event SHA and runs on the ephemeral Socrat pool unless `SOCRAT_PAUSED=true`.
-New pushes do not cancel
-admitted checks. Restrict the `qg-admission` environment to the `main` branch only.
+While a manual Release run is active, the watchdog defers new dispatches and
+never submits its failed maintenance jobs for application repair. After it ends,
+a failed or rollback deployment still blocks dispatch. Use the deployment ID,
+SHA and originating run in the watchdog error to inspect the live state before
+reconciliation. New pushes do not cancel admitted checks. Restrict the `qg-admission` environment to the `main` branch only.
 
 `Admission: admitted` means checks can start, not that they passed. Only `qg-verified`
 confirms the candidate. A non-admitted tick (`busy`, `unchanged`, `quality-failed`

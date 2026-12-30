@@ -20,6 +20,34 @@ class WatchTest(unittest.TestCase):
             runs.assert_called_with("hotfix.yml")
             save.assert_not_called()
 
+    def test_maintenance_failure_never_enters_canvas_while_run_is_active(self):
+        manual = dict(id=19, status="in_progress", event="workflow_dispatch")
+        with (
+            patch.dict(watch.os.environ, RELEASE_WATCH="true"),
+            patch.object(watch, "journal", return_value=({}, None)),
+            patch.object(watch, "runs", side_effect=[[], [manual]]),
+            patch.object(watch, "api", side_effect=[{"sha": "b" * 40}, [{"sha": "a" * 40}]]),
+            patch.object(watch, "failed_jobs", return_value=True) as inspect,
+            patch.object(watch, "save") as save,
+        ):
+            watch.main()
+            inspect.assert_not_called()
+            save.assert_not_called()
+
+    def test_failed_rollback_stays_blocked_after_maintenance(self):
+        record = {"id": 71, "sha": "a" * 40, "payload": {"mode": "rollback", "run": 18}}
+        manual = dict(id=19, status="completed", event="workflow_dispatch", conclusion="failure")
+        with (
+            patch.dict(watch.os.environ, RELEASE_WATCH="true"),
+            patch.object(watch, "journal", return_value=({}, None)),
+            patch.object(watch, "runs", side_effect=[[], [manual], []]),
+            patch.object(watch, "api", side_effect=[{"sha": "b" * 40}, [record], [{"state": "failure"}]]),
+            patch.object(watch, "save") as save,
+            self.assertRaisesRegex(RuntimeError, "deployment 71 .*rollback status failure.*run 18"),
+        ):
+            watch.main()
+        save.assert_not_called()
+
     def test_decisions(self):
         run = dict(status="completed", head_sha="new", conclusion="failure", created_at="1")
         for trains, releases, head, expected in [

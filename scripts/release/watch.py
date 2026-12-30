@@ -26,6 +26,9 @@ def runs(name):
 
 
 def decision(trains, releases, head, live, enrolled=None, reviewed=None):
+    for r in releases:
+        if r["status"] != "completed" and r["event"] == "workflow_dispatch":
+            return "maintenance", r
     for r in trains + releases:
         if r["status"] != "completed":
             return "inspect", r
@@ -119,6 +122,9 @@ def main():
         reviewed = payload.get("reviewed_lease")
     action, run = decision(trains, releases, head, deployment["sha"], enrolled, reviewed)
     print(f"Candidate {head}: {action}; integrated repair: {integrated}", flush=True)
+    if action == "maintenance":
+        print(f"Manual Release run {run['id']} active; deferring automated repair and dispatch")
+        return
     if action == "hold":
         message = (
             f"Verified train {run['id']} ({run['head_sha']}) has not reached production. "
@@ -148,7 +154,12 @@ def main():
             or statuses[0]["state"] != "success"
             or deployment["payload"]["mode"] == "rollback"
         ):
-            raise RuntimeError("Production requires reconciliation")
+            status = statuses[0]["state"] if statuses else "missing"
+            raise RuntimeError(
+                f"Production requires reconciliation: deployment {deployment['id']} "
+                f"SHA {deployment['sha']} mode {payload.get('mode')} status {status}; "
+                f"inspect Actions run {payload.get('run')} and live GitOps before recovery"
+            )
         if not re.fullmatch("[a-f0-9]{40}", head):
             raise RuntimeError("Invalid main revision")
         api(f"actions/workflows/{TRAIN}/dispatches", "POST", ref="main")
