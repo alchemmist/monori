@@ -42,7 +42,6 @@ def append(user: Annotated[AuthenticatedUser, Depends(current_user)]) -> dict[st
         )
         _goals(db, story, uid, ids, prefix=_PREFIX)
         _ledger(db, story, uid, ids)
-        # Never run automatic receipt matching across the user's original ledger.
         for index, receipt in enumerate(story.evidence.receipts):
             if db.execute(
                 "SELECT 1 FROM fns_receipts WHERE user_id=? AND receipt_id=?", (uid, receipt.key)
