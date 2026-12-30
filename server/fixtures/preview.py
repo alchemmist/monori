@@ -148,6 +148,47 @@ def _upgrade_recurring_preview(db: Connection, migration: Path) -> None:
     db.execute("UPDATE alembic_version SET version_num='0048' WHERE version_num='0047'")
 
 
+def _upgrade_amount_preview(db: Connection) -> None:
+    """
+    Check the 0049 amount columns before applying later preview revisions.
+
+    dc449044 reserved a nonnegative debit. Never infer the sign of a stored value.
+    """
+    db.execute("LOCK TABLE transactions IN ACCESS EXCLUSIVE MODE")
+    columns = db.execute("""
+        SELECT a.attname, r.relnatts-a.attnum, a.atttypid='bigint'::regtype AND NOT a.attnotnull
+            AND NOT a.atthasdef AND a.attidentity='' AND a.attgenerated=''
+        FROM pg_attribute a JOIN pg_class r ON r.oid=a.attrelid
+        WHERE r.oid='transactions'::regclass AND r.relkind='r' AND NOT r.relrowsecurity
+            AND NOT r.relispartition AND NOT r.relhassubclass AND NOT a.attisdropped
+            AND a.attname IN ('base_amount','actual_account_amount','actual_account_debit')
+        ORDER BY a.attnum
+    """).fetchall()
+    constraints = db.execute("""
+        SELECT conname,pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid='transactions'::regclass AND (contype='c' OR conkey && ARRAY(
+            SELECT attnum FROM pg_attribute WHERE attrelid='transactions'::regclass
+                AND attname IN ('base_amount','actual_account_amount','actual_account_debit')
+        ))
+    """).fetchall()
+    signed = [("base_amount", 1, True), ("actual_account_amount", 0, True)]
+    if columns == signed and not constraints:
+        return
+    legacy = [("base_amount", 1, True), ("actual_account_debit", 0, True)]
+    debit_check = ("transactions_actual_account_debit_check", "CHECK ((actual_account_debit >= 0))")
+    if columns != legacy or constraints != [debit_check]:
+        msg = "Incompatible transaction amount preview at 0049"
+        raise RefusedError(msg)
+    populated = "SELECT 1 FROM transactions WHERE actual_account_debit IS NOT NULL LIMIT 1"
+    if db.execute(populated).fetchone():
+        msg = "Cannot reinterpret stored transaction debits in preview at 0049"
+        raise RefusedError(msg)
+    db.execute("ALTER TABLE transactions DROP CONSTRAINT transactions_actual_account_debit_check")
+    db.execute(
+        "ALTER TABLE transactions RENAME COLUMN actual_account_debit TO actual_account_amount"
+    )
+
+
 def _migrate(db: Connection) -> None:
     db.execute("SET LOCAL search_path = public")
     if db.execute("SELECT to_regclass('public.alembic_version')").fetchone() == (None,):
@@ -158,6 +199,8 @@ def _migrate(db: Connection) -> None:
             raise RefusedError(msg)
         db.raw.execute((_REVISIONS / "0021_oidc_identities.sql").read_text())
         db.execute("INSERT INTO alembic_version VALUES ('0021')")
+    if db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0049",)]:
+        _upgrade_amount_preview(db)
     for migration in sorted(_REVISIONS.glob("[0-9][0-9][0-9][0-9]_*.sql")):
         version = db.execute("SELECT version_num FROM alembic_version").fetchone()
         if version is not None and migration.name[:4] > str(version[0]):
