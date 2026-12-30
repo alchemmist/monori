@@ -189,7 +189,11 @@ Homelab commits need not invalidate an unchanged workload. The observer logs the
 GitOps SHA on stderr and checks Pod UIDs and runtime digests against all three
 Deployments, including their desired, updated, ready and available counts. A
 partial resource tree or a rollout in progress is not evidence of readiness.
-Browser jobs have no stage credentials.
+Only the Dev test step receives the `dev-browser` environment's
+`DEV_BROWSER_COOKIE`, restricted to main. It is an HTTPS-only, host-only
+access gate, not application authentication. Never use global HTTP headers,
+pass it to PR code or retain traces. The separate browser environment has no
+Argo, GitOps, cluster or database secrets.
 Do not change the flag during a release. The wider release mutex remains
 until the separate downstream lock, veto and migration contract are proven.
 `Rehearse release queue` uses a separate, secret-free, 60-minute rehearsal
