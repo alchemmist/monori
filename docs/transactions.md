@@ -3,7 +3,9 @@
 Transactions are the ledger monori budgets against. Each one is a signed amount
 (negative is money out, positive is money in), a date, a description, and — once
 categorized — a link to a category. A transaction lands in a budget month by its
-date and in an envelope by its category.
+date and in an envelope by its category. ISO timestamps retain their supplied
+calendar date and offset. Offset minutes must be 00–59, even on runtimes
+that would otherwise normalize them into the next hour.
 
 Every amount is an integer in kopecks/cents, so nothing rounds.
 
