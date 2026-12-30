@@ -202,3 +202,21 @@ it.each([
     await user.click(screen.getByText("Exact"));
     expect(screen.getByLabelText("Exact amount")).toHaveValue(value);
 });
+
+it.each(["Minimum amount", "Exact amount"])(
+    "associates the validation message only with an invalid %s",
+    async (name) => {
+        const { user } = renderUI(<Filter />);
+        await user.click(screen.getByTitle("Filter by amount"));
+        if (name === "Exact amount") await user.click(screen.getByText("Exact"));
+        const field = screen.getByLabelText(name);
+        expect(field).not.toHaveAttribute("aria-errormessage");
+        fireEvent.change(field, { target: { value: "1.234" } });
+        expect(field).toHaveAttribute("aria-errormessage");
+        if (name === "Minimum amount")
+            expect(screen.getByLabelText("Maximum amount")).toHaveAttribute(
+                "aria-errormessage",
+                field.getAttribute("aria-errormessage"),
+            );
+    },
+);

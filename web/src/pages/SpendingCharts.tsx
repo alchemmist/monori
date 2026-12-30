@@ -19,7 +19,7 @@ const MERCHANT_TICK_GAP = 6;
 // sees the value, which collides when two rows share the same amount.
 export const perRowColor = (field: string) => (props: BarShapeProps) => {
     const payload: unknown = props.payload;
-    const fill: unknown =
+    const fill =
         typeof payload === "object" && payload != null && field in payload
             ? (Reflect.get(payload, field) as unknown)
             : undefined;
@@ -114,6 +114,71 @@ export function spendingCharts({
     stats,
     income,
 }: AnalyticsReport) {
+    function renderMerchants() {
+        return selectedMerchantCategory && categoryMerchants.length > 0 ? (
+            <ChartBoundary>
+                <BarChart
+                    h="100%"
+                    orientation="vertical"
+                    data={categoryMerchants.map((merchant) => ({
+                        name: merchant.name,
+                        Spent: merchant.total / 100,
+                    }))}
+                    dataKey="name"
+                    series={[{ name: "Spent", color: SERIES.accent }]}
+                    {...cartesian}
+                    yAxisProps={{
+                        width: MERCHANT_AXIS_WIDTH,
+                        interval: 0,
+                        tick: <MerchantTick titles={categoryMerchantTitles} />,
+                    }}
+                    tooltipProps={{ content: MoneyChartTooltip }}
+                />
+            </ChartBoundary>
+        ) : (
+            <div className="chart-card__empty">
+                {selectedMerchantCategory
+                    ? `No categorized expenses in this category in ${year}`
+                    : "Pick a category to see its top merchants"}
+            </div>
+        );
+    }
+    function renderHistory() {
+        return selectedHistoryCategory && categoryHistory.length > 0 ? (
+            <ChartBoundary>
+                <LineChart
+                    h="100%"
+                    data={categoryHistory}
+                    dataKey="month"
+                    series={[
+                        {
+                            name: "Spent",
+                            label: selectedHistoryCategory.label,
+                            color: SERIES.accent,
+                        },
+                        ...(categoryHistory.length > 1
+                            ? [
+                                  {
+                                      name: "Trend",
+                                      color: SERIES.secondary,
+                                      strokeDasharray: "6 4",
+                                  },
+                              ]
+                            : []),
+                    ]}
+                    withDots={categoryHistory.length === 1}
+                    {...cartesian}
+                    tooltipProps={{ content: MoneyChartTooltip }}
+                />
+            </ChartBoundary>
+        ) : (
+            <div className="chart-card__empty">
+                {selectedHistoryCategory
+                    ? "No categorized expenses in this category"
+                    : "Pick a category to see its spending history"}
+            </div>
+        );
+    }
     return {
         spending: widgetCard(
             370,
@@ -128,40 +193,7 @@ export function spendingCharts({
                     />
                 </div>
                 <div ref={observeChartWidth} className="chart-card__body">
-                    {selectedHistoryCategory && categoryHistory.length > 0 ? (
-                        <ChartBoundary>
-                            <LineChart
-                                h="100%"
-                                data={categoryHistory}
-                                dataKey="month"
-                                series={[
-                                    {
-                                        name: "Spent",
-                                        label: selectedHistoryCategory.label,
-                                        color: SERIES.accent,
-                                    },
-                                    ...(categoryHistory.length > 1
-                                        ? [
-                                              {
-                                                  name: "Trend",
-                                                  color: SERIES.secondary,
-                                                  strokeDasharray: "6 4",
-                                              },
-                                          ]
-                                        : []),
-                                ]}
-                                withDots={categoryHistory.length === 1}
-                                {...cartesian}
-                                tooltipProps={{ content: MoneyChartTooltip }}
-                            />
-                        </ChartBoundary>
-                    ) : (
-                        <div className="chart-card__empty">
-                            {selectedHistoryCategory
-                                ? "No categorized expenses in this category"
-                                : "Pick a category to see its spending history"}
-                        </div>
-                    )}
+                    {renderHistory()}
                 </div>
             </div>,
         ),
@@ -308,33 +340,7 @@ export function spendingCharts({
                     />
                 </div>
                 <div ref={observeChartWidth} className="chart-card__body">
-                    {selectedMerchantCategory && categoryMerchants.length > 0 ? (
-                        <ChartBoundary>
-                            <BarChart
-                                h="100%"
-                                orientation="vertical"
-                                data={categoryMerchants.map((merchant) => ({
-                                    name: merchant.name,
-                                    Spent: merchant.total / 100,
-                                }))}
-                                dataKey="name"
-                                series={[{ name: "Spent", color: SERIES.accent }]}
-                                {...cartesian}
-                                yAxisProps={{
-                                    width: MERCHANT_AXIS_WIDTH,
-                                    interval: 0,
-                                    tick: <MerchantTick titles={categoryMerchantTitles} />,
-                                }}
-                                tooltipProps={{ content: MoneyChartTooltip }}
-                            />
-                        </ChartBoundary>
-                    ) : (
-                        <div className="chart-card__empty">
-                            {selectedMerchantCategory
-                                ? `No categorized expenses in this category in ${year}`
-                                : "Pick a category to see its top merchants"}
-                        </div>
-                    )}
+                    {renderMerchants()}
                 </div>
             </div>,
         ),

@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from monori.server.app import mcp_sql
 from monori.server.app.auth import AuthenticatedUser
+from monori.server.app.mcp_server import _add_body
 from monori.server.app.mcp_sql import _PROJECTION, _SCRIPT, _execute, _project
 
 _USER = AuthenticatedUser(
@@ -98,3 +99,7 @@ def test_default_window_and_error_contract(monkeypatch: pytest.MonkeyPatch) -> N
         422,
         "SQL filter exceeded execution limits.",
     )
+
+
+def test_non_mapping_request_content_does_not_expose_a_body() -> None:
+    assert not _add_body({"content": []}, {}, [])

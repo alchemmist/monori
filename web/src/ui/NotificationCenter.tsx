@@ -180,7 +180,22 @@ export function NotificationCenter({ scope }: { scope: string }) {
     const [wasOpen] = useDebouncedValue(open, 420);
     useHotkeys(open ? [["Escape", close]] : []);
     const unread = feed.filter((item) => !item.read);
-    const items = open || wasOpen ? (onlyNew ? unread : feed) : [];
+    function displayItems() {
+        return open || wasOpen ? (onlyNew ? unread : feed) : [];
+    }
+
+    const items = displayItems();
+    function renderEmpty() {
+        return (
+            items.length === 0 &&
+            !remote.unavailable && (
+                <div className="inbox-empty">
+                    <Bell width={28} height={28} />
+                    <p>{onlyNew ? "All caught up" : "No notifications yet"}</p>
+                </div>
+            )
+        );
+    }
     return (
         <>
             {ready && <AnimatedNotifications />}
@@ -249,12 +264,7 @@ export function NotificationCenter({ scope }: { scope: string }) {
                             {remote.unavailable && (
                                 <p role="status">Unable to refresh announcements.</p>
                             )}
-                            {items.length === 0 && !remote.unavailable && (
-                                <div className="inbox-empty">
-                                    <Bell width={28} height={28} />
-                                    <p>{onlyNew ? "All caught up" : "No notifications yet"}</p>
-                                </div>
-                            )}
+                            {renderEmpty()}
                             {items.map((item, index) => {
                                 const tint: React.CSSProperties & {
                                     "--notification-color": string;

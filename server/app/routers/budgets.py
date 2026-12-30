@@ -343,7 +343,7 @@ def budget_view(
     started = perf_counter()
     cursor = live.revision(user.id).cursor
     counts: Counter[int] = Counter()
-    first = last = floor
+
     with load_trace.stage("db.budget"), _read() as c:
         ledger = snapshot(c, user.id, tx_limit=0)
         parts: dict[int, list[dict[str, int | str | None]]] = {}
@@ -375,7 +375,28 @@ def budget_view(
         cached = _VIEWS.get(key)
     if cached is not None:
         return _response(cached, cursor, started, read, hit=True)
-    rows = []
+    rows, first, last = _view_movements(facts, parts, counts, floor)
+    start = min(first, min((cell.year for cell in ledger.budgets), default=first))
+    metadata["transactions"] = rows
+    packet = _packet(json.dumps(metadata, separators=(",", ":")).encode(), f"{start:04d}-01")
+    del metadata["transactions"], metadata["transfers"]
+    metadata.update(first=first, last=last, start=start, counts=counts)
+    if year is not None:
+        metadata["year"] = year
+    payload = json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode()
+    frame = _view_frame(payload, packet, year)
+    _store_frame(frame, key, year)
+    return _response(frame, cursor, started, read, hit=False)
+
+
+def _view_movements(
+    facts: str,
+    parts: dict[int, list[dict[str, int | str | None]]],
+    counts: Counter[int],
+    floor: int,
+) -> tuple[list[dict[str, int | str | list[dict[str, int | str | None]] | None]], int, int]:
+    first = last = floor
+    rows: list[dict[str, int | str | list[dict[str, int | str | None]] | None]] = []
     for (
         tx_id,
         timestamp,
@@ -409,18 +430,14 @@ def budget_view(
                 "splits": parts.get(tx_id, []),
             }
         )
-    start = min(first, min((cell.year for cell in ledger.budgets), default=first))
-    metadata["transactions"] = rows
-    packet = _packet(json.dumps(metadata, separators=(",", ":")).encode(), f"{start:04d}-01")
-    del metadata["transactions"], metadata["transfers"]
-    metadata.update(first=first, last=last, start=start, counts=counts)
-    if year is not None:
-        metadata["year"] = year
-    payload = json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode()
-    frame = _view_frame(payload, packet, year)
+
+    return rows, first, last
+
+
+def _store_frame(frame: bytes, key: tuple[int, int, int | None, bytes], year: int | None) -> None:
+
     if len(frame) <= _MAX_FRAME and (year is None or frame.startswith(b"MBV2")):
         with _VIEW_LOCK:
             if len(_VIEWS) >= _VIEW_LIMIT:
                 _VIEWS.pop(next(iter(_VIEWS)))
             _VIEWS[key] = frame
-    return _response(frame, cursor, started, read, hit=False)

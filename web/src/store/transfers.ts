@@ -60,14 +60,20 @@ export function createTransferActions({
             }
             const snapshot = requireSnapshot();
             const original = snapshot.transactions.find((t) => t.id === txId);
+            function ineligible(original: Transaction) {
+                return (
+                    original.amount === 0 ||
+                    original.source === "adjustment" ||
+                    original.transferId != null ||
+                    (original.splits?.length ?? 0) > 0 ||
+                    original.refundOfId != null ||
+                    (original.refundIds?.length ?? 0) > 0
+                );
+            }
+
             if (
                 !original ||
-                original.amount === 0 ||
-                original.source === "adjustment" ||
-                original.transferId != null ||
-                (original.splits?.length ?? 0) > 0 ||
-                original.refundOfId != null ||
-                (original.refundIds?.length ?? 0) > 0 ||
+                ineligible(original) ||
                 original.accountId === accountId ||
                 !snapshot.accounts.some((a) => a.id === accountId && !a.archived)
             )
@@ -174,7 +180,11 @@ export function createTransferActions({
             const { snapshot, txProgress } = get();
             const out = snapshot?.transactions.find((t) => t.id === outTxId);
             const incoming = snapshot?.transactions.find((t) => t.id === inTxId);
-            if (!demo && (accounts || txProgress || !out || !incoming)) {
+            function needsReload() {
+                return !demo && Boolean(accounts || txProgress || !out || !incoming);
+            }
+
+            if (needsReload()) {
                 await get().load();
                 return transferId;
             }

@@ -30,7 +30,7 @@ def sign_in(name: str, password: str) -> TestClient:
     return client
 
 
-def _check_budget(client: TestClient, ids: dict[str, int]) -> None:
+def check_budget(client: TestClient, ids: dict[str, int]) -> None:
     view = client.get("/api/budgets/view?floor=2026&year=2026")
     assert view.status_code == 200
     meta, size, _ = struct.unpack_from("<III", view.content, 4)
@@ -83,7 +83,7 @@ def test_login_and_budget(pg_target: str, password: str) -> None:
     assert len(rows[copy.ids["purchase.coat"]]["refundIds"]) == 2
     picnic = rows[copy.ids["purchase.picnic"]]
     assert sum(p["amount"] for p in picnic["splits"]) == picnic["amount"] == -100001
-    _check_budget(client, copy.ids)
+    check_budget(client, copy.ids)
     with psycopg.connect(pg_target) as db:
         assert db.execute(
             "SELECT is_admin,ledger_revision>0,base_currency FROM users WHERE id=%s",

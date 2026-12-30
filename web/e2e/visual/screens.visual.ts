@@ -1,5 +1,8 @@
 import type { Page } from "@playwright/test";
-import { test, expect, gotoSection, YEAR, MONTH } from "../fixtures/fixtures.js";
+import { offline } from "../fixtures/household.js";
+import { expect, gotoSection } from "../fixtures/fixtures.js";
+
+const test = offline("visual");
 
 test.beforeEach(async ({ page }, info) => {
     await page.clock.setFixedTime(new Date("2026-06-15T12:00:00Z"));
@@ -34,35 +37,6 @@ test("authentication", async ({ page }) => {
 
 test.describe("populated ledger", () => {
     test.beforeEach(async ({ page, user }) => {
-        const { api } = user;
-        const { id: accountId } = await api.createAccount({ name: "Travel Card" });
-        const { id: daily } = await api.createGroup("Daily expenses");
-        const { id: income } = await api.createGroup("Earnings", "income");
-        for (const [name, description, amount] of [
-            ["Salary", "Payroll", 15000000],
-            ["Groceries", "Market", -325000],
-            ["Rent", "Apartment", -6000000],
-            ["Coffee", "Coffee cart", -35000],
-            ["Transport", "Train", -120000],
-        ] as const) {
-            const { id: categoryId } = await api.createCategory(name, amount > 0 ? income : daily);
-            await api.setBudget(categoryId, YEAR, MONTH, Math.abs(amount));
-            for (const month of ["04", "05", "06"]) {
-                await api.addTransaction({
-                    accountId,
-                    categoryId,
-                    description,
-                    amount,
-                    date: `${YEAR}-${month}-10T12:00:00`,
-                });
-            }
-        }
-        await api.addTransaction({
-            accountId,
-            description: "Mixed receipt",
-            amount: -85000,
-            date: `${YEAR}-06-12T12:00:00`,
-        });
         await page.addInitScript(
             (token) => localStorage.setItem("monori_token", token),
             user.token,

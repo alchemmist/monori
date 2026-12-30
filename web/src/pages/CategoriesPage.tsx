@@ -100,6 +100,47 @@ export default function CategoriesPage() {
         drag?.type === "card" ? snapshot.categories.find((c) => c.id === drag.id) : null;
     const dragGroup = drag?.type === "col" ? groups.find((g) => g.id === drag.id) : null;
 
+    function renderDragPreview() {
+        // categoriesByGroup initializes an array for every group, even empty ones.
+        const cards = dragGroup ? catsByGroup.get(dragGroup.id)! : [];
+        return (
+            drag && (
+                <div className="kb-drag-layer" style={{ left: drag.x, top: drag.y, width: drag.w }}>
+                    {dragCat && (
+                        <div className="kb-card kb-card_clone">
+                            <CardBody c={dragCat} count={txCountByCat.get(dragCat.id) ?? 0} />
+                        </div>
+                    )}
+                    {dragGroup && (
+                        <div className={`kb-col kb-col_clone kb-col_${dragGroup.kind}`}>
+                            <div className="kb-col__head">
+                                <span className="kb-col__name">{dragGroup.name}</span>
+                                <Tag
+                                    theme={
+                                        dragGroup.kind === "income"
+                                            ? "success"
+                                            : dragGroup.kind === "goal"
+                                              ? "info"
+                                              : "danger"
+                                    }
+                                >
+                                    {dragGroup.kind}
+                                </Tag>
+                                <span className="kb-col__count">{cards.length}</span>
+                            </div>
+                            <div className="kb-cards">
+                                {cards.map((c) => (
+                                    <div key={c.id} className="kb-card">
+                                        <CardBody c={c} count={txCountByCat.get(c.id) ?? 0} />
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )
+        );
+    }
     return (
         <div className="fade-in">
             <div className="budget-toolbar">
@@ -194,43 +235,7 @@ export default function CategoriesPage() {
                 />
             </div>
 
-            {drag && (
-                <div className="kb-drag-layer" style={{ left: drag.x, top: drag.y, width: drag.w }}>
-                    {dragCat && (
-                        <div className="kb-card kb-card_clone">
-                            <CardBody c={dragCat} count={txCountByCat.get(dragCat.id) ?? 0} />
-                        </div>
-                    )}
-                    {dragGroup && (
-                        <div className={`kb-col kb-col_clone kb-col_${dragGroup.kind}`}>
-                            <div className="kb-col__head">
-                                <span className="kb-col__name">{dragGroup.name}</span>
-                                <Tag
-                                    theme={
-                                        dragGroup.kind === "income"
-                                            ? "success"
-                                            : dragGroup.kind === "goal"
-                                              ? "info"
-                                              : "danger"
-                                    }
-                                >
-                                    {dragGroup.kind}
-                                </Tag>
-                                <span className="kb-col__count">
-                                    {(catsByGroup.get(dragGroup.id) ?? []).length}
-                                </span>
-                            </div>
-                            <div className="kb-cards">
-                                {(catsByGroup.get(dragGroup.id) ?? []).map((c) => (
-                                    <div key={c.id} className="kb-card">
-                                        <CardBody c={c} count={txCountByCat.get(c.id) ?? 0} />
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-                </div>
-            )}
+            {renderDragPreview()}
 
             {dialog?.type === "cat-edit" && (
                 <CategoryEditDialog
@@ -294,6 +299,18 @@ export default function CategoriesPage() {
 
 function CardBody({ c, count, menu }: { c: Category; count: number; menu?: ReactNode }) {
     const isGoal = c.goalTarget != null;
+    function renderGoal() {
+        return (
+            c.goalTarget != null && (
+                <div className="kb-card__goal">
+                    Target {Math.round(c.goalTarget / 100).toLocaleString("ru-RU")} ₽
+                    {c.goalTargetDate == null || c.goalTargetDate === ""
+                        ? ""
+                        : ` · ${c.goalTargetDate}`}
+                </div>
+            )
+        );
+    }
     return (
         <>
             <div className="kb-card__top">
@@ -318,14 +335,7 @@ function CardBody({ c, count, menu }: { c: Category; count: number; menu?: React
                         .join(", ")}
                 </div>
             )}
-            {c.goalTarget != null && (
-                <div className="kb-card__goal">
-                    Target {Math.round(c.goalTarget / 100).toLocaleString("ru-RU")} ₽
-                    {c.goalTargetDate == null || c.goalTargetDate === ""
-                        ? ""
-                        : ` · ${c.goalTargetDate}`}
-                </div>
-            )}
+            {renderGoal()}
         </>
     );
 }

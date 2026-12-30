@@ -243,19 +243,7 @@ def advertise(info: base.ConnectorInfo) -> None:
         "timezone": caps.timezone.key,
         "today": now.astimezone(caps.timezone).date().isoformat(),
     }
-    for value in (
-        "last_7_days",
-        "last_30_days",
-        "this_month",
-        "last_month",
-        "last_3_months",
-        "this_year",
-    ):
-        period = PullPlan.resolve(value, now, caps).period
-        if period.start is not None:
-            dates[value] = period.start.isoformat()
-        if value == "last_month":
-            dates["last_month_end"] = period.end.isoformat()
+    _preset_dates(now, caps, dates)
     info.manual_periods = dates
     if info.bank == "fns":
         return
@@ -320,30 +308,8 @@ def _plan(
         plan = PullPlan.resolve("all_available", snapshot, caps)
         return RequestPlan(period, plan, sources.bindings, attempts)
     if isinstance(period, (Custom, Preset)):
-        try:
-            choice = (
-                period.value
-                if isinstance(period, Preset)
-                else SyncPeriod(start=period.start, end=period.end)
-            )
-            plan = PullPlan.resolve(choice, snapshot, caps)
-        except ValueError:
-            raise HTTPException(422, "invalid sync period") from None
-        if caps.stream_days is not None:
-            require_windows(streaming=True)
-            parts = list(islice(plan.stream_windows(), _MAX_DELIVERIES + 1))
-        elif next(plan.windows()) == plan.period:
-            return RequestPlan(period, plan, sources.bindings, attempts)
-        else:
-            if os.getenv("MONORI_SYNC_WINDOWS") != "1" or caps.resume != "window":
-                raise HTTPException(422, "period exceeds the source window limit")
-            parts = list(islice(plan.windows(), _MAX_DELIVERIES + 1))
-        count = len(parts) * len(sources.ids)
-        if count > _MAX_DELIVERIES:
-            raise HTTPException(422, "too many sync windows")
-        return RequestPlan(
-            period, plan, sources.bindings, [uuid4() for _ in range(count)], parts=parts
-        )
+        plan = _resolve_explicit(period, snapshot, caps)
+        return _window_plan(plan, period, sources, attempts)
     if caps.stream_days is not None:
         raise HTTPException(409, "streaming requires an explicit finite period")
     windows = _verified_windows(c, sources, period, caps, snapshot)
@@ -363,9 +329,7 @@ def _verified_windows(
     snapshot: datetime,
 ) -> list[SyncPeriod | None]:
     today = snapshot.astimezone(caps.timezone).date()
-    if isinstance(period, NextGap) and (period.start > period.end or period.end > today):
-        raise HTTPException(422, "invalid gap horizon")
-    overlap = _overlap() if isinstance(period, Incremental) else 0
+    overlap = _refresh_overlap(period, today)
     windows: list[SyncPeriod | None] = []
     missing = []
     for account_id in sources.ids:
@@ -413,13 +377,7 @@ def checked_result(result: base.SyncResult, plan: PullPlan, account_id: int) -> 
     if not isinstance(result, PeriodResult) or result.batch.window != plan.period:
         msg = "Unexpected period result"
         raise base.ConnectorError(msg)
-    bounds = plan.period
-    if bounds.start is None:
-        verified = result.batch.verified
-        if not plan.capabilities.archive_boundary or verified is None:
-            msg = "The bank did not confirm the archive boundary. Choose a shorter period."
-            raise base.PublicConnectorError(msg)
-        bounds = verified
+    bounds = _confirmed_bounds(plan, result)
     try:
         selected = [
             row for row in result.rows if bounds.contains(date.fromisoformat(row.date[:10]))
@@ -435,3 +393,74 @@ def checked_result(result: base.SyncResult, plan: PullPlan, account_id: int) -> 
         result.rows = selected
         outcome = "partial"
     return SourceResult(requested=bounds, outcome=outcome, account_id=account_id)
+
+
+def _preset_dates(now: datetime, caps: SyncCapabilities, dates: dict[str, str]) -> None:
+
+    for value in (
+        "last_7_days",
+        "last_30_days",
+        "this_month",
+        "last_month",
+        "last_3_months",
+        "this_year",
+    ):
+        period = PullPlan.resolve(value, now, caps).period
+        if period.start is not None:
+            dates[value] = period.start.isoformat()
+        if value == "last_month":
+            dates["last_month_end"] = period.end.isoformat()
+
+
+def _resolve_explicit(
+    period: Custom | Preset, snapshot: datetime, caps: SyncCapabilities
+) -> PullPlan:
+
+    try:
+        choice = (
+            period.value
+            if isinstance(period, Preset)
+            else SyncPeriod(start=period.start, end=period.end)
+        )
+        return PullPlan.resolve(choice, snapshot, caps)
+    except ValueError:
+        raise HTTPException(422, "invalid sync period") from None
+
+
+def _window_plan(
+    plan: PullPlan, period: Custom | Preset, sources: Sources, attempts: list[UUID]
+) -> RequestPlan:
+    caps = plan.capabilities
+    if caps.stream_days is not None:
+        require_windows(streaming=True)
+        parts = list(islice(plan.stream_windows(), _MAX_DELIVERIES + 1))
+    elif next(plan.windows()) == plan.period:
+        return RequestPlan(period, plan, sources.bindings, attempts)
+    else:
+        if os.getenv("MONORI_SYNC_WINDOWS") != "1" or caps.resume != "window":
+            raise HTTPException(422, "period exceeds the source window limit")
+        parts = list(islice(plan.windows(), _MAX_DELIVERIES + 1))
+    count = len(parts) * len(sources.ids)
+    if count > _MAX_DELIVERIES:
+        raise HTTPException(422, "too many sync windows")
+    return RequestPlan(period, plan, sources.bindings, [uuid4() for _ in range(count)], parts=parts)
+
+
+def _refresh_overlap(period: NextGap | Incremental, today: date) -> int:
+
+    if isinstance(period, NextGap) and (period.start > period.end or period.end > today):
+        raise HTTPException(422, "invalid gap horizon")
+    return _overlap() if isinstance(period, Incremental) else 0
+
+
+def _confirmed_bounds(plan: PullPlan, result: PeriodResult) -> SyncPeriod:
+
+    bounds = plan.period
+    if bounds.start is None:
+        verified = result.batch.verified
+        if not plan.capabilities.archive_boundary or verified is None:
+            msg = "The bank did not confirm the archive boundary. Choose a shorter period."
+            raise base.PublicConnectorError(msg)
+        bounds = verified
+
+    return bounds

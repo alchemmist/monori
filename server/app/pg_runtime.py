@@ -34,6 +34,7 @@ IDENTITIES = {
     "category_groups",
     "category_group_types",
     "import_batches",
+    "recurring_transactions",
     "splits",
     "transactions",
     "users",
@@ -150,6 +151,23 @@ def request_pool(pool: Pool | None) -> Iterator[None]:
         _REQUEST_POOL.reset(token)
 
 
+def _prepare_insert(statement: str, lowered: str) -> tuple[str, bool]:
+
+    if lowered.startswith("insert or ignore into "):
+        statement = (
+            re.sub("^insert or ignore into ", "INSERT INTO ", statement, flags=re.IGNORECASE)
+            + " ON CONFLICT DO NOTHING"
+        )
+    match = re.match(r"INSERT\s+INTO\s+(\w+)", statement, re.IGNORECASE)
+    identity = bool(
+        match and match[1].lower() in IDENTITIES and "RETURNING" not in statement.upper()
+    )
+    if identity:
+        statement += " RETURNING id"
+
+    return statement, identity
+
+
 class Cursor:
     """Adapt a psycopg cursor to the application's DB-API subset."""
 
@@ -190,17 +208,7 @@ class Cursor:
         if lowered.startswith(("insert ", "update ", "delete ")):
             self.conn.lock()
         statement = _translate_json_each(statement)
-        if lowered.startswith("insert or ignore into "):
-            statement = (
-                re.sub("^insert or ignore into ", "INSERT INTO ", statement, flags=re.IGNORECASE)
-                + " ON CONFLICT DO NOTHING"
-            )
-        match = re.match(r"INSERT\s+INTO\s+(\w+)", statement, re.IGNORECASE)
-        identity = bool(
-            match and match[1].lower() in IDENTITIES and "RETURNING" not in statement.upper()
-        )
-        if identity:
-            statement += " RETURNING id"
+        statement, identity = _prepare_insert(statement, lowered)
         if params:
             statement = statement.replace("%", "%%")
             statement = (

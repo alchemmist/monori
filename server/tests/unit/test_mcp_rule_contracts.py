@@ -3,16 +3,16 @@
 Check MCP contracts independently of cached discovery and HTTP serialization.
 """
 
-import asyncio
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from unittest.mock import Mock, call
 
+import jsonschema
 import pytest
 from fastapi import HTTPException
 
 from monori.server.app.db_records import RowTypeError
-from monori.server.app.mcp_server import _expand, _read_only, call_tool
+from monori.server.app.mcp_server import _expand, _read_only, _tool_path
 from monori.server.app.routers import rules
 from monori.server.app.routers.rules import (
     Confirmation,
@@ -45,8 +45,8 @@ def test_refresh_policy_only_accepts_explicit_read_only_metadata() -> None:
 
 
 def test_undo_rejects_path_segments_before_dispatch() -> None:
-    with pytest.raises(ValueError, match=r"^Invalid financial record ID$"):
-        asyncio.run(call_tool("undo_rules", {"event_id": "../other"}))
+    with pytest.raises(jsonschema.ValidationError, match="is not of type 'integer'"):
+        _tool_path("undo_rules", {"event_id": "../other"})
 
 
 def test_history_selection_is_exact_and_preserves_pending_order() -> None:

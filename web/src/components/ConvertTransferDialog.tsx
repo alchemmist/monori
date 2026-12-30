@@ -71,6 +71,31 @@ export default function ConvertTransferDialog({
             close.current();
         }
     };
+    function renderDestination() {
+        return (
+            !created && (
+                <>
+                    <Txt block>
+                        {incoming ? "To" : "From"}:{" "}
+                        {accounts.find((a) => a.id === transaction.accountId)?.name}
+                    </Txt>
+                    <FSelect
+                        label={incoming ? "From account" : "To account"}
+                        value={accountId}
+                        onChange={setAccountId}
+                        data={options.map((a) => ({ value: String(a.id), label: a.name }))}
+                        placeholder="Choose an account"
+                        searchable
+                    />
+                    <Txt tone="secondary" block>
+                        {options.length === 0
+                            ? "Add another active account to create a transfer."
+                            : `A matching ${incoming ? "outflow" : "inflow"} will be created on the selected account. The existing transaction will be linked to it.`}
+                    </Txt>
+                </>
+            )
+        );
+    }
     return (
         <AppDialog
             title={created ? "Transfer created" : "Convert to transfer"}
@@ -92,27 +117,7 @@ export default function ConvertTransferDialog({
                         {refreshError}
                     </Txt>
                 )}
-                {!created && (
-                    <>
-                        <Txt block>
-                            {incoming ? "To" : "From"}:{" "}
-                            {accounts.find((a) => a.id === transaction.accountId)?.name}
-                        </Txt>
-                        <FSelect
-                            label={incoming ? "From account" : "To account"}
-                            value={accountId}
-                            onChange={setAccountId}
-                            data={options.map((a) => ({ value: String(a.id), label: a.name }))}
-                            placeholder="Choose an account"
-                            searchable
-                        />
-                        <Txt tone="secondary" block>
-                            {options.length === 0
-                                ? "Add another active account to create a transfer."
-                                : `A matching ${incoming ? "outflow" : "inflow"} will be created on the selected account. The existing transaction will be linked to it.`}
-                        </Txt>
-                    </>
-                )}
+                {renderDestination()}
             </Stack>
         </AppDialog>
     );

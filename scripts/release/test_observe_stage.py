@@ -3,7 +3,9 @@ import unittest
 from copy import deepcopy
 
 from deployment import REGISTRY
-from observe_stage import ROLES, observation
+from unittest.mock import patch
+
+from observe_stage import ROLES, observation, verify_replicas, verify_source
 
 
 class StageObservationTest(unittest.TestCase):
@@ -75,3 +77,59 @@ class StageObservationTest(unittest.TestCase):
         self.app["status"]["health"]["status"] = "Degraded"
         with self.assertRaises(SystemExit):
             self.check()
+
+    def test_partial_tree_cannot_hide_a_second_replica(self):
+        deployments = {
+            name: {
+                "metadata": {"name": name, "namespace": "monori-dev", "generation": 1},
+                "spec": {"replicas": 1},
+                "status": dict(
+                    observedGeneration=1,
+                    replicas=1,
+                    updatedReplicas=1,
+                    readyReplicas=1,
+                    availableReplicas=1,
+                ),
+            }
+            for name in ROLES
+        }
+        verify_replicas("monori-dev", deployments, self.pods)
+        back = deployments["monori-back"]
+        back["spec"]["replicas"] = 2
+        for key in ("replicas", "updatedReplicas", "readyReplicas", "availableReplicas"):
+            back["status"][key] = 2
+        with self.assertRaisesRegex(SystemExit, "monori-back"):
+            verify_replicas("monori-dev", deployments, self.pods)
+        self.pods.append(deepcopy(self.pods[1]))
+        with self.assertRaisesRegex(SystemExit, "Duplicate pod UID"):
+            verify_replicas("monori-dev", deployments, self.pods)
+        self.pods[-1]["metadata"]["uid"] = "second-backend"
+        verify_replicas("monori-dev", deployments, self.pods)
+        back["metadata"]["generation"] = 2
+        with self.assertRaisesRegex(SystemExit, "monori-back"):
+            verify_replicas("monori-dev", deployments, self.pods)
+
+    def test_source_pins_at_exact_argo_revision(self):
+        source = {
+            "repoURL": "https://github.com/alchemmist/homelab.git",
+            "targetRevision": "main",
+            "path": "charts/monori",
+            "helm": {
+                "releaseName": "monori-dev",
+                "valueFiles": ["../../deploy/monori/stages/dev.yaml"],
+            },
+        }
+        self.app["spec"]["source"] = source
+        self.app["status"]["sync"]["revision"] = "d" * 40
+        with patch("observe_stage.urllib.request.build_opener") as opener:
+            request = opener.return_value.open
+            read = request.return_value.__enter__.return_value.read
+            read.return_value = self.values.encode()
+            verify_source("dev", self.app, self.values)
+            self.assertIn("d" * 40, request.call_args.args[0])
+            read.return_value = b"stale"
+            with self.assertRaisesRegex(SystemExit, "Stale Argo"):
+                verify_source("dev", self.app, self.values)
+            source["helm"]["parameters"] = [{"name": "images.back.tag", "value": "other"}]
+            with self.assertRaisesRegex(SystemExit, "overrides"):
+                verify_source("dev", self.app, self.values)

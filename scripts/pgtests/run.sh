@@ -29,6 +29,12 @@ if [[ ${1:-} == --export-demo ]]; then
   export_demo "$@"
   exit 0
 fi
+if [[ ${1:-} == --report ]]; then
+  shift
+  MONORI_FIXTURE_TARGET=private-pgtests uv run --locked --group test python -m monori.server.fixtures.report "$@"
+  exit 0
+fi
+MONORI_FIXTURE_TARGET=private-pgtests uv run --locked --group test python -m monori.server.fixtures.report
 export_demo >"$MONORI_TEST_CLUSTER/demo.json"
 export_demo >"$MONORI_TEST_CLUSTER/repeated.json"
 cmp "$MONORI_TEST_CLUSTER/demo.json" "$MONORI_TEST_CLUSTER/repeated.json"

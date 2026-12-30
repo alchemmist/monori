@@ -84,7 +84,7 @@ def test_validate_account_patch_rejects_invalid_color_and_image() -> None:
     _validate_account_patch(AccountPatch(color="#ff0000", icon_image="data:image/png;base64,AAAA"))
 
 
-def test_update_account_fields_writes_every_present_field(tmp_path: Path) -> None:
+def test_update_account_fields_writes_only_mutable_fields(tmp_path: Path) -> None:
     c = _db(tmp_path)
     account_id = _add_account(c, "Old")
     c.commit()
@@ -120,7 +120,7 @@ def test_update_account_fields_writes_every_present_field(tmp_path: Path) -> Non
         row["icon"],
         row["color"],
         row["currency"],
-    ) == ("New", "cash", "wallet", "#ff0000", "USD")
+    ) == ("New", "cash", "wallet", "#ff0000", "RUB")
     assert row["opening_balance"] == 12345
     assert row["opening_date"] == "2026-01-31"
     assert row["archived"] == 1

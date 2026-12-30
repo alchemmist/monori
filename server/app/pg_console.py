@@ -239,7 +239,7 @@ def _validate_relation(
     rel = node.get("relname")
     if not isinstance(rel, str):
         raise TypeError(INVALID_SYNTAX_TREE)
-    schema = node.get("schemaname")
+
     creating = kind == "CreateStmt" and node is root.get("relation")
     if (
         node.get("catalogname")
@@ -248,15 +248,10 @@ def _validate_relation(
         or node.get("relpersistence") != "p"
     ):
         raise ValueError(RELATION_OUT_OF_SCOPE)
-    if creating:
-        if schema not in (None, "console_scratch") or rel in TABLES:
-            raise ValueError(CREATE_ONLY_SCRATCH)
-    elif not (
-        (rel in TABLES and schema in (None, "public"))
-        or (rel in scratch and schema in (None, "console_scratch"))
-        or (rel in ctes and schema is None)
-    ):
-        raise ValueError("Unknown console table: " + rel)
+    schema = node.get("schemaname")
+    if schema is not None and not isinstance(schema, str):
+        raise TypeError(INVALID_SYNTAX_TREE)
+    _allow_relation(schema, rel, scratch, ctes, creating=creating)
 
 
 def _validate_function(node: dict[str, object]) -> None:
@@ -302,8 +297,7 @@ def _validate_node(
     tag = node.get("@")
     if not isinstance(tag, str):
         raise TypeError(INVALID_SYNTAX_TREE)
-    if tag not in NODES or (tag.endswith("Stmt") and node is not root and tag != "SelectStmt"):
-        raise ValueError(UNSUPPORTED_OPERATION)
+    _validate_tag(tag, is_root=node is root)
     if tag == "RangeVar":
         _validate_relation(node, kind, root, scratch, ctes)
     elif tag == "FuncCall":
@@ -409,11 +403,7 @@ def run(
     statement = body.sql.strip()
     started = time.monotonic()
     event = "admin_sql_failed"
-    if not statement or len(statement) > runtime.statement_max_chars:
-        raise HTTPException(400, "Invalid SQL length")
-    url = os.getenv("MONORI_CONSOLE_DATABASE_URL")
-    if not url:
-        raise HTTPException(503, "Console credential missing")
+    url = _console_url(statement, runtime)
     try:
         with psycopg.connect(url, connect_timeout=4) as db:
             result = _execute_statement(db, statement, runtime)
@@ -455,3 +445,33 @@ def run(
     finally:
         with closing(conn()) as audit_connection:
             audit(audit_connection, uid, event, statement)
+
+
+def _allow_relation(
+    schema: str | None, rel: str, scratch: set[str], ctes: set[str], *, creating: bool
+) -> None:
+    if creating:
+        if schema not in (None, "console_scratch") or rel in TABLES:
+            raise ValueError(CREATE_ONLY_SCRATCH)
+    elif not (
+        (rel in TABLES and schema in (None, "public"))
+        or (rel in scratch and schema in (None, "console_scratch"))
+        or (rel in ctes and schema is None)
+    ):
+        raise ValueError("Unknown console table: " + rel)
+
+
+def _validate_tag(tag: str, *, is_root: bool) -> None:
+    if tag not in NODES or (tag.endswith("Stmt") and not is_root and tag != "SelectStmt"):
+        raise ValueError(UNSUPPORTED_OPERATION)
+
+
+def _console_url(statement: str, runtime: ConsoleRuntime) -> str:
+
+    if not statement or len(statement) > runtime.statement_max_chars:
+        raise HTTPException(400, "Invalid SQL length")
+    url = os.getenv("MONORI_CONSOLE_DATABASE_URL")
+    if not url:
+        raise HTTPException(503, "Console credential missing")
+
+    return url

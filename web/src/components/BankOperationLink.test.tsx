@@ -14,6 +14,10 @@ it.each([
         `https://www.tbank.ru/mybank/operations/?operationId=123456789012&operationTime=${stamp}`,
     ],
     ["T-Bank", "https://www.tbank.ru/mybank/operations/123"],
+    [
+        "Yandex Pay",
+        "https://bank.yandex.ru/my/transactions-history/ABCDef01-9753-44ba-9b78-abcd12345678",
+    ],
     ["Yandex Pay", "https://bank.yandex.ru/my/transactions-history/456"],
 ])("opens exact %s transaction privately", (name, url) => {
     renderUI(<BankOperationLink url={url} />);
@@ -27,6 +31,12 @@ it.each([
     null,
     "",
     "https://bank.yandex.ru/my/123",
+    "https://bank.yandex.ru/my/xhistory?filterId=test&modal=abc",
+    "https://bank.yandex.ru/my/xtransactions-history/123",
+    `https://www.tbank.ru/mybank/operations/x?operationId=12&operationTime=${stamp}`,
+    "https://www.tbank.ru/mybank/operations/abcde123-1234-1234-1234-123456789abg",
+    "https://www.tbank.ru/mybank/operations/abcde123-1234-1234-1234-123456789abcX",
+    "https://www.tbank.ru/mybank/operations/Xabcde123-1234-1234-1234-123456789abc",
     "https://bank.yandex.ru/my/history?filterId=test&modal=abc%3A%2F%2Fexample",
     "https://bank.yandex.ru/my/history?filterId=test&modal=a%20b",
     "https://www.tbank.ru/mybank/operations/?operationId=12&operationTime=123",

@@ -1,0 +1,307 @@
+name: Promote verified candidate and publish release
+"on":
+    workflow_call:
+        secrets:
+            HOMELAB_DEPLOY_KEY:
+                required: true
+            RELEASE_LITELLM_API_KEY:
+                required: false
+            PRESTABLE_GITOPS_KEY:
+                required: false
+            ARGOCD_MONORI_TOKEN:
+                required: false
+            PRESTABLE_ARGO_READ_TOKEN:
+                required: false
+        inputs:
+            manifest:
+                type: string
+                required: true
+            attempt:
+                type: string
+                required: true
+            base:
+                type: string
+                required: true
+            archive:
+                type: string
+                required: true
+            digest:
+                type: string
+                required: true
+            bump:
+                type: string
+                required: true
+permissions: {}
+jobs:
+    migrate:
+        if: >-
+            github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' && github.ref_protected &&
+            vars.MONORI_STAGED == 'enabled' && vars.MONORI_DEV_GATE == 'enabled' &&
+            github.run_attempt == 1
+        environment:
+            name: production-auto
+            deployment: false
+        permissions:
+            contents: read
+            actions: read
+            deployments: read
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        env:
+            SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+            BASE_SHA: ${{ inputs.base }}
+            TRAIN_ID: ${{ github.event.workflow_run.id }}
+            ARCHIVE_ID: ${{ inputs.archive }}
+            ARCHIVE_DIGEST: ${{ inputs.digest }}
+            PUBLISH_ATTEMPT: ${{ inputs.attempt }}
+            MANIFEST_ID: ${{ inputs.manifest }}
+            APPROVED_PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  path: source
+            - run: '[[ "$MANIFEST_ID" =~ ^[1-9][0-9]*$ ]]'
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  artifact-ids: ${{ inputs.manifest }}
+                  merge-multiple: true
+                  path: ${{ runner.temp }}/release-manifest
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  repository: alchemmist/homelab
+                  ref: main
+                  ssh-key: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+                  path: homelab
+            - name: Apply reviewed database migrations and verify Argo PreSync
+              working-directory: homelab
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
+                  STAGE_ARGO_TOKEN: ${{ secrets.PRESTABLE_ARGO_READ_TOKEN }}
+              run: python3 ../source/scripts/release/migrate.py "$RUNNER_TEMP/release-manifest"
+    prestable:
+        needs: migrate
+        if: >-
+            needs.migrate.result == 'success' &&
+            github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' && github.ref_protected &&
+            vars.MONORI_STAGED == 'enabled' && vars.MONORI_DEV_GATE == 'enabled' &&
+            github.run_attempt == 1
+        environment:
+            name: prestable
+            deployment: false
+        permissions:
+            contents: read
+            actions: read
+            deployments: write
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        outputs:
+            deployment: ${{ steps.start.outputs.result }}
+            generation: ${{ steps.smoke.outputs.generation }}
+        env:
+            RELEASE_STAGE: prestable
+            SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+            BASE_SHA: ${{ inputs.base }}
+            TRAIN_ID: ${{ github.event.workflow_run.id }}
+            ARCHIVE_ID: ${{ inputs.archive }}
+            ARCHIVE_DIGEST: ${{ inputs.digest }}
+            PUBLISH_ATTEMPT: ${{ inputs.attempt }}
+            MANIFEST_ID: ${{ inputs.manifest }}
+            APPROVED_PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  path: source
+            - run: '[[ "$MANIFEST_ID" =~ ^[1-9][0-9]*$ ]]'
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  artifact-ids: ${{ inputs.manifest }}
+                  merge-multiple: true
+                  path: ${{ runner.temp }}/release-manifest
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  repository: alchemmist/homelab
+                  ref: main
+                  ssh-key: ${{ secrets.PRESTABLE_GITOPS_KEY }}
+                  path: homelab
+            - id: start
+              uses: actions/github-script@v9
+              with:
+                  result-encoding: string
+                  script: |
+                      const status = require('./source/scripts/release/stage-status.cjs');
+                      return status({github, context}, process.env);
+            - name: Require reviewed predecessor and update only Prestable pins
+              working-directory: homelab
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
+              run: |
+                  python3 ../source/scripts/release/soak.py prepare "$RUNNER_TEMP/release-manifest"
+                  file=deploy/monori/stages/prestable.yaml
+                  if ! git diff --quiet -- "$file"; then
+                    git add -- "$file"
+                    git -c user.name=monori-prestable -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "deploy monori prestable $SOURCE_SHA" -- "$file"
+                    git push origin HEAD:main
+                  fi
+            - id: smoke
+              working-directory: homelab
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
+                  STAGE_ARGO_TOKEN: ${{ secrets.PRESTABLE_ARGO_READ_TOKEN }}
+              run: |
+                  python3 ../source/scripts/release/soak.py smoke "$RUNNER_TEMP/release-manifest"
+                  {
+                    echo "Prestable: https://prestable.monori.alchemmist.xyz/ — edits change real user data."
+                    echo "Candidate $SOURCE_SHA replaces $BASE_SHA. Verified at $(date -u -Is)."
+                    echo "Earliest automatic promotion: $(date -u -d '+60 minutes' -Is)."
+                    echo "Stop: Cancel workflow on this run. Do not retry. Prestable remains deployed."
+                    echo "Shortcut: authorized admins only, Start all waiting jobs, select production-soak only, enter the reason."
+                  } >> "$GITHUB_STEP_SUMMARY"
+            - if: always() && steps.start.outputs.result != ''
+              uses: actions/github-script@v9
+              env:
+                  DEPLOYMENT_ID: ${{ steps.start.outputs.result }}
+                  RESULT: ${{ steps.smoke.outcome }}
+              with:
+                  script: |
+                      const status = require('./source/scripts/release/stage-status.cjs');
+                      await status({github, context}, process.env);
+    soak:
+        needs: prestable
+        if: success() && github.run_attempt == 1 && needs.prestable.result == 'success'
+        environment:
+            name: production-soak
+            deployment: false
+        permissions: {}
+        runs-on: ubuntu-latest
+        timeout-minutes: 3
+        steps:
+            - run: echo "Timer released at $(date -u -Is)" >> "$GITHUB_STEP_SUMMARY"
+    promote:
+        needs: [prestable, soak]
+        if: >-
+            !cancelled() && github.event_name == 'workflow_run' &&
+            vars.MONORI_DEV_GATE == 'enabled' && vars.MONORI_STAGED == 'enabled' &&
+            github.run_attempt == 1 &&
+            needs.prestable.result == 'success' && needs.soak.result == 'success'
+        environment:
+            name: production-auto
+            deployment: false
+        runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+        permissions:
+            deployments: write
+            actions: read
+            contents: read
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  path: source
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  repository: alchemmist/deploy-to-socrat
+                  ref: 881b4d9513ed3cd140926201118770c29ed68597
+                  persist-credentials: false
+                  path: deploy
+            - name: Require this run's immutable manifest
+              env:
+                  MANIFEST: ${{ inputs.manifest }}
+              run: '[[ "$MANIFEST" =~ ^[1-9][0-9]*$ ]]'
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  artifact-ids: ${{ inputs.manifest }}
+                  merge-multiple: true
+                  path: ${{ runner.temp }}/release-manifest
+            - name: Reject stale artifacts before accessing the deployment key
+              env:
+                  PUBLISH_ATTEMPT: ${{ inputs.attempt }}
+                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+                  BASE_SHA: ${{ inputs.base }}
+                  TRAIN_ID: ${{ github.event.workflow_run.id }}
+                  ARCHIVE_ID: ${{ inputs.archive }}
+                  ARCHIVE_DIGEST: ${{ inputs.digest }}
+              run: python3 source/scripts/release/candidate.py verify "$RUNNER_TEMP/release-manifest"
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  repository: alchemmist/homelab
+                  ref: main
+                  ssh-key: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+                  path: homelab
+            - name: Promote and confirm the exact immutable image set
+              working-directory: homelab
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
+                  BASE_SHA: ${{ inputs.base }}
+                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+                  MONORI_STAGED: ${{ vars.MONORI_STAGED }}
+                  APPROVED_PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
+                  SLOT_ID: ${{ needs.prestable.outputs.deployment }}
+                  SLOT_GENERATION: ${{ needs.prestable.outputs.generation }}
+                  STAGE_ARGO_TOKEN: ${{ secrets.PRESTABLE_ARGO_READ_TOKEN }}
+                  TRAIN_ID: ${{ github.event.workflow_run.id }}
+                  ARCHIVE_ID: ${{ inputs.archive }}
+                  ARCHIVE_DIGEST: ${{ inputs.digest }}
+                  PUBLISH_ATTEMPT: ${{ inputs.attempt }}
+                  MANIFEST_ID: ${{ inputs.manifest }}
+              run: |
+                  export MANIFEST_DIR="$RUNNER_TEMP/release-manifest"
+                  python3 ../source/scripts/release/soak.py confirm "$MANIFEST_DIR"
+                  python3 ../source/scripts/release/deployment.py release "$MANIFEST_DIR/images.json"
+    github-release:
+        needs: promote
+        if: >-
+            !cancelled() && (needs.promote.result == 'success' ||
+            (github.event_name == 'workflow_dispatch' && github.event.inputs.operation == 'notes' && github.ref == 'refs/heads/main'))
+        environment:
+            name: socrat-main
+            deployment: false
+        runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+        timeout-minutes: 90
+        permissions:
+            actions: read
+            contents: write
+            deployments: read
+            pull-requests: read
+            issues: read
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+                  fetch-depth: 0
+                  persist-credentials: false
+            - run: scripts/setup-socrat.sh release
+              if: runner.environment == 'self-hosted'
+            - name: Require a successful deployment of this main commit for manual bumps
+              if: github.event_name == 'workflow_dispatch'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$GITHUB_SHA" \
+                    -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/train.py"
+                  python3 "$RUNNER_TEMP/train.py" check-production "$GITHUB_SHA"
+                  api="repos/$GITHUB_REPOSITORY/actions/workflows/github-release.yml/runs"
+                  # workflow_run runs on the default branch tip, not necessarily the deployed SHA.
+                  runs=$(gh api "$api?event=workflow_run&per_page=100" --jq ".workflow_runs[] | select(.display_title == \"Release $GITHUB_SHA\") | .id")
+                  for run_id in $runs; do
+                    if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=100" \
+                      --jq '.jobs[] | select(.name == "promote" or .name == "downstream / promote") | .conclusion' | grep -qx success; then
+                      exit 0
+                    fi
+                  done
+                  echo "No successful promotion found for $GITHUB_SHA" >&2
+                  exit 1
+            - run: python3 scripts/release/publish.py
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  RELEASE_BUMP: ${{ inputs.bump || 'patch' }}
+                  LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
+                  LITELLM_BASE_URL: ${{ vars.RELEASE_LITELLM_BASE_URL }}

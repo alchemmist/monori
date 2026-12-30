@@ -56,38 +56,54 @@ export async function readLedgerPage(
     if (cache?.etag != null) headers["If-None-Match"] = cache.etag;
     if (cache?.data && typeof Worker !== "undefined") headers["X-Monori-Delta"] = "1";
     const response = await apiFetch(url, { headers }, token);
-    const cached = response.status === 304 ? cache?.data : undefined;
-    let bytes: ArrayBuffer;
-    if (
-        response.ok &&
-        response.headers.get("Content-Type") === "application/vnd.monori.delta" &&
-        cache?.data
-    ) {
+    async function applyDelta(base: ArrayBuffer) {
         try {
-            bytes = await reconstruct({
-                base: cache.data,
+            return await reconstruct({
+                base,
                 delta: await response.arrayBuffer(),
                 target: response.headers.get("X-Monori-Target"),
             });
         } catch (error) {
             if (readToken() !== token) throw error;
-            return readLedgerPage(url, true);
+            return null;
         }
-    } else {
-        if (!cached && (!response.ok || response.headers.get("Content-Type") !== ledgerMedia))
-            return json(transactionPageSchema, token)(response);
-        bytes = cached ?? (await response.arrayBuffer());
     }
+
+    const cached = response.status === 304 ? cache?.data : undefined;
+    async function decodeResponse() {
+        let bytes: ArrayBuffer;
+        if (
+            response.ok &&
+            response.headers.get("Content-Type") === "application/vnd.monori.delta" &&
+            cache?.data
+        ) {
+            const delta = await applyDelta(cache.data);
+            if (!delta) return null;
+            bytes = delta;
+        } else {
+            if (!cached && (!response.ok || response.headers.get("Content-Type") !== ledgerMedia))
+                return { fallback: json(transactionPageSchema, token)(response) };
+            bytes = cached ?? (await response.arrayBuffer());
+        }
+        return bytes;
+    }
+    const bytes = await decodeResponse();
+    if (bytes === null) return readLedgerPage(url, true);
+    if ("fallback" in bytes) return bytes.fallback;
     const revision = response.headers.get("X-Monori-Ledger");
     const page = await decodePage(bytes, revision);
-    if (
-        cache &&
-        (!cached ||
-            (expected !== undefined &&
-                revision === expected &&
-                localStorage.getItem("monori_ledger_storage") === "sqlite"))
-    )
-        void cache.save(bytes, revision).catch(() => undefined);
+    const persistPage = () => {
+        if (
+            cache &&
+            (!cached ||
+                (expected !== undefined &&
+                    revision === expected &&
+                    localStorage.getItem("monori_ledger_storage") === "sqlite"))
+        )
+            void cache.save(bytes, revision).catch(() => undefined);
+    };
+
+    persistPage();
     return page;
 }
 
@@ -123,20 +139,7 @@ const viewSchema = snapshotSchema.omit({ transactions: true, transfers: true }).
 export async function readView(response: Response, floor: number, year: number): Promise<Snapshot> {
     if (!response.ok) return json(z.never())(response);
     const buffer = await response.arrayBuffer();
-    const frame = new DataView(buffer);
-    const version = frame.getUint32(0);
-    if (version !== 0x4d425631 && version !== 0x4d425632) throw new Error("Invalid budget view");
-    const bootstrap = version === 0x4d425632;
-    const header = bootstrap ? 16 : 8;
-    const size = frame.getUint32(4, true);
-    const tableSize = bootstrap ? frame.getUint32(8, true) : 0;
-    const packetSize = bootstrap ? frame.getUint32(12, true) : buffer.byteLength - header - size;
-    if (
-        packetSize === 0 ||
-        tableSize % 8 !== 0 ||
-        header + size + tableSize + packetSize !== buffer.byteLength
-    )
-        throw new Error("Invalid budget view");
+    const { frame, header, size, bootstrap, tableSize, packetSize } = viewHeader(buffer);
     const text = new TextDecoder("utf-8", { fatal: true }).decode(
         new Uint8Array(buffer, header, size),
     );
@@ -168,4 +171,23 @@ export async function readView(response: Response, floor: number, year: number):
     const cursor = response.headers.get("X-Monori-Cursor");
     if (cursor != null) cursors.set(snapshot, cursor);
     return snapshot;
+}
+
+function viewHeader(buffer: ArrayBuffer) {
+    const frame = new DataView(buffer);
+    const version = frame.getUint32(0);
+    if (version !== 0x4d425631 && version !== 0x4d425632) throw new Error("Invalid budget view");
+    const bootstrap = version === 0x4d425632;
+    const header = bootstrap ? 16 : 8;
+    const size = frame.getUint32(4, true);
+    const tableSize = bootstrap ? frame.getUint32(8, true) : 0;
+    const packetSize = bootstrap ? frame.getUint32(12, true) : buffer.byteLength - header - size;
+    if (
+        packetSize === 0 ||
+        tableSize % 8 !== 0 ||
+        header + size + tableSize + packetSize !== buffer.byteLength
+    )
+        throw new Error("Invalid budget view");
+
+    return { frame, header, size, bootstrap, tableSize, packetSize };
 }

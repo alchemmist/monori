@@ -32,6 +32,31 @@ def test_create_account_applies_defaults(api: Api, client: TestClient) -> None:
     assert account.bank_ref == ""
 
 
+@pytest.mark.parametrize("currency", ["USD", " legacy "])
+def test_account_currency_is_fixed_at_creation(api: Api, client: TestClient, currency: str) -> None:
+    created = client.post("/api/accounts", json={"name": "Vault", "currency": currency})
+    assert created.status_code == 200
+    account_id = created.json()["id"]
+    url = f"/api/accounts/{account_id}"
+    original = api.acct(account_id)
+    assert original.currency == currency
+
+    for replacement in ("EUR", "", currency.swapcase()):
+        rejected = client.patch(url, json={"name": "Changed", "currency": replacement})
+        assert rejected.status_code == 409
+        assert rejected.json()["detail"] == "account currency cannot be changed"
+        assert api.acct(account_id) == original
+
+    for name, patch in [
+        ("Same", {"currency": currency}),
+        ("Omitted", {}),
+        ("Null", {"currency": None}),
+    ]:
+        assert client.patch(url, json={"name": name, **patch}).status_code == 200
+        saved = api.acct(account_id)
+        assert (saved.name, saved.currency) == (name, currency)
+
+
 def test_account_crud_and_uniqueness(api: Api, client: TestClient) -> None:
     cash = api.account(
         "Vault", AccountOptions(account_type="cash", icon="ruble", opening_balance=5000)

@@ -51,10 +51,15 @@ export function CategoryEditDialog({
     const [overwrite, setOverwrite] = useState(false);
     const previous = new Set(words(category.keywords ?? ""));
     const added = words(keywords).some((word) => !previous.has(word));
-    const saved =
-        keywords === category.keywords &&
-        groupId === String(category.groupId) &&
-        name === category.name;
+    function keywordChanges() {
+        return (
+            keywords === category.keywords &&
+            groupId === String(category.groupId) &&
+            name === category.name
+        );
+    }
+
+    const saved = keywordChanges();
 
     const showHistory = async (id: number) => {
         setBusy(true);
@@ -114,18 +119,9 @@ export function CategoryEditDialog({
         );
     }
 
-    if (preview) {
+    function historyDialog(preview: HistoryPreview) {
         const displayName = name.trim();
-        let count = preview.uncategorized + (overwrite ? preview.other : 0);
-        if (!includeConflicts) {
-            for (const conflict of preview.conflicts) {
-                if (
-                    conflict.categoryId === null ||
-                    (overwrite && conflict.categoryId !== preview.id)
-                )
-                    count -= 1;
-            }
-        }
+        const count = affectedTransactions(preview, overwrite, includeConflicts);
         return (
             <AppDialog
                 title={`Apply keywords to history: ${displayName}`}
@@ -193,8 +189,14 @@ export function CategoryEditDialog({
         );
     }
 
+    if (preview) return historyDialog(preview);
+
+    function invalidInput() {
+        return name.trim() === "" || (goalGroup && dateField.invalid);
+    }
+
     const apply = async () => {
-        if (name.trim() === "" || (goalGroup && dateField.invalid)) return;
+        if (invalidInput()) return;
         setBusy(true);
         try {
             let id = category.id;
@@ -231,17 +233,8 @@ export function CategoryEditDialog({
         }
     };
 
-    return (
-        <AppDialog
-            title={isNew ? "New category" : `Edit ${category.name}`}
-            onClose={onClose}
-            applyText={isNew ? "Create" : "Save"}
-            onApply={() => void apply()}
-            applyLoading={busy}
-            applyDisabled={
-                !name.trim() || (goalGroup && (dateField.invalid || !(targetKopecks > 0)))
-            }
-        >
+    function renderFields() {
+        return (
             <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
                 <FTextInput
                     label="Name"
@@ -286,6 +279,20 @@ export function CategoryEditDialog({
                     by |. First matching category wins.
                 </Txt>
             </div>
+        );
+    }
+    return (
+        <AppDialog
+            title={isNew ? "New category" : `Edit ${category.name}`}
+            onClose={onClose}
+            applyText={isNew ? "Create" : "Save"}
+            onApply={() => void apply()}
+            applyLoading={busy}
+            applyDisabled={
+                !name.trim() || (goalGroup && (dateField.invalid || !(targetKopecks > 0)))
+            }
+        >
+            {renderFields()}
         </AppDialog>
     );
 }
@@ -346,4 +353,20 @@ export function GoalTargetDialog({
             </div>
         </AppDialog>
     );
+}
+
+function affectedTransactions(
+    preview: HistoryPreview,
+    overwrite: boolean,
+    includeConflicts: boolean,
+) {
+    let count = preview.uncategorized + (overwrite ? preview.other : 0);
+    if (!includeConflicts) {
+        for (const conflict of preview.conflicts) {
+            if (conflict.categoryId === null || (overwrite && conflict.categoryId !== preview.id))
+                count -= 1;
+        }
+    }
+
+    return count;
 }

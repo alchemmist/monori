@@ -162,6 +162,25 @@ function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing:
                 {accounts.map((a, i) => {
                     const isDragged = drag?.fromIndex === i;
                     const connection = connByAccount.get(a.id);
+                    function renderConnection() {
+                        return (
+                            connection && (
+                                <Tag
+                                    theme={
+                                        connection.status === "error"
+                                            ? "danger"
+                                            : connection.status === "connected"
+                                              ? "success"
+                                              : "info"
+                                    }
+                                >
+                                    {connection.status === "connected"
+                                        ? "synced"
+                                        : connection.status}
+                                </Tag>
+                            )
+                        );
+                    }
                     return (
                         <div
                             key={a.id}
@@ -184,21 +203,7 @@ function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing:
                                     {a.offBudget === true ? "Off budget" : "On budget"}
                                 </Tag>
                                 {a.archived && <Tag theme="warning">archived</Tag>}
-                                {connection && (
-                                    <Tag
-                                        theme={
-                                            connection.status === "error"
-                                                ? "danger"
-                                                : connection.status === "connected"
-                                                  ? "success"
-                                                  : "info"
-                                        }
-                                    >
-                                        {connection.status === "connected"
-                                            ? "synced"
-                                            : connection.status}
-                                    </Tag>
-                                )}
+                                {renderConnection()}
                             </div>
                             <span className="account-row__balance num">
                                 {money(balances.get(a.id) ?? 0)}

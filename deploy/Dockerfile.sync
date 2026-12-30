@@ -16,9 +16,25 @@ COPY server ./server
 RUN pip install --no-cache-dir "uv==0.11.26" && \
     uv sync --no-cache --no-editable-package monori-mfk --group sync-runtime --no-dev
 
-FROM python:3.15-slim
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends "libnss3-tools=$(apt-cache policy libnss3-tools | awk '/Candidate:/ {print $2}')" && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir /tmp/fns-nss && \
+    certutil -N --empty-password -d sql:/tmp/fns-nss && \
+    certutil -A -d sql:/tmp/fns-nss -n GlobalSign-R46-DV-2025 -t ',,' -i server/app/connectors/globalsign-r46-dv-2025.pem && \
+    install -D -m 0644 /tmp/fns-nss/cert9.db /app/.venv/share/monori-fns/cert9.db
+
+FROM dependencies AS split
+WORKDIR /app/.venv/lib/python3.15/site-packages
+RUN mkdir /vendor && \
+    for entry in *; do case "$entry" in monori*) ;; *) mv "$entry" /vendor/ || exit 1 ;; esac; done && \
+    find /vendor -exec touch -h -d @0 '{}' +
+
+FROM python:3.15-slim AS runtime
 WORKDIR /app
-COPY --from=dependencies /app/.venv ./.venv
+COPY --from=split /app/.venv ./.venv
+COPY --link --from=split /vendor/ /app/.venv/lib/python3.15/site-packages/
 COPY common ./common
 COPY server ./server
 RUN .venv/bin/python -c 'import monori_mfk; assert "value" in monori_mfk.calculate("{\"merchant\":\"test\"}")'
@@ -26,12 +42,18 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends "libatomic1=$(dpkg-query -W -f='${Version}' libgcc-s1)" && \
     .venv/bin/playwright install-deps chromium firefox && \
     rm -rf /var/lib/apt/lists/*
-# Push browser binaries as separate layers rather than one upload with OS and Python deps.
+# Keep browser archives independent of application files and installation time.
+FROM runtime AS browsers
+RUN PLAYWRIGHT_BROWSERS_PATH=/browsers .venv/bin/playwright install chromium firefox && \
+    mkdir /shell /firefox && \
+    mv /browsers/*headless* /shell/ && \
+    mv /browsers/firefox-* /firefox/ && \
+    find /browsers /shell /firefox -exec touch -h -d @0 '{}' +
+
+FROM runtime
 ARG BROWSER_DIR=/root/.cache/ms-playwright
-RUN PLAYWRIGHT_BROWSERS_PATH="$BROWSER_DIR" .venv/bin/playwright install --no-shell chromium
-# Keep the headless shell in its own registry upload layer.
-# hadolint ignore=DL3059
-RUN PLAYWRIGHT_BROWSERS_PATH="$BROWSER_DIR" .venv/bin/playwright install --only-shell chromium
+COPY --link --from=browsers /browsers/ ${BROWSER_DIR}/
+COPY --link --from=browsers /shell/ ${BROWSER_DIR}/
+COPY --link --from=browsers /firefox/ ${BROWSER_DIR}/
 EXPOSE 8010
-RUN PLAYWRIGHT_BROWSERS_PATH="$BROWSER_DIR" .venv/bin/playwright install firefox
 CMD [".venv/bin/uvicorn", "monori.server.app.sync_service:app", "--host", "0.0.0.0", "--port", "8010"]

@@ -29,12 +29,20 @@ export function resizeLayout(
         const pushRight = right && item.x >= before.x + before.w;
         if (!pushLeft && !pushRight) return item;
         // Stop at the next obstacle rather than moving the whole row.
-        let limit = pushLeft ? 0 : cols - item.w;
-        for (const other of start) {
-            if (!sameRows(item, other)) continue;
-            if (pushLeft && other.x + other.w <= item.x) limit = Math.max(limit, other.x + other.w);
-            if (pushRight && other.x >= item.x + item.w) limit = Math.min(limit, other.x - item.w);
+        function obstacleLimit() {
+            let limit = pushLeft ? 0 : cols - item.w;
+            for (const other of start) {
+                if (!sameRows(item, other)) continue;
+                if (pushLeft && other.x + other.w <= item.x)
+                    limit = Math.max(limit, other.x + other.w);
+                if (pushRight && other.x >= item.x + item.w)
+                    limit = Math.min(limit, other.x - item.w);
+            }
+
+            return limit;
         }
+
+        const limit = obstacleLimit();
         const x = pushLeft
             ? Math.max(limit, active.x - item.w)
             : Math.min(limit, active.x + active.w);

@@ -36,6 +36,7 @@ export const categoryGroupKindSchema = z.enum(["income", "expense", "goal"]);
 
 export const transactionSourceSchema = z.enum([
     "manual",
+    "recurring",
     "import",
     "sync",
     "transfer",
@@ -62,6 +63,40 @@ export const transactionCreateSchema = z.strictObject({
     mcc: z.string().optional(),
     categoryId: nullableId.optional(),
     comment: z.string().optional(),
+});
+export const recurringScheduleSchema = z.strictObject({
+    id,
+    accountId: id,
+    categoryId: nullableId,
+    payee: z.string(),
+    description: z.string(),
+    amount: z.int(),
+    frequency: z.enum(["daily", "weekly", "monthly", "yearly"]),
+    interval: z.int().min(1).max(366),
+    startDate: z.iso.date(),
+    nextDate: z.iso.date(),
+    endDate: z.iso.date().nullable(),
+    autoCreate: z.boolean(),
+    active: z.boolean(),
+});
+export const recurringBodySchema = recurringScheduleSchema
+    .omit({ id: true, nextDate: true, active: true })
+    .refine(({ amount }) => amount !== 0, { path: ["amount"], error: "Amount must not be zero" })
+    .refine(({ startDate, endDate }) => endDate === null || startDate <= endDate, {
+        path: ["endDate"],
+        error: "End date must not precede start date",
+    });
+export const recurringResponseSchema = z.strictObject({
+    rows: z.array(recurringScheduleSchema),
+    createdTransactionIds: z.array(id),
+    dueReminders: z.array(
+        z.strictObject({
+            recurringId: id,
+            dueDate: z.iso.date(),
+            snapshot: recurringScheduleSchema,
+        }),
+    ),
+    materializationTruncated: z.boolean(),
 });
 export const goalStatusSchema = z.enum(["active", "achieved", "archived"]);
 
@@ -424,12 +459,6 @@ export const adminSqlResultSchema = z.union([
     z.strictObject({ kind: z.literal("dry"), ...adminSqlResultShape, wouldWrite: z.boolean() }),
 ]);
 export const deletedCountResponseSchema = z.strictObject({ deleted: nonnegativeInt });
-
-export const e2eMutationResponseSchema = z.union([
-    entitySchema,
-    okResponseSchema,
-    splitsResponseSchema,
-]);
 
 export const parseJson = async <Schema extends z.ZodType>(
     source: { json(): Promise<unknown> },

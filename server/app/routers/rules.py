@@ -158,15 +158,7 @@ def check(engine: Engine, body: Rules) -> None:
     """
     if body.revision != engine.document.revision:
         raise HTTPException(409, "Rules changed. Reload and try again.")
-    if not body.account_ids() <= engine.accounts and any(
-        rule not in engine.document.rules
-        and any(
-            term.field == "account" and int(term.value) not in engine.accounts
-            for term in rule.when.conditions()
-        )
-        for rule in body.rules
-    ):
-        raise HTTPException(422, "Choose an existing account for every account condition.")
+    _check_accounts(engine, body)
     if any(
         term.op == "year" and term.value == "0000"
         for rule in body.rules
@@ -407,11 +399,7 @@ def _selected_updates(body: Confirmation, result: Preview) -> list[tuple[int | N
         selected = set(body.ids)
         if len(selected) != len(body.ids):
             raise HTTPException(422, "Duplicate transaction IDs.")
-    updates = [
-        (x.category, x.comment, x.id)
-        for x in result.rows
-        if x.pending and (selected is None or x.id in selected)
-    ]
+    updates = _pending_updates(result, selected)
     if selected is not None and selected != {tid for _, _, tid in updates}:
         raise HTTPException(409, "Selection includes unavailable transactions.")
     return updates
@@ -477,3 +465,27 @@ def undo(event_id: int, user: User) -> dict[str, int]:
         return {"updated": event.count}
     finally:
         c.close()
+
+
+def _check_accounts(engine: Engine, body: Rules) -> None:
+
+    if not body.account_ids() <= engine.accounts and any(
+        rule not in engine.document.rules
+        and any(
+            term.field == "account" and int(term.value) not in engine.accounts
+            for term in rule.when.conditions()
+        )
+        for rule in body.rules
+    ):
+        raise HTTPException(422, "Choose an existing account for every account condition.")
+
+
+def _pending_updates(
+    result: Preview, selected: set[int] | None
+) -> list[tuple[int | None, str, int]]:
+
+    return [
+        (x.category, x.comment, x.id)
+        for x in result.rows
+        if x.pending and (selected is None or x.id in selected)
+    ]

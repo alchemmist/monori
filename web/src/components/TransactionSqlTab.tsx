@@ -68,13 +68,16 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
             if (!useStore.getState().hiddenTx) await state.loadHiddenTx();
             signal.throwIfAborted();
             const { snapshot, hiddenTx, txProgress } = useStore.getState();
-            if (
-                !snapshot ||
-                !hiddenTx ||
-                txProgress ||
-                historyIncomplete(snapshot) ||
-                localTables.has(snapshot)
-            )
+            function fullLedgerReady() {
+                return (
+                    snapshot != null &&
+                    !txProgress &&
+                    !historyIncomplete(snapshot) &&
+                    !localTables.has(snapshot)
+                );
+            }
+
+            if (!snapshot || !hiddenTx || !fullLedgerReady())
                 return fail("Full history is not available yet. Try again after loading.");
             const worker = new Worker(new URL("../transactionSql.worker.ts", import.meta.url), {
                 type: "module",

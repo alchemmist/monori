@@ -24,7 +24,7 @@ QUOTES = [
 ]
 
 
-@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046", "0047"])
+@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046", "0047", "0048"])
 def pg_source(tmp_path, request):
     path = tmp_path / "history.sqlite"
     target = seed_refund_history(path)
@@ -48,6 +48,8 @@ def pg_source(tmp_path, request):
             )
             db.execute("INSERT INTO exchange_rates VALUES (?,?,?,?,?)", QUOTES[1])
             assert db.execute("SELECT * FROM exchange_rates ORDER BY day").fetchall() == QUOTES
+            if request.param >= "0048":
+                db.execute("UPDATE users SET time_zone='Europe/Paris' WHERE id=1")
     return path
 
 
@@ -121,6 +123,14 @@ def test_refund_upgrade(pg_target, pg_source):
             for ratio in ((2**63, 1), (1, 2**63)):
                 with pytest.raises(psycopg.errors.NumericValueOutOfRange), db.transaction():
                     db.execute(insert, ("2026-01-01", "USD", *ratio))
+        recurring_sql = (migrations / "0048_recurring_transactions.sql").read_text()
+        if version < "0048":
+            db.execute(recurring_sql)
+        with pytest.raises(psycopg.errors.RaiseException, match="requires revision 0047"), db.transaction():
+            db.execute(recurring_sql)
+        zone = "Europe/Paris" if version >= "0048" else "UTC"
+        assert db.execute("SELECT time_zone FROM users WHERE id=1").fetchone() == (zone,)
+        db.execute((migrations / "grants/0048.sql").read_text())
         db.execute((migrations / "grants/0044.sql").read_text())
         db.execute((migrations / "grants/0047.sql").read_text())
         for privilege in ("SELECT", "INSERT", "UPDATE"):
@@ -136,7 +146,7 @@ def test_refund_upgrade(pg_target, pg_source):
         db.commit()
         if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0047",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0048",)
         metadata = db.execute("SELECT currency,card FROM transactions WHERE id=3").fetchone()
         assert metadata == (("RUB", "1234") if version >= "0038" else ("", ""))
         assert db.execute(

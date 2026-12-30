@@ -110,13 +110,7 @@ def _validate_import_categories(rules: Engine, rows: list[CommitRow]) -> None:
             raise HTTPException(409, "Reopen the original statement to refresh the import preview.")
         if row.category_id is None or row.automatic:
             continue
-        sign = rules.signs.get(row.category_id)
-        if sign is None:
-            raise HTTPException(400, "unknown category")
-        if row.amount > 0 and sign != 1:
-            raise HTTPException(400, "income transaction requires an income category")
-        if row.amount < 0 and sign != -1:
-            raise HTTPException(400, "expense transaction requires an expense category")
+        _check_sign(rules.signs.get(row.category_id), row.amount)
 
 
 def _detect_row_accounts(routes: CardRoutes, rows: list[ImportRow], fallback: int | None) -> None:
@@ -381,10 +375,7 @@ def _remember_markers(
         if not digits or len(digits) > MAX_CARD_TAIL_DIGITS:
             continue
         account_id = marker_map[key]
-        row = c.execute("SELECT card_tails FROM accounts WHERE id=?", (account_id,)).fetchone()
-        raw_tails = db_optional_str(row["card_tails"], "card_tails") if row is not None else None
-        raw_tails = raw_tails or ""
-        tails = [tail for tail in raw_tails.split(",") if tail]
+        tails = _read_tails(c, account_id)
         if digits in tails:
             continue
         tails.append(digits)
@@ -402,14 +393,7 @@ def _commit_workbook(
     remember: bool,
 ) -> WorkbookCommitResponse:
     parsed = _parse_or_400(data)
-    try:
-        marker_map = ACCOUNT_MAPPING_ADAPTER.validate_json(mapping)
-    except ValidationError as exc:
-        raise HTTPException(400, "mapping must be a JSON object of slot -> accountId") from exc
-    slots = {slot.key: slot for slot in _account_slots(parsed.transactions)}
-    missing = sorted(k for k in slots if k not in marker_map)
-    if missing:
-        raise HTTPException(400, f"unmapped account slots: {missing}")
+    marker_map, slots = _account_mapping(mapping, parsed)
     c = _connection()
     try:
         begin_write(c)
@@ -474,3 +458,37 @@ async def workbook_commit(
         budget_policy,
         remember=remember,
     )
+
+
+def _check_sign(sign: int | None, amount: int) -> None:
+
+    if sign is None:
+        raise HTTPException(400, "unknown category")
+    if amount > 0 and sign != 1:
+        raise HTTPException(400, "income transaction requires an income category")
+    if amount < 0 and sign != -1:
+        raise HTTPException(400, "expense transaction requires an expense category")
+
+
+def _read_tails(c: DatabaseConnection, account_id: int) -> list[str]:
+
+    row = c.execute("SELECT card_tails FROM accounts WHERE id=?", (account_id,)).fetchone()
+    raw_tails = db_optional_str(row["card_tails"], "card_tails") if row is not None else None
+    raw_tails = raw_tails or ""
+    return [tail for tail in raw_tails.split(",") if tail]
+
+
+def _account_mapping(
+    mapping: str, parsed: ParsedWorkbook
+) -> tuple[dict[str, int], dict[str, WorkbookAccountSlot]]:
+
+    try:
+        marker_map = ACCOUNT_MAPPING_ADAPTER.validate_json(mapping)
+    except ValidationError as exc:
+        raise HTTPException(400, "mapping must be a JSON object of slot -> accountId") from exc
+    slots = {slot.key: slot for slot in _account_slots(parsed.transactions)}
+    missing = sorted(k for k in slots if k not in marker_map)
+    if missing:
+        raise HTTPException(400, f"unmapped account slots: {missing}")
+
+    return marker_map, slots

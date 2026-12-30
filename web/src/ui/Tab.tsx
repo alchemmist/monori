@@ -167,22 +167,36 @@ export default function Tab({
         window.addEventListener("pointercancel", stop);
     };
 
-    const cls = [
-        "ui-tab",
-        collapsed && "ui-tab_collapsed",
-        animating && "ui-tab_animating",
-        resizing && "ui-tab_resizing",
-    ]
-        .filter(Boolean)
-        .join(" ");
+    function tabClass() {
+        return [
+            "ui-tab",
+            collapsed && "ui-tab_collapsed",
+            animating && "ui-tab_animating",
+            resizing && "ui-tab_resizing",
+        ]
+            .filter(Boolean)
+            .join(" ");
+    }
 
-    const widthVar =
-        dragged != null ? `${dragged}px` : width != null && width !== 0 ? `${width}vw` : null;
+    const cls = tabClass();
+
+    function tabWidth() {
+        return dragged != null
+            ? `${dragged}px`
+            : width != null && width !== 0
+              ? `${width}vw`
+              : null;
+    }
+
+    const widthVar = tabWidth();
 
     const finishSlide = (event: React.TransitionEvent<HTMLElement>) => {
         if (event.currentTarget === event.target && event.propertyName === "transform")
             setAnimating(false);
     };
+    function renderFooter() {
+        return footer != null && footer !== false && <div className="ui-tab__footer">{footer}</div>;
+    }
     return (
         <aside
             onKeyDown={submitOnEnter}
@@ -250,9 +264,7 @@ export default function Tab({
                         </div>
                     </div>
                     <div className="ui-tab__content">{children}</div>
-                    {footer != null && footer !== false && (
-                        <div className="ui-tab__footer">{footer}</div>
-                    )}
+                    {renderFooter()}
                 </div>
             </div>
         </aside>

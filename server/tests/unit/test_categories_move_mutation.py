@@ -11,6 +11,7 @@ survived point mutations at the unit level.
 
 import sqlite3
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from fastapi import HTTPException
@@ -20,6 +21,7 @@ import monori.server.app.db as dbmod
 from monori.server.app.routers.categories import (
     CategoryOwnershipRecord,
     CategoryPatch,
+    _latest_sort,
     _move_category,
     _owned_category,
 )
@@ -247,3 +249,10 @@ def test_move_reports_direction_conflict_on_integrity_error(tmp_path: Path) -> N
     assert e.value.status_code == 409
     assert e.value.detail == "cannot change the direction of a used category"
     c.close()
+
+
+def test_missing_sort_aggregate_is_not_an_empty_category_list() -> None:
+    connection = Mock()
+    connection.execute.return_value.fetchone.return_value = None
+    with pytest.raises(ValueError, match=r"^$"):
+        _latest_sort(connection, 1)

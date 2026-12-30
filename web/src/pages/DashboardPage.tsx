@@ -31,12 +31,7 @@ import { PALETTE, SERIES, buildCategoryColors, cartesian } from "./chartTheme.js
 import "./dashboard.css";
 import type { Category, CategoryGroup, Id } from "../types.js";
 
-interface DonutSourceRow {
-    id: Id | null;
-    groupId: Id | null;
-    name: string;
-    total: number;
-}
+type DonutSourceRow = { id: Id | null; groupId: Id | null; name: string; total: number };
 
 function donutDataFromRows(
     rows: DonutSourceRow[],
@@ -184,6 +179,47 @@ export function useDashboardCards({
         .filter((c) => !incomeGroupIds.has(c.groupId))
         .map((c) => ({ value: String(c.id), label: c.name }));
 
+    function renderRunway() {
+        return (
+            <Kpi
+                label="Runway"
+                value={kpis.runway != null ? `${kpis.runway.toFixed(1)} mo` : "—"}
+                {...(kpis.runway != null && kpis.runway < 3 ? { color: "var(--m-warning)" } : {})}
+                sub="all-time net ÷ avg monthly spend"
+            />
+        );
+    }
+    function renderDrill() {
+        return drillData ? (
+            <ChartBoundary>
+                <BarChart
+                    h="100%"
+                    data={drillData}
+                    dataKey="month"
+                    series={[
+                        {
+                            name: "Spent",
+                            label: drillName ?? "Spent",
+                            color: SERIES.accent,
+                        },
+                    ]}
+                    {...cartesian}
+                    tooltipProps={{ content: MoneyChartTooltip }}
+                />
+            </ChartBoundary>
+        ) : (
+            <div
+                style={{
+                    display: "grid",
+                    placeItems: "center",
+                    height: "100%",
+                    color: "var(--m-text-faint)",
+                }}
+            >
+                Pick a category to see its monthly spending
+            </div>
+        );
+    }
     return {
         filter: accounts.length > 1 && (
             <InlineSelect
@@ -288,18 +324,7 @@ export function useDashboardCards({
                     sub="last 12 months"
                 />,
             ),
-            runway: widgetCard(
-                112,
-                90,
-                <Kpi
-                    label="Runway"
-                    value={kpis.runway != null ? `${kpis.runway.toFixed(1)} mo` : "—"}
-                    {...(kpis.runway != null && kpis.runway < 3
-                        ? { color: "var(--m-warning)" }
-                        : {})}
-                    sub="all-time net ÷ avg monthly spend"
-                />,
-            ),
+            runway: widgetCard(112, 90, renderRunway()),
         },
         charts: {
             trend: widgetCard(
@@ -384,35 +409,7 @@ export function useDashboardCards({
                         </div>
                     </div>
                     <div ref={observeChartWidth} className="chart-card__body">
-                        {drillData ? (
-                            <ChartBoundary>
-                                <BarChart
-                                    h="100%"
-                                    data={drillData}
-                                    dataKey="month"
-                                    series={[
-                                        {
-                                            name: "Spent",
-                                            label: drillName ?? "Spent",
-                                            color: SERIES.accent,
-                                        },
-                                    ]}
-                                    {...cartesian}
-                                    tooltipProps={{ content: MoneyChartTooltip }}
-                                />
-                            </ChartBoundary>
-                        ) : (
-                            <div
-                                style={{
-                                    display: "grid",
-                                    placeItems: "center",
-                                    height: "100%",
-                                    color: "var(--m-text-faint)",
-                                }}
-                            >
-                                Pick a category to see its monthly spending
-                            </div>
-                        )}
+                        {renderDrill()}
                     </div>
                 </div>,
             ),

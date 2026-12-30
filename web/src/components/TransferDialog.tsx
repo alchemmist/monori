@@ -28,7 +28,11 @@ export default function TransferDialog({
     const [busy, setBusy] = useState(false);
     if (!snapshot) throw new Error("Transfer requires a loaded snapshot");
     const amountKop = parseRub(amount) ?? 0;
-    const valid = date !== "" && active.length >= 2 && from !== to && amountKop > 0;
+    function canTransfer() {
+        return date !== "" && active.length >= 2 && from !== to && amountKop > 0;
+    }
+
+    const valid = canTransfer();
 
     const apply = async () => {
         if (!valid) return;

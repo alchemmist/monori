@@ -155,40 +155,12 @@ def match_receipts(
     before = {key: (entry.linked, entry.manual) for key, entry in entries.items()}
     keys = {item.key for item in incoming}
     report = Report(new=len(keys - entries.keys()))
-    for receipt in incoming:
-        if entries.setdefault(receipt.key, Entry(receipt=receipt)).receipt != receipt:
-            raise HTTPException(
-                409,
-                "An FNS receipt has different metadata. Sync was not saved. "
-                "Check receipts from this sync period in My Receipts Online and try again.",
-            )
-    occupied = {e.linked for e in entries.values() if e.linked is not None}
-    counts = Counter(
-        (_day(e.receipt.issued), e.receipt.amount)
-        for e in entries.values()
-        if not e.manual and e.linked is None
-    )
-    candidates = _candidates(db, uid, occupied)
+    _register(entries, incoming)
+    candidates, counts = _index(db, uid, entries)
     for key in entries.keys() if auto_link else keys:
-        entry = entries[key]
-        fresh = key in keys
-        day, amount = _day(entry.receipt.issued), entry.receipt.amount
-        if not amount:
-            report.cash_only += int(fresh)
-            continue
-        if entry.manual or entry.linked is not None:
-            report.skipped += int(fresh)
-            continue
-        exact = candidates.get((day, amount), [])
-        hits = fresh and _windows(report, candidates, counts, day, amount)
-        if len(exact) == counts[day, amount] == 1:
-            if auto_link:
-                entry.linked = exact[0]
-            report.matched += 1
-        elif hits:
-            report.ambiguous += 1
-        elif fresh:
-            report.unmatched += 1
+        _match_one(
+            entries[key], report, (candidates, counts), fresh=key in keys, auto_link=auto_link
+        )
     _save(db, uid, revision, before, entries)
     return report
 
@@ -245,22 +217,7 @@ def decide(user: User, tx: int, body: Decision) -> bool:
             raise HTTPException(
                 409, "Receipts can only be linked to RUB transactions on RUB accounts."
             )
-        current = db.execute(
-            "SELECT receipt_id FROM fns_receipts WHERE user_id=? AND transaction_id=?",
-            (user.id, tx),
-        ).fetchone()
-        previous = row_str(current, "receipt_id") if current else None
-        target = db.execute(
-            "SELECT transaction_id FROM fns_receipts WHERE user_id=? AND receipt_id=?",
-            (user.id, body.key),
-        ).fetchone()
-        if (
-            identity != body.transaction_uid
-            or previous != body.previous
-            or target is None
-            or row_optional_int(target, "transaction_id") not in (None, tx)
-        ):
-            raise HTTPException(409, "Receipt links changed. Reopen the dialog.")
+        previous = _previous(db, user.id, tx, body, identity)
         if body.link and previous:
             db.execute(
                 "UPDATE fns_receipts SET manual=1, transaction_id=NULL "
@@ -273,3 +230,82 @@ def decide(user: User, tx: int, body: Decision) -> bool:
         )
         db.commit()
     return True
+
+
+def _register(entries: dict[str, Entry], incoming: list[Receipt]) -> None:
+
+    for receipt in incoming:
+        if entries.setdefault(receipt.key, Entry(receipt=receipt)).receipt != receipt:
+            raise HTTPException(
+                409,
+                "An FNS receipt has different metadata. Sync was not saved. "
+                "Check receipts from this sync period in My Receipts Online and try again.",
+            )
+
+
+def _index(
+    db: DatabaseConnection, uid: int, entries: dict[str, Entry]
+) -> tuple[dict[tuple[int, int], list[int]], Counter[tuple[int, int]]]:
+
+    occupied = {e.linked for e in entries.values() if e.linked is not None}
+    counts = Counter(
+        (_day(e.receipt.issued), e.receipt.amount)
+        for e in entries.values()
+        if not e.manual and e.linked is None
+    )
+    candidates = _candidates(db, uid, occupied)
+
+    return candidates, counts
+
+
+def _match_one(
+    entry: Entry,
+    report: Report,
+    index: tuple[dict[tuple[int, int], list[int]], Counter[tuple[int, int]]],
+    *,
+    fresh: bool,
+    auto_link: bool,
+) -> None:
+
+    candidates, counts = index
+    day, amount = _day(entry.receipt.issued), entry.receipt.amount
+    if not amount:
+        report.cash_only += int(fresh)
+        return
+    if entry.manual or entry.linked is not None:
+        report.skipped += int(fresh)
+        return
+    exact = candidates.get((day, amount), [])
+    hits = fresh and _windows(report, candidates, counts, day, amount)
+    if len(exact) == counts[day, amount] == 1:
+        if auto_link:
+            entry.linked = exact[0]
+        report.matched += 1
+    elif hits:
+        report.ambiguous += 1
+    elif fresh:
+        report.unmatched += 1
+
+
+def _previous(
+    db: DatabaseConnection, uid: int, tx: int, body: Decision, identity: str
+) -> str | None:
+
+    current = db.execute(
+        "SELECT receipt_id FROM fns_receipts WHERE user_id=? AND transaction_id=?",
+        (uid, tx),
+    ).fetchone()
+    previous = row_str(current, "receipt_id") if current else None
+    target = db.execute(
+        "SELECT transaction_id FROM fns_receipts WHERE user_id=? AND receipt_id=?",
+        (uid, body.key),
+    ).fetchone()
+    if (
+        identity != body.transaction_uid
+        or previous != body.previous
+        or target is None
+        or row_optional_int(target, "transaction_id") not in (None, tx)
+    ):
+        raise HTTPException(409, "Receipt links changed. Reopen the dialog.")
+
+    return previous

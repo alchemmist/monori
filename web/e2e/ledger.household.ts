@@ -12,6 +12,15 @@ test("prepared dashboard reconciles off-budget deposits and monthly spending", a
     const spent = page.locator(".kpi", { hasText: "Spent this month" });
     await expect(spent.locator(".kpi__value")).toContainText("80 817");
     await expect(page.locator(".recharts-surface").first()).toBeVisible();
+    await reloadCurrentPage(page);
+    await expect(deposit.locator(".balance-card__value")).toContainText("1 260 000");
+    await expect(spent.locator(".kpi__value")).toContainText("80 817");
+    await gotoSection(page, "Budget");
+    const coffee = page.locator(".yg-row", { hasText: "Coffee" });
+    const juneActivity = coffee.locator("td").nth(2 + (MONTH - 1) * 3);
+    await expect(juneActivity).toHaveText("-1 880");
+    await reloadCurrentPage(page);
+    await expect(juneActivity).toHaveText("-1 880");
 });
 
 test("overspent coffee keeps its balance and grocery activity is isolated", async ({
