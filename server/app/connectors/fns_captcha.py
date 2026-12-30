@@ -8,6 +8,7 @@ import re
 from typing import TYPE_CHECKING, Literal
 
 from monori.server.app.connectors.base import ConnectorChallenge
+from monori.server.app.connectors.playwright import PlaywrightTimeoutError
 
 if TYPE_CHECKING:
     from playwright import sync_api
@@ -88,6 +89,18 @@ def _capture_puzzle(
         timeout=1000,
     )
     return "unchanged" if png == previous else png
+
+
+def _refresh_puzzle(widget: sync_api.Locator, image: bytes) -> None:
+    frame = widget.content_frame
+    refresh = frame.get_by_role("button", name=_REFRESH_NAME).or_(
+        frame.locator("button.AdvancedCaptcha-ReloadButton:visible")
+    )
+    try:
+        refresh.click(timeout=3000)
+    except PlaywrightTimeoutError:
+        if _capture_puzzle(widget, image) == "unchanged":
+            refresh.click(timeout=3000)
 
 
 def _captcha_prompt(image: bytes, *, puzzle: bool) -> ConnectorChallenge:
