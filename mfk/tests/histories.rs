@@ -6,10 +6,23 @@ const CATS: [&str; 2] = ["food", "rent"];
 type Step = (u8, usize, usize, usize, i64);
 
 fn history(size: usize) -> impl Strategy<Value = Vec<Step>> {
-    prop::collection::vec(
-        (0u8..=6, 0..12usize, 0..3usize, 0..2usize, 1..10000i64),
-        size,
+    // Every edit runs initially. On failure shrink whole blocks, then single
+    // edits, then their parameters. IDs are resolved anew on each replay.
+    let mask = |n: usize| prop::collection::vec(prop::bool::weighted(1.0), n);
+    let step = (0u8..=6, 0..12usize, 0..3usize, 0..2usize, 1..10000i64);
+    const BLOCK: usize = 32;
+    (
+        mask(size.div_ceil(BLOCK)),
+        mask(size),
+        prop::collection::vec(step, size),
     )
+        .prop_map(|(blocks, keep, steps)| {
+            steps
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, step)| (blocks[i / BLOCK] && keep[i]).then_some(step))
+                .collect()
+        })
 }
 
 #[derive(Clone, Copy)]
@@ -62,7 +75,13 @@ impl Model {
             "date":DATES[month],"currency":"RUB"},"operation":operation}})
     }
 
-    fn check(&self, effects: &Value) {
+    fn check(&self, response: &Value) {
+        let categories = response["state"]["categories"].as_array().unwrap();
+        for (i, id) in CATS.iter().enumerate() {
+            let category = categories.iter().find(|c| c["id"] == *id).unwrap();
+            assert_eq!(category["archived"], self.archived[i]);
+        }
+        let effects = &response["effects"];
         let mut bank = 0;
         let mut balances = [0i64; 2];
         for (i, date) in DATES.iter().enumerate() {
@@ -77,6 +96,7 @@ impl Model {
             for (j, cat) in CATS.iter().enumerate() {
                 balances[j] = balances[j].max(0) + self.plan[i][j] + out[j];
                 let cell = &month["categories"][*cat];
+                assert_eq!(cell["assigned"], self.plan[i][j].to_string());
                 assert_eq!(cell["balance"], balances[j].to_string());
                 assert_eq!(cell["outflow"], out[j].to_string());
             }
@@ -106,13 +126,16 @@ fn replay(steps: Vec<Step>) {
         let mut response: Value =
             serde_json::from_str(&mfk::calculate(&request.to_string())).unwrap();
         assert!(response.get("error").is_none(), "{response}");
-        model.check(&response["effects"]);
+        model.check(&response);
         state = response["state"].take();
     }
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 8, rng_seed: RngSeed::Fixed(424242), ..Default::default() })]
+    #![proptest_config(ProptestConfig {
+        cases: 8, rng_seed: RngSeed::Fixed(424242),
+        max_shrink_iters: 10000, max_shrink_time: 60000, ..Default::default()
+     })]
     #[test]
     fn short_history(steps in history(100)) { replay(steps); }
     #[test]
