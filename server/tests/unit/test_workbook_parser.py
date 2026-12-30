@@ -1493,3 +1493,12 @@ def test_fractional_kopecks_round_after_formula_sum() -> None:
     assert ws is not None
     assert _kop(ws.cell(1, 1, "=-0.004-0.004")) == -1
     assert _kop(ws.cell(1, 2, "-0.004")) == 0
+
+
+def test_oversized_integer_cell_reaches_money_validation_without_float_overflow() -> None:
+    ws = Workbook().active
+    assert ws is not None
+    amount = _kop(ws.cell(1, 1, 10**310))
+    assert amount is not None
+    with pytest.raises(ValidationError):
+        WorkbookBudget("Food", 2024, 2, amount)
