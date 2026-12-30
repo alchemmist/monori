@@ -4,6 +4,7 @@ set -euo pipefail
 # Only trusted workflow sources. Do not copy credentials, caches or node_modules.
 browser=${RUNNER_TEMP:?}/browser
 mkdir "$browser"
+cp scripts/e2e-report.mjs "$browser/"
 cp -R web/e2e web/src web/playwright.config.ts "$browser/"
 jq -e '{private:true, type:"module", dependencies:{
   "@playwright/test": .devDependencies["@playwright/test"],
