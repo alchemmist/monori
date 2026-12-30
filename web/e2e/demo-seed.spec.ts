@@ -67,6 +67,7 @@ test("demo authenticates independently and reads the real ledger", async ({ page
     await expect(page.getByRole("tooltip")).toContainText("Sample data as of 2026-06-15");
     await page.getByRole("button", { name: "Collapse sidebar" }).click();
     await expect(demo).toHaveText("D");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
     await demo.hover();
     await expect(page.getByRole("tooltip")).toContainText("Demo mode");
     await expect(page.getByText("House deposit", { exact: true }).first()).toBeVisible();
