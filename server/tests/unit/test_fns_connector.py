@@ -567,16 +567,19 @@ def test_fns_recovers_from_a_replaced_image_without_logging_a_failure(
         connector.close()
 
 
-@pytest.mark.parametrize("already_changed", [False, True])
+@pytest.mark.parametrize(
+    ("probe", "expected_clicks"),
+    [(b"old", 2), (b"new", 1), (PlaywrightTimeoutError("replacing image"), 1)],
+)
 def test_refresh_timeout_retries_only_the_same_puzzle(
-    login_page: MagicMock, *, already_changed: bool
+    login_page: MagicMock, probe: bytes | PlaywrightTimeoutError, expected_clicks: int
 ) -> None:
     advanced = login_page.locator(_ADVANCED)
     advanced.count.return_value = 1
     frame = advanced.content_frame
     image = frame.locator.return_value
     image.count.return_value = 1
-    image.screenshot.side_effect = [b"old", b"new" if already_changed else b"old", b"new"]
+    image.screenshot.side_effect = [b"old", probe, b"new"]
     button = frame.get_by_role.return_value.or_.return_value
     button.click.side_effect = [PlaywrightTimeoutError("not actionable"), None]
     connector = FnsConnector(_CREDENTIALS)
@@ -587,7 +590,7 @@ def test_refresh_timeout_retries_only_the_same_puzzle(
             connector.resume_sync("__refresh_captcha__")
         assert second.value.challenge.kind == "captcha"
         assert second.value.challenge.image_url != first.value.challenge.image_url
-        assert button.click.call_count == (1 if already_changed else 2)
+        assert button.click.call_count == expected_clicks
         image.fill.assert_not_called()
         login_page.locator(_SUBMIT).click.assert_not_called()
     finally:
