@@ -11,7 +11,7 @@ import re
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -38,7 +38,7 @@ from monori.ci.lib.flaky_discovery import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
 
 __all__ = [
@@ -307,6 +307,7 @@ def repeat_tests(
     runners: Mapping[RunnerStack, AttemptRunner],
     *,
     workers: int = 1,
+    progress: Callable[[CollectedTest, AttemptResult], None] | None = None,
 ) -> tuple[RepetitionResult, ...]:
     """
     Schedule individual attempts but return results in manifest and attempt order.
@@ -322,6 +323,10 @@ def repeat_tests(
                 for number in range(1, REPETITIONS + 1)
             ]
             pending.append((test, attempts))
+        if progress is not None:
+            owners = {future: test for test, attempts in pending for future in attempts}
+            for future in as_completed(owners):
+                progress(owners[future], future.result())
         return tuple(
             RepetitionResult(test, tuple(attempt.result() for attempt in attempts))
             for test, attempts in pending

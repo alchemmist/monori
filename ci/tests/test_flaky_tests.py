@@ -34,6 +34,7 @@ from monori.ci.lib.flaky_tests import (
     select_added_tests,
     write_manifest,
 )
+from monori.ci.quality_graph.checks.flaky_tests import execute_manifest
 
 PATCH = (
     "diff --git a/server/tests/test_budget.py b/server/tests/test_budget.py\n"
@@ -922,3 +923,26 @@ def test_parallel_attempts_preserve_order_and_failure() -> None:
     (result,) = repeat_tests((case,), {RunnerStack.PYTEST: PairedRunner()}, workers=2)
     assert [attempt.number for attempt in result.attempts] == list(range(1, 11))
     assert result.unstable
+
+
+def test_manifest_logs_failed_attempt_and_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    case = CollectedTest(RunnerStack.PLAYWRIGHT, Lane.SLOW, "web/e2e/a.spec.ts", 4, "id", "demo")
+    manifest = tmp_path / "manifest.json"
+    write_manifest(manifest, (case,))
+
+    def run(_self: PlaywrightRunner, test: CollectedTest, attempt: int) -> AttemptResult:
+        assert test == case
+        if attempt == 3:
+            return AttemptResult(attempt, AttemptStatus.FAILED, 0.1, "offline\n::error::detail")
+        return AttemptResult(attempt, AttemptStatus.PASSED, 0.1, "noisy success")
+
+    monkeypatch.setattr(PlaywrightRunner, "run", run)
+    (result,) = execute_manifest(manifest)
+    assert result.unstable
+    log = capsys.readouterr().out
+    assert "web/e2e/a.spec.ts:4 'demo' attempt 3/10: failed" in log
+    assert "| offline\n| ::error::detail" in log
+    assert "[10/10]" in log
+    assert "noisy success" not in log
