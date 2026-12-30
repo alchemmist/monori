@@ -153,6 +153,32 @@ def test_0049_rejects_stamped_columns_with_zero_defaults(tmp_path: Path) -> None
         assert _revision(db) == "0048"
 
 
+@pytest.mark.parametrize(
+    ("check", "weakened"),
+    [
+        ("typeof(base_amount) = 'integer'", "base_amount IS NOT NULL"),
+        ("actual_account_debit >= 0", "actual_account_debit >= -1"),
+    ],
+)
+def test_0049_rejects_weakened_checks_with_matching_metadata(
+    tmp_path: Path, check: str, weakened: str
+) -> None:
+    path = tmp_path / "weakened.db"
+    config = _alembic_config(path)
+    command.upgrade(config, "0048")
+    with closing(sqlite3.connect(path)) as db:
+        fragment = PACKAGE_DIR / "schema/transaction_amounts.sql"
+        db.executescript(fragment.read_text().replace(check, weakened))
+        assert [row[1:] for row in db.execute("PRAGMA table_xinfo(transactions)")][-2:] == [
+            ("base_amount", "INTEGER", 0, None, 0, 0),
+            ("actual_account_debit", "INTEGER", 0, None, 0, 0),
+        ]
+    with pytest.raises(RuntimeError, match="incompatible transaction amount columns"):
+        command.upgrade(config, "0049")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0048"
+
+
 def test_0049_bootstrap_recovers_after_interruption_between_amounts(tmp_path: Path) -> None:
     path = tmp_path / "interrupted.db"
     prefix, boundary, _ = schema_sql().partition(
