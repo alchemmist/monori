@@ -75,7 +75,7 @@ fi
         + script[last:]
     )
     del resolve["env"]["RESOLVER"], resolve["env"]["LEASE_TOKEN"]
-    resolve["env"]["RELEASE_WATCH"] = "${{ vars.RELEASE_WATCH }}"
+    job["if"] += " && (github.event_name == 'schedule' || inputs.operation == 'release')"
     job["environment"] = {"name": "qg-admission", "deployment": False}
     job["permissions"] = {"actions": "read", "contents": "read", "deployments": "read"}
     job["concurrency"] = {"group": "monori-train-admission", "cancel-in-progress": False}
@@ -140,7 +140,19 @@ def main():
         for command in ("generate", "validate"):
             subprocess.run(["qg", command, "--root", work], check=True)
         train = root / TRAIN
-        train.write_text(bind(train.read_text()))
+        generated = bind(train.read_text())
+        templates = Path(__file__).parent
+        target = train.with_name("github-release.yml")
+        target.write_text(
+            generated.splitlines()[0]
+            + "\n"
+            + (templates / "entry.yaml").read_text()
+            + generated.split("\njobs:\n", 1)[1]
+            + (templates / "stages.yaml").read_text()
+        )
+        train.unlink()
+        ignore = root / ".prettierignore"
+        ignore.write_text(ignore.read_text().replace(TRAIN.name, target.name))
         for path in root.rglob("*"):
             if not path.is_file() or path.name == "qg.yaml":
                 continue

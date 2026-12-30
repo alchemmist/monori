@@ -11,7 +11,7 @@ import yaml
 def test_frontend_budgets_are_main_only_and_advisory() -> None:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     assert graph["operations"]["frontend-budgets"]["policy"]["blocking"] is False
-    jobs = yaml.safe_load(Path(".github/workflows/quality-graph-train.yml").read_text())["jobs"]
+    jobs = yaml.safe_load(Path(".github/workflows/github-release.yml").read_text())["jobs"]
     hosted = jobs["frontend-budgets"]
     assert set(hosted["needs"]) == {"workflow-graph", "qg-admit"}
     assert "frontend-budgets" not in jobs["accept"]["needs"]

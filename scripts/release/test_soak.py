@@ -13,7 +13,9 @@ class SoakTest(unittest.TestCase):
             "status": "in_progress",
             "conclusion": None,
             "run_attempt": 1,
-            "event": "workflow_run",
+            "event": "workflow_dispatch",
+            "head_sha": "b" * 40,
+            "id": 17,
             "path": ".github/workflows/github-release.yml",
             "head_branch": "main",
         }

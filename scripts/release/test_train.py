@@ -27,7 +27,7 @@ class TrainTest(unittest.TestCase):
             patch.object(
                 train,
                 "api",
-                side_effect=[{"workflow_runs": []}, {"workflow_runs": [{"status": "in_progress"}]}],
+                side_effect=[{"workflow_runs": [{"status": "in_progress"}]}],
             ) as api,
             patch.object(train, "raw"),
             patch.object(train, "gitops", return_value=(self.base, {})),

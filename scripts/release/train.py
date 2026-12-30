@@ -11,7 +11,7 @@ from pathlib import Path
 REPO = "alchemmist/monori"
 DEPLOYMENTS = f"repos/{REPO}/deployments"
 API = f"repos/{REPO}/actions"
-TRAIN = ".github/workflows/quality-graph-train.yml"
+TRAIN = ".github/workflows/github-release.yml"
 VALUES = "deploy/monori/values.yaml"
 
 
@@ -135,11 +135,9 @@ def reason(request, base, history, reviewed_lease=None):
 
 
 def resolve(request):
-    external = os.environ.get("RELEASE_WATCH") == "true" and request["trigger"] == "schedule"
-    busy = external or any(
+    busy = any(
         run["status"] != "completed"
-        for workflow in ("github-release.yml", "hotfix.yml")
-        for run in api(f"{API}/workflows/{workflow}/runs?branch=main&per_page=100")["workflow_runs"]
+        for run in api(f"{API}/workflows/hotfix.yml/runs?branch=main&per_page=100")["workflow_runs"]
     )
     base = gitops(raw("alchemmist/homelab", VALUES, "main"))[0] if busy else production()
     record = None if busy else current_deployment()
@@ -152,9 +150,16 @@ def resolve(request):
     return {"request": request, "reason": result, "base_sha": base}
 
 
-def verify(run, receipt, digest, artifact, base):
+def verify(run, receipt, digest, artifact, base, *, current=False):
     require(
-        trusted(run) and run["run_attempt"] == 1 and run["conclusion"] == "success", "Untrusted run"
+        trusted(run)
+        and run["run_attempt"] == 1
+        and (
+            (run["status"] == "in_progress" and run["conclusion"] is None)
+            if current
+            else run["conclusion"] == "success"
+        ),
+        "Untrusted run",
     )
     require(
         not artifact["expired"] and artifact["name"] == f"images-{run['id']}-1", "Invalid bundle"
@@ -205,7 +210,20 @@ def claim(event):
     if verified["conclusion"] == "skipped":
         print("No verified candidate; skipping publication")
         return
-    require(all(j["conclusion"] == "success" for j in jobs["jobs"]), "Incomplete train")
+    require(verified["conclusion"] == "success", "Incomplete graph")
+    require(
+        str(rid) == os.environ["GITHUB_RUN_ID"] and run["head_sha"] == os.environ["GITHUB_SHA"],
+        "Wrong Release",
+    )
+    require(
+        all(
+            j["conclusion"] == "success"
+            for j in jobs["jobs"]
+            if j["name"] not in {"candidate", "production-maintenance"}
+            and j["status"] == "completed"
+        ),
+        "Incomplete train",
+    )
     live = next(leases(), None)
     require(live and live["id"] == rid and live["run_attempt"] == 1, "Stale lease")
     subprocess.run(
@@ -215,7 +233,7 @@ def claim(event):
     manifest = json.loads(raw(REPO, ".quality-graph/manifest.json", run["head_sha"]))
     [artifact] = api(f"{path}/artifacts?name=images-{rid}-1")["artifacts"]
     base = production()
-    verify(run, receipt, manifest["graphDigest"], artifact, base)
+    verify(run, receipt, manifest["graphDigest"], artifact, base, current=True)
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print(
             f"train={rid}\nrevision={run['head_sha']}\n"
@@ -227,10 +245,8 @@ def claim(event):
 if __name__ == "__main__":
     if sys.argv[1] == "resolve":
         print(json.dumps(resolve(json.loads(Path("request.json").read_text()))))
-    elif sys.argv[1] == "recover-images":
-        claim({"workflow_run": recovery_run(os.environ["RECOVERY_TRAIN"])})
     elif sys.argv[1] == "claim":
-        claim(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()))
+        claim({"workflow_run": api(f"{API}/runs/{os.environ['GITHUB_RUN_ID']}")})
     elif sys.argv[1] == "check-production":
         require(production() == sys.argv[2], "Revision is not current production")
     elif sys.argv[1] == "check-base":
