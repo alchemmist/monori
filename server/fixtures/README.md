@@ -53,7 +53,8 @@ count/geometry assertions when adding a widget. The input digest covers placemen
 schedules, merchant conditions and their priority, not the database-generated IDs.
 
 The 0047 migration adds a reporting currency and global exchange rates. This household is
-RUB-only, so keep the RUB default and leave the shared rates untouched. A version 1 or 2 copy
+RUB-only, so keep the RUB default and leave the shared rates untouched. Leave both
+0049 transaction amounts (`base_amount`, `actual_account_debit`) NULL. A version 1 or 2 copy
 is not migrated in place: use a different name or a fresh disposable cluster.
 
 ## Statement and receipt provenance
@@ -144,7 +145,7 @@ actual data directory, disabled TCP listening, database name, ownership and
 schema revision before writing. Do not copy this marker to another server.
 Remote targets including Kosm are intentionally not supported by this adapter.
 
-Only schema revision `0048` is accepted. When adding a migration, review the
+Only schema revision `0049` is accepted. When adding a migration, review the
 fixture mapping and update the exact revision in `postgres._verify_schema` alongside
 `server/postgres/revision`. Do not accept unknown future schemas by range.
 The seed explicitly uses `READ COMMITTED` so a concurrent initializer sees the

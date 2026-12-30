@@ -21,7 +21,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0048"
+HEAD = "0049"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -208,19 +208,22 @@ def test_explicit_sqlite_upgrade_is_isolated_from_postgres(
         postgres.assert_called_once_with(url)
 
 
-@pytest.mark.parametrize("before_rates", [False, True])
+@pytest.mark.parametrize("revision", ["0046", "0048", "0049"])
 def test_adopting_unstamped_schema_clears_only_live_transfer_categories(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    *,
-    before_rates: bool,
+    revision: str,
 ) -> None:
+    before_rates = revision < "0047"
     path = tmp_path / "unstamped.db"
     with closing(sqlite3.connect(path)) as raw:
         schema = schema_sql()
         if before_rates:
             schema = schema.partition("ALTER TABLE users ADD COLUMN base_currency")[0]
             assert "exchange_rates" not in schema
+        elif revision == "0048":
+            schema = schema.partition("BEGIN;\nALTER TABLE transactions ADD COLUMN base_amount")[0]
+            assert "actual_account_debit" not in schema
         raw.executescript(schema)
         if not before_rates:
             raw.execute("INSERT INTO exchange_rates VALUES ('2026-01-03','USD',321,4,'manual')")
@@ -247,6 +250,14 @@ def test_adopting_unstamped_schema_clears_only_live_transfer_categories(
         assert raw.execute("SELECT out_category_id FROM transfers").fetchone() == (2,)
     with closing(connect(path)) as conn:
         assert _revision(conn) == HEAD
+        assert (
+            _int_scalar(
+                conn,
+                "SELECT count(*) FROM transactions"
+                " WHERE base_amount IS NULL AND actual_account_debit IS NULL",
+            )
+            == 3
+        )
         assert _int_scalar(conn, "SELECT count(*) FROM exchange_rates") == (
             0 if before_rates else 1
         )
