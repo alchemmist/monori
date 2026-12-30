@@ -199,9 +199,6 @@ def _kop(cell: Cell | MergedCell | None) -> int | None:
         return None
     if isinstance(value, str):
         cleaned = re.sub(r"[\s\u00a0\u202f]", "", value).replace(",", ".")
-        if not cleaned:
-            return None
-
         formula = SUM_FORMULA_RE.fullmatch(cleaned)
         terms = re.findall(r"[-+]?\d+(?:\.\d+)?", cleaned[1:]) if formula else [cleaned]
         # Never route cent-exact terms through binary floating point. Keep the
