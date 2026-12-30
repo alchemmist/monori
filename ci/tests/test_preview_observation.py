@@ -163,9 +163,9 @@ def test_shared_shard_isolation(
     browser.parent.mkdir(parents=True)
     browser.write_text(
         '#!/bin/bash\nset -eu\n[[ -z "${GH_TOKEN:-}${MONORI_DATABASE_URL:-}" ]]\n'
-        'if [[ $E2E_BASE_URL == https://dev.monori.alchemmist.xyz ]]; then\n'
-        '  [[ $DEV_BROWSER_COOKIE =~ ^[0-9a-f]{64}$ ]]\n'
-        'else [[ -z ${DEV_BROWSER_COOKIE:-} ]]; fi\n'
+        "if [[ $E2E_BASE_URL == https://dev.monori.alchemmist.xyz ]]; then\n"
+        "  [[ $DEV_BROWSER_COOKIE =~ ^[0-9a-f]{64}$ ]]\n"
+        "else [[ -z ${DEV_BROWSER_COOKIE:-} ]]; fi\n"
         'echo "$E2E_BASE_URL $E2E_NAMESPACE $*"\n'
     )
     browser.chmod(0o700)
