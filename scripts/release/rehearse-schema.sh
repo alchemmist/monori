@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C
 
 # Sources are trusted commits, never a PR checkout or a user-supplied DSN.
 base=${1:?deployed commit}
 homelab=${2:?trusted Homelab checkout}
 [[ "$base" =~ ^[0-9a-f]{40}$ ]]
 git merge-base --is-ancestor "$base" HEAD
-python=$PWD/.venv/bin/python
-candidate_python=${CANDIDATE_PYTHON:-$python}
+python=${PREDECESSOR_PYTHON:-$PWD/.venv/bin/python}
+candidate_python=${CANDIDATE_PYTHON:-$PWD/.venv/bin/python}
+[[ "$python" = /* && "$candidate_python" = /* && -x "$python" && -x "$candidate_python" ]]
 root=$(mktemp -d /tmp/monori-compat.XXXXXXXX)
 cleanup() {
   if [[ -f "$root/pg/postmaster.pid" ]]; then pg_ctl -D "$root/pg" stop -m fast >/dev/null || return; fi
@@ -38,17 +40,7 @@ probe() {
     "$interpreter" scripts/release/probe_ledger.py "$root/$1" "$2"
 }
 probe old seed
-"$candidate_python" - "$homelab/charts/monori/files/schema_upgrade.py" "$dsn" "$root/new/monori/server/postgres" <<'PY'
-import runpy, sys
-from pathlib import Path
-import psycopg
-with psycopg.connect(sys.argv[2]) as db:
-    upgrade = runpy.run_path(sys.argv[1])["upgrade"]
-    upgrade(db, Path(sys.argv[3]))
-with psycopg.connect(sys.argv[2]) as db:
-    upgrade(db, Path(sys.argv[3]))
-    print("Upgraded synthetic database to", db.execute("SELECT version_num FROM alembic_version").fetchone()[0])
-PY
+"$candidate_python" scripts/release/probe_schema.py "$root" "$homelab/charts/monori/files/schema_upgrade.py"
 probe new candidate
 probe old predecessor
 probe new confirm
