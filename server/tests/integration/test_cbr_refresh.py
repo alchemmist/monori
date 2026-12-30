@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from monori.server.app import db
-from monori.server.app.rate_refresh import backfill, missing_days, refresh
+from monori.server.app.rate_refresh import BackfillResult, backfill, missing_days, refresh
 from monori.server.app.rates import (
     SOURCE_MANUAL,
     StoreStats,
@@ -33,7 +33,9 @@ def test_cbr_counts_only_parsed_quotes_and_protects_manual_rows() -> None:
     with closing(db.connect()) as c, httpx.Client(transport=transport) as client:
         store_rates(c, day, {"USD": (241, 3)}, SOURCE_MANUAL)
         assert missing_days(c, 0, day) == [day]
-        assert backfill(c, 0, day, client) == 1
+        assert backfill(c, 0, day, client) == BackfillResult(
+            1, 1, StoreStats(3, 1, 1, 1), None, None
+        )
         assert missing_days(c, 0, day) == []
         assert refresh(c, "2025-07-02", client) == StoreStats(3, 1, 1, 1)
         assert rate_on(c, "USD", day) == ((241, 3), day, "manual")
