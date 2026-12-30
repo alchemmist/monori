@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Execute the flaky-test manifest produced by Monori discovery."""
 
+import os
 from pathlib import Path
 
 from monori.ci.lib.flaky_tests import (
@@ -23,4 +24,5 @@ def execute_manifest(path: Path) -> tuple[RepetitionResult, ...]:
         RunnerStack.VITEST: VitestRunner(executor),
         RunnerStack.PLAYWRIGHT: PlaywrightRunner(executor),
     }
-    return repeat_tests(read_manifest(path), runners)
+    workers = min(4, os.cpu_count() or 1)
+    return repeat_tests(read_manifest(path), runners, workers=workers)
