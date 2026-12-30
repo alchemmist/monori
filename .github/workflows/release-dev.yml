@@ -25,9 +25,9 @@ concurrency:
     queue: max
 env:
     MANIFEST_ID: ${{ inputs.manifest }}
-    SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+    SOURCE_SHA: ${{ github.sha }}
     BASE_SHA: ${{ inputs.base }}
-    TRAIN_ID: ${{ github.event.workflow_run.id }}
+    TRAIN_ID: ${{ github.run_id }}
     ARCHIVE_ID: ${{ inputs.archive }}
     ARCHIVE_DIGEST: ${{ inputs.digest }}
     PUBLISH_ATTEMPT: ${{ inputs.attempt }}
@@ -37,7 +37,7 @@ jobs:
             contents: read
             actions: read
             deployments: write
-        if: github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' && github.ref_protected
+        if: github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.ref_protected
         runs-on: ubuntu-latest
         timeout-minutes: 30
         environment:
@@ -117,7 +117,7 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
-                  ref: ${{ github.event.workflow_run.head_sha }}
+                  ref: ${{ github.sha }}
                   persist-credentials: false
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
               with:

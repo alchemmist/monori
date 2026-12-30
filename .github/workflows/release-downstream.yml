@@ -35,8 +35,7 @@ permissions: {}
 jobs:
     migrate:
         if: >-
-            github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' && github.ref_protected &&
-            vars.MONORI_STAGED == 'enabled' && vars.MONORI_DEV_GATE == 'enabled' &&
+            github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.ref_protected &&
             github.run_attempt == 1
         environment:
             name: production-auto
@@ -48,15 +47,19 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 30
         env:
-            SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+            SOURCE_SHA: ${{ github.sha }}
             BASE_SHA: ${{ inputs.base }}
-            TRAIN_ID: ${{ github.event.workflow_run.id }}
+            TRAIN_ID: ${{ github.run_id }}
             ARCHIVE_ID: ${{ inputs.archive }}
             ARCHIVE_DIGEST: ${{ inputs.digest }}
             PUBLISH_ATTEMPT: ${{ inputs.attempt }}
             MANIFEST_ID: ${{ inputs.manifest }}
             APPROVED_PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
         steps:
+            - name: Verify commissioning before writing the shared database
+              env:
+                  STAGED: ${{ vars.MONORI_STAGED }}
+              run: test "$STAGED" = enabled || { echo "::error::Shared database and Prestable not commissioned"; exit 1; }
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
                   ref: ${{ github.sha }}
@@ -85,8 +88,7 @@ jobs:
         needs: migrate
         if: >-
             needs.migrate.result == 'success' &&
-            github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' && github.ref_protected &&
-            vars.MONORI_STAGED == 'enabled' && vars.MONORI_DEV_GATE == 'enabled' &&
+            github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.ref_protected &&
             github.run_attempt == 1
         environment:
             name: prestable
@@ -102,9 +104,9 @@ jobs:
             generation: ${{ steps.smoke.outputs.generation }}
         env:
             RELEASE_STAGE: prestable
-            SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+            SOURCE_SHA: ${{ github.sha }}
             BASE_SHA: ${{ inputs.base }}
-            TRAIN_ID: ${{ github.event.workflow_run.id }}
+            TRAIN_ID: ${{ github.run_id }}
             ARCHIVE_ID: ${{ inputs.archive }}
             ARCHIVE_DIGEST: ${{ inputs.digest }}
             PUBLISH_ATTEMPT: ${{ inputs.attempt }}
@@ -186,8 +188,7 @@ jobs:
     promote:
         needs: [prestable, soak]
         if: >-
-            !cancelled() && github.event_name == 'workflow_run' &&
-            vars.MONORI_DEV_GATE == 'enabled' && vars.MONORI_STAGED == 'enabled' &&
+            !cancelled() && github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' &&
             github.run_attempt == 1 &&
             needs.prestable.result == 'success' && needs.soak.result == 'success'
         environment:
@@ -223,9 +224,9 @@ jobs:
             - name: Reject stale artifacts before accessing the deployment key
               env:
                   PUBLISH_ATTEMPT: ${{ inputs.attempt }}
-                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+                  SOURCE_SHA: ${{ github.sha }}
                   BASE_SHA: ${{ inputs.base }}
-                  TRAIN_ID: ${{ github.event.workflow_run.id }}
+                  TRAIN_ID: ${{ github.run_id }}
                   ARCHIVE_ID: ${{ inputs.archive }}
                   ARCHIVE_DIGEST: ${{ inputs.digest }}
               run: python3 source/scripts/release/candidate.py verify "$RUNNER_TEMP/release-manifest"
@@ -241,13 +242,13 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
                   ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
                   BASE_SHA: ${{ inputs.base }}
-                  SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+                  SOURCE_SHA: ${{ github.sha }}
                   MONORI_STAGED: ${{ vars.MONORI_STAGED }}
                   APPROVED_PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
                   SLOT_ID: ${{ needs.prestable.outputs.deployment }}
                   SLOT_GENERATION: ${{ needs.prestable.outputs.generation }}
                   STAGE_ARGO_TOKEN: ${{ secrets.PRESTABLE_ARGO_READ_TOKEN }}
-                  TRAIN_ID: ${{ github.event.workflow_run.id }}
+                  TRAIN_ID: ${{ github.run_id }}
                   ARCHIVE_ID: ${{ inputs.archive }}
                   ARCHIVE_DIGEST: ${{ inputs.digest }}
                   PUBLISH_ATTEMPT: ${{ inputs.attempt }}
@@ -258,9 +259,7 @@ jobs:
                   python3 ../source/scripts/release/deployment.py release "$MANIFEST_DIR/images.json"
     github-release:
         needs: promote
-        if: >-
-            !cancelled() && (needs.promote.result == 'success' ||
-            (github.event_name == 'workflow_dispatch' && github.event.inputs.operation == 'notes' && github.ref == 'refs/heads/main'))
+        if: success() && needs.promote.result == 'success'
         environment:
             name: socrat-main
             deployment: false
@@ -275,30 +274,15 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
-                  ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+                  ref: ${{ github.sha }}
                   fetch-depth: 0
                   persist-credentials: false
             - run: scripts/setup-socrat.sh release
               if: runner.environment == 'self-hosted'
-            - name: Require a successful deployment of this main commit for manual bumps
-              if: github.event_name == 'workflow_dispatch'
+            - name: Confirm production still serves this promoted revision
               env:
                   GH_TOKEN: ${{ github.token }}
-              run: |
-                  gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$GITHUB_SHA" \
-                    -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/train.py"
-                  python3 "$RUNNER_TEMP/train.py" check-production "$GITHUB_SHA"
-                  api="repos/$GITHUB_REPOSITORY/actions/workflows/github-release.yml/runs"
-                  # workflow_run runs on the default branch tip, not necessarily the deployed SHA.
-                  runs=$(gh api "$api?event=workflow_run&per_page=100" --jq ".workflow_runs[] | select(.display_title == \"Release $GITHUB_SHA\") | .id")
-                  for run_id in $runs; do
-                    if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=100" \
-                      --jq '.jobs[] | select(.name == "promote" or .name == "downstream / promote") | .conclusion' | grep -qx success; then
-                      exit 0
-                    fi
-                  done
-                  echo "No successful promotion found for $GITHUB_SHA" >&2
-                  exit 1
+              run: python3 scripts/release/train.py check-production "$GITHUB_SHA"
             - run: python3 scripts/release/publish.py
               env:
                   GH_TOKEN: ${{ github.token }}

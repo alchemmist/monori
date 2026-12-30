@@ -120,23 +120,19 @@ The release-only `coverage-full` waits for both coverage gates and saves the bas
 from their validated JSON reports. Only the stack-specific jobs merge raw test
 artifacts. `accept` requires the shared blocking checks via `after-required` and
 explicitly needs `coverage-full` because it is a local extension. Visual regression
-is advisory. After acceptance, `image` uploads the built images. The separate
-`github-release.yml` workflow requires an admitted, verified candidate, not just a green run.
-Both Quality Graph workflows remain read-only.
+is advisory. After acceptance, `image` uploads the built images. The same `Release` run consumes the verified archive. Only downstream jobs
+receive the additional permissions they need.
 
-### Production release train
+### Production release
 
-Socrat checks the release journal every five minutes. A heartbeat edit on #853,
-a push to main, a completed train or release and the GitHub fallback schedule
-wake the serialized watchdog. While `RELEASE_WATCH=true`, issue #852 holds
-pending repair work and a release cannot restart before human merge. The native
-train schedule yields to this coordinator. The protected admission job pins the
-event SHA and runs on the ephemeral Socrat pool unless `SOCRAT_PAUSED=true`.
-While a manual Release run is active, the watchdog defers new dispatches and
-never submits its failed maintenance jobs for application repair. After it ends,
-a failed or rollback deployment still blocks dispatch. Use the deployment ID,
-SHA and originating run in the watchdog error to inspect the live state before
-reconciliation. New pushes do not cancel admitted checks. Restrict the `qg-admission` environment to the `main` branch only.
+Run `gh workflow run github-release.yml --ref main -f operation=release -f bump=patch`.
+GitHub also schedules Release every five minutes. Run-level concurrency serializes
+candidates. Admission pins the protected main SHA. Verification, publication,
+Dev, browser shards, migration, Prestable, the one-hour environment timer,
+production promotion and notes share a run ID. Dev and downstream are internal
+workflow calls only. There is no workflow completion trigger, watchdog, external
+clock, journal lease repair or manual dispatch between stages. Stop the run to
+veto promotion. Use the same entry point for exceptional reconcile or rollback.
 
 `Admission: admitted` means checks can start, not that they passed. Only `qg-verified`
 confirms the candidate. A non-admitted tick (`busy`, `unchanged`, `quality-failed`

@@ -1,0 +1,34 @@
+name: Release
+run-name: Release ${{ github.sha }}
+"on":
+    workflow_dispatch:
+        inputs:
+            operation:
+                type: choice
+                options: [release, reconcile, rollback]
+                default: release
+                description: Run all checks and stages, reconcile production, or roll back
+            expected_sha:
+                type: string
+                description: Current full GitOps SHA required for reconcile or rollback
+            deployment_id:
+                type: string
+                description: Previously successful production deployment ID for rollback
+            migration_reviewed:
+                type: boolean
+                description: I verified DB and sync data compatibility before rollback
+                default: false
+            bump:
+                description: Version increment
+                type: choice
+                options: [patch, minor, major]
+                default: patch
+                required: true
+    schedule:
+        - cron: '*/5 * * * *'
+permissions:
+    contents: read
+concurrency:
+    group: monori-release
+    cancel-in-progress: false
+jobs:

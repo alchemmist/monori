@@ -10,7 +10,7 @@ ROOT = Path(".github/workflows")
 
 
 def test_chromium_tests_contribute_to_both_coverage_gates() -> None:
-    for workflow in ("quality-graph.yml", "quality-graph-train.yml"):
+    for workflow in ("quality-graph.yml", "github-release.yml"):
         jobs = yaml.safe_load((ROOT / workflow).read_text())["jobs"]
         steps = jobs["python-pytest-unit"]["steps"]
         commands = [step.get("run", "") for step in steps]
@@ -22,7 +22,7 @@ def test_chromium_tests_contribute_to_both_coverage_gates() -> None:
 
 
 def test_non_admitted_tick_cancels_only_its_own_run() -> None:
-    jobs = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())["jobs"]
+    jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     outcome = jobs["qg-admission-result"]
     assert outcome["needs"] == ["qg-admit"]
     assert outcome["permissions"] == {"actions": "write"}
@@ -37,8 +37,9 @@ def test_non_admitted_tick_cancels_only_its_own_run() -> None:
 
 def test_train_admits_full_graph_before_building_images() -> None:
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
-    main = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())
-    assert main["on"] == {"schedule": [{"cron": "7,22,37,52 * * * *"}], "workflow_dispatch": {}}
+    main = yaml.safe_load((ROOT / "github-release.yml").read_text())
+    assert main["on"]["schedule"] == [{"cron": "*/5 * * * *"}]
+    assert main["on"]["workflow_dispatch"]["inputs"]["operation"]["default"] == "release"
     assert not (ROOT / "quality-graph-push.yml").exists()
     assert not (ROOT / "quality-graph-push-check.yml").exists()
     jobs = main["jobs"]
@@ -63,6 +64,8 @@ def test_train_admits_full_graph_before_building_images() -> None:
         "contents": "read",
         "deployments": "read",
     }
+    for key in ("candidate", "publish", "dev", "downstream", "production-maintenance"):
+        del jobs[key]
     del jobs["qg-admission-result"]
     assert set(jobs["qg-verified"]["needs"]) == jobs.keys() - {"qg-verified"}
     for key in jobs.keys() - {"qg-admit"}:
@@ -111,21 +114,19 @@ def test_train_admits_full_graph_before_building_images() -> None:
 
 
 def test_release_consumes_images_from_successful_main_run() -> None:
-    main = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())
+    main = yaml.safe_load((ROOT / "github-release.yml").read_text())
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())
-    assert main["name"] == "Quality Graph (release train)"
-    assert release["on"]["workflow_run"] == {
-        "workflows": [main["name"]],
-        "branches": ["main"],
-        "types": ["completed"],
-    }
+    assert main["name"] == "Release"
+    assert set(release["on"]) == {"schedule", "workflow_dispatch"}
+    assert not (ROOT / "quality-graph-train.yml").exists()
+    assert not (ROOT / "release-watch.yml").exists()
     jobs = release["jobs"]
     publish = jobs["publish"]
     candidate = jobs["candidate"]
-    assert "workflow_run.conclusion == 'success'" in candidate["if"]
-    assert "workflow_run.run_attempt == 1" in candidate["if"]
-    assert "workflow_run.head_repository.full_name == github.repository" in candidate["if"]
-    assert "quality-graph-train.yml" in candidate["if"]
+    assert candidate["needs"] == ["qg-verified", "qg-admission-result"]
+    assert "needs.qg-verified.result == 'success'" in candidate["if"]
+    assert "github.run_attempt == 1" in candidate["if"]
+    assert "github.repository == 'alchemmist/monori'" in jobs["qg-admit"]["if"]
     assert publish["needs"] == "candidate"
     assert publish["if"] == "needs.candidate.outputs.ready == 'true'"
     [checkout] = [
@@ -136,9 +137,9 @@ def test_release_consumes_images_from_successful_main_run() -> None:
         and step["with"]["name"] == "${{ env.QG_ARTIFACT }}"
         for step in main["jobs"]["image"]["steps"]
     )
-    sha = "${{ github.event.workflow_run.head_sha }}"
-    assert checkout["with"]["ref"] == "${{ github.event.workflow_run.head_sha || github.sha }}"
-    assert "inputs.operation == 'recover-images'" in candidate["if"]
+    sha = "${{ github.sha }}"
+    assert checkout["with"]["ref"] == "${{ github.sha }}"
+    assert "recover-images" not in str(release)
     assert "github.ref_protected" in candidate["if"]
     assert "--immutable-only" in str(publish["steps"])
     assert "needs.candidate.outputs.artifact" in str(publish["steps"])
@@ -149,8 +150,8 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     gate = jobs["promote"]["if"]
     assert "||" not in gate
     assert "skipped" not in gate
-    for flag in ("MONORI_DEV_GATE", "MONORI_STAGED"):
-        assert f"vars.{flag} == 'enabled'" in gate
+    assert "vars.MONORI_STAGED" in str(jobs["migrate"]["steps"][0])
+    assert "github.workflow_ref" in gate
     assert "github.run_attempt == 1" in gate
     assert "needs.prestable.result == 'success'" in gate
     assert jobs["github-release"]["needs"] == "promote"
@@ -162,7 +163,7 @@ def test_release_consumes_images_from_successful_main_run() -> None:
 
 
 def test_baseline_reuses_checked_reports_without_rebuilding_the_project() -> None:
-    jobs = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())["jobs"]
+    jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     steps = jobs["coverage-full"]["steps"]
     downloads = {
         step["with"]["name"]: Path(step["with"]["path"])
@@ -213,10 +214,15 @@ def test_shared_schema_migration_precedes_prestable() -> None:
     assert "needs.migrate.result == 'success'" in jobs["prestable"]["if"]
 
 
+def split_jobs(jobs: dict) -> tuple[dict, dict]:
+    """Partition the generated graph and privileged consumers without filtering unknown jobs."""
+    stages = {"candidate", "publish", "dev", "downstream", "production-maintenance"}
+    return {k: v for k, v in jobs.items() if k not in stages}, {k: jobs[k] for k in stages}
+
+
 def test_socrat_runner_routing() -> None:
-    push = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())["jobs"]
+    push = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
-    release = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     route = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
     guard = (
         "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') "
@@ -244,6 +250,7 @@ def test_socrat_runner_routing() -> None:
         "visual-regression": "ubuntu-24.04-arm",
     }
     assert overrides.keys() <= push.keys()
+    push, release = split_jobs(push)
     for key, job in push.items():
         assert job["runs-on"] == overrides.get(key, portable), key
     for job in review.values():
@@ -253,7 +260,7 @@ def test_socrat_runner_routing() -> None:
     dev = release.pop("dev")
     assert dev["uses"] == "./.github/workflows/release-dev.yml"
     assert dev["needs"] == ["candidate", "publish"]
-    assert dev["if"] == "github.event_name == 'workflow_run' && vars.MONORI_DEV_GATE == 'enabled'"
+    assert dev["if"] == "success() && needs.publish.result == 'success'"
     workflow = yaml.safe_load((ROOT / "release-dev.yml").read_text())
     assert workflow["concurrency"] == {"group": "monori-release-dev", "queue": "max"}
     browser = workflow["jobs"]["browser"]
@@ -286,7 +293,7 @@ def test_socrat_runner_routing() -> None:
 
 
 def test_superseded_train_never_downloads_code_or_claims_a_lease(tmp_path: Path) -> None:
-    jobs = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())["jobs"]
+    jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     prepare, resolve, upload, lease = jobs["qg-admit"]["steps"]
     assert prepare["if"] == "runner.environment == 'self-hosted'"
     assert "uses" not in prepare
@@ -328,7 +335,7 @@ gh() {
 
 def test_downstream_lock_covers_all_writers_and_notes() -> None:
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())
-    assert "concurrency" not in release
+    assert release["concurrency"] == {"group": "monori-release", "cancel-in-progress": False}
     jobs = release["jobs"]
     downstream = jobs["downstream"]
     assert downstream["needs"] == ["candidate", "publish", "dev"]
