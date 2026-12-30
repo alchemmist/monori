@@ -24,6 +24,7 @@ from monori.server.app import (
     demo,
     live,
     load_trace,
+    mcp_rules,
     mcp_server,
     mcp_tbank,
     pg_runtime,
@@ -256,6 +257,7 @@ def get_snapshot(
 app.include_router(mcp_access.router)
 for _financial in (accounts, groups, categories, transactions, transfers, budgets, imports):
     mcp_server.finance.include_router(_financial.router)
+mcp_server.finance.include_router(mcp_rules.router)
 mcp_server.finance.post("/api/merge-tbank-duplicates")(mcp_tbank.merge_tbank_duplicates)
 mcp_server.finance.get("/api/transaction-links/{link}")(transaction_links.inspect_transaction_link)
 mcp_server.finance.get("/api/snapshot", response_model=SnapshotResponse)(get_snapshot)

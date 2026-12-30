@@ -16,7 +16,7 @@ from pydantic.dataclasses import dataclass as validated
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
-from monori.server.app.db_records import row_int, row_str
+from monori.server.app.db_records import db_int, row_int, row_str
 from monori.server.app.deps import LedgerCatalog, begin_ledger_read, conn, ledger_catalog
 from monori.server.app.rule_history import HISTORY_ROW, eligible_rows, history_seed
 from monori.server.app.rules import (
@@ -102,14 +102,15 @@ class Activity:
     count: int
 
 
-def record(c: DatabaseConnection, uid: int, kind: str, event: Event) -> None:
+def record(c: DatabaseConnection, uid: int, kind: str, event: Event) -> int:
     """
     Commit the audit entry with the operation it describes.
     """
-    c.execute(
+    cursor = c.execute(
         "INSERT INTO activity_events(user_id,kind,created_at,detail) VALUES(?,?,?,?)",
         (uid, kind, datetime.now(UTC).isoformat(), TypeAdapter(Event).dump_json(event).decode()),
     )
+    return db_int(cursor.lastrowid, "event_id")
 
 
 EVENTS = """
@@ -389,6 +390,25 @@ def apply_rules(body: Confirmation, user: User) -> dict[str, int]:
     """
     Re-evaluate inside the write lock and preserve assigned categories.
     """
+    return {"updated": apply_with_receipt(body, user)["updated"]}
+
+
+def _selected_updates(body: Confirmation, result: Preview) -> list[tuple[int | None, str, int]]:
+    selected = None
+    if body.ids is not None:
+        selected = set(body.ids)
+        if len(selected) != len(body.ids):
+            raise HTTPException(422, "Duplicate transaction IDs.")
+    updates = _pending_updates(result, selected)
+    if selected is not None and selected != {tid for _, _, tid in updates}:
+        raise HTTPException(409, "Selection includes unavailable transactions.")
+    return updates
+
+
+def apply_with_receipt(body: Confirmation, user: User) -> dict[str, int]:
+    """
+    Return the inserted event ID from the same transaction, never a later activity read.
+    """
     c = conn()
     try:
         begin_write(c)
@@ -396,19 +416,15 @@ def apply_rules(body: Confirmation, user: User) -> dict[str, int]:
         result = predict(c, user.id, engine, scope="pending")
         if result.token != body.token:
             raise HTTPException(409, "Ledger or rules changed. Preview again.")
-        selected = set(body.ids) if body.ids is not None else None
-        if body.ids is not None and len(set(body.ids)) != len(body.ids):
-            raise HTTPException(422, "Duplicate transaction IDs.")
-        updates = _pending_updates(result, selected)
-        if selected is not None and selected != {tid for _, _, tid in updates}:
-            raise HTTPException(409, "Selection includes unavailable transactions.")
+        updates = _selected_updates(body, result)
+        receipt = {"updated": len(updates)}
         if updates:
             c.executemany(
                 "UPDATE transactions SET category_id=?,comment=CASE WHEN comment='' THEN ?"
                 " ELSE comment END WHERE id=? AND category_id IS NULL",
                 updates,
             )
-            record(
+            receipt["event_id"] = record(
                 c,
                 user.id,
                 "rules.applied",
@@ -419,7 +435,7 @@ def apply_rules(body: Confirmation, user: User) -> dict[str, int]:
                 ),
             )
         c.commit()
-        return {"updated": len(updates)}
+        return receipt
     finally:
         c.close()
 

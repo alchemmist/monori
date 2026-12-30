@@ -21,6 +21,7 @@ from monori.server.app import live
 from monori.server.app.auth import AuthenticatedUser, current_user, oauth2_scheme
 from monori.server.app.mcp_sql import filter_transactions_sql
 from monori.server.app.routers.mcp_access import authenticate
+from monori.server.app.rules import MAX_DEPTH
 
 principal = ContextVar[AuthenticatedUser]("mcp_principal")
 finance = FastAPI()
@@ -43,17 +44,24 @@ class Operation:
     path: str
     path_keys: tuple[str, ...]
     query_keys: tuple[str, ...]
+    read_only: bool
 
 
-def _expand(value: JsonValue, definitions: JsonObject) -> JsonValue:
+def _expand(value: JsonValue, definitions: JsonObject, trail: tuple[str, ...] = ()) -> JsonValue:
     if isinstance(value, list):
-        return [_expand(item, definitions) for item in value]
+        return [_expand(item, definitions, trail) for item in value]
     if not isinstance(value, dict):
         return value
     ref = value.get("$ref")
     if isinstance(ref, str):
-        return _expand(definitions[ref.split("/")[-1]], definitions)
-    return {key: _expand(item, definitions) for key, item in value.items()}
+        if trail.count(ref) >= MAX_DEPTH:
+            return {"not": {}}
+        return _expand(definitions[ref.split("/")[-1]], definitions, (*trail, ref))
+    return {key: _expand(item, definitions, trail) for key, item in value.items()}
+
+
+def _read_only(method: str, operation: JsonObject) -> bool:
+    return method == "get" or operation.get("x-mcp-read-only") is True
 
 
 @cache
@@ -68,6 +76,7 @@ def catalogue() -> dict[str, Operation]:
         required = [p["name"] for p in params if p.get("required")]
         if not _add_body(operation.get("requestBody"), properties, required):
             continue
+        read_only = _read_only(method, operation)
         name = operation["operationId"].split("_api_")[0]
         tool = types.Tool(
             name=name,
@@ -78,9 +87,7 @@ def catalogue() -> dict[str, Operation]:
                 "required": required,
                 "additionalProperties": False,
             },
-            annotations=types.ToolAnnotations(
-                read_only_hint=method == "get", open_world_hint=False
-            ),
+            annotations=types.ToolAnnotations(read_only_hint=read_only, open_world_hint=False),
         )
         operations[name] = Operation(
             tool,
@@ -88,6 +95,7 @@ def catalogue() -> dict[str, Operation]:
             path,
             tuple(p["name"] for p in params if p["in"] == "path"),
             tuple(p["name"] for p in params if p["in"] == "query"),
+            read_only,
         )
 
     return operations
@@ -127,7 +135,7 @@ async def call_tool[LifespanT, RequestT](
         result = await client.request(
             op.method.upper(), op.path.format(**ids), params=query, json=arguments.get("body")
         )
-    if result.is_success and op.method.lower() != "get":
+    if result.is_success and not op.read_only:
         live.publish(principal.get().id)
     return types.CallToolResult(
         is_error=not result.is_success,
