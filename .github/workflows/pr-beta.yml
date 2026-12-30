@@ -325,6 +325,14 @@ jobs:
                   SHARD: ${{ matrix.shard }}
                   E2E_TARGET: pr-beta
               run: bash scripts/run-e2e-shard.sh
+            - name: Retain sanitized Chromium results even on test failure
+              if: ${{ !cancelled() && steps.browser.outcome != 'skipped' }}
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              with:
+                  name: preview-browser-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
+                  path: ${{ runner.temp }}/browser/shard-report.json
+                  if-no-files-found: error
+                  retention-days: 7
             - name: Require a new observer sample after Chromium exits
               if: ${{ !cancelled() && steps.browser.outcome != 'skipped' }}
               run: |

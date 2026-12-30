@@ -364,3 +364,15 @@ probe runs the image's own Python and dependencies. Only the local disposable
 schema owner runs the pinned schema hook. The test removes its database and
 socket volume on exit. This is not a bank sync test, a backup restore trial,
 or a substitute for deployment and compatibility receipts.
+
+## Remote Chromium diagnostics
+
+Each started PR or Dev shard uploads only `shard-report.json` for seven days,
+including after an assertion failure. Artifact names bind the target, run ID,
+attempt and shard. The report lists each collected test ID, file, line,
+outcome and per-attempt status and duration. Inspect skipped and flaky results
+separately. Raw errors, attachments, traces, credentials, test titles and page
+contents are not part of this artifact. A report is not deployment evidence:
+require both successful shards and the separate fresh rollout observation.
+The ordinary remote config discovers `.spec.ts` files, not the private
+`.household.ts` suite. Do not mark the latter covered by a remote report.
