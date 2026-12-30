@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+from datetime import UTC, datetime, timedelta
 
 ROOT = "repos/alchemmist/monori/"
 TRAIN = "quality-graph-train.yml"
@@ -105,6 +106,48 @@ def journal():
     return state, issue["created_at"]
 
 
+def recover_delivery(train, releases, deployment, now):
+    """Recover only immutable images after a missing GitHub completion event."""
+    rid = str(train["id"])
+    sha = train["head_sha"]
+    age = now - datetime.fromisoformat(train["updated_at"])
+    if not timedelta(minutes=5) <= age < timedelta(hours=24):
+        return False
+    if train["run_attempt"] != 1 or train["event"] not in ("workflow_dispatch", "schedule"):
+        return False
+    if not re.fullmatch("[a-f0-9]{40}", sha) or not re.fullmatch("[1-9][0-9]*", rid):
+        return False
+    if deployment["payload"]["mode"] not in ("release", "reconcile"):
+        return False
+    if deployment["creator"]["login"] != "github-actions[bot]":
+        return False
+    if len(releases) >= 100 and releases[-1]["created_at"] >= train["created_at"]:
+        return False
+    for release in releases:
+        title = release["display_title"]
+        if title == f"Release {sha}" or title.endswith(f" / recover train {rid}"):
+            return False
+        if release["event"] == "workflow_run" and release["created_at"] >= train["updated_at"]:
+            return False
+    statuses = api(f"deployments/{deployment['id']}/statuses?per_page=1")
+    if (
+        not statuses
+        or statuses[0]["state"] != "success"
+        or statuses[0]["creator"]["login"] != "github-actions[bot]"
+    ):
+        return False
+    if any(item["status"] != "completed" for item in runs("hotfix.yml")):
+        return False
+    api(
+        f"actions/workflows/{RELEASE}/dispatches",
+        "POST",
+        ref="main",
+        inputs={"operation": "recover-images", "train_id": rid, "bump": "patch"},
+    )
+    print(f"Missing Release delivery for verified train {rid} ({sha}); requested images only")
+    return True
+
+
 def main():
     integrated = os.environ.get("RELEASE_WATCH") == "true"
     state, enrolled = journal() if integrated else ({}, None)
@@ -126,6 +169,12 @@ def main():
         print(f"Manual Release run {run['id']} active; deferring automated repair and dispatch")
         return
     if action == "hold":
+        if (
+            integrated
+            and run == trains[0]
+            and recover_delivery(run, releases, deployment, datetime.now(UTC))
+        ):
+            return
         message = (
             f"Verified train {run['id']} ({run['head_sha']}) has not reached production. "
             "Check Release delivery, Dev and Prestable enrollment before admitting another train. "

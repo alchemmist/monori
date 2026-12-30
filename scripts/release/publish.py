@@ -85,7 +85,7 @@ def features(changes):
     return groups.values()
 
 
-MODELS = ("muse-glimmer-1.5-30b", "v-deepseek-uc")
+MODELS = ("muse-auto", "v-deepseek-uc")
 
 
 def describe(feature, deadline):
@@ -221,10 +221,25 @@ def notes(summary_text, revision, url, *, attachment=False):
     return body + f"</pre>\n\n[Full history]({url})\n\n</details>\n"
 
 
+def previous_release():
+    tags = run(
+        "gh",
+        "api",
+        "--paginate",
+        "repos/{owner}/{repo}/releases?per_page=100",
+        "--jq",
+        ".[] | select(.draft == false and .prerelease == false and .published_at != null) | .tag_name",
+    ).splitlines()
+    return max(
+        (tag for tag in tags if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag)),
+        key=lambda tag: tuple(map(int, tag[1:].split("."))),
+        default=None,
+    )
+
+
 def main():
     sha = run("git", "rev-parse", "HEAD")
-    tags = run("git", "tag", "--sort=-version:refname").splitlines()
-    previous = next((t for t in tags if re.fullmatch(r"v\d+\.\d+\.\d+", t)), None)
+    previous = previous_release()
     if previous and run("git", "merge-base", previous, sha) != run(
         "git", "rev-parse", previous + "^{commit}"
     ):
@@ -232,8 +247,10 @@ def main():
     revision = f"{previous}..{sha}" if previous else sha
     if not run("git", "rev-list", "-1", revision):
         return
-    changes = context(revision)
     tag = next_tag(previous or "v0.0.0", os.getenv("RELEASE_BUMP", "patch"))
+    if run("git", "tag", "--list", tag):
+        raise SystemExit(f"Tag {tag} already exists without a matching published release")
+    changes = context(revision)
     path = f"compare/{previous}...{sha}" if previous else f"commits/{sha}"
     url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/{path}"
     full = summary(changes, limit=float("inf"))

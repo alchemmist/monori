@@ -1,3 +1,4 @@
+import { demoRoute, demoSession } from "./demo/session.js";
 import { Sidebar, PAGE_PATHS, type Page } from "./Sidebar.jsx";
 import AuthPending from "./components/AuthPending.jsx";
 import { NewYear } from "./components/NewYear.jsx";
@@ -20,7 +21,7 @@ import { Navigate, useNavigate, useLocation } from "react-router-dom";
 import PageLoader from "./components/PageLoader.jsx";
 
 import { watchChanges } from "./live.js";
-import { useStore, isDemo, refreshLive, invalidateWarmedLedger } from "./store.js";
+import { useStore, refreshLive, invalidateWarmedLedger } from "./store.js";
 import { showToast } from "./ui/notify.js";
 import { computeRange, budgetYears } from "./engine/budget.js";
 import RulesPage from "./pages/rules/RulesPage.jsx";
@@ -89,12 +90,13 @@ export default function App({
     const authChecked = useStore((s) => s.authChecked);
     const checkAuth = useStore((s) => s.checkAuth);
     const openTab = useStore((s) => s.openTab);
-    const demo = isDemo();
+    const demo = demoRoute();
+    const writableDemo = demoSession()?.writable === true;
     const cursor = useStore((s) => s.cursor);
     const kernelPending = useStore((s) => s.kernelPending);
     const page = pageFromPath(location.pathname);
     const hasLedgerTabs = useStore((s) => s.tabs.length !== 0);
-    const rulesOnly = isStandaloneRules(page, demo, hasLedgerTabs);
+    const rulesOnly = isStandaloneRules(page, demo && !writableDemo, hasLedgerTabs);
     useEffect(() => {
         if (!rulesOnly && !demo && user && cursor != null) return watchChanges(cursor, refreshLive);
         return undefined;
@@ -134,7 +136,7 @@ export default function App({
         if (rulesOnly) return;
         // The snapshot load also awaits the kernel and handles initialization errors.
         const token = readToken();
-        if (!isDemo() && token != null && token !== "") void ensureKernelReady();
+        if (token != null && token !== "") void ensureKernelReady();
     });
     useEffect(() => {
         warmKernel();
@@ -146,6 +148,7 @@ export default function App({
         const compactRoute =
             page === "budget" ||
             location.pathname === "/" ||
+            location.pathname === "/demo" ||
             page === "settings" ||
             page === "categories" ||
             page === "admin";
@@ -172,7 +175,7 @@ export default function App({
     }, [rulesOnly]);
     const enter = useEffectEvent(() => {
         deferredLoad.current = rulesOnly;
-        if (!rulesOnly && (demo || user)) void initialLoad(true);
+        if (!rulesOnly && user) void initialLoad(true);
     });
     useEffect(() => {
         enter();
@@ -246,14 +249,14 @@ export default function App({
     const { incomplete, TransactionsPage } = pageState();
 
     const redirect = () => {
-        if (!isDemo() && !authChecked) {
+        if (!authChecked) {
             return <AuthPending />;
         }
-        if (!demo && !user) {
+        if (!user) {
             if (location.pathname === "/") return <Navigate to="/welcome" replace />;
             return <Navigate to="/login" state={{ from: location }} replace />;
         }
-        if (location.pathname === "/" || location.pathname === "/demo") {
+        if (location.pathname === "/" || /^\/demo\/*$/.test(location.pathname)) {
             return (
                 <>
                     <PageLoader />
@@ -351,7 +354,7 @@ export default function App({
                 dashboardRoute={dashboardRoute}
                 snapshot={snapshot}
                 page={page}
-                owner={demo ? "demo" : String(user?.id)}
+                owner={String(user?.id)}
                 firstYear={firstYear}
                 lastYear={lastYear}
             />
@@ -385,7 +388,7 @@ export default function App({
     );
     const renderRules = () =>
         (page === "rules" || ruleTabsOpen) &&
-        !demo && (
+        (!demo || writableDemo) && (
             <Suspense fallback={waiting}>
                 <RulesPage
                     key={user?.id}
@@ -415,7 +418,7 @@ export default function App({
                         <span>
                             Sample data
                             {snapshot?.demoAsOf != null ? ` as of ${snapshot.demoAsOf}` : ""} —
-                            changes aren’t saved.
+                            {writableDemo ? "edits saved for this session only." : "read-only."}
                         </span>
                         <button
                             type="button"

@@ -182,6 +182,28 @@ def test_shared_shard_isolation(
     assert result.returncode == (0 if accepted else 1)
     if accepted:
         assert (
-            result.output.strip()
-            == f"{url} 216-3-2 test --shard=2/2 --workers=2 --reporter=list --trace=off"
+            result.output.strip() == f"{url} 216-3-2 test --shard=2/2 --workers=2 "
+            "--reporter=list,./e2e-report.mjs --trace=off"
         )
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job_name"), [("pr-beta", "evidence"), ("release-dev", "browser")]
+)
+def test_shard_report_is_scoped_to_a_single_sanitized_file(workflow: str, job_name: str) -> None:
+    workflow_path = Path(f".github/workflows/{workflow}.yml")
+    steps = yaml.safe_load(workflow_path.read_text())["jobs"][job_name]["steps"]
+    [browser] = [step for step in steps if step.get("id") == "browser"]
+    [report] = [
+        step
+        for step in steps
+        if step.get("with", {}).get("path") == "${{ runner.temp }}/browser/shard-report.json"
+    ]
+    assert steps.index(browser) < steps.index(report)
+    assert report["uses"].startswith("actions/upload-artifact@")
+    assert report["if"] == "${{ !cancelled() && steps.browser.outcome != 'skipped' }}"
+    assert report["with"]["if-no-files-found"] == "error"
+    assert all(
+        key in report["with"]["name"]
+        for key in ("github.run_id", "github.run_attempt", "matrix.shard")
+    )

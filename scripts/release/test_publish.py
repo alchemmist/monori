@@ -50,7 +50,7 @@ class ReleaseTest(unittest.TestCase):
             patch.object(
                 publish,
                 "run",
-                side_effect=["new", "v0.0.10", "prev", "prev", "new", history, history],
+                side_effect=["new", "v0.0.10", "prev", "prev", "new", "", history, history],
             ),
             patch.object(publish, "context", return_value=[]),
             patch.object(publish, "summary", return_value=long_text),
@@ -68,6 +68,21 @@ class ReleaseTest(unittest.TestCase):
             create.side_effect = inspect
             publish.main()
             create.assert_called_once()
+
+    @patch("publish.run", return_value="v0.0.9\nv0.0.10\nv0.0.11-rc1\nnightly")
+    def test_previous_release_uses_published_stable_versions_not_local_tags(self, run):
+        self.assertEqual(publish.previous_release(), "v0.0.10")
+        self.assertIn("--paginate", run.call_args.args)
+        self.assertIn(".prerelease == false", run.call_args.args[-1])
+        self.assertIn(".draft == false", run.call_args.args[-1])
+
+    @patch.dict(os.environ, RELEASE_BUMP="patch")
+    @patch("publish.run", side_effect=["new", "v0.0.10", "base", "base", "new", "v0.0.11"])
+    @patch("subprocess.run")
+    def test_orphan_next_tag_blocks_creation(self, create, _run):
+        with self.assertRaisesRegex(SystemExit, "Tag v0.0.11 already exists"):
+            publish.main()
+        create.assert_not_called()
 
     def test_versions(self):
         self.assertEqual(publish.next_tag("v0.0.347", "patch"), "v0.0.348")
@@ -149,7 +164,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("#### Calendar", notes)
         self.assertEqual(
             [json.loads(call.args[0].data)["model"] for call in request.call_args_list],
-            ["muse-glimmer-1.5-30b"] * 3 + ["v-deepseek-uc"],
+            ["muse-auto"] * 3 + ["v-deepseek-uc"],
         )
         self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
 
@@ -164,7 +179,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("- Fix focus", notes)
         self.assertEqual(
             [json.loads(call.args[0].data)["model"] for call in request.call_args_list],
-            ["muse-glimmer-1.5-30b", "v-deepseek-uc"],
+            ["muse-auto", "v-deepseek-uc"],
         )
         sleep.assert_not_called()
 

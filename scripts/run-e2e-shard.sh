@@ -16,4 +16,4 @@ esac
 cd "${RUNNER_TEMP:?}/browser"
 exec env -i PATH="$PATH" HOME="$HOME" CI=true E2E_BASE_URL="$expected" \
   E2E_NAMESPACE="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$SHARD" \
-  node_modules/.bin/playwright test --shard="$SHARD/2" --workers=2 --reporter=list --trace=off
+  node_modules/.bin/playwright test --shard="$SHARD/2" --workers=2 --reporter=list,./e2e-report.mjs --trace=off

@@ -86,6 +86,31 @@ rows. No FNS session, phone, real fiscal data or live bank is needed. The
 PostgreSQL suite checks cross-user denial, stale receipt decisions, preserved
 manual choices on replay, and atomic rollback when receipt persistence fails.
 
+## Live demo accounts
+
+`/demo` opens a scoped bearer session through [the API](../app/demo.py). It uses the
+regular account, budget, dashboard, ledger and paging handlers. The client stores
+only the demo bearer in session storage, never replaces a personal login, and uses
+the story reference day for the initial report period. No offline fallback.
+
+The API materializes the full story into a temporary SQLite database with the
+normal schema, even on PostgreSQL deployments. Public sessions share this read-only
+account. Writable stages create a separate account and database per session with distinct
+user IDs for cache isolation. Both modes include hidden activity,
+rules, layout and synthetic receipts. Writes survive reload but not a worker restart
+or the two-hour lifetime. The single-worker registry admits 64 writable sessions;
+expired copies are reclaimed on the next handshake. Use synthetic data only. There
+is no shared password, personal database access, connector, MCP or admin authority.
+This does not replace the PostgreSQL household suite or the reviewer account.
+
+**Add demo data** is a separate, authenticated [atomic append](append.py) to the
+current user's real database. It reuses the same generators and financial writers,
+including hidden rows, goals, transfers, splits, refunds and receipt links. Dedicated
+`Demo ·` groups and unique account names preserve existing data. The operation never
+replaces the user's rules, layout or default account and never matches receipts
+against their own purchases. A completed fingerprint is a no-op; conflicting group
+names, receipts or partial/older imports fail without committing partial data.
+
 ## Static demo export
 
 ```sh
@@ -99,12 +124,7 @@ fingerprint identifies the source story, not the file bytes. Choose a civil
 reference date explicitly for a refreshed release. The default stays pinned for
 reproducibility. After reviewing the diff, copy the output to `web/src/demo/household.json`.
 The normal PostgreSQL harness compares this file byte for byte with the fresh export.
-`/demo` loads it lazily, without contacting the account API, and uses the reference
-day for initial report periods. Reloading creates a new copy. In Settings, **Add demo
-data** is a separate explicit action: the signed-in user gets marked accounts, dedicated
-`Demo ·` groups and ordinary imported rows, with remapped split, refund and transfer
-links. This is not a restore of private rules, dashboard settings or receipt metadata.
-A completed copy is not replayed; a different dataset fingerprint is refused.
+This export is a test oracle only. Neither `/demo` nor Settings imports the file.
 
 Unlike `--story`, this path never accepts a stored ledger, account name, DSN or
 input JSON. It verifies private cluster ownership and refuses a non-empty schema

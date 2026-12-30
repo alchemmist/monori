@@ -1,3 +1,4 @@
+import { sessionToken } from "./demo/session.js";
 import { z } from "zod";
 import type { Snapshot } from "./types.js";
 
@@ -30,7 +31,7 @@ export function watchChanges(
     cursor: string,
     refresh: (current: () => boolean) => Promise<boolean>,
 ) {
-    const token = localStorage.getItem("monori_token");
+    const token = sessionToken();
     const controller = new AbortController();
     const { signal } = controller;
     const wait = (ms: number) =>
@@ -44,7 +45,7 @@ export function watchChanges(
             if (signal.aborted) done();
             else signal.addEventListener("abort", done, { once: true });
         });
-    const active = () => !signal.aborted && token === localStorage.getItem("monori_token");
+    const active = () => !signal.aborted && token === sessionToken();
 
     async function listen() {
         let reconciled = uncertain;
