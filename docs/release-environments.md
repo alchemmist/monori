@@ -206,7 +206,11 @@ For a reversible production incident, see the [hotfix runbook](hotfix.md).
 Prestable admits exactly the same SSO users as production. There is no
 additional developer, operator or GitHub role requirement. This does not open
 access to every account in the identity provider. Preserve production's SSO-only
-user IDs, issuer and linked subject mapping. Use a distinct Prestable OIDC client,
+user IDs and linked subject mapping. Authentik uses per-provider issuers.
+Validate the token with the dedicated Prestable issuer, audience and JWKS
+before looking up the subject in the production identity namespace. Never
+accept a production ID token in Prestable or create a new link there.
+Use a distinct Prestable OIDC client,
 secret and callback. No password fallback, new registration or email-based
 linking is allowed. Compare the effective policies before enabling ingress;
 if an existing user receives a different subject, stop rather than creating
