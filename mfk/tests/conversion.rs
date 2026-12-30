@@ -75,3 +75,19 @@ proptest! {
         prop_assert!(convert(a.min(b)) <= convert(a.max(b)));
     }
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 4096, rng_seed: proptest::test_runner::RngSeed::Fixed(424243), ..Default::default() })]
+    #[test]
+    fn closest_integer_or_overflow(amount in any::<i64>(), (sn, sd) in quote(), (dn, dd) in quote()) {
+        // Bounded quotes keep the reference within i128. Compare exact distances
+        // to the two neighboring integers, preferring the even one on a tie.
+        let n = i128::from(amount) * i128::from(sn) * i128::from(dd);
+        let d = i128::from(sd) * i128::from(dn);
+        let floor = n.div_euclid(d);
+        let nearest = [floor, floor + 1].into_iter()
+            .min_by_key(|x| ((x * d - n).abs(), x.rem_euclid(2))).unwrap();
+        let expected = i64::try_from(nearest).map_err(|_| ConversionError::Overflow);
+        prop_assert_eq!(convert_minor(amount, rate(sn, sd), rate(dn, dd)), expected);
+    }
+}
