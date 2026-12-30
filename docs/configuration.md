@@ -9,6 +9,7 @@ Announcement delivery, read status and dismissal are scoped to the signed-in rec
 
 | Variable | Default | Purpose |
 | ---------- | --------- | --------- |
+| `MONORI_DEMO_MODE` | stage policy | `rw` enables isolated writable demo sessions. Any other explicit value forces read-only (`ro` recommended on public deployments). Without an override, only Kosm PRs (`MONORI_FIXTURE_TARGET=kosm-pr`), the dedicated `monori_dev` database and configured Dev/Prestable OIDC callbacks enable writes. Dev and test Compose set `rw`. Request hosts never select permission. Each worker admits 64 writable sessions, lasting two hours or until restart. |
 | `MONORI_DATABASE_URL` | *(unset)* | Nonempty selects PostgreSQL for application connections. Apply numbered migrations and grants separately. |
 | `MONORI_SQLITE_JOURNAL_MODE` | `DELETE` | SQLite only; `WAL` is also supported. Checked at bootstrap. |
 | `MONORI_RECURRING` | *(unset)* | `1` enables [recurring payment endpoints](api.md#recurring-payments), not a timer. |

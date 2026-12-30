@@ -7,6 +7,7 @@ services:
     back:
         platform: "${CONTAINER_PLATFORM}"
         environment:
+            MONORI_DEMO_MODE: rw
             MONORI_SQLITE_JOURNAL_MODE: "${MONORI_SQLITE_JOURNAL_MODE:-DELETE}"
         build:
             context: ..
