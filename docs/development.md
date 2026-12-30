@@ -179,6 +179,17 @@ the cases where that wall clock is the problem:
   whose functions hash identically. Use it when files moved and mutmut would otherwise start
   from nothing.
 
+When `make m-back-diff` selects a changed module such as `server/app/db.py`,
+the Python mutation baseline still includes `ci/tests/test_wiki.py`.
+Its files are shared test inputs, not migration dependencies.
+`scripts/mutmut.sh` stages `AGENTS.md`, `docs/README.md` and `docs/wiki/` in
+an isolated workspace. The `docs` entry in `pyproject.toml` (`also_copy`)
+then copies **that staged subset**, not the checkout's whole documentation tree,
+into `mutants/` alongside `AGENTS.md`. Without the entry files,
+`test_agent_entry_points` and `test_router_destinations` raise `FileNotFoundError`
+before mutation scoring. The latter also checks that required pages exist,
+because an absent `wiki/` directory would make its glob silently empty.
+
 Put operator CLI tests in `scripts/tests/`. Both `make pytest-unit` and default
 pytest discovery include this directory. `make t-back` runs only `server/tests`.
 The release and PostgreSQL suites have separate setup requirements. To exercise
