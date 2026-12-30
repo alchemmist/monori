@@ -182,8 +182,7 @@ def test_shared_shard_isolation(
     assert result.returncode == (0 if accepted else 1)
     if accepted:
         assert (
-            result.output.strip()
-            == f"{url} 216-3-2 test --shard=2/2 --workers=2 "
+            result.output.strip() == f"{url} 216-3-2 test --shard=2/2 --workers=2 "
             "--reporter=list,./e2e-report.mjs --trace=off"
         )
 
