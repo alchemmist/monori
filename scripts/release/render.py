@@ -78,7 +78,8 @@ fi
     job["if"] += (
         " && (inputs.operation == 'release' || (github.event_name == 'issues' && "
         "github.event.issue.number == 853 && github.actor == 'alchemmist' && "
-        "github.event.issue.title == 'Release clock heartbeat' && github.event.changes.body != null))"
+        "github.event.issue.title == 'Release clock heartbeat' && github.event.changes.body != null && "
+        "startsWith(github.event.issue.body, 'Socrat Release requested for main ')))"
     )
     job["environment"] = {"name": "qg-admission", "deployment": False}
     job["permissions"] = {"actions": "read", "contents": "read", "deployments": "read"}
