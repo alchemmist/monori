@@ -56,3 +56,14 @@ def test_validate_transaction_date_rejects_impossible_calendar_days() -> None:
     for value in ("2026-02-30", "2026-13-01", "2026-02-30T10:00:00"):
         with pytest.raises(ValueError, match=f"^{DATE_VALUE_ERROR}$"):
             validate_transaction_date(value)
+
+
+@pytest.mark.parametrize("zone", ["+01:60", "-00:99"])
+def test_rejects_normalized_offset_minutes(zone: str) -> None:
+    with pytest.raises(ValueError, match=DATE_VALUE_ERROR):
+        validate_transaction_date(f"2024-02-29T23:59:59{zone}")
+
+
+def test_leap_day_retains_local_date_and_offset() -> None:
+    value = "2024-02-29T23:59:59-03:59"
+    assert validate_transaction_date(value) == value
