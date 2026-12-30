@@ -273,6 +273,25 @@ describe("App", () => {
         expect(years.at(-1)).toBe(String(CURRENT_YEAR + 1));
     });
 
+    it("closes the mobile More menu when navigating to Categories", async () => {
+        const media = window.matchMedia.bind(window);
+        vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+            Object.assign(media(query), { matches: query === "(max-width: 760px)" }),
+        );
+        const { user } = renderDemo();
+        const more = await screen.findByRole("button", { name: "More" });
+        const menu = document.getElementById(more.getAttribute("popovertarget")!)!;
+        expect(menu).toHaveAttribute("popover", "auto");
+        await user.click(more);
+        const hide = vi.fn();
+        Object.defineProperty(menu, "hidePopover", { value: hide });
+        const categories = screen.getByText("Categories");
+        expect(menu).toContainElement(categories);
+        await user.click(categories);
+        expect(hide).toHaveBeenCalledOnce();
+        await waitFor(() => expect(more).toHaveClass("sidebar__item_active"));
+    });
+
     it("shows the roadmap destinations as disabled", async () => {
         renderDemo();
         await screen.findByRole("link", { name: "Budget" });
