@@ -57,6 +57,32 @@ def synced(app, images):
     )
 
 
+def serving_images(tree, summary):
+    """Exclude retained PreSync pods, never stale or unhealthy serving pods."""
+    live = set()
+    hooks = set()
+    for node in tree["nodes"]:
+        if node["kind"] != "Pod":
+            continue
+        parents = node.get("parentRefs", [])
+        if node.get("namespace") != "monori" or len(parents) != 1:
+            return set()
+        parent = parents[0]
+        if parent["kind"] == "Job" and parent["name"] in {
+            "monori-schema", "monori-sync-image-cache"
+        }:
+            hooks.update(node.get("images", []))
+            continue
+        if (
+            parent["kind"] != "ReplicaSet"
+            or node.get("health", {}).get("status") != "Healthy"
+            or not node.get("images")
+        ):
+            return set()
+        live.update(node["images"])
+    return live if live | hooks == set(summary) else set()
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
@@ -69,8 +95,17 @@ def healthy(images):
     request = urllib.request.Request(ARGO, headers={"Authorization": f"Bearer {token}"})
     with client.open(request, timeout=12) as response:
         app = json.load(response)
+        status = app["status"]
+        summary = status.get("summary", {}).get("images", [])
+        expected = {REGISTRY + digest for digest in images.values()}
+        if status.get("sync", {}).get("status") == "Synced" and expected < set(summary):
+            tree_url = ARGO.replace("?project=", "/resource-tree?project=")
+            tree_request = urllib.request.Request(tree_url, headers=request.headers)
+            with client.open(tree_request, timeout=12) as tree_response:
+                live = serving_images(json.load(tree_response), summary)
+            if live == expected:
+                app = {**app, "status": {**status, "summary": {"images": sorted(live)}}}
         if not synced(app, images):
-            status = app["status"]
             operation = status.get("operationState") or {}
             live = set(status.get("summary", {}).get("images", []))
             missing = [role for role, digest in images.items() if REGISTRY + digest not in live]

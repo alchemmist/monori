@@ -69,6 +69,24 @@ class DeploymentTest(unittest.TestCase):
         ):
             deployment.wait_for_rollout(self.sha, self.images)
 
+    def test_retained_hooks_do_not_mask_stale_or_unhealthy_replicas(self):
+        pod = {
+            "kind": "Pod",
+            "namespace": "monori",
+            "health": {"status": "Healthy"},
+            "parentRefs": [{"kind": "ReplicaSet"}],
+            "images": ["current"],
+        }
+        stale = dict(pod, images=["old"])
+        hook = dict(stale, parentRefs=[{"kind": "Job", "name": "monori-schema"}])
+        summary = {"current", "old"}
+        tree = {"nodes": [pod, hook]}
+        self.assertEqual(deployment.serving_images(tree, summary), {"current"})
+        self.assertFalse(deployment.serving_images(tree, summary | {"unexplained"}))
+        self.assertEqual(deployment.serving_images({"nodes": [pod, stale]}, summary), summary)
+        pod["health"]["status"] = "Progressing"
+        self.assertFalse(deployment.serving_images(tree, summary))
+
     def test_require_exact_images_and_health(self):
         self.assertTrue(deployment.synced(self.app, self.images))
         for key in ("sync", "health", "resources", "summary"):
