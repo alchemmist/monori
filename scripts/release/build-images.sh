@@ -15,5 +15,5 @@ failed=0
 for pid in "${pids[@]}"; do
   wait "$pid" || failed=1
 done
-(( failed == 0 ))
+((failed == 0))
 (cd "$out" && sha256sum front.tar back.tar sync.tar >SHA256SUMS)
