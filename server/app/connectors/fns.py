@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from monori.common import JsonObject, array_value, decode_json, object_value, string_value
+from monori.server.app.connectors import fns_validation
 from monori.server.app.connectors.base import (
     CAPTCHA_REFRESH,
     ConnectorChallenge,
@@ -26,7 +27,6 @@ from monori.server.app.connectors.base import (
 from monori.server.app.connectors.diagnostics import log
 from monori.server.app.connectors.fns_captcha import (
     _PHONE,
-    _REFRESH_NAME,
     _captcha_complete,
     _captcha_prompt,
     _capture_due,
@@ -34,11 +34,11 @@ from monori.server.app.connectors.fns_captcha import (
     _click_checkbox,
     _frame_status,
     _next_answer,
+    _refresh_puzzle,
     _requires_checkbox,
     _submit_enabled,
 )
 from monori.server.app.connectors.fns_tls import api_client, browser_environment
-from monori.server.app.connectors.fns_validation import browser_failure, validation_suffix
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     USER_AGENT,
@@ -66,9 +66,11 @@ _LOGIN = _ORIGIN + "/login"
 _API = _ORIGIN + "/api/v1/"
 _UNAUTHORIZED = {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}
 _REJECTED = _UNAUTHORIZED | {HTTPStatus.BAD_REQUEST}
-_UNAVAILABLE = "FNS is unavailable. Try syncing again later."
+_SMS_START_FAILED = "FNS could not start SMS verification. Wait a few minutes and sign in again."
+_SMS_VERIFY_FAILED = "FNS could not verify the SMS code. Restart sign-in to request a new code."
 _RENEW_FAILED = "FNS returned an invalid session response. Try syncing again later."
 _LOGIN_FAILED = "FNS sign-in failed. Please check the phone number and try again."
+_REFRESH_FAILED = "FNS could not refresh the CAPTCHA. Please restart sign-in."
 _UNSUPPORTED = "This FNS CAPTCHA is unavailable or unsupported. Please retry sign-in."
 _DIGIT = 'input[type="tel"][maxlength="1"]'
 _SUBMIT = 'button[type="submit"]'
@@ -108,6 +110,8 @@ def _fail_captcha(stage: str, category: str, *, refresh: bool = False) -> Never:
         "refresh" if refresh else "initial",
         category,
     )
+    if stage == "refresh_click" and category == "timeout":
+        raise PublicConnectorError(_REFRESH_FAILED) from None
     raise PublicConnectorError(FNS_TIMEOUT if category == "timeout" else _UNSUPPORTED) from None
 
 
@@ -145,20 +149,13 @@ def _wait_for_captcha(
             else:
                 clicked = False
         except PlaywrightError as error:
-            category = browser_failure(error)
+            category = fns_validation.browser_failure(error)
         if expired:
             _fail_captcha(stage, category, refresh=previous is not None)
         page.wait_for_timeout(100)
 
 
 def _answer_captcha(widget: sync_api.Locator, answer: str) -> None:
-    if answer == CAPTCHA_REFRESH:
-        frame = widget.content_frame
-        refresh = frame.get_by_role("button", name=_REFRESH_NAME).or_(
-            frame.locator("button.AdvancedCaptcha-ReloadButton:visible")
-        )
-        refresh.click(timeout=3000)
-        return
     field = widget.content_frame.locator('input:is([type="text"], :not([type])):visible')
     if field.count() != 1:
         _fail_captcha("answer_field", "not_unique")
@@ -166,15 +163,9 @@ def _answer_captcha(widget: sync_api.Locator, answer: str) -> None:
     field.press("Enter")
 
 
-def _service_error(status: int | None) -> str:
-    if status in {HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.GATEWAY_TIMEOUT}:
-        return FNS_TIMEOUT
-    return _UNAVAILABLE
-
-
 class _FnsResponseError(PublicConnectorError):
     def __init__(self, status: int, message: str | None = None) -> None:
-        super().__init__(message or _service_error(status))
+        super().__init__(message or fns_validation.service_error(status))
         self.status = status
 
 
@@ -228,18 +219,19 @@ class FnsConnector(PlaywrightConnector):
                 stage = "frame"
                 if not _next_answer(advanced, checkbox, answer, puzzle=puzzle):
                     continue
-                if puzzle:
-                    stage = "refresh_click" if refresh else "text_answer"
+                if refresh:
+                    stage = "refresh_click"
+                    _refresh_puzzle(advanced, image)
+                    previous = image
+                elif puzzle:
+                    stage = "text_answer"
                     _answer_captcha(advanced, answer)
-                    if refresh:
-                        previous = image
-                    else:
-                        page.wait_for_timeout(700)
+                    page.wait_for_timeout(700)
                 else:
                     stage = "checkbox_click"
                     clicked = _click_checkbox(checkbox, answer)
             except PlaywrightError as error:
-                _fail_captcha(stage, browser_failure(error), refresh=refresh)
+                _fail_captcha(stage, fns_validation.browser_failure(error), refresh=refresh)
         _fail_captcha("challenge", "attempt_limit", refresh=previous is not None)
 
     def _prepare_phone(self, page: sync_api.Page, phone: str) -> None:
@@ -263,8 +255,12 @@ class FnsConnector(PlaywrightConnector):
     def _sign_in(self, page: sync_api.Page, phone: str) -> JsonObject:
         self._prepare_phone(page, phone)
         self._captcha(page)
+        self.journey.mark("fns_sms_start")
+        with page.expect_response(_ORIGIN + "/api/v2/auth/challenge/phone/start") as started:
+            page.locator(_SUBMIT).click()
+        if not started.value.ok:
+            raise _FnsResponseError(started.value.status, _SMS_START_FAILED)
         self.journey.mark("fns_sms")
-        page.locator(_SUBMIT).click()
         digits = page.locator(_DIGIT)
         digits.nth(_SMS_LENGTH - 1).wait_for(state="visible")
         for _ in range(3):
@@ -284,6 +280,8 @@ class FnsConnector(PlaywrightConnector):
                 page.locator(_SUBMIT).click()
             if verified.value.status in _REJECTED:
                 continue
+            if verified.value.status == HTTPStatus.UNPROCESSABLE_ENTITY:
+                raise _FnsResponseError(verified.value.status, _SMS_VERIFY_FAILED)
             if not verified.value.ok:
                 raise _FnsResponseError(verified.value.status)
             page.wait_for_function("() => (" + _STORAGE + ")().token")
@@ -464,7 +462,7 @@ class FnsConnector(PlaywrightConnector):
                 self.journey.last,
                 type(error).__name__,
                 status,
-                validation_suffix(error, self.journey.last, self._login_step),
+                fns_validation.validation_suffix(error, self.journey.last, self._login_step),
             )
             self.from_worker.put(("public_error", self._failure_message(error, status)))
 
@@ -474,11 +472,11 @@ class FnsConnector(PlaywrightConnector):
         if isinstance(error, (httpx.TimeoutException, PlaywrightTimeoutError, TimeoutError)):
             return FNS_TIMEOUT
         if isinstance(error, httpx.HTTPError):
-            return _service_error(status)
+            return fns_validation.service_error(status)
         if isinstance(error, PlaywrightError):
             return _LOGIN_FAILED
         if isinstance(error, (KeyError, TypeError, ValueError)):
-            signing_in = self.journey.last in {"login", "fns_sms"}
+            signing_in = self.journey.last in {"login", "fns_sms_start", "fns_sms"}
             return FNS_CONFIRMATION_REQUIRED if signing_in else FNS_PROCESSING_FAILED
         return FNS_SYNC_FAILED
 
