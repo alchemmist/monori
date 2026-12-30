@@ -152,6 +152,7 @@ _PHONE = 'input[type="tel"]:not([maxlength="1"])'
 _CONSENT = 'input[type="checkbox"]'
 _SUBMIT = 'button[type="submit"]'
 _DIGIT = 'input[type="tel"][maxlength="1"]'
+_START = "https://lkdr.nalog.ru/api/v2/auth/challenge/phone/start"
 _WIDGET = 'iframe[src^="https://captcha-api.yandex.ru/"][title="SmartCaptcha {}"]:visible'
 _CHECKBOX = "#captcha-container " + _WIDGET.format("checkbox")
 _ADVANCED = _WIDGET.format("advanced")
@@ -164,6 +165,11 @@ def login_page(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     browser = factory.return_value.__enter__.return_value.chromium.launch.return_value
     page: MagicMock = browser.__enter__.return_value.new_page.return_value
     page.url = "https://lkdr.nalog.ru/login"
+    start = MagicMock()
+    start.__enter__.return_value.value = Mock(status=200, ok=True)
+    page.expect_response.side_effect = lambda url: (
+        start if url == _START else page.expect_response.return_value
+    )
     controls: dict[str, Mock] = {}
     page.locator.side_effect = lambda selector: controls.setdefault(selector, Mock())
     page.locator(_PHONE).input_value.return_value = "+7 (000) 000 00 00"
@@ -202,7 +208,7 @@ def test_login_uses_private_browser_environment_and_waits_for_sms_fields(
     digits.nth.assert_called_once_with(5)
     digits.nth.return_value.wait_for.assert_called_once_with(state="visible")
     assert "bank=fns stage=fns_sms" in caplog.text
-    login_page.expect_response.assert_not_called()
+    login_page.expect_response.assert_called_once_with(_START)
 
 
 def test_login_parks_for_each_human_action(
@@ -250,7 +256,7 @@ def test_login_parks_for_each_human_action(
         assert sms.value.challenge.code_length == 6
         with pytest.raises(SmsRequiredError):
             connector.resume_sync("bad")
-        login_page.expect_response.assert_not_called()
+        login_page.expect_response.assert_called_once_with(_START)
         with pytest.raises(SmsRequiredError):
             connector.resume_sync("000000")
         verify.status = 200
@@ -500,6 +506,8 @@ def test_fns_captcha_failure_logs_only_safe_terminal_details(
     answer = {"click": "click:23:15", "answer": "private"}.get(failure, "__refresh_captcha__")
     monkeypatch.setattr(connector, "ask_sms", Mock(return_value=answer))
     message = "FNS sync timed out" if expected.endswith("category=timeout") else "unsupported"
+    if "phase=refresh" in expected:
+        message = "could not refresh the CAPTCHA"
     with pytest.raises(PublicConnectorError, match=message) as caught:
         connector.sync()
     assert [m for m in caplog.messages if m.startswith("fns_captcha ")] == [
@@ -527,7 +535,8 @@ def test_fns_captcha_poll_interruption_preserves_phase(
     connector = FnsConnector(_CREDENTIALS)
     ask = Mock(return_value="__refresh_captcha__")
     monkeypatch.setattr(connector, "ask_sms", ask)
-    with pytest.raises(PublicConnectorError, match="unsupported"):
+    message = "could not refresh the CAPTCHA" if phase == "refresh" else "unsupported"
+    with pytest.raises(PublicConnectorError, match=message):
         connector.sync()
     assert ask.call_count == (1 if phase == "refresh" else 0)
     assert f"fns_captcha stage=frame phase={phase} category=browser_error" in caplog.messages
@@ -559,6 +568,61 @@ def test_fns_recovers_from_a_replaced_image_without_logging_a_failure(
         connector.close()
 
 
+@pytest.mark.parametrize(
+    ("probe", "expected_clicks"),
+    [(b"old", 2), (b"new", 1), (PlaywrightTimeoutError("replacing image"), 1)],
+)
+def test_refresh_timeout_retries_only_the_same_puzzle(
+    login_page: MagicMock, probe: bytes | PlaywrightTimeoutError, expected_clicks: int
+) -> None:
+    advanced = login_page.locator(_ADVANCED)
+    advanced.count.return_value = 1
+    frame = advanced.content_frame
+    image = frame.locator.return_value
+    image.count.return_value = 1
+    image.screenshot.side_effect = [b"old", probe, b"new"]
+    button = frame.get_by_role.return_value.or_.return_value
+    button.click.side_effect = [PlaywrightTimeoutError("not actionable"), None]
+    connector = FnsConnector(_CREDENTIALS)
+    try:
+        with pytest.raises(SmsRequiredError) as first:
+            connector.sync()
+        with pytest.raises(SmsRequiredError) as second:
+            connector.resume_sync("__refresh_captcha__")
+        assert second.value.challenge.kind == "captcha"
+        assert second.value.challenge.image_url != first.value.challenge.image_url
+        assert button.click.call_count == expected_clicks
+        image.fill.assert_not_called()
+        login_page.locator(_SUBMIT).click.assert_not_called()
+    finally:
+        connector.close()
+
+
+@pytest.mark.parametrize("still_loading", [True, False])
+def test_refresh_probe_timeout_never_reissues_an_unconfirmed_puzzle(
+    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch, *, still_loading: bool
+) -> None:
+    monkeypatch.setattr(fns, "monotonic", Mock(side_effect=[0, 0, 0, 0, 9]))
+    advanced = login_page.locator(_ADVANCED)
+    advanced.count.return_value = 1
+    frame = advanced.content_frame
+    image = frame.locator.return_value
+    image.count.return_value = 1
+    timeout = PlaywrightTimeoutError("loading")
+    result = timeout if still_loading else b"old"
+    image.screenshot.side_effect = [b"old", timeout, result, result]
+    button = frame.get_by_role.return_value.or_.return_value
+    button.click.side_effect = timeout
+    connector = FnsConnector(_CREDENTIALS)
+    ask = Mock(return_value="__refresh_captcha__")
+    monkeypatch.setattr(connector, "ask_sms", ask)
+    with pytest.raises(PublicConnectorError, match="could not refresh the CAPTCHA"):
+        connector.sync()
+    ask.assert_called_once()
+    button.click.assert_called_once()
+    login_page.locator(_SUBMIT).click.assert_not_called()
+
+
 @pytest.mark.parametrize("frames_after_refresh", [1, 0])
 def test_fns_refresh_does_not_reissue_a_stale_image(
     login_page: MagicMock,
@@ -576,7 +640,7 @@ def test_fns_refresh_does_not_reissue_a_stale_image(
     connector = FnsConnector(_CREDENTIALS)
     ask = Mock(return_value="__refresh_captcha__")
     monkeypatch.setattr(connector, "ask_sms", ask)
-    with pytest.raises(PublicConnectorError, match="unsupported"):
+    with pytest.raises(PublicConnectorError, match="could not refresh the CAPTCHA"):
         connector.sync()
     ask.assert_called_once()
     frame = advanced.content_frame
@@ -593,6 +657,32 @@ def test_fns_refresh_does_not_reissue_a_stale_image(
         login_page.locator(_CHECKBOX).screenshot.assert_not_called()
     advanced.screenshot.assert_not_called()
     login_page.locator(_SUBMIT).click.assert_not_called()
+
+
+def test_declined_sms_start_never_prompts_for_a_code(login_page: MagicMock) -> None:
+    login_page.locator(_SUBMIT).is_enabled.return_value = True
+    login_page.expect_response(_START).__enter__.return_value.value = Mock(status=422, ok=False)
+    login_page.expect_response.reset_mock()
+    with pytest.raises(PublicConnectorError, match="could not start SMS verification"):
+        FnsConnector(_CREDENTIALS).sync()
+    login_page.expect_response.assert_called_once_with(_START)
+    login_page.locator(_DIGIT).nth.assert_not_called()
+
+
+def test_sms_verification_422_is_not_an_outage(login_page: MagicMock) -> None:
+    login_page.locator(_SUBMIT).is_enabled.return_value = True
+    verify = login_page.expect_response.return_value.__enter__.return_value.value
+    verify.status = 422
+    verify.ok = False
+    connector = FnsConnector(_CREDENTIALS)
+    try:
+        with pytest.raises(SmsRequiredError):
+            connector.sync()
+        with pytest.raises(PublicConnectorError, match="could not verify the SMS code"):
+            connector.resume_sync("012345")
+    finally:
+        connector.close()
+    login_page.evaluate.assert_not_called()
 
 
 def test_sms_service_failure_does_not_read_tokens(
@@ -629,7 +719,7 @@ def test_rejected_sms_codes_stop_after_three_attempts(
     with pytest.raises(PublicConnectorError, match="FNS sign-in failed") as caught:
         connector.sync()
     verification = call("https://lkdr.nalog.ru/api/v1/auth/challenge/phone/verify")
-    assert login_page.expect_response.call_args_list == [verification] * 3
+    assert login_page.expect_response.call_args_list == [call(_START)] + [verification] * 3
     assert login_page.locator(_SUBMIT).click.call_count == 4
     login_page.wait_for_function.assert_not_called()
     login_page.evaluate.assert_not_called()
