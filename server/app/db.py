@@ -76,13 +76,16 @@ def _schema_signature(
     return signature
 
 
-def _current_schema_signature(*, existing: set[str]) -> SchemaSignature:
+def _current_schema_signature(*, existing: set[str], before_amounts: bool) -> SchemaSignature:
     """
-    Match unstamped fresh schemas from 0046, 0047 or 0048 before replaying migrations.
+    Match unstamped fresh schemas from 0046 through 0049 before replaying migrations.
     """
     memory = sqlite3.connect(MEMORY_DATABASE)
     try:
         memory.executescript(schema_sql())
+        if before_amounts:
+            memory.execute("ALTER TABLE transactions DROP COLUMN actual_account_amount")
+            memory.execute("ALTER TABLE transactions DROP COLUMN base_amount")
         if "recurring_transactions" not in existing:
             memory.executescript("""
                 DROP TABLE recurring_occurrences;
@@ -108,15 +111,20 @@ def _adopt_unversioned(
     tables: set[str],
     user_version: int,
 ) -> None:
-    current_schema = _current_schema_signature(existing=tables)
-    current_tables = set(current_schema) - {OBJECTS_KEY}
+    conn = sqlite3.connect(path)
+    try:
+        columns = {row[1] for row in conn.execute(TABLE_INFO_SQL, ("transactions",))}
+        current_schema = _current_schema_signature(
+            existing=tables,
+            before_amounts="base_amount" not in columns
+            or not {"exchange_rates", "recurring_transactions"} <= tables,
+        )
+        current_tables = set(current_schema) - {OBJECTS_KEY}
+        if current_tables <= tables and _schema_signature(conn, current_tables) != current_schema:
+            raise RuntimeError(INCOMPATIBLE_SCHEMA_MESSAGE)
+    finally:
+        conn.close()
     if current_tables <= tables:
-        conn = sqlite3.connect(path)
-        try:
-            if _schema_signature(conn, current_tables) != current_schema:
-                raise RuntimeError(INCOMPATIBLE_SCHEMA_MESSAGE)
-        finally:
-            conn.close()
         command.stamp(cfg, "0045")
         command.upgrade(cfg, "head")
         return

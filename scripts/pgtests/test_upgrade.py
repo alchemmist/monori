@@ -24,7 +24,7 @@ QUOTES = [
 ]
 
 
-@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046", "0047", "0048"])
+@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046", "0047", "0048", "0049"])
 def pg_source(tmp_path, request):
     path = tmp_path / "history.sqlite"
     target = seed_refund_history(path)
@@ -50,7 +50,74 @@ def pg_source(tmp_path, request):
             assert db.execute("SELECT * FROM exchange_rates ORDER BY day").fetchall() == QUOTES
             if request.param >= "0048":
                 db.execute("UPDATE users SET time_zone='Europe/Paris' WHERE id=1")
+                db.execute("UPDATE transactions SET hash='edited',currency='USD' WHERE id=1")
+            if request.param == "0049":
+                db.execute(
+                    "UPDATE transactions SET base_amount=?,actual_account_amount=? WHERE id=1",
+                    (-(2**63), -(2**63)),
+                )
+                db.execute(
+                    "UPDATE transactions SET base_amount=0,actual_account_amount=? WHERE id=2",
+                    (2**63 - 1,),
+                )
+                db.execute("UPDATE transactions SET actual_account_amount=0 WHERE id=3")
     return path
+
+
+def _transaction_amounts(db, migrations, version):
+    migration = (migrations / "0049_transaction_amounts.sql").read_text()
+    if version == "0044":
+        assert db.execute(
+            "SELECT import_account_id,import_hash FROM transactions WHERE id=1"
+        ).fetchone() == (10, "purchase")
+    db.execute("GRANT SELECT, INSERT, UPDATE ON transactions TO monori_app")
+    if version == "0048":
+        for markers in ([], ["0047"], ["0047", "0048"]):
+            with pytest.raises(psycopg.errors.RaiseException, match="requires revision 0048"), db.transaction():
+                db.execute("DELETE FROM alembic_version")
+                for marker in markers:
+                    db.execute("INSERT INTO alembic_version VALUES (%s)", (marker,))
+                db.execute(migration)
+        with db.transaction(force_rollback=True):
+            db.execute(migration)
+            assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0049",)]
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0048",)]
+        assert not db.execute(
+            "SELECT 1 FROM information_schema.columns WHERE table_name='transactions'"
+            " AND column_name IN ('base_amount','actual_account_amount')"
+        ).fetchall()
+    if version < "0049":
+        before = db.execute("SELECT * FROM transactions ORDER BY id").fetchall()
+        db.execute(migration)
+        assert db.execute("SELECT * FROM transactions ORDER BY id").fetchall() == [
+            (*row, None, None) for row in before
+        ]
+    else:
+        assert db.execute(
+            "SELECT base_amount,actual_account_amount FROM transactions ORDER BY id"
+        ).fetchall() == [(-(2**63), -(2**63)), (0, 2**63 - 1), (None, 0), (None, None)]
+    if version >= "0048":
+        assert db.execute(
+            "SELECT amount,currency,hash,import_account_id,import_hash FROM transactions WHERE id=1"
+        ).fetchone() == (-500, "USD", "edited", 10, "purchase")
+        with pytest.raises(psycopg.errors.RaiseException, match="requires revision 0048"), db.transaction():
+            db.execute(migration)
+        for column in ("base_amount", "actual_account_amount"):
+            for privilege in ("SELECT", "INSERT", "UPDATE"):
+                assert db.execute(
+                    "SELECT has_column_privilege('monori_app','transactions',%s,%s)", (column, privilege)
+                ).fetchone() == (True,)
+        with db.transaction(force_rollback=True):
+            assert db.execute(
+                "INSERT INTO transactions (id,date,amount,account_id,hash)"
+                " VALUES (12,'2026-01-03',-50,10,'legacy') RETURNING base_amount,actual_account_amount"
+            ).fetchone() == (None, None)
+            for tx_id, actual in ((1, -10000), (2, 9700), (1, 0), (1, None)):
+                assert db.execute(
+                    "UPDATE transactions SET actual_account_amount=%s WHERE id=%s"
+                    " RETURNING actual_account_amount",
+                    (actual, tx_id),
+                ).fetchone() == (actual,)
 
 
 def test_refund_upgrade(pg_target, pg_source):
@@ -130,6 +197,7 @@ def test_refund_upgrade(pg_target, pg_source):
             db.execute(recurring_sql)
         zone = "Europe/Paris" if version >= "0048" else "UTC"
         assert db.execute("SELECT time_zone FROM users WHERE id=1").fetchone() == (zone,)
+        _transaction_amounts(db, migrations, version)
         db.execute((migrations / "grants/0048.sql").read_text())
         db.execute((migrations / "grants/0044.sql").read_text())
         db.execute((migrations / "grants/0047.sql").read_text())
@@ -146,7 +214,7 @@ def test_refund_upgrade(pg_target, pg_source):
         db.commit()
         if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0048",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0049",)
         metadata = db.execute("SELECT currency,card FROM transactions WHERE id=3").fetchone()
         assert metadata == (("RUB", "1234") if version >= "0038" else ("", ""))
         assert db.execute(

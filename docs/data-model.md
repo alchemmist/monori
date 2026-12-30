@@ -18,6 +18,12 @@ before the Alembic switch (which tracked migrations with SQLite's
 `PRAGMA user_version`) are adopted automatically: they are stamped at the
 matching revision and upgraded from there (see the accounts migration below).
 
+If the transaction amount columns already exist when SQLite replays 0049,
+only the canonical bootstrap definitions from `server/schema/transaction_amounts.sql`
+are supported. They must be the final two columns in that order, with the same
+whitespace and `CHECK` expressions. `PRAGMA table_xinfo` does not expose those
+checks, so matching types, nullability and defaults alone are not enough.
+
 ## Schema diagram
 
 The diagram below is generated from the complete SQLite schema — it is the real shape
@@ -123,6 +129,8 @@ erDiagram
         INTEGER import_account_id FK "-> accounts.id"
         TEXT import_hash
         TEXT uid "required"
+        INTEGER base_amount
+        INTEGER actual_account_amount
     }
     splits {
         INTEGER id PK
@@ -516,6 +524,8 @@ The ledger.
 | `id` | INTEGER PK | |
 | `date` | TEXT | ISO-8601 datetime |
 | `amount` | INTEGER | signed kopecks; negative = expense |
+| `base_amount` | INTEGER | nullable signed amount in the user's reporting currency, in minor units |
+| `actual_account_amount` | INTEGER | nullable signed override in financial account minor units |
 | `description` | TEXT | default `''` |
 | `bank_category` | TEXT | the bank's own label; default `''` |
 | `mcc` | TEXT | merchant category code; default `''` |
@@ -526,6 +536,24 @@ The ledger.
 | `hash` | TEXT | current account-scoped digest; see below |
 | `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets` / `workbook` / `recurring`; default `import` |
 | `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; nullable; statement paste leaves this unset |
+
+Revision 0049 reserves two independent 64-bit integers (`BIGINT` on PostgreSQL).
+Both default to `NULL` on new and existing rows. A `NULL` reporting amount means
+unpriced. A `NULL` `actual_account_amount` means no override, distinct from
+an explicit zero. This optional user-entered amount records what the bank
+actually posted in account minor units for a foreign-currency transaction:
+negative for an expense, positive for a refund or income. It does not replace
+the original amount or currency, determine `base_amount` or set a shared rate.
+
+For example, on a USD account a 3,000 TRY purchase can post as −100 USD
+(`amount = -300000`, `actual_account_amount = -10000`). A full 3,000 TRY
+refund can post as +97 USD (`amount = 300000`, `actual_account_amount = 9700`).
+Both transactions retain `currency = TRY`. The refund's bank credit is
+independent of the original debit.
+
+This revision adds storage only: no history inference, backfill, API fields,
+valuation or change to balances, reports or deduplication. Keep both columns
+unused until legacy writers are drained and all write paths maintain them.
 
 Indexes: `date`, `hash`, `category_id`, `account_id`.
 

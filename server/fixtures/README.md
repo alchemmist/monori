@@ -53,7 +53,8 @@ count/geometry assertions when adding a widget. The input digest covers placemen
 schedules, merchant conditions and their priority, not the database-generated IDs.
 
 The 0047 migration adds a reporting currency and global exchange rates. This household is
-RUB-only, so keep the RUB default and leave the shared rates untouched. A version 1 or 2 copy
+RUB-only, so keep the RUB default and leave the shared rates untouched. Leave both
+0049 transaction amounts (`base_amount`, `actual_account_amount`) NULL. A version 1 or 2 copy
 is not migrated in place: use a different name or a fresh disposable cluster.
 
 ## Statement and receipt provenance
@@ -164,7 +165,7 @@ actual data directory, disabled TCP listening, database name, ownership and
 schema revision before writing. Do not copy this marker to another server.
 Remote targets including Kosm are intentionally not supported by this adapter.
 
-Only schema revision `0048` is accepted. When adding a migration, review the
+Only schema revision `0049` is accepted. When adding a migration, review the
 fixture mapping and update the exact revision in `postgres._verify_schema` alongside
 `server/postgres/revision`. Do not accept unknown future schemas by range.
 The seed explicitly uses `READ COMMITTED` so a concurrent initializer sees the
@@ -216,6 +217,15 @@ It checks the schema before applying the missing exchange-rate migration and
 upgrading the schedules in place. Pending reminders had no historical snapshots:
 the upgrade captures the current schedule with the original due date, so earlier
 edits cannot be reconstructed.
+
+The preview at `dc449044` already reported `0049` but reserved a nonnegative
+`actual_account_debit`. Before later migrations, preview startup checks the
+trailing amount columns and constraints under the transaction lock. For that
+exact shape, and only if every debit is NULL, it removes the old check and
+renames the column to `actual_account_amount`. It preserves `base_amount`,
+reviewer edits and the fixture marker. An ambiguous shape or a stored debit
+(even zero) stops startup; do not reset the preview or infer a sign. This
+compatibility step is not part of the production PostgreSQL migration.
 
 ### Reviewer access
 
