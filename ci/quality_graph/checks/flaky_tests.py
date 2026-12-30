@@ -45,7 +45,6 @@ def execute_manifest(path: Path) -> tuple[RepetitionResult, ...]:
                 f"({result.duration_seconds:.2f}s)\n"
             )
             if failed:
-                # Prefix runner output so it cannot be interpreted as workflow commands.
                 for line in result.output.splitlines():
                     sys.stdout.write(f"| {line}\n")
             sys.stdout.flush()
