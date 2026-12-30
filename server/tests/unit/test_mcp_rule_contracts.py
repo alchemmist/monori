@@ -3,14 +3,17 @@
 Check MCP contracts independently of cached discovery and HTTP serialization.
 """
 
+import asyncio
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
-from unittest.mock import Mock, call
+from unittest.mock import AsyncMock, Mock, call
 
 import jsonschema
 import pytest
 from fastapi import HTTPException
+from mcp import types
 
+from monori.server.app import mcp_server
 from monori.server.app.db_records import RowTypeError
 from monori.server.app.mcp_server import _expand, _read_only, _tool_path
 from monori.server.app.routers import rules
@@ -123,3 +126,24 @@ def test_stale_confirmation_requires_a_new_preview(monkeypatch: pytest.MonkeyPat
     db.executemany.assert_not_called()
     db.commit.assert_not_called()
     db.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize(("read_only", "success"), [(True, True), (False, False), (False, True)])
+def test_publish_only_after_successful_writes(
+    monkeypatch: pytest.MonkeyPatch, *, read_only: bool, success: bool
+) -> None:
+    op = Mock(method="post", read_only=read_only, query_keys=(), path="/rules")
+    monkeypatch.setattr(mcp_server, "_tool_path", Mock(return_value=(op, {})))
+    client = AsyncMock()
+    client.__aenter__.return_value.request.return_value = Mock(is_success=success, text="{}")
+    monkeypatch.setattr(mcp_server, "AsyncClient", Mock(return_value=client))
+    monkeypatch.setattr(mcp_server, "principal", Mock(get=Mock(return_value=Mock(id=17))))
+    publish = Mock()
+    monkeypatch.setattr(mcp_server.live, "publish", publish)
+    params = types.CallToolRequestParams(name="rules", arguments={})
+    result = asyncio.run(mcp_server.call_tool(Mock(), params))
+    assert result.is_error is not success
+    if success and not read_only:
+        publish.assert_called_once_with(17)
+    else:
+        publish.assert_not_called()
