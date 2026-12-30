@@ -62,7 +62,13 @@ test("demo authenticates independently and reads the real ledger", async ({ page
         }
     });
     await page.goto("/demo");
-    await expect(page.getByText(/Sample data as of 2026-06-15/)).toBeVisible();
+    const demo = page.getByRole("img", { name: /Demo mode/ });
+    await demo.hover();
+    await expect(page.getByRole("tooltip")).toContainText("Sample data as of 2026-06-15");
+    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    await expect(demo).toHaveText("D");
+    await demo.hover();
+    await expect(page.getByRole("tooltip")).toContainText("Demo mode");
     await expect(page.getByText("House deposit", { exact: true }).first()).toBeVisible();
     await page.goto("/demo/transactions");
     await expect(page.locator(".tx-count")).toContainText("816 transactions");

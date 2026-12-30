@@ -1,3 +1,4 @@
+import { Tooltip } from "@mantine/core";
 import { demoSession } from "./demo/session.js";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useMediaQuery } from "@mantine/hooks";
@@ -122,6 +123,12 @@ export function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
         return stop;
     }, [collapsed, railLayout]);
 
+    const asOf = useStore((s) => s.snapshot?.demoAsOf);
+    const sample = `Sample data${asOf != null ? ` as of ${asOf}` : ""}`;
+    const access =
+        demoSession()?.writable === true
+            ? "Edits last only for this session."
+            : "This demo is read-only.";
     const mobile = useMediaQuery("(max-width: 760px)");
     const links = NAV.filter(
         (item) => item.id !== "rules" || !basePath || demoSession()?.writable === true,
@@ -197,6 +204,38 @@ export function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
                         <span className="sidebar__label">Admin</span>
                     </NavLink>
                 )}
+                {basePath &&
+                    (mobile ? (
+                        <div className="sidebar__item">
+                            Demo · {demoSession()?.writable === true ? "Session only" : "Read-only"}
+                        </div>
+                    ) : (
+                        <Tooltip
+                            label={
+                                <>
+                                    <strong>Demo mode</strong>
+                                    <br />
+                                    {sample}
+                                    <br />
+                                    {access}
+                                </>
+                            }
+                            position="right"
+                            offset={8}
+                            ta="left"
+                            withArrow
+                            events={{ hover: true, focus: true, touch: true }}
+                        >
+                            <span
+                                className="sidebar__demo"
+                                tabIndex={0}
+                                aria-label={`Demo mode. ${sample}. ${access}`}
+                                role="img"
+                            >
+                                {collapsed ? "D" : "Demo"}
+                            </span>
+                        </Tooltip>
+                    ))}
                 <a
                     className="sidebar__item"
                     href="/docs"
