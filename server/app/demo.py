@@ -21,8 +21,6 @@ from monori.server.app.sqlite_schema import schema_sql
 from monori.server.fixtures.postgres import materialize
 from monori.server.fixtures.story import REFERENCE_DATE, generate
 
-# Ledger page, projection and live cursor caches are keyed by user, not database.
-# Give every writable account a distinct JS-safe identity for the worker lifetime.
 _ids = count(9_000_000_000_000)
 _lock = threading.Lock()
 _root = tempfile.TemporaryDirectory(prefix="monori-demo-")
@@ -55,7 +53,6 @@ def writable() -> bool:
     explicit = os.environ.get("MONORI_DEMO_MODE")
     if explicit is not None:
         return explicit == "rw"
-    # The Dev chart pins this dedicated database in its init container.
     url = os.environ.get("MONORI_DATABASE_URL")
     if url and conninfo_to_dict(url).get("dbname") == "monori_dev":
         return True
