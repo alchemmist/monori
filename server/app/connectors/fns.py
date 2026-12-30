@@ -110,7 +110,7 @@ def _fail_captcha(stage: str, category: str, *, refresh: bool = False) -> Never:
         "refresh" if refresh else "initial",
         category,
     )
-    if stage == "refresh_click" and category == "timeout":
+    if refresh:
         raise PublicConnectorError(_REFRESH_FAILED) from None
     raise PublicConnectorError(FNS_TIMEOUT if category == "timeout" else _UNSUPPORTED) from None
 

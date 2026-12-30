@@ -125,8 +125,8 @@ session encrypted. No external exporter or file upload is needed. This is
 one connection across your accounts, not a replacement for a bank login.
 
 If a CAPTCHA refresh click times out, Monori retries the click once only if
-it can still see the same puzzle. If the second click also times out, restart
-sign-in. A refresh never submits a text answer.
+it can still see the same puzzle. If the click fails again or no new image
+appears, restart sign-in. A refresh never submits a text answer.
 
 If FNS declines to start SMS verification, wait a few minutes before signing
 in again. A visible code form does not guarantee a new challenge. In sync

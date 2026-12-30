@@ -506,7 +506,7 @@ def test_fns_captcha_failure_logs_only_safe_terminal_details(
     answer = {"click": "click:23:15", "answer": "private"}.get(failure, "__refresh_captcha__")
     monkeypatch.setattr(connector, "ask_sms", Mock(return_value=answer))
     message = "FNS sync timed out" if expected.endswith("category=timeout") else "unsupported"
-    if failure == "refresh":
+    if "phase=refresh" in expected:
         message = "could not refresh the CAPTCHA"
     with pytest.raises(PublicConnectorError, match=message) as caught:
         connector.sync()
@@ -535,7 +535,8 @@ def test_fns_captcha_poll_interruption_preserves_phase(
     connector = FnsConnector(_CREDENTIALS)
     ask = Mock(return_value="__refresh_captcha__")
     monkeypatch.setattr(connector, "ask_sms", ask)
-    with pytest.raises(PublicConnectorError, match="unsupported"):
+    message = "could not refresh the CAPTCHA" if phase == "refresh" else "unsupported"
+    with pytest.raises(PublicConnectorError, match=message):
         connector.sync()
     assert ask.call_count == (1 if phase == "refresh" else 0)
     assert f"fns_captcha stage=frame phase={phase} category=browser_error" in caplog.messages
@@ -597,6 +598,31 @@ def test_refresh_timeout_retries_only_the_same_puzzle(
         connector.close()
 
 
+@pytest.mark.parametrize("still_loading", [True, False])
+def test_refresh_probe_timeout_never_reissues_an_unconfirmed_puzzle(
+    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch, *, still_loading: bool
+) -> None:
+    monkeypatch.setattr(fns, "monotonic", Mock(side_effect=[0, 0, 0, 0, 9]))
+    advanced = login_page.locator(_ADVANCED)
+    advanced.count.return_value = 1
+    frame = advanced.content_frame
+    image = frame.locator.return_value
+    image.count.return_value = 1
+    timeout = PlaywrightTimeoutError("loading")
+    result = timeout if still_loading else b"old"
+    image.screenshot.side_effect = [b"old", timeout, result, result]
+    button = frame.get_by_role.return_value.or_.return_value
+    button.click.side_effect = timeout
+    connector = FnsConnector(_CREDENTIALS)
+    ask = Mock(return_value="__refresh_captcha__")
+    monkeypatch.setattr(connector, "ask_sms", ask)
+    with pytest.raises(PublicConnectorError, match="could not refresh the CAPTCHA"):
+        connector.sync()
+    ask.assert_called_once()
+    button.click.assert_called_once()
+    login_page.locator(_SUBMIT).click.assert_not_called()
+
+
 @pytest.mark.parametrize("frames_after_refresh", [1, 0])
 def test_fns_refresh_does_not_reissue_a_stale_image(
     login_page: MagicMock,
@@ -614,7 +640,7 @@ def test_fns_refresh_does_not_reissue_a_stale_image(
     connector = FnsConnector(_CREDENTIALS)
     ask = Mock(return_value="__refresh_captcha__")
     monkeypatch.setattr(connector, "ask_sms", ask)
-    with pytest.raises(PublicConnectorError, match="unsupported"):
+    with pytest.raises(PublicConnectorError, match="could not refresh the CAPTCHA"):
         connector.sync()
     ask.assert_called_once()
     frame = advanced.content_frame
