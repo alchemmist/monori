@@ -28,7 +28,9 @@ def test_non_admitted_tick_cancels_only_its_own_run() -> None:
     assert outcome["permissions"] == {"actions": "write"}
     admitted, idle = outcome["steps"]
     assert admitted["if"] == "needs.qg-admit.outputs.reason == 'admitted'"
-    assert "GH_TOKEN" not in str(admitted)
+    assert admitted["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert admitted["run"] == Path("scripts/release/fail-fast.sh").read_text()
+    assert "github.event" not in admitted["run"]
     assert idle["if"] == "needs.qg-admit.outputs.reason != 'admitted'"
     assert "actions/runs/$GITHUB_RUN_ID/cancel" in idle["run"]
     assert idle["run"].endswith("exit 1\n")
@@ -240,7 +242,7 @@ def test_socrat_runner_routing() -> None:
     protected_pool = "${{ " + route + " }}"
     overrides = {
         "qg-admit": protected_pool,
-        "qg-admission-result": protected_pool,
+        "qg-admission-result": "ubuntu-latest",
         "qg-verified": "ubuntu-latest",
         "image": "ubuntu-latest",
         "docs-links": "ubuntu-latest",
@@ -357,3 +359,45 @@ def test_downstream_lock_covers_all_writers_and_notes() -> None:
     inner = yaml.safe_load((ROOT / "release-downstream.yml").read_text())
     assert set(inner["jobs"]) == {"migrate", "prestable", "soak", "promote", "github-release"}
     assert "concurrency" not in str(inner)
+
+
+def test_first_failure_cancels_only_its_run(tmp_path: Path) -> None:
+    """Never wait for siblings or cancel a successful run on an API outage."""
+    stub = """
+export GITHUB_REPOSITORY=alchemmist/monori GITHUB_RUN_ID=123 GITHUB_STEP_SUMMARY=summary
+sleep() { :; }
+gh() {
+  if [[ $2 == --paginate ]]; then
+    if [[ ! -f retried ]]; then touch retried; return 1; fi
+    echo "$page"
+  else
+    echo "$4" >> calls
+  fi
+}
+page=$1
+"""
+    script = Path("scripts/release/fail-fast.sh").read_text()
+    for result in ("success", "failure", "timed_out"):
+        jobs = [{"name": "long", "status": "in_progress", "conclusion": None}]
+        job = {
+            "name": "qg-verified" if result == "success" else "lint",
+            "id": 88,
+            "status": "completed",
+            "conclusion": result,
+        }
+        page = json.dumps([{"jobs": jobs}, {"jobs": [job]}])
+        calls = tmp_path / "calls"
+        calls.unlink(missing_ok=True)
+        (tmp_path / "retried").unlink(missing_ok=True)
+        run = SubprocessExecutor().run(
+            ("bash", "-c", stub + script, "test", page), str(tmp_path), 5
+        )
+        if result == "success":
+            assert run.returncode == 0
+            assert not calls.exists()
+        else:
+            assert run.returncode == 1
+            assert calls.read_text().splitlines() == [
+                "repos/alchemmist/monori/actions/runs/123/cancel",
+                "repos/alchemmist/monori/actions/runs/123/force-cancel",
+            ]

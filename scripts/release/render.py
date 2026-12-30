@@ -101,13 +101,15 @@ fi
     outcome = {
         "name": "Admission: ${{ needs.qg-admit.outputs.reason }}",
         "needs": ["qg-admit"],
-        "runs-on": pool,
+        "runs-on": "ubuntu-latest",
         "permissions": {"actions": "write"},
-        "timeout-minutes": 2,
+        "timeout-minutes": 180,
         "steps": [
             {
                 "if": "needs.qg-admit.outputs.reason == 'admitted'",
-                "run": 'echo "Candidate admitted; verification is pending." >> "$GITHUB_STEP_SUMMARY"',
+                "name": "Stop Release on first failed check",
+                "env": {"GH_TOKEN": "${{ github.token }}"},
+                "run": Path(__file__).with_name("fail-fast.sh").read_text(),
             },
             {
                 "if": "needs.qg-admit.outputs.reason != 'admitted'",
