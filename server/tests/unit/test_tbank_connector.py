@@ -1552,7 +1552,8 @@ def test_private_csv_failure_stage(pilot: SyncCapabilities, text: str, stage: st
 def test_statement_parser_failure_hides_private_values(
     pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
 ) -> None:
-    def fail_parse(text: str, **_kwargs: object) -> None:
+    def fail_parse(text: str, *, delimiter: str | None = None) -> None:
+        assert delimiter == ";"
         raise error(text)
 
     monkeypatch.setattr("monori.server.app.connectors.tbank_statement.parse_statement", fail_parse)
