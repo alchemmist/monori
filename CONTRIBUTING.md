@@ -69,7 +69,7 @@ Then run `wsl --shutdown` from Windows PowerShell, reopen WSL, and confirm with
 ## GitHub releases
 
 The single [Release workflow](docs/quality-graph-migration.md#production-release)
-checks main every five minutes. Run `gh workflow run github-release.yml --ref main
+is triggered by the five-minute n8n clock only after the preceding run ends. Run `gh workflow run github-release.yml --ref main
 -f operation=release -f bump=patch` for a fresh attempt. Do not rerun an old job.
 The same run executes all gates through production verification and publication.
 `make release-patch`, `make release-minor` and `make release-major` request

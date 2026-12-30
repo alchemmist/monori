@@ -56,10 +56,10 @@ echo "$RUNNER_TEMP/cli" >> "$GITHUB_PATH"
         guard,
         """
 jq -e '.protected == true and (.commit.sha | test("^[0-9a-f]{40}$"))' <<< "$branch" >/dev/null
-if ! jq -e '.commit.sha == env.GITHUB_SHA' <<< "$branch" >/dev/null; then
-  echo 'reason=superseded' >> "$GITHUB_OUTPUT"
-  echo 'Main advanced before admission. No lease acquired.' >> "$GITHUB_STEP_SUMMARY"
-  exit 0
+tip=$(jq -er .commit.sha <<< "$branch")
+if [[ $tip != "$GITHUB_SHA" ]]; then
+  gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$tip" |
+    jq -e '.status == "ahead" and .merge_base_commit.sha == env.GITHUB_SHA' >/dev/null
 fi
 """.strip(),
     )
@@ -75,11 +75,14 @@ fi
         + script[last:]
     )
     del resolve["env"]["RESOLVER"], resolve["env"]["LEASE_TOKEN"]
-    job["if"] += " && (github.event_name == 'schedule' || inputs.operation == 'release')"
+    job["if"] += (
+        " && (inputs.operation == 'release' || (github.event_name == 'issues' && "
+        "github.event.issue.number == 853 && github.actor == 'alchemmist' && "
+        "github.event.issue.title == 'Release clock heartbeat' && github.event.changes.body != null))"
+    )
     job["environment"] = {"name": "qg-admission", "deployment": False}
     job["permissions"] = {"actions": "read", "contents": "read", "deployments": "read"}
     job["concurrency"] = {"group": "monori-train-admission", "cancel-in-progress": False}
-    upload["if"] = "steps.resolve.outputs.reason != 'superseded'"
     job["steps"].append(
         {
             "name": "Reserve this candidate until verification and GitOps handoff finish",
@@ -151,8 +154,12 @@ def main():
             + generated.split("\njobs:\n", 1)[1]
             + textwrap.indent((templates / "stages.yaml").read_text(), "  ")
         )
-        raw = target.read_text()
-        formatted = yaml.dump(yaml.safe_load(raw), Dumper=WorkflowDumper, sort_keys=False, width=1000)
+        raw = target.read_text().replace(
+            "github.event_name == 'schedule'", "github.event_name == 'issues'"
+        )
+        formatted = yaml.dump(
+            yaml.safe_load(raw), Dumper=WorkflowDumper, sort_keys=False, width=1000
+        )
         target.write_text(raw.splitlines()[0] + "\n" + formatted)
         train.unlink()
         ignore = root / ".prettierignore"

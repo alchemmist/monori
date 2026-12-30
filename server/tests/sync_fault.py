@@ -14,7 +14,6 @@ from monori.server.app.pg_runtime import Connection
 
 type Fault = Literal["coverage", "receipt", "second", "progress", "stale"]
 
-# All SQL fragments are fixed test constants, never HTTP or fixture data.
 _FAULTS = {
     "coverage": ("INSERT", "sync_coverage", "reject coverage"),
     "receipt": ("INSERT", "sync_receipts", "no receipt"),
