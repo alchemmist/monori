@@ -1,3 +1,4 @@
+import { sessionToken, demoRoute } from "./demo/session.js";
 import { forgetLedger } from "./ledgerCache.js";
 import { traceRead } from "./loadTrace.js";
 import { sendWrite } from "./live.js";
@@ -6,7 +7,7 @@ import { z } from "zod";
 
 export function readToken() {
     try {
-        return localStorage.getItem("monori_token");
+        return sessionToken();
     } catch {
         return null;
     }
@@ -84,6 +85,10 @@ function expireSession(response: Response, session: string | null) {
         session !== "" &&
         session === readToken()
     ) {
+        if (demoRoute()) {
+            window.location.reload();
+            return;
+        }
         forgetLedger();
         localStorage.removeItem("monori_token");
         window.location.replace("/login");

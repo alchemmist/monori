@@ -8,6 +8,7 @@ import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
 
+from monori.server.app.db import demo_scope
 from monori.server.app.db_records import db_int, db_optional_int, db_optional_str, db_str
 from monori.server.app.db_types import DatabaseRow
 from monori.server.app.deps import UserResponse, conn
@@ -51,7 +52,11 @@ def _user_from_row(row: DatabaseRow) -> AuthenticatedUser:
 
 
 def current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> AuthenticatedUser:
-    """Resolve the signed-in user from a bearer JWT, or raise 401."""
+    """Resolve the signed-in user from a bearer token, or raise 401."""
+    if scope := demo_scope.get():
+        if token != scope.token:
+            raise HTTPException(401, "Invalid demo session")
+        return user_by_id(scope.user_id)
     try:
         payload = decode_access_token(token)
         subject = payload.sub

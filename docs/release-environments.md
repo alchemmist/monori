@@ -189,7 +189,11 @@ Homelab commits need not invalidate an unchanged workload. The observer logs the
 GitOps SHA on stderr and checks Pod UIDs and runtime digests against all three
 Deployments, including their desired, updated, ready and available counts. A
 partial resource tree or a rollout in progress is not evidence of readiness.
-Browser jobs have no stage credentials.
+Only the Dev test step receives the `dev-browser` environment's
+`DEV_BROWSER_COOKIE`, restricted to main. It is an HTTPS-only, host-only
+access gate, not application authentication. Never use global HTTP headers,
+pass it to PR code or retain traces. The separate browser environment has no
+Argo, GitOps, cluster or database secrets.
 Do not change the flag during a release. The wider release mutex remains
 until the separate downstream lock, veto and migration contract are proven.
 `Rehearse release queue` uses a separate, secret-free, 60-minute rehearsal
@@ -202,7 +206,11 @@ For a reversible production incident, see the [hotfix runbook](hotfix.md).
 Prestable admits exactly the same SSO users as production. There is no
 additional developer, operator or GitHub role requirement. This does not open
 access to every account in the identity provider. Preserve production's SSO-only
-user IDs, issuer and linked subject mapping. Use a distinct Prestable OIDC client,
+user IDs and linked subject mapping. Authentik uses per-provider issuers.
+Validate the token with the dedicated Prestable issuer, audience and JWKS
+before looking up the subject in the production identity namespace. Never
+accept a production ID token in Prestable or create a new link there.
+Use a distinct Prestable OIDC client,
 secret and callback. No password fallback, new registration or email-based
 linking is allowed. Compare the effective policies before enabling ingress;
 if an existing user receives a different subject, stop rather than creating

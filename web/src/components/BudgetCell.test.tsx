@@ -1,8 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
+import * as session from "../demo/session.js";
 import BudgetCell from "./BudgetCell.jsx";
 import { renderUI, screen } from "../test/render.jsx";
 
 describe("BudgetCell", () => {
+    it("keeps a read-only demo amount visible but not editable", async () => {
+        vi.spyOn(session, "demoSession").mockReturnValue({
+            token: "demo.test",
+            writable: false,
+            asOf: "2026-06-15",
+        });
+        const { user } = renderUI(<BudgetCell value={0} onChange={() => {}} />);
+        await user.click(screen.getByText("0"));
+        expect(screen.queryByRole("textbox")).toBeNull();
+        expect(screen.queryByRole("button")).toBeNull();
+    });
+
     it("shows the amount in rubles as a button", () => {
         renderUI(<BudgetCell value={123456} onChange={() => {}} />);
         const cell = screen.getByRole("button");

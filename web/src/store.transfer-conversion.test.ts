@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "./api.js";
 import { useStore } from "./store.js";
-import { buildSnapshot, resetStore, seed, setPath, tx } from "./test/render.js";
+import { atDemo, buildSnapshot, resetStore, seed, setPath, tx } from "./test/render.js";
 import type { Transaction, TransferReview } from "./types.js";
 
 beforeEach(() => {
@@ -367,9 +367,7 @@ it.each([undefined, 20])("increments the demo transaction total from %s", async 
 });
 
 it("preserves unrelated rows' order when converting a standalone transaction in a fresh demo", async () => {
-    setPath("/demo/transactions");
-    await useStore.getState().load();
-    const before = useStore.getState().snapshot!;
+    const before = atDemo("/demo/transactions");
     const selected = before.transactions.find((t) => t.id === 12)!;
     const otherAccount = before.accounts.find((a) => a.id !== selected.accountId)!;
     const unaffectedIds = before.transactions.filter((t) => t.id !== selected.id).map((t) => t.id);

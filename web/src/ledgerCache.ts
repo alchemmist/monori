@@ -1,3 +1,4 @@
+import { sessionToken } from "./demo/session.js";
 import { sqlitePage, forgetSqlitePages } from "./sqlitePages.js";
 import { pageTag } from "./ledgerDelta.js";
 const name = "monori-ledger-v1";
@@ -13,7 +14,7 @@ export function forgetLedger() {
 // Only the ciphertext and nonce are durable. Bind each entry to the exact
 // paging request. A cached page is never returned without server validation.
 export async function ledgerCache(url: string, token: string | null, expected?: string) {
-    if (token == null || token === "") return;
+    if (token == null || token === "" || token.startsWith("demo.")) return;
     const epoch = generation;
     try {
         const sqlite = localStorage.getItem("monori_ledger_storage") === "sqlite";
@@ -65,7 +66,7 @@ export async function ledgerCache(url: string, token: string | null, expected?: 
 }
 
 async function credentials(url: string, token: string, epoch: number, sqlite: boolean) {
-    const current = () => generation === epoch && localStorage.getItem("monori_token") === token;
+    const current = () => generation === epoch && sessionToken() === token;
     const material = await crypto.subtle.importKey("raw", encoder.encode(token), "HKDF", false, [
         "deriveKey",
     ]);

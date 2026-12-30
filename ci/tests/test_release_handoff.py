@@ -257,8 +257,10 @@ def test_socrat_runner_routing() -> None:
     workflow = yaml.safe_load((ROOT / "release-dev.yml").read_text())
     assert workflow["concurrency"] == {"group": "monori-release-dev", "queue": "max"}
     browser = workflow["jobs"]["browser"]
-    assert "secrets." not in str(browser)
-    assert "environment" not in browser
+    assert browser["environment"] == {"name": "dev-browser", "deployment": False}
+    [runner] = [step for step in browser["steps"] if step.get("id") == "browser"]
+    assert runner["env"]["DEV_BROWSER_COOKIE"] == "${{ secrets.DEV_BROWSER_COOKIE }}"
+    assert str(browser).lower().count("secrets") == 1
     assert browser["strategy"]["matrix"]["shard"] == [1, 2]
     assert workflow["jobs"]["accept"]["needs"] == ["deploy", "browser"]
     downstream = release.pop("downstream")

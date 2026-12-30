@@ -62,7 +62,7 @@ or alter the totals shown in the app.
 ## Account picker
 
 `GET /api/currencies` returns the ordered catalog as a JSON array. It is public
-so the demo can use the same static metadata without an account. Each entry
+so clients can use the same static metadata before signing in. Each entry
 has `code`, `name`, `symbol`, `minorUnits` and a boolean `accountPicker`.
 The picker offers the twelve entries with `accountPicker: true` in server order.
 CHF is in the catalog but not offered for new accounts. The account editor only offers a picker on creation;

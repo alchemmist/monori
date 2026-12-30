@@ -7,12 +7,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App.jsx";
+import * as session from "./demo/session.js";
 import { api, readToken } from "./api.js";
 import {
     renderUI,
     screen,
     waitFor,
-    atDemo,
+    demo as seedDemo,
     setPath,
     resetStore,
     seed,
@@ -49,8 +50,19 @@ if (existingStorage == null) {
 const CURRENT_YEAR = new Date().getFullYear();
 
 /** The app under the demo dataset, already filled — the shell tests want data. */
+function prepareDemo() {
+    seedDemo();
+    useStore.setState({
+        user: { id: 73, email: "demo@example.test" },
+        authChecked: true,
+        checkAuth: vi.fn(async () => {}),
+        load: vi.fn(async () => null),
+    });
+}
+
 function renderDemo() {
-    atDemo();
+    setPath("/demo");
+    prepareDemo();
     return renderUI(
         <MemoryRouter>
             <App theme="light" onThemeChange={() => {}} />
@@ -65,6 +77,7 @@ function LocationPage() {
 
 function renderRoute(path: string) {
     setPath(path);
+    if (session.demoRoute()) prepareDemo();
     return renderUI(
         <MemoryRouter initialEntries={[path]}>
             <Routes>
@@ -94,9 +107,13 @@ it.each([
     ["/demo/budget", null, 0],
     ["/demo/budget", "", 0],
     ["/demo/budget", "session", 0],
+    ["/demo/budget", "demo.session", 1],
 ] as const)("warms WASM only for a signed-in entry (%s, %s)", (path, token, calls) => {
     setPath(path);
-    vi.mocked(readToken).mockReturnValue(token);
+    if (token === "session") {
+        localStorage.setItem("monori_token", token);
+        vi.mocked(readToken).mockImplementation(session.sessionToken);
+    } else vi.mocked(readToken).mockReturnValue(token);
     useStore.setState({ load: vi.fn(async () => null), checkAuth: vi.fn(async () => {}) });
     const ready = vi.spyOn(kernel, "ensureKernelReady").mockResolvedValue();
     renderUI(
@@ -137,6 +154,16 @@ describe("App", () => {
         expect(screen.getByText(/Sample data/)).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "hide" }));
         expect(screen.queryByText("Demo")).not.toBeInTheDocument();
+    });
+
+    it("explains the lifetime of edits in a writable demo", async () => {
+        vi.spyOn(session, "demoSession").mockReturnValue({
+            token: "demo.test",
+            writable: true,
+            asOf: "2026-06-15",
+        });
+        renderDemo();
+        expect(await screen.findByText(/edits saved for this session only/)).toBeInTheDocument();
     });
 
     it("shows every navigation destination and marks Budget as the landing page", async () => {
@@ -806,10 +833,9 @@ it.each([true, false])(
     async (demo) => {
         const read = vi.spyOn(localStorage, "getItem");
         try {
-            if (demo) atDemo("/demo/dashboard");
-            else {
+            vi.mocked(api.dashboardLayout).mockResolvedValue({ revision: 0, items: [] });
+            if (!demo) {
                 localStorage.setItem("monori_token", "session");
-                vi.mocked(api.dashboardLayout).mockResolvedValue({ revision: 0, items: [] });
                 const user = { id: 42, email: "owner@example.com" };
                 vi.mocked(api.authMe).mockResolvedValue(user);
                 useStore.setState({ user, authChecked: true });
@@ -819,7 +845,7 @@ it.each([true, false])(
             await waitFor(
                 () =>
                     expect(read).toHaveBeenCalledWith(
-                        `monori.dashboard.layout.v1.${demo ? "demo" : "42"}`,
+                        `monori.dashboard.layout.v1.${demo ? "73" : "42"}`,
                     ),
                 { timeout: 4000 },
             );

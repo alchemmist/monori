@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { parseJson, userSchema } from "../src/apiSchemas.js";
+import { parseJson, userSchema, dashboardLayoutSchema } from "../src/apiSchemas.js";
 import { expect, gotoSection, openApp, test } from "./fixtures/fixtures.js";
 
 async function drag(page: Page, handle: Locator, dx: number, dy: number) {
@@ -33,6 +33,7 @@ test("dashboard saves both sections, cancels and resets without losing cards", a
     await drag(page, annual.locator(".dash-grid-grip").first(), 320, 0);
     await expect.poll(left).toBeGreaterThan(origin + 200);
     await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(edit).toBeVisible();
     await page.reload();
     await expect(edit).toBeVisible();
     await expect.poll(width).toBeLessThan(initial - 80);
@@ -41,6 +42,7 @@ test("dashboard saves both sections, cancels and resets without losing cards", a
     await page.getByText("Reset layout").click();
     await page.getByRole("button", { name: "Yes, reset" }).click();
     await expect.poll(width).toBe(initial);
+    const resetLeft = await left();
     await page.getByText("Cancel", { exact: true }).click();
     await expect.poll(width).toBeLessThan(initial - 80);
     await edit.click();
@@ -48,20 +50,28 @@ test("dashboard saves both sections, cancels and resets without losing cards", a
     await page.getByRole("button", { name: "Yes, reset" }).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(width).toBe(initial);
-    await expect.poll(left).toBe(origin);
+    await expect.poll(left).toBe(resetLeft);
     await expect(page.locator(".dash-grid-card")).toHaveCount(count);
     await expect(page.locator(".dash-grid-grip")).toHaveCount(0);
 });
 
-test("new cards clear saved positions and narrow views leave storage intact", async ({ page }) => {
-    const key = "monori.dashboard.layout.v1.demo";
+test("new cards clear saved positions and preserve the original browser layout", async ({
+    page,
+    user,
+    request,
+}) => {
+    const { id } = await parseJson(
+        await request.get("/api/auth/me", { headers: { Authorization: `Bearer ${user.token}` } }),
+        userSchema,
+    );
+    const key = `monori.dashboard.layout.v1.${id}`;
     const saved = JSON.stringify([
         { i: "metric:net", x: 0, y: 0, w: 48, h: 2 },
         { i: "removed", x: 0, y: 2, w: 12, h: 2 },
     ]);
-    await page.goto("/demo/dashboard");
+    await openApp(page, user);
     await page.evaluate(([key, value]) => localStorage.setItem(key, value), [key, saved] as const);
-    await page.reload();
+    await gotoSection(page, "Dashboard");
     const edit = page.getByRole("button", { name: "Edit layout" });
     await expect(edit).toBeVisible();
     const main = page.locator(".react-grid-layout").first();
@@ -84,6 +94,13 @@ test("new cards clear saved positions and narrow views leave storage intact", as
             }),
         )
         .toBe(false);
+    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(saved);
+});
+
+test("narrow demo views preserve the selected range and pending layout", async ({ page }) => {
+    await page.goto("/demo/dashboard");
+    const edit = page.getByRole("button", { name: "Edit layout" });
+    await expect(edit).toBeVisible();
     const preset = page.locator(".preset-row").getByRole("button", { name: "1y", exact: true });
     await preset.click();
     await edit.click();
@@ -100,7 +117,6 @@ test("new cards clear saved positions and narrow views leave storage intact", as
     await expect(preset).toHaveAttribute("data-selected", "true");
     await page.getByText("Cancel", { exact: true }).click();
     await expect(edit).toBeVisible();
-    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(saved);
 });
 
 async function expectGridWidth(grid: Locator) {
@@ -118,11 +134,17 @@ test("window resizing never rewrites an edited dashboard", async ({ page }) => {
     await page.goto("/demo/dashboard");
     const edit = page.getByRole("button", { name: "Edit layout" });
     const save = page.getByRole("button", { name: "Save", exact: true });
-    const saved = () =>
-        page.evaluate(() => localStorage.getItem("monori.dashboard.layout.v2.demo"));
+    const saved = async () => {
+        const response = page.waitForResponse(
+            (r) => r.url().includes("/api/dashboard/layout") && r.request().method() === "PUT",
+        );
+        await save.click();
+        const result = await response;
+        expect(result.ok()).toBe(true);
+        return dashboardLayoutSchema.parse(await result.json()).items;
+    };
     await edit.click();
     await drag(page, page.locator(".react-resizable-handle-se").first(), -125, 70);
-    await save.click();
     const initial = await saved();
     expect(initial).not.toBeNull();
     await edit.click();
@@ -137,8 +159,7 @@ test("window resizing never rewrites an edited dashboard", async ({ page }) => {
         await expectGridWidth(grid);
     }
     await expect.poll(geometry).toEqual(before);
-    await save.click();
-    expect(await saved()).toBe(initial);
+    expect(await saved()).toEqual(initial);
 });
 
 test("dragging against the right edge keeps the widget inside the grid", async ({ page }) => {
@@ -242,9 +263,15 @@ test("imports a browser layout, syncs a reset and protects a stale editor", asyn
 
 test("two equal cards fit under three minimum-width cards after saving and reloading", async ({
     page,
+    user,
+    request,
 }) => {
-    await page.goto("/demo/dashboard");
-    await page.evaluate(() => {
+    const { id } = await parseJson(
+        await request.get("/api/auth/me", { headers: { Authorization: `Bearer ${user.token}` } }),
+        userSchema,
+    );
+    await openApp(page, user);
+    await page.evaluate((id) => {
         const card = (name: string, x: number, y: number, w: number) => ({
             i: `metric:${name}`,
             x,
@@ -253,7 +280,7 @@ test("two equal cards fit under three minimum-width cards after saving and reloa
             h: 2,
         });
         localStorage.setItem(
-            "monori.dashboard.layout.v1.demo",
+            `monori.dashboard.layout.v1.${id}`,
             JSON.stringify([
                 card("saved", 0, 2, 5),
                 card("rate", 5, 2, 5),
@@ -265,8 +292,8 @@ test("two equal cards fit under three minimum-width cards after saving and reloa
                 card("spent", 37, 2, 11),
             ]),
         );
-    });
-    await page.reload();
+    }, id);
+    await gotoSection(page, "Dashboard");
     const main = page.locator(".react-grid-layout").first();
     const card = (name: string) =>
         main.locator(".dash-grid-card").filter({ has: page.getByText(name, { exact: true }) });
@@ -275,7 +302,8 @@ test("two equal cards fit under three minimum-width cards after saving and reloa
     await drag(page, card("Month forecast").locator(".react-resizable-handle-sw"), step, 0);
     await drag(page, card("Runway").locator(".react-resizable-handle-se"), step, 0);
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.evaluate(() => localStorage.removeItem("monori.dashboard.layout.v1.demo"));
+    await expect(page.getByRole("button", { name: "Edit layout" })).toBeVisible();
+    await page.evaluate((id) => localStorage.removeItem(`monori.dashboard.layout.v1.${id}`), id);
     await page.reload();
     await expect
         .poll(async () => {

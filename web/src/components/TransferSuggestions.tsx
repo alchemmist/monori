@@ -1,9 +1,10 @@
+import { demoRoute } from "../demo/session.js";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ArrowUpRightFromSquare } from "@gravity-ui/icons";
 import { ActionIcon, Button, Tooltip } from "@mantine/core";
-import { isDemo, useStore } from "../store.js";
+import { useStore } from "../store.js";
 import { money, fmtDate } from "../format.js";
 import Tab from "../ui/Tab.jsx";
 import Txt from "../ui/Txt.jsx";
@@ -257,7 +258,7 @@ function SuggestionCard({
                     </Button>
                     <ActionIcon
                         component={Link}
-                        to={`${isDemo() ? "/demo" : ""}/transactions?transferPair=${out.id},${inLeg.id}`}
+                        to={`${demoRoute() ? "/demo" : ""}/transactions?transferPair=${out.id},${inLeg.id}`}
                         aria-label="Show pair in transactions"
                         title="Show pair in transactions"
                         variant="subtle"

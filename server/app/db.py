@@ -15,6 +15,8 @@ import os
 import pathlib
 import sqlite3
 import threading
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 from alembic import command
 from alembic.config import Config
@@ -162,8 +164,30 @@ def _bootstrap(path: pathlib.Path) -> None:
         conn.close()
 
 
+@dataclass(frozen=True)
+class DemoSession:
+    """Bind a temporary financial account to exactly one server-selected database."""
+
+    token: str = field(repr=False)
+    path: pathlib.Path
+    user_id: int
+    writable: bool
+    expires: float
+
+
+demo_scope: ContextVar[DemoSession | None] = ContextVar("demo_scope", default=None)
+
+
 def connect(db_path: str | os.PathLike[str] | None = None) -> DatabaseConnection:
     """Handle connect."""
+    if scope := demo_scope.get():
+        mode = "rw" if scope.writable else "ro"
+        demo = sqlite3.connect(f"{scope.path.as_uri()}?mode={mode}", uri=True)
+        demo.row_factory = sqlite3.Row
+        demo.execute("PRAGMA foreign_keys=ON")
+        if scope.writable:
+            demo.execute("PRAGMA max_page_count=4096")
+        return demo
     if db_path is None and (url := os.environ.get("MONORI_DATABASE_URL")):
         return Connection(url)
     path = pathlib.Path(db_path or DB_PATH)

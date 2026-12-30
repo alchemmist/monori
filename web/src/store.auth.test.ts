@@ -56,19 +56,35 @@ describe("isDemo", () => {
 });
 
 describe("checkAuth", () => {
-    it("marks the demo as checked without touching the token or the API", async () => {
+    it("reports a failed demo handshake without falling back to personal credentials", async () => {
         window.history.replaceState({}, "", "/demo");
-        const authMe = vi.spyOn(api, "authMe");
-        localStorage.setItem("monori_token", "t-1");
-        useStore.setState({ tabs: [tab(1, "a")] });
-
+        localStorage.setItem("monori_token", "personal");
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 503 }));
+        const me = vi.spyOn(api, "authMe");
         await useStore.getState().checkAuth();
+        expect(useStore.getState().authError).toBe("Cannot open demo. Check your connection.");
+        expect(me).not.toHaveBeenCalled();
+        expect(localStorage.getItem("monori_token")).toBe("personal");
+    });
 
-        expect(authMe).not.toHaveBeenCalled();
-        expect(useStore.getState().authChecked).toBe(true);
-        expect(useStore.getState().user).toBeNull();
-        // the demo never signs anyone out, so restored tabs stay put
-        expect(useStore.getState().tabs).toEqual([tab(1, "a")]);
+    it("opens a real demo identity without sending or replacing personal credentials", async () => {
+        window.history.replaceState({}, "", "/demo");
+        localStorage.setItem("monori_token", "personal");
+        useStore.setState({ tabs: [tab(1, "private")] });
+        const handshake = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(
+                Response.json({ token: "demo.test", asOf: "2026-06-15", writable: true }),
+            );
+        const me = vi
+            .spyOn(api, "authMe")
+            .mockResolvedValue({ id: 9, email: "demo@example.invalid" });
+        await useStore.getState().checkAuth();
+        expect(handshake.mock.calls[0]?.[0]).toBe("/api/auth/demo");
+        expect(new Headers(handshake.mock.calls[0]?.[1]?.headers).has("Authorization")).toBe(false);
+        expect(me).toHaveBeenCalledWith("demo.test");
+        expect(useStore.getState()).toMatchObject({ authChecked: true, user: { id: 9 }, tabs: [] });
+        expect(localStorage.getItem("monori_token")).toBe("personal");
     });
 
     it("clears restored tabs and skips the API when there is no token", async () => {
@@ -190,6 +206,15 @@ describe("login, register and logout", () => {
         await expect(useStore.getState().register("a@b.c", "pw")).rejects.toThrow("taken");
         expect(login).not.toHaveBeenCalled();
         expect(useStore.getState().user).toBeNull();
+    });
+
+    it("leaves the demo without signing out the personal account", () => {
+        const assign = vi.fn();
+        vi.stubGlobal("location", { pathname: "/demo/budget", assign });
+        localStorage.setItem("monori_token", "personal");
+        useStore.getState().logout();
+        expect(assign).toHaveBeenCalledWith("/welcome");
+        expect(localStorage.getItem("monori_token")).toBe("personal");
     });
 
     it("wipes the token, the user and the tabs on logout", () => {

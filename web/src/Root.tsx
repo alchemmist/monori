@@ -67,6 +67,11 @@ export default function Root() {
 
 function ThemedSite() {
     const demo = useMatch({ path: "/demo/*", caseSensitive: true }) !== null;
+    const [enteredDemo] = useState(demo);
+    // Never let pending writes, tab state or an identity survive a workspace boundary.
+    useLayoutEffect(() => {
+        if (demo !== enteredDemo) window.location.reload();
+    }, [demo, enteredDemo]);
     const [saved, setSaved] = useState(() => readTheme(false));
     const [demoTheme, setDemoTheme] = useState(() => readTheme(true));
     const preference = demo ? demoTheme : saved;
@@ -86,6 +91,7 @@ function ThemedSite() {
     }, [theme]);
 
     // MantineProvider drives its own dark styles via data-mantine-color-scheme
+    if (demo !== enteredDemo) return <PageLoader />;
     const app = <App theme={preference} onThemeChange={changeTheme} />;
 
     return (

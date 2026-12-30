@@ -9,7 +9,7 @@ from threading import BoundedSemaphore
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx2 import ASGITransport, AsyncClient, Response
+from httpx2 import ASGITransport, AsyncClient
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -17,17 +17,7 @@ from monori.common.json_values import JsonObject, object_value
 from monori.server.app import db, mcp_sql
 from monori.server.app.main import app
 from monori.server.tests.conftest import Api, login_as
-
-
-def _rpc(client: TestClient, token: str, method: str, params: JsonObject) -> Response:
-    return client.post(
-        "/api/mcp",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json, text/event-stream",
-        },
-        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
-    )
+from monori.server.tests.mcp_transport import rpc
 
 
 def test_tools(client: TestClient) -> None:
@@ -36,7 +26,7 @@ def test_tools(client: TestClient) -> None:
     issued = client.post("/api/mcp-token")
     assert issued.headers["cache-control"] == "no-store"
     token = issued.json()["token"]
-    init = _rpc(
+    init = rpc(
         client,
         token,
         "initialize",
@@ -47,7 +37,7 @@ def test_tools(client: TestClient) -> None:
         },
     )
     assert init.json()["result"]["serverInfo"]["name"] == "monori"
-    tools = _rpc(client, token, "tools/list", {}).json()["result"]["tools"]
+    tools = rpc(client, token, "tools/list", {}).json()["result"]["tools"]
     names = {tool["name"] for tool in tools}
     assert {
         "get_snapshot",
@@ -58,7 +48,7 @@ def test_tools(client: TestClient) -> None:
         "list_groups",
     } <= names
     assert not {"rotate_token", "revoke_token", "register", "login"} & names
-    result = _rpc(
+    result = rpc(
         client,
         token,
         "tools/call",
@@ -70,14 +60,14 @@ def test_tools(client: TestClient) -> None:
     assert "Private wallet" in client.get("/api/snapshot").text
     other = login_as(client, "other@example.com")
     second = client.post("/api/mcp-token", headers=other).json()["token"]
-    assert "Private wallet" not in _rpc(client, second, "tools/call", {"name": "get_snapshot"}).text
-    assert _rpc(
+    assert "Private wallet" not in rpc(client, second, "tools/call", {"name": "get_snapshot"}).text
+    assert rpc(
         client,
         second,
         "tools/call",
         {"name": "delete_account", "arguments": {"account_id": account}},
     ).json()["result"]["isError"]
-    assert "Private wallet" in _rpc(client, token, "tools/call", {"name": "list_accounts"}).text
+    assert "Private wallet" in rpc(client, token, "tools/call", {"name": "list_accounts"}).text
 
 
 def test_token_boundary(client: TestClient) -> None:
@@ -89,9 +79,9 @@ def test_token_boundary(client: TestClient) -> None:
     )
     assert client.post("/api/mcp").status_code == 401
     new = client.post("/api/mcp-token").json()["token"]
-    assert _rpc(client, token, "tools/list", {}).status_code == 401
+    assert rpc(client, token, "tools/list", {}).status_code == 401
     assert client.delete("/api/mcp-token").status_code == 204
-    assert _rpc(client, new, "tools/list", {}).status_code == 401
+    assert rpc(client, new, "tools/list", {}).status_code == 401
 
 
 def test_sdk_client(client: TestClient) -> None:
@@ -125,7 +115,7 @@ def test_transfer_ids(client: TestClient) -> None:
     token = client.post("/api/mcp-token").json()["token"]
     source = client.post("/api/accounts", json={"name": "Source"}).json()["id"]
     target = client.post("/api/accounts", json={"name": "Target"}).json()["id"]
-    result = _rpc(
+    result = rpc(
         client,
         token,
         "tools/call",
@@ -142,7 +132,7 @@ def test_transfer_ids(client: TestClient) -> None:
         },
     ).json()["result"]
     transfer_id = json.loads(result["content"][0]["text"])["transfer_id"]
-    rejected = _rpc(
+    rejected = rpc(
         client,
         token,
         "tools/call",
@@ -150,7 +140,7 @@ def test_transfer_ids(client: TestClient) -> None:
     ).json()["result"]
     assert rejected["isError"]
     assert rejected["content"][0]["text"] == "Invalid financial record ID"
-    deleted = _rpc(
+    deleted = rpc(
         client,
         token,
         "tools/call",
@@ -182,10 +172,10 @@ def test_origin_allowlist(client: TestClient, monkeypatch: pytest.MonkeyPatch) -
     token = client.post("/api/mcp-token").json()["token"]
     monkeypatch.setenv("MONORI_MCP_ORIGIN", origin)
     client.headers["Origin"] = origin
-    assert _rpc(client, token, "tools/list", {}).status_code == 200
-    assert _rpc(client, "wrong", "tools/list", {}).status_code == 401
+    assert rpc(client, token, "tools/list", {}).status_code == 200
+    assert rpc(client, "wrong", "tools/list", {}).status_code == 401
     client.headers["Origin"] = origin + ".evil.example"
-    assert _rpc(client, token, "tools/list", {}).status_code == 403
+    assert rpc(client, token, "tools/list", {}).status_code == 403
     assert (
         client.post("/api/mcp", headers=[("Origin", origin), ("Origin", origin)]).status_code == 403
     )
@@ -196,7 +186,7 @@ def test_tool_arguments(client: TestClient) -> None:
     token = client.post("/api/mcp-token").json()["token"]
 
     def call(name: str, arguments: JsonObject, *, error: bool = False) -> str:
-        result = _rpc(client, token, "tools/call", {"name": name, "arguments": arguments}).json()[
+        result = rpc(client, token, "tools/call", {"name": name, "arguments": arguments}).json()[
             "result"
         ]
         assert result["isError"] is error, result
@@ -229,11 +219,11 @@ def test_mcp_split_target_obeys_the_same_cap_as_http(client: TestClient, api: Ap
     )
     parts = response.json()["splits"]
     for index in (0, 1):
-        arguments = {
+        arguments: JsonObject = {
             "refund_tx_id": credit,
             "body": {"originalId": purchase, "partUid": parts[index]["uid"]},
         }
-        result = _rpc(
+        result = rpc(
             client, token, "tools/call", {"name": "link_refund", "arguments": arguments}
         ).json()["result"]
         assert result["isError"] is (index == 0), result
@@ -248,7 +238,7 @@ def test_sql_filter(client: TestClient, api: Api) -> None:
     second = client.post("/api/mcp-token", headers=other).json()["token"]
 
     def run(sql: str, key: str = token, *, error: bool = False) -> JsonObject:
-        result = _rpc(
+        result = rpc(
             client,
             key,
             "tools/call",
@@ -298,7 +288,7 @@ def test_sql_filter_limits(
     second = api.tx("2026-04-05", 200)
 
     def run(*, error: bool = True, sql: str = "SELECT id FROM transactions ORDER BY id") -> str:
-        result = _rpc(
+        result = rpc(
             client,
             token,
             "tools/call",
@@ -336,11 +326,11 @@ def test_inspect_private_transaction_link(client: TestClient, api: Api) -> None:
     link = client.post("/api/transaction-links", json={"ids": ids}).json()["link"]
     token = client.post("/api/mcp-token").json()["token"]
     args: JsonObject = {"name": "inspect_transaction_link", "arguments": {"link": link}}
-    result = _rpc(client, token, "tools/call", args).json()["result"]
+    result = rpc(client, token, "tools/call", args).json()["result"]
     assert [r["id"] for r in json.loads(result["content"][0]["text"])] == ids
     other = login_as(client, "other@example.com")
     second = client.post("/api/mcp-token", headers=other).json()["token"]
-    assert _rpc(client, second, "tools/call", args).json()["result"]["isError"]
+    assert rpc(client, second, "tools/call", args).json()["result"]["isError"]
 
 
 def test_merge_tbank_duplicates_is_scoped_and_atomic(client: TestClient, api: Api) -> None:
@@ -387,7 +377,7 @@ def test_merge_tbank_duplicates_is_scoped_and_atomic(client: TestClient, api: Ap
             "name": "merge_tbank_duplicates",
             "arguments": {"body": {"pairs": [*pairs], "apply": apply}},
         }
-        return object_value(_rpc(client, bearer, "tools/call", args).json()["result"], "repair")
+        return object_value(rpc(client, bearer, "tools/call", args).json()["result"], "repair")
 
     assert not merge(token, apply=False)["isError"]
     headers = login_as(client, "another@example.com")
