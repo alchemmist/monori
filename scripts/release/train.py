@@ -95,7 +95,7 @@ def trusted(run):
         run["path"] == TRAIN
         and run["head_branch"] == "main"
         and run["head_repository"]["full_name"] == REPO
-        and run["event"] in ("schedule", "issues", "workflow_dispatch")
+        and run["event"] in ("schedule", "issues", "repository_dispatch", "workflow_dispatch")
     )
 
 
