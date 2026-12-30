@@ -15,6 +15,7 @@ from .rates import Rate, _calendar_day, _valid_rate, today_iso
 
 CBR_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
 CBR_TIMEOUT = 10
+SUPPORTED_CODES = CURRENCIES.keys() - {PIVOT_CURRENCY}
 
 PUBLICATION_DATE_RE = re.compile(r"[0-9]{2}\.[0-9]{2}\.[0-9]{4}")
 CHAR_CODE_RE = re.compile(r"[A-Za-z]{3}")
@@ -29,6 +30,14 @@ def _parse_rate(nominal: str, value: str) -> Rate | None:
     total = Fraction(value.replace(",", "."))
     rate = (total / units).as_integer_ratio()
     return rate if _valid_rate(rate) else None
+
+
+def _add_quote(rates: dict[str, Rate], fields: dict[str, str]) -> bool:
+    code = fields["CharCode"]
+    rate = _parse_rate(fields["Nominal"], fields["Value"])
+    if not CHAR_CODE_RE.fullmatch(code) or rate is None:
+        return False
+    return rates.setdefault(code.upper(), rate) == rate
 
 
 def _cbr_bulletin(payload: str | bytes) -> tuple[str | None, dict[str, Rate]] | None:
@@ -47,16 +56,9 @@ def _cbr_bulletin(payload: str | bytes) -> tuple[str | None, dict[str, Rate]] | 
             if len(nodes) != 1 or len(nodes[0]):
                 return published, {}
             fields[tag] = (nodes[0].text or "").strip()
-        code = fields["CharCode"]
-        rate = _parse_rate(fields["Nominal"], fields["Value"])
-        if not CHAR_CODE_RE.fullmatch(code) or rate is None:
+        if not _add_quote(rates, fields):
             return published, {}
-        code = code.upper()
-        if code in rates and rates[code] != rate:
-            return published, {}
-        rates[code] = rate
-    usable = any(code in CURRENCIES and code != PIVOT_CURRENCY for code in rates)
-    return published, rates if usable else {}
+    return published, {} if SUPPORTED_CODES.isdisjoint(rates) else rates
 
 
 def parse_cbr(payload: str | bytes) -> dict[str, Rate]:

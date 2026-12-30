@@ -69,6 +69,15 @@ def _failure(error: httpx.HTTPError) -> BackfillFailure:
     return "transport"
 
 
+def _totals(outcomes: list[StoreStats]) -> StoreStats:
+    return StoreStats(
+        submitted=sum(item.submitted for item in outcomes),
+        written=sum(item.written for item in outcomes),
+        protected=sum(item.protected for item in outcomes),
+        invalid=sum(item.invalid for item in outcomes),
+    )
+
+
 def backfill(
     c: DatabaseConnection,
     days_back: int = 30,
@@ -93,12 +102,6 @@ def backfill(
                 break
 
     outcomes = [store_rates(c, publication, rates) for publication, rates in prepared]
-    stats = StoreStats(
-        submitted=sum(item.submitted for item in outcomes),
-        written=sum(item.written for item in outcomes),
-        protected=sum(item.protected for item in outcomes),
-        invalid=sum(item.invalid for item in outcomes),
-    )
     successful = len(prepared)
     attempted = successful + int(failed_day is not None)
-    return BackfillResult(attempted, successful, stats, failed_day, failure)
+    return BackfillResult(attempted, successful, _totals(outcomes), failed_day, failure)
