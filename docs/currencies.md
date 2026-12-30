@@ -34,7 +34,7 @@ and publication day. A later publication still applies from its own date.
 once in exactly one of the last three categories.
 
 `cbr` identifies quotes from the Central Bank of the Russian Federation
-(Bank of Russia). The backend does not fetch or bundle any quotes. If a
+(Bank of Russia). Lookups never request quotes from the network. If a
 required non-pivot quote is missing, `rate_on` and `convert` raise
 `RateUnavailableError`, even when the other conversion leg is available.
 The rate table reports the actual publication date and source. It marks
@@ -58,6 +58,45 @@ Same-currency conversion returns the amount unchanged. Valuing zero in the
 reporting currency also needs no quote. Other valuations fail if either
 quote is missing. These helpers do not fetch rates, change ledger writes
 or alter the totals shown in the app.
+
+## Bank of Russia publications
+
+The internal refresh helper requests the daily XML feed for a calendar day.
+Feed requests and backfill require `YYYY-MM-DD` dates, not timestamps.
+Omitting the date selects today in UTC. The parser reads XML bytes using the
+declared encoding and requires one well-formed `ValCurs` document. It rejects
+DTDs and malformed XML before writing. Only direct `Valute` children supply
+quotes; comments and nested entries are ignored.
+
+The parser reads `Value` as decimal text and divides by `Nominal` without
+rounding or using floating point. It skips malformed entries and quotes whose
+reduced numerator or denominator is not a positive signed 64-bit integer.
+
+The feed's `ValCurs Date` determines when the quote applies. A weekend or
+holiday request may return an earlier bulletin; refresh stores that publication
+date, not the request date. It rejects missing, invalid or future publication
+dates before writing. A global manual override for that currency and publication
+date wins over both refresh and backfill.
+
+`refresh` returns the `StoreStats` from `store_rates`. Only parsed quotes are
+submitted. Unsupported currency codes count as invalid; entries skipped during
+parsing do not count toward `submitted`.
+
+Backfill checks today and the preceding 30 days by default, newest first.
+A manual-only day still needs the feed. A day without a publication remains a
+gap even if the request succeeded. Backfill counts successful requests, not
+rows written. It stops on the first feed failure and leaves earlier results
+in the caller's transaction. Database errors propagate so the caller can roll
+back a partially written bulletin. No scheduler or API invokes these helpers.
+
+The offline `CBR_FEED` fixture in `server/tests/unit/test_rates_cbr.py` uses
+nominals and values from the [Bank of Russia publication for
+2025-07-01](https://www.cbr.ru/scripts/XML_daily.asp?date_req=01/07/2025).
+To reproduce a quote, remove the decimal separator from `Value` and divide
+that integer by `Nominal × 10^fractional_digits`, then reduce the fraction.
+For USD, `78,5284` for one unit gives 785284/10000 = 196321/2500 RUB.
+For AMD, `20,4251` for 100 units gives 204251/(100 × 10000) = 204251/1000000
+RUB per AMD. Tests use the fixture only; it never supplies missing quotes.
 
 ## Account picker
 
