@@ -9,12 +9,12 @@ COPY Cargo.toml Cargo.lock /app/
 COPY kernel /app/kernel
 COPY mfk /app/mfk
 WORKDIR /app
-COPY pyproject.toml ./
+COPY pyproject.toml uv.lock ./
 COPY common ./common
 COPY ci/pyproject.toml ./ci/pyproject.toml
 COPY server ./server
-RUN pip install --no-cache-dir "uv==0.11.26" && \
-    uv sync --no-cache --no-editable-package monori-mfk --group sync-runtime --no-dev
+RUN pip install --no-cache-dir "uv==0.13.13" && \
+    uv sync --locked --no-cache --no-editable-package monori-mfk --group sync-runtime --no-dev
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN apt-get update && \
@@ -31,29 +31,14 @@ RUN mkdir /vendor && \
     for entry in *; do case "$entry" in monori*) ;; *) mv "$entry" /vendor/ || exit 1 ;; esac; done && \
     find /vendor -exec touch -h -d @0 '{}' +
 
-FROM python:3.15-slim AS runtime
+FROM ghcr.io/alchemmist/monori-beta-browsers@sha256:2760b6ced51c7ae8bbc46616cf042e20ad9830817c88bbc240f842f2f46d84b0 AS runtime
 WORKDIR /app
 COPY --from=split /app/.venv ./.venv
 COPY --link --from=split /vendor/ /app/.venv/lib/python3.15/site-packages/
 COPY common ./common
 COPY server ./server
 RUN .venv/bin/python -c 'import monori_mfk; assert "value" in monori_mfk.calculate("{\"merchant\":\"test\"}")'
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends "libatomic1=$(dpkg-query -W -f='${Version}' libgcc-s1)" && \
-    .venv/bin/playwright install-deps chromium firefox && \
-    rm -rf /var/lib/apt/lists/*
-# Keep browser archives independent of application files and installation time.
-FROM runtime AS browsers
-RUN PLAYWRIGHT_BROWSERS_PATH=/browsers .venv/bin/playwright install chromium firefox && \
-    mkdir /shell /firefox && \
-    mv /browsers/*headless* /shell/ && \
-    mv /browsers/firefox-* /firefox/ && \
-    find /browsers /shell /firefox -exec touch -h -d @0 '{}' +
-
-FROM runtime
-ARG BROWSER_DIR=/root/.cache/ms-playwright
-COPY --link --from=browsers /browsers/ ${BROWSER_DIR}/
-COPY --link --from=browsers /shell/ ${BROWSER_DIR}/
-COPY --link --from=browsers /firefox/ ${BROWSER_DIR}/
+RUN .venv/bin/python -c 'from importlib.metadata import version; assert version("playwright") == "1.66.0", "Update the pinned browser base together with Playwright"' && \
+    .venv/bin/python -c 'from pathlib import Path; from playwright.sync_api import sync_playwright; pw = sync_playwright().start(); assert all(Path(b.executable_path).is_file() for b in (pw.chromium, pw.firefox)); pw.stop()'
 EXPOSE 8010
 CMD [".venv/bin/uvicorn", "monori.server.app.sync_service:app", "--host", "0.0.0.0", "--port", "8010"]
