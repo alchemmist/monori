@@ -35,6 +35,7 @@ class TransactionSource(StrEnum):
     """Origins recorded for transactions."""
 
     MANUAL = "manual"
+    RECURRING = "recurring"
     IMPORT = "import"
     SYNC = "sync"
     TRANSFER = "transfer"

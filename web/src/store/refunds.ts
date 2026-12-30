@@ -114,7 +114,7 @@ export function createRefundActions({
                     const demoCategory = () => {
                         const original = before.transactions.find((t) => t.id === originalId);
                         if (!original) throw new Error("Purchase no longer exists");
-                        if (partUid === undefined) categoryId = original.categoryId ?? null;
+                        if (partUid === undefined) ({ categoryId = null } = original);
                         else {
                             const part = original.splits?.find(
                                 (p) => (p.uid ?? String(p.id)) === partUid,

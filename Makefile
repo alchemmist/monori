@@ -1,7 +1,11 @@
 API_PORT ?= 8077
-HAVE_DOCKER_COMPOSE = $(shell docker compose version >/dev/null 2>&1 && echo 1)
-HAVE_PODMAN_COMPOSE = $(shell podman compose version >/dev/null 2>&1 && echo 1)
-COMPOSE ?= $(if $(HAVE_DOCKER_COMPOSE),docker compose,$(if $(HAVE_PODMAN_COMPOSE),podman compose --in-pod=false,docker compose))
+COMPOSE ?= $(or $(shell \
+	if docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then \
+		echo docker compose; \
+	elif podman compose version >/dev/null 2>&1 && podman info >/dev/null 2>&1; then \
+		printf 'podman compose'; \
+		if podman compose --help 2>&1 | grep -q -- '--in-pod'; then printf ' --in-pod=false'; fi; \
+	fi),$(error No working Docker Compose or Podman Compose found; start the engine or set COMPOSE))
 MUTATION_THRESHOLD ?= 85
 MUTATION_DIFF_THRESHOLD ?= 90
 MUTATION_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
@@ -21,7 +25,7 @@ CLOC_EXCLUDE_DIRS := .git,.worktrees,.claude,node_modules,.venv,__pycache__,.pyt
         precommit-install precommit-uninstall \
         fmt fmt-check triple-quotes \
         lint lint-web lint-css lint-html lint-server lint-no-comments lint-sql lint-yaml lint-md lint-docs lint-actions lint-docker lint-shell spell \
-        docs-links \
+        docs-links wiki-check wiki-navigation \
         type type-casts type-front type-back analyze analyze-python-dead-code analyze-javascript-dead-code time-bombs audit audit-deps audit-deps-py audit-secrets \
         test t-workflow t-fast t-medium t-ci t-ci-unit t-slow t-slow-ui t-front t-back t-e2e t-e2e-ui t-visual t-visual-update coverage coverage-baseline coverage-diff perf-front-diff mutation mutation-diff mutation-python m-front m-front-diff m-front-file m-back m-back-diff \
         load load-api load-api-auth load-api-read load-api-write load-api-import load-e2e load-fe load-sqlite load-report \
@@ -208,8 +212,12 @@ lint-no-comments:
 
 lint-sql: lint-sql-general lint-sql-postgres
 
+lint-sql-general: SHELL := /bin/bash
+lint-sql-general: .SHELLFLAGS := -o pipefail -c
 lint-sql-general:
-	$(SQLFLUFF) lint .
+	git ls-files --cached --others --exclude-standard -z -- \
+		':(icase)*.sql' ':(icase)*.sql.j2' ':(icase)*.dml' ':(icase)*.ddl' | \
+		xargs -0 $(SQLFLUFF) lint --
 
 lint-sql-postgres:
 	$(SQLFLUFF) lint --dialect postgres server/postgres
@@ -223,7 +231,13 @@ lint-md:
 lint-docs:
 	python3 scripts/gen_schema_diagram.py --check
 
-docs-links:
+wiki-navigation:
+	python3 -m unittest ci.tests.test_wiki
+
+wiki-check: wiki-navigation
+	@git ls-files '*.md' | lychee --offline --config .lychee.toml --root-dir "$(CURDIR)" --files-from -
+
+docs-links: wiki-navigation
 	@git ls-files '*.md' | lychee --config .lychee.toml --root-dir "$(CURDIR)" --files-from -
 
 lint-actions:
@@ -252,7 +266,8 @@ type-casts:
 type-front: typescript oxlint-types lint-eslint
 
 typescript:
-	cd web && ./node_modules/.bin/tsc --noEmit
+# Use TS 7 explicitly; typescript-eslint still requires the TS 5 compiler API.
+	cd web && ./node_modules/typescript-compiler/bin/tsc --noEmit
 
 oxlint-types:
 	cd web && ./node_modules/.bin/oxlint --type-aware --report-unused-disable-directives --ignore-pattern eslint.config.mjs

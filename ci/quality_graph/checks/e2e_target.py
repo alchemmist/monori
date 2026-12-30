@@ -67,6 +67,14 @@ def verify(candidate: Candidate, before: Rollout, after: Rollout | None = None) 
         message = "Unexpected or unready E2E route"
         raise ValueError(message)
     if before.revision != candidate.revision or before.images != candidate.images:
+        for component, expected, observed in (
+            ("revision", candidate.revision, before.revision),
+            ("front", candidate.images.front, before.images.front),
+            ("back", candidate.images.back, before.images.back),
+            ("sync", candidate.images.sync, before.images.sync),
+        ):
+            if expected != observed:
+                sys.stderr.write(f"{component}: candidate={expected} live={observed}\n")
         message = "Live E2E revision or component digest differs from the build"
         raise ValueError(message)
     if after is not None and (before != after or after.sample <= before.sample):

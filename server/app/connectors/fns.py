@@ -37,6 +37,8 @@ from monori.server.app.connectors.fns_captcha import (
     _requires_checkbox,
     _submit_enabled,
 )
+from monori.server.app.connectors.fns_tls import api_client, browser_environment
+from monori.server.app.connectors.fns_validation import browser_failure, validation_suffix
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     USER_AGENT,
@@ -109,10 +111,6 @@ def _fail_captcha(stage: str, category: str, *, refresh: bool = False) -> Never:
     raise PublicConnectorError(FNS_TIMEOUT if category == "timeout" else _UNSUPPORTED) from None
 
 
-def _browser_failure(error: Exception) -> str:
-    return "timeout" if isinstance(error, PlaywrightTimeoutError) else "browser_error"
-
-
 def _wait_for_captcha(
     page: sync_api.Page,
     checkbox: sync_api.Locator,
@@ -147,7 +145,7 @@ def _wait_for_captcha(
             else:
                 clicked = False
         except PlaywrightError as error:
-            category = _browser_failure(error)
+            category = browser_failure(error)
         if expired:
             _fail_captcha(stage, category, refresh=previous is not None)
         page.wait_for_timeout(100)
@@ -189,6 +187,7 @@ def _json(response: httpx.Response) -> JsonObject:
 class FnsConnector(PlaywrightConnector):
     """Keep the browser only for a human login; cache tokens in Monori's encrypted session."""
 
+    _login_step = "launch"
     bank = "fns"
     kind = "playwright"
     label = "FNS My Receipts"
@@ -240,11 +239,29 @@ class FnsConnector(PlaywrightConnector):
                     stage = "checkbox_click"
                     clicked = _click_checkbox(checkbox, answer)
             except PlaywrightError as error:
-                _fail_captcha(stage, _browser_failure(error), refresh=refresh)
+                _fail_captcha(stage, browser_failure(error), refresh=refresh)
         _fail_captcha("challenge", "attempt_limit", refresh=previous is not None)
 
+    def _prepare_phone(self, page: sync_api.Page, phone: str) -> None:
+        self._login_step = "navigate"
+        response = page.goto(_LOGIN, wait_until="domcontentloaded")
+        _require_origin(page)
+        if response and not response.ok:
+            raise _FnsResponseError(response.status)
+        self._login_step = "phone"
+        field = page.locator(_PHONE)
+        field.fill(phone)
+        if re.sub(r"\D", "", field.input_value()) != "7" + phone:
+            raise PublicConnectorError(_LOGIN_FAILED)
+        self._login_step = "consent"
+        checkbox = page.locator('input[type="checkbox"]')
+        if not checkbox.is_checked():
+            page.locator('label:has(input[type="checkbox"])').click()
+        if not checkbox.is_checked():
+            raise PublicConnectorError(_LOGIN_FAILED)
+
     def _sign_in(self, page: sync_api.Page, phone: str) -> JsonObject:
-        _prepare_phone(page, phone)
+        self._prepare_phone(page, phone)
         self._captcha(page)
         self.journey.mark("fns_sms")
         page.locator(_SUBMIT).click()
@@ -278,13 +295,16 @@ class FnsConnector(PlaywrightConnector):
         if not self.credentials:
             raise PublicConnectorError(FNS_CONFIRMATION_REQUIRED)
         phone = _phone(self.credentials)
+        self._login_step = "launch"
         self.journey.mark("login")
         with (
+            browser_environment() as environment,
             load_sync_playwright()() as runtime,
             cast("sync_api.Playwright", runtime).chromium.launch(
-                headless=self.headless()
+                headless=self.headless(), env=environment
             ) as browser,
         ):
+            self._login_step = "new_page"
             page = browser.new_page(user_agent=USER_AGENT)
             page.set_default_timeout(self.LOGIN_TIMEOUT_MS)
             return self._sign_in(page, phone)
@@ -380,7 +400,7 @@ class FnsConnector(PlaywrightConnector):
     def _receipts(self, client: httpx.Client, request: str | PullPlan | None) -> list[Receipt]:
         start, end = self._dates(request)
         query: JsonObject = {
-            "limit": 1000,
+            "limit": 10,
             "dateFrom": start,
             "dateTo": end,
             "orderBy": "CREATED_DATE:ASC",
@@ -416,11 +436,7 @@ class FnsConnector(PlaywrightConnector):
         try:
             if self.credentials:
                 _phone(self.credentials)
-            with httpx.Client(
-                base_url=_API,
-                headers={"Origin": _ORIGIN, "Referer": _ORIGIN + "/", "User-Agent": USER_AGENT},
-                timeout=30,
-            ) as client:
+            with api_client(_ORIGIN, _API, USER_AGENT) as client:
                 receipts = self._receipts(client, request)
             result = SyncResult(
                 rows=[],
@@ -439,17 +455,16 @@ class FnsConnector(PlaywrightConnector):
             ValueError,
             OSError,
         ) as error:
-            status = None
+            status = error.status if isinstance(error, _FnsResponseError) else None
             if isinstance(error, httpx.HTTPStatusError):
                 status = error.response.status_code
-            elif isinstance(error, _FnsResponseError):
-                status = error.status
             logging.getLogger(__name__).warning(
-                "bank_sync trace_id=%s bank=fns stage=%s error=%s status=%s",
+                "bank_sync trace_id=%s bank=fns stage=%s error=%s status=%s%s",
                 self.journey.identity,
                 self.journey.last,
                 type(error).__name__,
                 status,
+                validation_suffix(error, self.journey.last, self._login_step),
             )
             self.from_worker.put(("public_error", self._failure_message(error, status)))
 
@@ -466,23 +481,6 @@ class FnsConnector(PlaywrightConnector):
             signing_in = self.journey.last in {"login", "fns_sms"}
             return FNS_CONFIRMATION_REQUIRED if signing_in else FNS_PROCESSING_FAILED
         return FNS_SYNC_FAILED
-
-
-def _prepare_phone(page: sync_api.Page, phone: str) -> None:
-
-    response = page.goto(_LOGIN, wait_until="domcontentloaded")
-    _require_origin(page)
-    if response and not response.ok:
-        raise _FnsResponseError(response.status)
-    field = page.locator(_PHONE)
-    field.fill(phone)
-    if re.sub(r"\D", "", field.input_value()) != "7" + phone:
-        raise PublicConnectorError(_LOGIN_FAILED)
-    checkbox = page.locator('input[type="checkbox"]')
-    if not checkbox.is_checked():
-        page.locator('label:has(input[type="checkbox"])').click()
-    if not checkbox.is_checked():
-        raise PublicConnectorError(_LOGIN_FAILED)
 
 
 def _store_receipt(

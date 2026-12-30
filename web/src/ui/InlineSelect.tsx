@@ -205,6 +205,7 @@ export default function InlineSelect(props: InlineSelectProps) {
     }
     return (
         <Combobox
+            keepMounted={false}
             store={combobox}
             position={iconTrigger ? "bottom-end" : "bottom-start"}
             shadow="md"
@@ -248,8 +249,6 @@ export default function InlineSelect(props: InlineSelectProps) {
                 </button>
             </Combobox.Target>
             <Combobox.Dropdown className="gsel__drop">
-                {/* the dropdown node stays mounted (hidden) for every instance, so
-                    with dozens of row selects the options only render while open */}
                 {combobox.dropdownOpened && (
                     <>
                         {searchable && (

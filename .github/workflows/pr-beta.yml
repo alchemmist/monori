@@ -19,7 +19,7 @@ jobs:
         steps:
             - name: Validate source and current PR
               id: source
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               with:
                   script: |
                       const run = context.payload.workflow_run;
@@ -48,7 +48,7 @@ jobs:
             HEAD_SHA: ${{ needs.source.outputs.sha }}
             PR: ${{ needs.source.outputs.pr }}
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               with:
                   ref: ${{ needs.source.outputs.sha }}
                   persist-credentials: false
@@ -114,7 +114,7 @@ jobs:
                   docker exec beta .venv/bin/python check.py
                   test "$(docker exec db psql -U kosm_test -Atc "SELECT count(*) FROM fixture_copies f JOIN users u ON u.id=f.user_id WHERE u.is_admin=0 AND u.ledger_revision>0 AND f.version=3 AND length(f.fingerprint)=64")" = 1
                   test "$(docker exec db psql -U kosm_test -Atc "SELECT type, transaction_sign, is_goal FROM category_group_types ORDER BY type")" = $'expense|-1|0\ngoal|-1|1\nincome|1|0'
-            - uses: actions/upload-artifact@v4
+            - uses: actions/upload-artifact@v7
               with:
                   name: beta-image-${{ needs.source.outputs.sha }}
                   path: ${{ runner.temp }}/beta.tar
@@ -137,18 +137,19 @@ jobs:
             PR: ${{ needs.source.outputs.pr }}
             SHA: ${{ needs.source.outputs.sha }}
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               with:
                   ref: ${{ github.sha }}
                   persist-credentials: false
                   sparse-checkout: scripts/preview
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@v8
               with:
                   name: beta-image-${{ needs.source.outputs.sha }}
                   path: ${{ runner.temp }}/incoming
             - name: Install pinned registry client
               run: GOBIN="$RUNNER_TEMP" go install github.com/regclient/regclient/cmd/regctl@v0.10.0
             - name: Publish verified archive in bounded chunks
+              id: publish
               env:
                   GH_TOKEN: ${{ github.token }}
                   BASE_DIGEST: ${{ needs.build.outputs.browser_base }}
@@ -156,9 +157,17 @@ jobs:
                   PASSWORD: ${{ secrets.BETA_HARBOR_PASSWORD }}
               run: |
                   check_head() {
-                      test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not)) | .head.sha')" = "$SHA"
+                      local head
+                      head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not)) | .head.sha')
+                      [[ "$head" =~ ^[0-9a-f]{40}$ ]] || exit 1
+                      if [[ "$head" != "$SHA" ]]; then
+                          [[ "$1" != retry ]] || exit 1
+                          echo "PR $PR advanced from $SHA to $head; stopping preview delivery"
+                          echo 'superseded=true' >> "$GITHUB_OUTPUT"
+                          exit 0
+                      fi
                   }
-                  check_head
+                  check_head initial
                   umask 077
                   export REGCTL_CONFIG="$RUNNER_TEMP/registry.json"
                   trap 'rm -f "$REGCTL_CONFIG"' EXIT
@@ -173,24 +182,27 @@ jobs:
                         python3 scripts/preview/mount_browser_base.py
                       echo "Mounted browser base $BASE_DIGEST at $(date -u +%FT%TZ)"
                   fi
+                  phase=initial
                   for delay in 10 30 60; do
-                      check_head
+                      check_head "$phase"
                       echo "Registry import: attempt at $(date -u +%FT%TZ), PR $PR, revision $SHA"
                       if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" \
                           --user-agent "monori-beta/run-${GITHUB_RUN_ID:-local}.${GITHUB_RUN_ATTEMPT:-1}" && digest=$("$ctl" manifest digest "$target"); then
                           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
-                          check_head
+                          check_head imported
                           jq -n --argjson pr "$PR" --arg sha "$SHA" --arg digest "$digest" \
                               '{target:"pr-beta", pr:$pr, revision:$sha, images:{front:$digest, back:$digest, sync:$digest}}' \
                               > "$RUNNER_TEMP/candidate.json"
                           exit 0
                       fi
+                      phase=retry
                       sleep "$delay"
                   done
                   exit 1
             - name: Record published preview candidate
               id: candidate
-              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              if: steps.publish.outputs.superseded != 'true'
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: beta-candidate-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}-${{ github.run_attempt }}
                   path: ${{ runner.temp }}/candidate.json
@@ -200,7 +212,7 @@ jobs:
     rollout:
         name: Wait for Argo, Kosm and public HTTPS
         needs: [source, publish]
-        if: needs.source.outputs.sha != '' && needs.source.outputs.pr != ''
+        if: needs.source.outputs.sha != '' && needs.source.outputs.pr != '' && needs.publish.outputs.candidate != ''
         concurrency:
             group: monori-beta-link-${{ needs.source.outputs.pr }}
             cancel-in-progress: true
@@ -229,13 +241,13 @@ jobs:
                   persist-credentials: false
                   sparse-checkout: scripts/release
             - name: Report preview availability independently of the browser result
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               with:
                   script: |
                       const preview = require('./scripts/release/preview-deployment.cjs');
                       await preview({github, context}, 'publish', Number(process.env.PR), process.env.SHA);
             - name: Publish the verified link once
-              uses: actions/github-script@v7
+              uses: actions/github-script@v9
               with:
                   script: |
                       const args = {...context.repo, pull_number: Number(process.env.PR)};
@@ -325,7 +337,7 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
               run: |
                   test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'select(.state == "open" and (.draft | not) and .head.repo.full_name == .base.repo.full_name) | .head.sha')" = "$SHA"
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: beta-observation-${{ matrix.shard }}-${{ needs.source.outputs.pr }}-${{ needs.source.outputs.sha }}-${{ github.run_attempt }}
                   path: |
@@ -351,7 +363,7 @@ jobs:
             SHA: ${{ needs.source.outputs.sha }}
             OUTCOME: ${{ needs.evidence.result }}
         steps:
-            - uses: actions/github-script@v7
+            - uses: actions/github-script@v9
               with:
                   script: |
                       const {PR, SHA, OUTCOME} = process.env;

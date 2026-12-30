@@ -137,7 +137,10 @@ def test_release_consumes_images_from_successful_main_run() -> None:
         for step in main["jobs"]["image"]["steps"]
     )
     sha = "${{ github.event.workflow_run.head_sha }}"
-    assert checkout["with"]["ref"] == sha
+    assert checkout["with"]["ref"] == "${{ github.event.workflow_run.head_sha || github.sha }}"
+    assert "inputs.operation == 'recover-images'" in candidate["if"]
+    assert "github.ref_protected" in candidate["if"]
+    assert "--immutable-only" in str(publish["steps"])
     assert "needs.candidate.outputs.artifact" in str(publish["steps"])
     assert "sha256sum -c" in str(publish["steps"])
     assert "inputs.migration_reviewed" in jobs["production-maintenance"]["if"]
@@ -199,6 +202,17 @@ def test_mutation_sandbox_delivers_quality_graph() -> None:
     assert Path("qg.yaml").is_file()
 
 
+def test_shared_schema_migration_precedes_prestable() -> None:
+    jobs = yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"]
+    migrate = jobs["migrate"]
+    assert migrate["environment"] == {"name": "production-auto", "deployment": False}
+    assert migrate["permissions"]["deployments"] == "read"
+    assert "migrate.py" in migrate["steps"][-1]["run"]
+    assert "MIGRATION_URL" not in str(migrate)
+    assert jobs["prestable"]["needs"] == "migrate"
+    assert "needs.migrate.result == 'success'" in jobs["prestable"]["if"]
+
+
 def test_socrat_runner_routing() -> None:
     push = yaml.safe_load((ROOT / "quality-graph-train.yml").read_text())["jobs"]
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
@@ -239,7 +253,7 @@ def test_socrat_runner_routing() -> None:
     dev = release.pop("dev")
     assert dev["uses"] == "./.github/workflows/release-dev.yml"
     assert dev["needs"] == ["candidate", "publish"]
-    assert dev["if"] == "vars.MONORI_DEV_GATE == 'enabled'"
+    assert dev["if"] == "github.event_name == 'workflow_run' && vars.MONORI_DEV_GATE == 'enabled'"
     workflow = yaml.safe_load((ROOT / "release-dev.yml").read_text())
     assert workflow["concurrency"] == {"group": "monori-release-dev", "queue": "max"}
     browser = workflow["jobs"]["browser"]
@@ -250,6 +264,8 @@ def test_socrat_runner_routing() -> None:
     downstream = release.pop("downstream")
     assert downstream["uses"] == "./.github/workflows/release-downstream.yml"
     release.update(yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"])
+    migrate = release.pop("migrate")
+    assert migrate["runs-on"] == "ubuntu-latest"
     prestable = release.pop("prestable")
     assert prestable["environment"] == {"name": "prestable", "deployment": False}
     assert "playwright" not in str(prestable).lower()
@@ -321,5 +337,5 @@ def test_downstream_lock_covers_all_writers_and_notes() -> None:
     assert downstream["concurrency"] == jobs["production-maintenance"]["concurrency"] == lock
     assert any(job.get("concurrency") == lock for job in hotfix.values())
     inner = yaml.safe_load((ROOT / "release-downstream.yml").read_text())
-    assert set(inner["jobs"]) == {"prestable", "soak", "promote", "github-release"}
+    assert set(inner["jobs"]) == {"migrate", "prestable", "soak", "promote", "github-release"}
     assert "concurrency" not in str(inner)

@@ -442,7 +442,7 @@ operations:
                       echo "::warning::Visual regression suite failed. See the Playwright artifact for details."
                       test -s web/test-results/visual.xml
                   fi
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: visual-regression-${{ github.run_attempt }}
                   path: |
@@ -473,7 +473,7 @@ operations:
         profile: wasm
         steps:
             - run: npm run build --prefix web
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: web-dist
                   path: web/dist
@@ -516,7 +516,7 @@ operations:
                   elif ! jq -e '.status == "passed"' reports/frontend-shadow.json >/dev/null; then
                       echo "::warning::Frontend budgets exceeded. See the frontend-samples artifact."
                   fi
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: frontend-samples-${{ github.run_attempt }}
                   path: |
@@ -626,7 +626,7 @@ operations:
         profile: wasm
         steps:
             - run: make vitest-unit VITEST_ARGS="--coverage --reporter=default --reporter=blob --outputFile.blob=blobs/unit.json"
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: web-vitest-unit
                   path: web/blobs/unit.json
@@ -641,7 +641,7 @@ operations:
         profile: wasm
         steps:
             - run: make vitest-components VITEST_ARGS="--coverage --reporter=default --reporter=blob --outputFile.blob=blobs/components.json"
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: web-vitest-components
                   path: web/blobs/components.json
@@ -672,7 +672,7 @@ operations:
             - run: |
                   mkdir -p coverage-parts
                   MONORI_TEST_CHROMIUM=1 COVERAGE_FILE=coverage-parts/unit.cov PYTEST_ADDOPTS="--cov=server/app --cov=common --cov-report= --cov-fail-under=0" make pytest-unit
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: python-pytest-unit
                   path: coverage-parts/unit.cov
@@ -689,7 +689,7 @@ operations:
             - run: |
                   mkdir -p coverage-parts
                   COVERAGE_FILE=coverage-parts/integration.cov PYTEST_ADDOPTS="--cov=server/app --cov=common --cov-report= --cov-fail-under=0" make pytest-integration
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: python-pytest-integration
                   path: coverage-parts/integration.cov
@@ -933,7 +933,7 @@ operations:
                   path: coverage-baseline
                   key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || env.QG_BASE_SHA }}
             - run: make BASE="${QG_BASE_SHA:-$BASE}" coverage-backend-diff
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: python-coverage-summary
                   path: server/coverage.json
@@ -962,7 +962,7 @@ operations:
                   path: coverage-baseline
                   key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || env.QG_BASE_SHA }}
             - run: make BASE="${QG_BASE_SHA:-$BASE}" coverage-frontend-diff
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: web-coverage-summary
                   path: web/coverage/coverage-summary.json
@@ -977,7 +977,7 @@ operations:
         title: Compile MFK for WebAssembly
         steps:
             - run: scripts/setup-mfk.sh
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: mfk-wasm
                   path: web/mfk
@@ -1041,7 +1041,7 @@ operations:
                   interpreter=$(uv python find --managed-python 3.15)
                   make MFK_PYTHON="$interpreter" mfk-runtime
                   scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: mfk-${{ github.sha }}
                   path: ${{ runner.temp }}/mfk
@@ -1058,7 +1058,7 @@ operations:
                   persist-credentials: "false"
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
             - run: scripts/release/build-images.sh "$RUNNER_TEMP/images"
-            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
               with:
                   name: ${{ env.QG_ARTIFACT }}
                   path: ${{ runner.temp }}/images

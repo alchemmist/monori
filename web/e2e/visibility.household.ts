@@ -9,7 +9,7 @@ test.beforeAll(() => {
 });
 
 for (const visibility of ["visible", "debit-hidden", "credit-hidden", "both-hidden"] as const) {
-    test.describe(`#820 ${visibility}`, () => {
+    test.describe(`issue #820 ${visibility}`, () => {
         test.use({ visibility });
         test("dashboard and budget remain usable after reload", async ({ page, household }) => {
             await page.clock.setFixedTime(new Date(2026, 5, 15, 12));

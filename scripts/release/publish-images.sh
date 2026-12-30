@@ -25,9 +25,13 @@ manifest='{}'
 for component in front back sync; do
   digest=''
   for repo in "${repos[@]}"; do
-    copy_image "${dest_flags[@]}" --all --preserve-digests --digestfile "$out/$component.digest" \
-      "oci-archive:$out/$component.tar" "docker://$repo:$component-$GITHUB_SHA"
-    published=$(cat "$out/$component.digest")
+    if [[ $repo == harbor.socrat.alchemmist.xyz/monori/monori ]]; then
+      published=$(jq -er --arg role "$component" '.[$role]' "$out/harbor.json")
+    else
+      copy_image "${dest_flags[@]}" --all --preserve-digests --digestfile "$out/$component.digest" \
+        "oci-archive:$out/$component.tar" "docker://$repo:$component-$GITHUB_SHA"
+      published=$(cat "$out/$component.digest")
+    fi
     [[ $published =~ ^sha256:[0-9a-f]{64}$ ]]
     if [[ -n $digest && $digest != "$published" ]]; then
       echo "Registry digest mismatch for $component" >&2
@@ -38,6 +42,7 @@ for component in front back sync; do
   manifest=$(jq -c --arg key "$component" --arg value "$digest" '. + {($key): $value}' <<<"$manifest")
 done
 printf '%s\n' "$manifest" >"$out/images.json"
+if [[ ${2:-} == --immutable-only ]]; then exit 0; fi
 # Legacy compose consumers still follow the rolling component tags. Create
 # these from immutable registry references, after all immutable pushes pass.
 for component in front back sync; do
