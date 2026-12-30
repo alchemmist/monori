@@ -11,7 +11,6 @@ from unittest.mock import Mock
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-import psycopg
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -21,7 +20,6 @@ from monori.server.app import db, sync_lease
 from monori.server.app.connectors import base
 from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncRow
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
-from monori.server.app.pg_runtime import Connection
 from monori.server.app.routers import connections, manual_sync
 from monori.server.app.routers import sync_receipts as receipts
 from monori.server.app.routers import sync_runtime as runtime
@@ -31,6 +29,7 @@ from monori.server.app.sync_lease import _pulse
 from monori.server.app.sync_protocol import PeriodResult, Scope
 from monori.server.app.sync_runner import LocalRunner, SyncRequest
 from monori.server.tests.conftest import AccountOptions, Api, TransactionOptions, login_as
+from monori.server.tests.sync_fault import sync_fault
 from monori.server.tests.sync_worker import remote_runner
 
 CUSTOM = {"period": {"kind": "custom", "start": "2024-02-29", "end": "2024-03-01"}}
@@ -363,12 +362,7 @@ def test_coverage_observations_and_rebinding(cid: int, client: TestClient, api: 
 
 def test_coverage_failure_rolls_back_import(cid: int, client: TestClient, api: Api) -> None:
     with closing(db.connect()) as c:
-        c.execute(
-            "CREATE TRIGGER reject_coverage BEFORE INSERT ON sync_coverage"
-            " BEGIN SELECT RAISE(ABORT,'reject coverage'); END"
-        )
-        c.commit()
-        with pytest.raises(sqlite3.IntegrityError, match="reject coverage"):
+        with sync_fault(c, "coverage"):
             client.post(f"/api/connections/{cid}/sync", json=CUSTOM)
         assert c.execute("SELECT COUNT(*) FROM import_batches").fetchone()[0] == 0
         assert c.execute("SELECT COUNT(*) FROM sync_receipts").fetchone()[0] == 0
@@ -768,35 +762,11 @@ def test_http_retry_after_rollback(
         monkeypatch.setattr(runtime, "get_runner", lambda: worker)
     path = f"/api/connections/{cid}/sync"
     with closing(db.connect()) as c:
-        if isinstance(c, Connection):
-            c.execute(
-                "CREATE FUNCTION reject_receipt() RETURNS trigger LANGUAGE plpgsql AS $$ "
-                "BEGIN RAISE EXCEPTION 'no receipt'; END; $$"
-            )
-            c.execute(
-                "CREATE TRIGGER reject_receipt BEFORE INSERT ON sync_receipts "
-                "FOR EACH ROW EXECUTE FUNCTION reject_receipt()"
-            )
-        else:
-            c.execute(
-                "CREATE TRIGGER reject_receipt BEFORE INSERT ON sync_receipts"
-                " BEGIN SELECT RAISE(ABORT,'no receipt'); END"
-            )
-        c.commit()
-        failure = (
-            psycopg.errors.RaiseException if isinstance(c, Connection) else sqlite3.IntegrityError
-        )
-        with pytest.raises(failure, match="no receipt"):
+        with sync_fault(c, "receipt"):
             client.post(path, json=CUSTOM, headers=KEY)
         assert c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 0
         assert c.execute("SELECT COUNT(*) FROM import_batches").fetchone()[0] == 0
         assert c.execute("SELECT COUNT(*) FROM sync_receipts").fetchone()[0] == 0
-        if isinstance(c, Connection):
-            c.execute("DROP TRIGGER reject_receipt ON sync_receipts")
-            c.execute("DROP FUNCTION reject_receipt()")
-        else:
-            c.execute("DROP TRIGGER reject_receipt")
-        c.commit()
     done = client.post(path, json=CUSTOM, headers=KEY).json()
     assert done["inserted"] == 1
     assert client.post(path, json=CUSTOM, headers=KEY).json() == done
@@ -1200,18 +1170,11 @@ def test_cancelled_progress_and_partial_replay(cid: int, client: TestClient, api
 def test_progress_commit_failure_is_atomic(cid: int, client: TestClient, api: Api) -> None:
     path = f"/api/connections/{cid}/sync"
     with closing(db.connect()) as c:
-        c.execute(
-            "CREATE TRIGGER stop_progress BEFORE UPDATE OF committed_sources ON sync_runs"
-            " BEGIN SELECT RAISE(ABORT,'no progress'); END"
-        )
-        c.commit()
-        with pytest.raises(sqlite3.IntegrityError, match="no progress"):
+        with sync_fault(c, "progress"):
             client.post(path, json=CUSTOM)
         assert not api.snapshot().transactions
         assert not c.execute("SELECT 1 FROM sync_receipts").fetchall()
         assert not c.execute("SELECT 1 FROM sync_coverage").fetchall()
-        c.execute("DROP TRIGGER stop_progress")
-        c.commit()
     saved = client.get(path + "/progress").json()
     assert saved["stage"] == "interrupted"
     assert saved["committedSources"] == saved["inserted"] == 0
@@ -1288,16 +1251,8 @@ def test_resume_disjoint_windows_at_commit_boundary(
     path = f"/api/connections/{cid}/sync"
     with closing(db.connect()) as c, monkeypatch.context() as crash:
         if fault == "before":
-            c.execute(
-                "CREATE TRIGGER stop_second BEFORE INSERT ON sync_receipts"
-                " WHEN (SELECT count(*) FROM sync_receipts)=1"
-                " BEGIN SELECT RAISE(ABORT,'crash'); END"
-            )
-            c.commit()
-            with pytest.raises(sqlite3.IntegrityError, match="crash"):
+            with sync_fault(c, "second"):
                 client.post(path, json=RANGE, headers=KEY)
-            c.execute("DROP TRIGGER stop_second")
-            c.commit()
         else:
             crash.setattr(receipts, "_record_receipt", Mock(side_effect=RuntimeError("crash")))
             with pytest.raises(RuntimeError, match="crash"):
@@ -1700,12 +1655,8 @@ def test_background_lost_journal_releases_claim(
 
 def test_stale_journal_cannot_commit(cid: int, client: TestClient, api: Api) -> None:
     with closing(db.connect()) as c:
-        c.execute(
-            "CREATE TRIGGER lose_journal BEFORE UPDATE OF committed_sources ON sync_runs"
-            " BEGIN SELECT RAISE(IGNORE); END"
-        )
-        c.commit()
-        response = client.post(f"/api/connections/{cid}/sync", json=CUSTOM)
+        with sync_fault(c, "stale"):
+            response = client.post(f"/api/connections/{cid}/sync", json=CUSTOM)
         assert response.status_code == 409
         assert response.json()["detail"] == "sync journal no longer matches the attempt"
         assert not c.execute("SELECT 1 FROM sync_receipts").fetchall()

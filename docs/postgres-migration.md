@@ -47,3 +47,9 @@ The [retry tests](../server/tests/integration/test_manual_sync.py) inject a
 receipt insertion failure with a database-specific trigger. Local and remote
 runner attempts must leave no transaction, import batch or receipt. Retrying
 with the same key then imports once and replays the committed response.
+
+The shared [sync fault helper](../server/tests/sync_fault.py) also exercises
+failed coverage or progress writes, a skipped journal update, and failure on
+the second receipt. The [stream tests](../server/tests/integration/test_sync_stream.py)
+require the worker to resume at the first uncommitted window without losing or
+duplicating the earlier one. These triggers are test-only, not migrations.

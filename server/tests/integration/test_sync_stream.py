@@ -1,7 +1,6 @@
 # Copyright (c) 2026
 """Exercise the same closed-day feed on a local runner and the private HTTP worker."""
 
-import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
@@ -28,6 +27,7 @@ from monori.server.app.sync_runner import (
     SyncRequest,
 )
 from monori.server.tests.conftest import Api
+from monori.server.tests.sync_fault import sync_fault
 from monori.server.tests.sync_worker import remote_runner
 
 BODY = {"period": {"kind": "custom", "start": "2024-02-28", "end": "2024-03-03"}}
@@ -220,16 +220,8 @@ def test_stream_otp_after_first_commit(
 
 
 def test_no_ack_before_commit_and_reopen(path: str, client: TestClient, api: Api) -> None:
-    with closing(db.connect()) as c:
-        c.execute(
-            "CREATE TRIGGER stop_second BEFORE INSERT ON sync_receipts"
-            " WHEN (SELECT count(*) FROM sync_receipts)=1 BEGIN SELECT RAISE(ABORT,'crash'); END"
-        )
-        c.commit()
-        with pytest.raises(sqlite3.IntegrityError, match="crash"):
-            client.post(path + "/sync", json=BODY)
-        c.execute("DROP TRIGGER stop_second")
-        c.commit()
+    with closing(db.connect()) as c, sync_fault(c, "second"):
+        client.post(path + "/sync", json=BODY)
     assert Feed.calls == [("start", END_DAYS[0]), ("next", END_DAYS[1])]
     assert Feed.closed == [END_DAYS[1]]
     saved = client.get(path + "/sync/progress").json()
