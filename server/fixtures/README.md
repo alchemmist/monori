@@ -198,6 +198,15 @@ upgrading the schedules in place. Pending reminders had no historical snapshots:
 the upgrade captures the current schedule with the original due date, so earlier
 edits cannot be reconstructed.
 
+The preview at `dc449044` already reported `0049` but reserved a nonnegative
+`actual_account_debit`. Before later migrations, preview startup checks the
+trailing amount columns and constraints under the transaction lock. For that
+exact shape, and only if every debit is NULL, it removes the old check and
+renames the column to `actual_account_amount`. It preserves `base_amount`,
+reviewer edits and the fixture marker. An ambiguous shape or a stored debit
+(even zero) stops startup; do not reset the preview or infer a sign. This
+compatibility step is not part of the production PostgreSQL migration.
+
 ### Reviewer access
 
 Only an authorized operator with exec access to the intended preview should
