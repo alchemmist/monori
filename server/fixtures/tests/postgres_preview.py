@@ -112,6 +112,7 @@ def test_legacy_recurring_preview(preview: str, password: str) -> None:
     payment = copy.ids["purchase.pending"]
     with psycopg.connect(preview) as db:
         db.execute("""
+            ALTER TABLE transactions DROP COLUMN base_amount, DROP COLUMN actual_account_amount;
             ALTER TABLE users DROP COLUMN base_currency, DROP COLUMN time_zone;
             DROP TABLE exchange_rates;
             ALTER TABLE recurring_occurrences DROP COLUMN reminder_snapshot;
@@ -139,7 +140,11 @@ def test_legacy_recurring_preview(preview: str, password: str) -> None:
         assert broken.execute("SELECT to_regclass('exchange_rates')").fetchone() == (None,)
     assert _run(preview, password).ids == copy.ids
     with psycopg.connect(preview) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0048",)]
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0049",)]
+        assert db.execute(
+            "SELECT count(*) FROM transactions"
+            " WHERE base_amount IS NOT NULL OR actual_account_amount IS NOT NULL"
+        ).fetchone() == (0,)
         assert db.execute("SELECT base_currency,time_zone FROM users").fetchall() == [
             ("RUB", "UTC")
         ]
@@ -158,3 +163,71 @@ def test_legacy_recurring_preview(preview: str, password: str) -> None:
             db.execute("INSERT INTO recurring_occurrences VALUES (1,'2026-01-01')")
         with pytest.raises(psycopg.errors.UniqueViolation):
             db.execute("INSERT INTO recurring_occurrences VALUES (1,'2026-01-03',%s)", (payment,))
+
+
+def _debit_preview(preview: str, password: str) -> Copy:
+    copy = _run(preview, password)
+    with psycopg.connect(preview) as db:
+        db.execute("""
+            ALTER TABLE transactions RENAME COLUMN actual_account_amount TO actual_account_debit;
+            ALTER TABLE transactions ADD CHECK (actual_account_debit >= 0);
+        """)
+        db.execute(
+            "UPDATE transactions SET comment='reviewer note',base_amount=-101 WHERE id=%s",
+            (copy.ids["purchase.pending"],),
+        )
+    return copy
+
+
+def test_0049_debit_preview_restarts_without_reseeding(preview: str, password: str) -> None:
+    copy = _debit_preview(preview, password)
+    item = copy.ids["purchase.pending"]
+    with pytest.raises(RefusedError, match="identity"):
+        _run(preview, secrets.token_urlsafe(32))
+    with psycopg.connect(preview) as db:
+        assert db.execute(
+            "SELECT comment,base_amount,actual_account_debit FROM transactions WHERE id=%s",
+            (item,),
+        ).fetchone() == ("reviewer note", -101, None)
+        with pytest.raises(psycopg.errors.CheckViolation):
+            db.execute("UPDATE transactions SET actual_account_debit=-1 WHERE id=%s", (item,))
+    assert _run(preview, password).ids == copy.ids
+    with psycopg.connect(preview) as db:
+        assert db.execute(
+            "SELECT comment,base_amount,actual_account_amount FROM transactions WHERE id=%s",
+            (item,),
+        ).fetchone() == ("reviewer note", -101, None)
+        db.execute("UPDATE transactions SET actual_account_amount=-100 WHERE id=%s", (item,))
+    assert not _run(preview, password).created
+    with psycopg.connect(preview) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0049",)]
+        assert db.execute(
+            "SELECT comment,base_amount,actual_account_amount FROM transactions WHERE id=%s",
+            (item,),
+        ).fetchone() == ("reviewer note", -101, -100)
+
+
+def test_0049_debit_preview_refuses_drift(preview: str, password: str) -> None:
+    copy = _debit_preview(preview, password)
+    query = "SELECT id,comment,base_amount,actual_account_debit FROM transactions ORDER BY id"
+    for change in (
+        "UPDATE transactions SET actual_account_debit=0",
+        "ALTER TABLE transactions ADD COLUMN actual_account_amount BIGINT",
+        "ALTER TABLE transactions ALTER COLUMN actual_account_debit SET DEFAULT 0",
+        "ALTER TABLE transactions ALTER COLUMN base_amount TYPE INTEGER",
+        "ALTER TABLE transactions ADD CHECK (actual_account_debit < 100)",
+        "ALTER TABLE transactions ADD UNIQUE (base_amount)",
+        "ALTER TABLE transactions DROP CONSTRAINT transactions_actual_account_debit_check",
+        (
+            "ALTER TABLE transactions DROP CONSTRAINT transactions_actual_account_debit_check,"
+            " ADD CONSTRAINT transactions_actual_account_debit_check"
+            " CHECK (actual_account_debit >= -1)"
+        ),
+    ):
+        with closing(Connection(preview)) as db, db.raw.transaction(force_rollback=True):
+            db.execute(change)
+            before = db.execute(query).fetchall()
+            with pytest.raises(RefusedError, match="0049"):
+                _migrate(db)
+            assert db.execute(query).fetchall() == before
+            assert db.execute("SELECT user_id FROM fixture_copies").fetchall() == [(copy.user_id,)]

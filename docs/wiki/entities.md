@@ -12,6 +12,7 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 | Envelope, assignment, available, carry, goal | [Math](../budgeting.md#how-the-math-works) | [query](../../kernel/src/query/budget.rs), [editor](../../web/src/pages/useBudgetEditor.tsx) |
 | `category_group_types`, sign, category, keyword | [Rules](../rules.md) | [groups](../../server/app/routers/groups.py), [rules](../../server/app/rules.py), [history](../../server/app/rule_history.py) |
 | Account, tracking, `off_budget`, opening, reconcile | [Accounts](../accounts.md#tracking-accounts) | [router](../../server/app/routers/accounts.py), [native balances](../../server/app/finance.py) |
+| `transactions.base_amount`, `actual_account_amount` | [Reporting amount vs signed bank posting](../data-model.md#transactions) | [SQLite storage](../../server/schema/transaction_amounts.sql), [PostgreSQL upgrade](../../server/postgres/0049_transaction_amounts.sql), [tests](../../server/tests/unit/test_transaction_amounts_migration.py) |
 | Transfer pair, hidden leg, conversion | [Transfers](../accounts.md#transfers) | [matching](../../server/app/transfer_match.py), [writes](../../server/app/transfer_service.py) |
 | Split `uid`, `partUid`, refund | [Refunds](../transactions.md#refunds) | [validation](../../server/app/routers/transaction_refunds.py), [store](../../web/src/store/refunds.ts) |
 | SQL filter, selection, private transaction link | [SQL](../transactions.md#sql-filter), [links](../transactions.md#private-transaction-links) | [worker](../../web/src/transactionSql.worker.ts), [owner checks](../../server/app/routers/transaction_links.py) |
@@ -29,5 +30,7 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 | `MONORI_ENCRYPTION_KEY`, bank sessions | [Backups](../data-model.md#backups) | [crypto](../../server/app/crypto.py) |
 | `MONORI_ADMIN_EMAILS`, usage, announcements, SQL console | [Configuration](../configuration.md) | [admin](../../server/app/admin.py), [announcements](../../server/app/routers/announcements.py), [PG console](../../server/app/pg_console.py) |
 | MCP, personal token, finance tools | [Connect and revoke](../mcp.md) | [tokens](../../server/app/routers/mcp_access.py), [catalog](../../server/app/mcp_server.py) |
+| `actual_account_debit` (earlier 0049 preview only) | [Guarded rename](../../server/fixtures/README.md#trusted-pr-beta) | [Preview startup](../../server/fixtures/preview.py) |
 | Golden Dataset, Household, `/demo`, `MONORI_DEMO_MODE`, Add demo data | [Fixture ownership](../../server/fixtures/README.md) | [fixtures](../../server/fixtures/), [demo](../../web/src/demo/) |
+| `m-back-diff`, mutmut, `also_copy` | [Mutation workspace](../development.md#test) | [staging](../../scripts/mutmut.sh), [test selection](../../pyproject.toml) |
 | QG, train, admission, Prestable, preview | [Delivery](changes.md#delivery-and-quality) | [graph](../../qg.yaml), [release scripts](../../scripts/release/) |
