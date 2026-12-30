@@ -1,202 +1,202 @@
-  candidate:
-      needs: [qg-verified, qg-admission-result]
-      if: >-
-          success() && github.ref_protected && github.ref == 'refs/heads/main' &&
-          github.run_attempt == 1 && needs.qg-verified.result == 'success' &&
-          needs.qg-admission-result.result == 'success'
-      runs-on: ubuntu-latest
-      permissions:
-          actions: read
-          contents: read
-          deployments: read
-      outputs:
-          ready: ${{ steps.claim.outputs.ready }}
-          revision: ${{ steps.claim.outputs.revision }}
-          train: ${{ steps.claim.outputs.train }}
-          artifact: ${{ steps.claim.outputs.artifact }}
-          digest: ${{ steps.claim.outputs.digest }}
-          base: ${{ steps.claim.outputs.base }}
-      steps:
-          - id: claim
-            env:
-                GH_TOKEN: ${{ github.token }}
-            run: |
-                set -euo pipefail
-                gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$GITHUB_SHA" \
-                  -H 'Accept: application/vnd.github.raw+json' > train.py
-                python3 -I train.py claim
-  publish:
-      needs: candidate
-      concurrency:
-          group: monori-registry-${{ needs.candidate.outputs.revision }}
-          queue: max
-      outputs:
-          manifest: ${{ steps.manifest.outputs.artifact-id }}
-          attempt: ${{ steps.seal.outputs.attempt }}
-      if: needs.candidate.outputs.ready == 'true'
-      environment:
-          name: socrat-main
-          deployment: false
-      runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
-      permissions:
-          actions: read
-          contents: read
-          packages: write
-      steps:
-          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-            with:
-                ref: ${{ github.sha }}
-                persist-credentials: "false"
-          - name: Verify the exact candidate archive before registry login
-            env:
-                GH_TOKEN: ${{ github.token }}
-                ARTIFACT: ${{ needs.candidate.outputs.artifact }}
-                DIGEST: ${{ needs.candidate.outputs.digest }}
-            run: |
-                set -euo pipefail
-                cd "$RUNNER_TEMP"
-                curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 \
-                  -H "Authorization: Bearer $GH_TOKEN" \
-                  "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" -o images.zip
-                echo "${DIGEST#sha256:}  images.zip" | sha256sum -c -
-                python3 -m zipfile -e images.zip images
-                rm images.zip
-          - run: scripts/setup-socrat.sh publish
-            if: runner.environment == 'self-hosted'
-          - if: runner.environment == 'github-hosted'
-            run: sudo apt-get update -qq && sudo apt-get install -y skopeo
-          - name: Upload Harbor layers in bounded chunks and verify each immutable manifest
-            env:
-                USERNAME: ${{ secrets.HARBOR_USERNAME }}
-                PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-                SHA: ${{ needs.candidate.outputs.revision }}
-            run: |
-                set -euo pipefail
-                cd "$RUNNER_TEMP/images"
-                sha256sum --check SHA256SUMS
-                tools=$(mktemp -d)
-                trap 'rm -rf "$tools"' EXIT
-                curl -fsSL --retry 3 https://github.com/regclient/regclient/releases/download/v0.12.1/regctl-linux-amd64 -o "$tools/regctl"
-                echo "8dce4cda2c628b0eda89665f7dbaf7fbbeeef0a9cd4b248a31d310ecad447fe6  $tools/regctl" | sha256sum -c -
-                chmod +x "$tools/regctl"
-                PATH="$tools:$PATH" bash "$GITHUB_WORKSPACE/scripts/release/publish-hotfix.sh" --release
-          - name: Publish verified archives without a Docker daemon
-            env:
-                GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-                HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
-                HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-                SOURCE_SHA: ${{ needs.candidate.outputs.revision }}
-            run: |
-                set -euo pipefail
-                auth_dir=$(mktemp -d)
-                trap 'rm -rf "$auth_dir"' EXIT
-                export REGISTRY_AUTH_FILE="$auth_dir/auth.json"
-                printf '%s' "$GHCR_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
-                printf '%s' "$HARBOR_PASSWORD" | skopeo login --username "$HARBOR_USERNAME" --password-stdin harbor.socrat.alchemmist.xyz
-                unset GHCR_TOKEN HARBOR_PASSWORD
-                flags=()
-                if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then flags+=(--immutable-only); fi
-                GITHUB_SHA="$SOURCE_SHA" scripts/release/publish-images.sh "$RUNNER_TEMP/images" "${flags[@]}"
-          - name: Seal release provenance before leaving the publisher
-            id: seal
-            env:
-                SOURCE_SHA: ${{ needs.candidate.outputs.revision }}
-                BASE_SHA: ${{ needs.candidate.outputs.base }}
-                TRAIN_ID: ${{ needs.candidate.outputs.train }}
-                ARCHIVE_ID: ${{ needs.candidate.outputs.artifact }}
-                ARCHIVE_DIGEST: ${{ needs.candidate.outputs.digest }}
-            run: |
-                python3 scripts/release/candidate.py seal "$RUNNER_TEMP/images"
-                echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-          - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-            id: manifest
-            with:
-                name: release-manifest-${{ needs.candidate.outputs.revision }}-${{ github.run_attempt }}
-                path: |
-                    ${{ runner.temp }}/images/images.json
-                    ${{ runner.temp }}/images/release.json
-                if-no-files-found: error
-  dev:
-      needs: [candidate, publish]
-      if: success() && needs.publish.result == 'success'
-      uses: ./.github/workflows/release-dev.yml
-      permissions:
-          contents: read
-          actions: read
-          deployments: write
-      with:
-          manifest: ${{ needs.publish.outputs.manifest }}
-          attempt: ${{ needs.publish.outputs.attempt }}
-          base: ${{ needs.candidate.outputs.base }}
-          archive: ${{ needs.candidate.outputs.artifact }}
-          digest: ${{ needs.candidate.outputs.digest }}
-  downstream:
-      needs: [candidate, publish, dev]
-      if: >-
-          !cancelled() && github.ref == 'refs/heads/main' && github.ref_protected &&
-          github.run_attempt == 1 && needs.candidate.result == 'success' &&
-          needs.publish.result == 'success' && needs.dev.result == 'success'
-      concurrency:
-          group: monori-production-write
-          queue: max
-      uses: ./.github/workflows/release-downstream.yml
-      secrets:
-          HOMELAB_DEPLOY_KEY: ${{ secrets.HOMELAB_DEPLOY_KEY }}
-          RELEASE_LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
-      permissions:
-          actions: read
-          contents: write
-          deployments: write
-          pull-requests: read
-          issues: read
-      with:
-          manifest: ${{ needs.publish.outputs.manifest }}
-          attempt: ${{ needs.publish.outputs.attempt }}
-          base: ${{ needs.candidate.outputs.base }}
-          archive: ${{ needs.candidate.outputs.artifact }}
-          digest: ${{ needs.candidate.outputs.digest }}
-          bump: ${{ inputs.bump || 'patch' }}
-  production-maintenance:
-      concurrency:
-          group: monori-production-write
-          queue: max
-      if: >-
-          github.event_name == 'workflow_dispatch' && github.repository == 'alchemmist/monori' &&
-          github.ref == 'refs/heads/main' && github.ref_protected && inputs.expected_sha != '' &&
-          (inputs.operation == 'reconcile' || (inputs.operation == 'rollback' && inputs.migration_reviewed && inputs.deployment_id != ''))
-      environment:
-          name: production
-          deployment: false
-      runs-on: ubuntu-latest
-      permissions:
-          deployments: write
-          actions: read
-          contents: read
-      timeout-minutes: 45
-      steps:
-          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-            with:
-                ref: ${{ github.sha }}
-                persist-credentials: false
-                path: source
-          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-            with:
-                repository: alchemmist/deploy-to-socrat
-                ref: 881b4d9513ed3cd140926201118770c29ed68597
-                persist-credentials: false
-                path: deploy
-          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-            with:
-                repository: alchemmist/homelab
-                ref: main
-                ssh-key: ${{ secrets.HOMELAB_DEPLOY_KEY }}
-                path: homelab
-          - name: Promote and confirm the exact immutable image set
-            working-directory: homelab
-            env:
-                GH_TOKEN: ${{ github.token }}
-                ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
-                BASE_SHA: ${{ inputs.expected_sha }}
-                TARGET_ID: ${{ inputs.deployment_id }}
-                MODE: ${{ inputs.operation }}
-            run: python3 ../source/scripts/release/deployment.py "$MODE"
+candidate:
+    needs: [qg-verified, qg-admission-result]
+    if: >-
+        success() && github.ref_protected && github.ref == 'refs/heads/main' &&
+        github.run_attempt == 1 && needs.qg-verified.result == 'success' &&
+        needs.qg-admission-result.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+        actions: read
+        contents: read
+        deployments: read
+    outputs:
+        ready: ${{ steps.claim.outputs.ready }}
+        revision: ${{ steps.claim.outputs.revision }}
+        train: ${{ steps.claim.outputs.train }}
+        artifact: ${{ steps.claim.outputs.artifact }}
+        digest: ${{ steps.claim.outputs.digest }}
+        base: ${{ steps.claim.outputs.base }}
+    steps:
+        - id: claim
+          env:
+              GH_TOKEN: ${{ github.token }}
+          run: |
+              set -euo pipefail
+              gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$GITHUB_SHA" \
+                -H 'Accept: application/vnd.github.raw+json' > train.py
+              python3 -I train.py claim
+publish:
+    needs: candidate
+    concurrency:
+        group: monori-registry-${{ needs.candidate.outputs.revision }}
+        queue: max
+    outputs:
+        manifest: ${{ steps.manifest.outputs.artifact-id }}
+        attempt: ${{ steps.seal.outputs.attempt }}
+    if: needs.candidate.outputs.ready == 'true'
+    environment:
+        name: socrat-main
+        deployment: false
+    runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    permissions:
+        actions: read
+        contents: read
+        packages: write
+    steps:
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+          with:
+              ref: ${{ github.sha }}
+              persist-credentials: "false"
+        - name: Verify the exact candidate archive before registry login
+          env:
+              GH_TOKEN: ${{ github.token }}
+              ARTIFACT: ${{ needs.candidate.outputs.artifact }}
+              DIGEST: ${{ needs.candidate.outputs.digest }}
+          run: |
+              set -euo pipefail
+              cd "$RUNNER_TEMP"
+              curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" -o images.zip
+              echo "${DIGEST#sha256:}  images.zip" | sha256sum -c -
+              python3 -m zipfile -e images.zip images
+              rm images.zip
+        - run: scripts/setup-socrat.sh publish
+          if: runner.environment == 'self-hosted'
+        - if: runner.environment == 'github-hosted'
+          run: sudo apt-get update -qq && sudo apt-get install -y skopeo
+        - name: Upload Harbor layers in bounded chunks and verify each immutable manifest
+          env:
+              USERNAME: ${{ secrets.HARBOR_USERNAME }}
+              PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+              SHA: ${{ needs.candidate.outputs.revision }}
+          run: |
+              set -euo pipefail
+              cd "$RUNNER_TEMP/images"
+              sha256sum --check SHA256SUMS
+              tools=$(mktemp -d)
+              trap 'rm -rf "$tools"' EXIT
+              curl -fsSL --retry 3 https://github.com/regclient/regclient/releases/download/v0.12.1/regctl-linux-amd64 -o "$tools/regctl"
+              echo "8dce4cda2c628b0eda89665f7dbaf7fbbeeef0a9cd4b248a31d310ecad447fe6  $tools/regctl" | sha256sum -c -
+              chmod +x "$tools/regctl"
+              PATH="$tools:$PATH" bash "$GITHUB_WORKSPACE/scripts/release/publish-hotfix.sh" --release
+        - name: Publish verified archives without a Docker daemon
+          env:
+              GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+              HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+              SOURCE_SHA: ${{ needs.candidate.outputs.revision }}
+          run: |
+              set -euo pipefail
+              auth_dir=$(mktemp -d)
+              trap 'rm -rf "$auth_dir"' EXIT
+              export REGISTRY_AUTH_FILE="$auth_dir/auth.json"
+              printf '%s' "$GHCR_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+              printf '%s' "$HARBOR_PASSWORD" | skopeo login --username "$HARBOR_USERNAME" --password-stdin harbor.socrat.alchemmist.xyz
+              unset GHCR_TOKEN HARBOR_PASSWORD
+              flags=()
+              if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then flags+=(--immutable-only); fi
+              GITHUB_SHA="$SOURCE_SHA" scripts/release/publish-images.sh "$RUNNER_TEMP/images" "${flags[@]}"
+        - name: Seal release provenance before leaving the publisher
+          id: seal
+          env:
+              SOURCE_SHA: ${{ needs.candidate.outputs.revision }}
+              BASE_SHA: ${{ needs.candidate.outputs.base }}
+              TRAIN_ID: ${{ needs.candidate.outputs.train }}
+              ARCHIVE_ID: ${{ needs.candidate.outputs.artifact }}
+              ARCHIVE_DIGEST: ${{ needs.candidate.outputs.digest }}
+          run: |
+              python3 scripts/release/candidate.py seal "$RUNNER_TEMP/images"
+              echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+        - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+          id: manifest
+          with:
+              name: release-manifest-${{ needs.candidate.outputs.revision }}-${{ github.run_attempt }}
+              path: |
+                  ${{ runner.temp }}/images/images.json
+                  ${{ runner.temp }}/images/release.json
+              if-no-files-found: error
+dev:
+    needs: [candidate, publish]
+    if: success() && needs.publish.result == 'success'
+    uses: ./.github/workflows/release-dev.yml
+    permissions:
+        contents: read
+        actions: read
+        deployments: write
+    with:
+        manifest: ${{ needs.publish.outputs.manifest }}
+        attempt: ${{ needs.publish.outputs.attempt }}
+        base: ${{ needs.candidate.outputs.base }}
+        archive: ${{ needs.candidate.outputs.artifact }}
+        digest: ${{ needs.candidate.outputs.digest }}
+downstream:
+    needs: [candidate, publish, dev]
+    if: >-
+        !cancelled() && github.ref == 'refs/heads/main' && github.ref_protected &&
+        github.run_attempt == 1 && needs.candidate.result == 'success' &&
+        needs.publish.result == 'success' && needs.dev.result == 'success'
+    concurrency:
+        group: monori-production-write
+        queue: max
+    uses: ./.github/workflows/release-downstream.yml
+    secrets:
+        HOMELAB_DEPLOY_KEY: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+        RELEASE_LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
+    permissions:
+        actions: read
+        contents: write
+        deployments: write
+        pull-requests: read
+        issues: read
+    with:
+        manifest: ${{ needs.publish.outputs.manifest }}
+        attempt: ${{ needs.publish.outputs.attempt }}
+        base: ${{ needs.candidate.outputs.base }}
+        archive: ${{ needs.candidate.outputs.artifact }}
+        digest: ${{ needs.candidate.outputs.digest }}
+        bump: ${{ inputs.bump || 'patch' }}
+production-maintenance:
+    concurrency:
+        group: monori-production-write
+        queue: max
+    if: >-
+        github.event_name == 'workflow_dispatch' && github.repository == 'alchemmist/monori' &&
+        github.ref == 'refs/heads/main' && github.ref_protected && inputs.expected_sha != '' &&
+        (inputs.operation == 'reconcile' || (inputs.operation == 'rollback' && inputs.migration_reviewed && inputs.deployment_id != ''))
+    environment:
+        name: production
+        deployment: false
+    runs-on: ubuntu-latest
+    permissions:
+        deployments: write
+        actions: read
+        contents: read
+    timeout-minutes: 45
+    steps:
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+          with:
+              ref: ${{ github.sha }}
+              persist-credentials: false
+              path: source
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+          with:
+              repository: alchemmist/deploy-to-socrat
+              ref: 881b4d9513ed3cd140926201118770c29ed68597
+              persist-credentials: false
+              path: deploy
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+          with:
+              repository: alchemmist/homelab
+              ref: main
+              ssh-key: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+              path: homelab
+        - name: Promote and confirm the exact immutable image set
+          working-directory: homelab
+          env:
+              GH_TOKEN: ${{ github.token }}
+              ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
+              BASE_SHA: ${{ inputs.expected_sha }}
+              TARGET_ID: ${{ inputs.deployment_id }}
+              MODE: ${{ inputs.operation }}
+          run: python3 ../source/scripts/release/deployment.py "$MODE"

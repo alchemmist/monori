@@ -25,10 +25,9 @@ run-name: Release ${{ github.sha }}
                 default: patch
                 required: true
     schedule:
-        - cron: '*/5 * * * *'
+        - cron: "*/5 * * * *"
 permissions:
     contents: read
 concurrency:
     group: monori-release
     cancel-in-progress: false
-jobs:

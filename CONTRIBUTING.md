@@ -68,13 +68,12 @@ Then run `wsl --shutdown` from Windows PowerShell, reopen WSL, and confirm with
 
 ## GitHub releases
 
-The [release train](docs/quality-graph-migration.md#production-release-train) checks
-for a new candidate every 15 minutes. To recheck a failed revision, dispatch
-`gh workflow run quality-graph-train.yml --ref main`. Do not rerun an old train.
-The separate `Release` workflow publishes verified images and tags the promoted SHA.
-Automatic releases increment the patch version. `make release-patch`, `make release-minor`
-and `make release-major` request publication only for the already promoted current `main`
-SHA. A tagged or superseded SHA is skipped.
+The single [Release workflow](docs/quality-graph-migration.md#production-release)
+checks main every five minutes. Run `gh workflow run github-release.yml --ref main
+-f operation=release -f bump=patch` for a fresh attempt. Do not rerun an old job.
+The same run executes all gates through production verification and publication.
+`make release-patch`, `make release-minor` and `make release-major` request
+a complete release with the specified increment. The default is patch.
 
 For English highlights, set the Actions secret `RELEASE_LITELLM_API_KEY`
 and variable `RELEASE_LITELLM_BASE_URL` (HTTPS API root including `/v1`).
