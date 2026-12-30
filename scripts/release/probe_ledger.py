@@ -49,7 +49,14 @@ def main(root, phase):
                 "accounts",
                 {"name": "Synthetic", "type": "card", "currency": "RUB", "openingBalance": 0},
             )
-        snapshot = client.get("/api/snapshot").raise_for_status().json()
+        response = client.get("/api/snapshot").raise_for_status()
+        snapshot = response.json()
+        budget = client.get("/api/budgets/view?floor=2026").raise_for_status()
+        require(budget.content.startswith(b"MBV1"), "Invalid budget view")
+        require(
+            response.headers["x-monori-cursor"] == budget.headers["x-monori-cursor"],
+            "Budget and snapshot disagree on ledger revision",
+        )
         entries = sorted((row["description"], row["amount"]) for row in snapshot["transactions"])
         require(entries == sorted(rows[:index]), "Cross-version transaction mismatch")
         if index < len(rows):

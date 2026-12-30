@@ -219,10 +219,20 @@ revision check does not replay applied SQL. A cancellation after Git push does
 not undo a schema change. Inspect Argo, the request and actual database revision
 before recovery. Never downgrade the schema or reset the version marker.
 
-For synthetic rehearsal set `CANDIDATE_PYTHON` to an absolute path to the
-candidate interpreter when the predecessor `.venv` has incompatible packages.
-`rehearse-schema.sh` runs the upgrader twice in separate transactions and probes
-old and new API reads and writes. This is not a two-image sync handoff proof.
+Run `scripts/release/rehearse-schema.sh <full-predecessor-sha> <homelab-checkout>`
+from an isolated checkout of the exact candidate. Prepare separate locked Python
+environments in both checkouts. Set `PREDECESSOR_PYTHON` and `CANDIDATE_PYTHON`
+to the corresponding absolute interpreter paths (each defaults to the current
+checkout's `.venv/bin/python`). Do not reuse the candidate environment for an
+older incompatible MCP API. PostgreSQL tools must be on PATH.
+
+The harness starts a temporary Unix-socket-only cluster. It exercises a real
+lock timeout, runs the pinned PreSync upgrader twice in separate transactions,
+checks transactional DDL rollback on an intentionally invalid synthetic next
+migration and requires downgrade refusal. Alternating predecessor and candidate
+API sessions check prior transactions and budget/snapshot cursor agreement.
+This source-level rehearsal does not prove container identity, sync ownership,
+production restore readiness or authorization to write compatibility evidence.
 
 When enrolled, `MONORI_DEV_GATE` and `MONORI_STAGED` must both be `enabled`.
 The reviewed predecessor and candidate must match `MONORI_COMPATIBLE_PAIR`
