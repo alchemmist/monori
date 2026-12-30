@@ -59,15 +59,15 @@ bank syncs in-process instead of delegating them, so a two-container setup
 (front + back) also works if you don't need bank sync isolation — but then the
 back image must be built with the `connectors` extra.
 
-> **Security.** monori has no built-in HTTPS and only an optional bearer token
-> on the API (see [Configuration](configuration.md)). Put it behind a reverse
-> proxy that terminates TLS and adds authentication before exposing it beyond
-> localhost. Migrating to a proper in-app login is tracked in issue #34.
+> **Security.** Use TLS termination before exposing the service. In-app
+> authentication does not encrypt network traffic. Check the
+> [registration and SSO policy](configuration.md#api-authentication).
 
 ## Run locally for development
 
 Requirements: [`uv`](https://docs.astral.sh/uv/) for the Python side and Node 22
-for the web side.
+for the web side. Install the [Rust and WASM toolchain](development.md#finance-kernel-toolchain)
+first: `make install` builds the kernel and assumes `apt-get` if `cloc` is missing.
 
 First, install everything the `make` targets need in one command:
 
@@ -118,10 +118,10 @@ build you can run just `make api` and hit the full app on the API port.
 
 ## First run
 
-The app starts empty. To get going:
+Sign in at `/login` or register if permitted. In a new budget:
 
-1. Create category **groups** (income and expense) and **categories** inside them.
-2. Add transactions manually, or paste a bank statement via **Import** on the
+1. In **Categories**, create **groups** (income, expense or goal) and **categories** inside them.
+2. Add transactions manually, or upload a bank statement via **Import** on the
    Transactions page.
 3. Give categories **keywords** so future imports auto-categorize themselves.
 4. Fill in the **budget grid** for the current month.

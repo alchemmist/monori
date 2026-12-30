@@ -75,6 +75,23 @@ esac
             set(json.loads((self.root / "images.json").read_text())), {"front", "back", "sync"}
         )
 
+    def test_release_writes_only_immutable_harbor_evidence(self):
+        stub = self.root / "regctl"
+        stub.write_text(
+            stub.read_text()
+            .replace('echo "sha256:${3##*-}"', 'cat "${3##*:}"')
+            .replace('touch "${3##*:}"', 'cat "${4%.tar}.digest" > "${3##*:}"')
+        )
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "--release"], cwd=self.root, env=self.env, capture_output=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / "images.json").exists())
+        digests = json.loads((self.root / "harbor.json").read_text())
+        for role in ("front", "back", "sync"):
+            tag = self.root / f"{role}-{self.env['SHA']}"
+            self.assertEqual(tag.read_text().strip(), digests[role])
+
     def test_failed_worker_blocks_pins(self):
         self.env["FAIL_ARCHIVE"] = "back.tar"
         result = self.publish()

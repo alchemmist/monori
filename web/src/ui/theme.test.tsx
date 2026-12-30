@@ -7,7 +7,12 @@ import type { ReactNode } from "react";
 
 const wrap = (ui: ReactNode) =>
     render(
-        <MantineProvider theme={theme} forceColorScheme="light" env="test">
+        <MantineProvider
+            deduplicateCssVariables={false}
+            theme={theme}
+            forceColorScheme="light"
+            env="test"
+        >
             {ui}
         </MantineProvider>,
     );

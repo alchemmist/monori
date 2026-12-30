@@ -153,3 +153,21 @@ def test_cli_help_identifies_evidence_files(capsys: pytest.CaptureFixture[str]) 
     assert "Validate trusted remote E2E rollout evidence before and after Playwright." in help_text
     assert "--accept AFTER" in help_text
     assert "candidate before" in help_text
+
+
+def test_mismatch_reports_only_changed_hashes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build, before = tmp_path / "build", tmp_path / "before"
+    build.write_text(json.dumps(asdict(DEV)))
+    changed = replace(LIVE, images=replace(LIVE.images, back=FRONT), generation="private")
+    before.write_text(json.dumps(asdict(changed)))
+    with pytest.raises(SystemExit) as failure:
+        main([str(build), str(before), "--admit"])
+    assert failure.value.code == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert f"back: candidate={BACK} live={FRONT}" in captured.err
+    assert "private" not in captured.err
+    assert "sync:" not in captured.err
+    assert "front:" not in captured.err

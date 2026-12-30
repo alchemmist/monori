@@ -1,9 +1,8 @@
 # Data model
 
-Everything monori knows lives in one SQLite file (`MONORI_DB`, default
-`server/data/monori.db`). The schema is created on first connection and runs in
-WAL mode with foreign keys enabled. A handful of tables hold the whole budget —
-the diagram below is generated from the schema itself.
+This diagram describes SQLite, the default store. For PostgreSQL use the
+numbered migrations and grants in the [PostgreSQL guide](https://github.com/alchemmist/monori/blob/main/docs/postgres-migration.md).
+See [configuration](configuration.md#the-database-file) for database selection and key storage.
 
 `schema_sql()` in `server/app/sqlite_schema.py` assembles the canonical SQLite
 schema. It starts with `server/schema.sql`, then follows `server/schema/order.txt`.
@@ -459,7 +458,7 @@ override. There are no personal overrides or separate copies of the old rate.
 
 ### `category_groups`
 
-Top-level buckets that give categories their income/expense meaning.
+Top-level buckets that determine transaction direction and goal behavior.
 
 | Column | Type | Notes |
 | -------- | ------ | ------- |
@@ -467,7 +466,7 @@ Top-level buckets that give categories their income/expense meaning.
 | `user_id` | INTEGER | → `users(id)`; owner. `NULL` only for unclaimed pre-multi-user rows |
 | `name` | TEXT | unique per user |
 | `sort` | INTEGER | display order |
-| `kind` | TEXT | `income` or `expense` (checked) |
+| `type_id` | INTEGER | → `category_group_types(id)`; API `kind` comes from `type` (`income`, `expense`, `goal`). Expense and goal share sign −1. |
 
 ### `accounts`
 
@@ -483,7 +482,8 @@ belongs to exactly one account.
 | `icon` | TEXT | display glyph name (e.g. `wallet`, `card`, `ruble`); default `wallet` |
 | `color` | TEXT | `#rrggbb` tint for the glyph and its tile; default `#5b6472` |
 | `icon_image` | TEXT | optional custom icon as an image data URL; when set it overrides `icon`/`color` |
-| `currency` | TEXT | ISO code, default `RUB`. A label only — monori is single-currency for now (see issue #29) |
+| `currency` | TEXT | default `RUB`; immutable after creation. Mixed codes prevent budget and analytics projections. |
+| `off_budget` | INTEGER | `1` for tracking accounts; default `0` |
 | `sort` | INTEGER | display order; default `0` |
 | `archived` | INTEGER | `0`/`1`; default `0` |
 | `opening_balance` | INTEGER | kopecks; default `0` |
@@ -491,9 +491,8 @@ belongs to exactly one account.
 | `bank_ref` | TEXT | bank-side account locator within that login; default `''` |
 | `opening_date` | TEXT | ISO date, nullable |
 
-An account's **running balance** is `opening_balance` plus the sum of its
-transactions. Reconcile compares this to your real bank balance and posts an
-adjustment for any difference.
+Use [accepted movements](accounts.md#balances), not an unrestricted SQL sum,
+for reconciliation.
 
 ### `categories`
 
@@ -503,7 +502,7 @@ The envelopes.
 | -------- | ------ | ------- |
 | `id` | INTEGER PK | |
 | `group_id` | INTEGER | → `category_groups(id)` |
-| `name` | TEXT | unique per user (enforced in the API) |
+| `name` | TEXT | unique within its group |
 | `keywords` | TEXT | pipe-separated, for import auto-categorization; default `''` |
 | `sort` | INTEGER | display order; default `0` |
 | `archived` | INTEGER | `0`/`1`; default `0` |
@@ -524,9 +523,9 @@ The ledger.
 | `account_id` | INTEGER | → `accounts(id)`, NOT NULL |
 | `transfer_id` | TEXT | links the two legs of a transfer; `NULL` for normal rows |
 | `comment` | TEXT | default `''` |
-| `hash` | TEXT | `sha1(date \| amount \| description)`, for dedup |
-| `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets`; default `import` |
-| `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; the batch that inserted the row (paste or sync), nullable |
+| `hash` | TEXT | current account-scoped digest; see below |
+| `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets` / `workbook` / `recurring`; default `import` |
+| `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; nullable; statement paste leaves this unset |
 
 Indexes: `date`, `hash`, `category_id`, `account_id`.
 
@@ -537,15 +536,32 @@ expense in analytics — this is enforced by construction, not by convention.
 
 ### `recurring_transactions` and `recurring_occurrences`
 
-Revision 0048 adds storage only. No endpoint or background job processes
-schedules. Leave `MONORI_RECURRING` unset through the API, reconciliation and UI
-rollout. `users.time_zone` stores the IANA calendar zone and defaults to `UTC`.
+Leave `MONORI_RECURRING` unset until reconciliation and the scheduling UI ship
+so imports and sync cannot duplicate scheduled payments. Without `MONORI_RECURRING=1`,
+authenticated schedule and reminder requests return HTTP 409. No background job
+processes due dates.
+
+`GET /api/recurring` is read-only. `POST /api/recurring/process` handles up to
+200 occurrences per request through today's date in `users.time_zone` (IANA,
+default UTC). An invalid stored zone returns HTTP 409 without processing any
+occurrences. Retry while `materializationTruncated` is true. Both modes require
+a nonzero amount because its sign determines the category direction. A scheduled
+category and its group cannot change direction while referenced.
+Monthly and yearly schedules preserve the original day or month-end.
+
+Automatic payments create transactions with source `recurring`. Manual schedules
+return `dueReminders` keyed by `recurringId` and `dueDate` on every GET, even
+after the last due date. The owner can acknowledge one with an idempotent
+`DELETE /api/recurring/{recurringId}/reminders/{dueDate}`. The occurrence remains
+recorded so retries cannot recreate it.
 
 A schedule owns one occurrence per due date. A payment can belong to at most
 one occurrence. Deleting the payment clears the link without erasing history;
 deleting the schedule removes its occurrences but keeps ledger entries.
+Deleting the account cascades to schedules and occurrences even when the
+transactions are reassigned.
 `reminder_snapshot` stores JSON details for pending reminders independently of
-later changes to the schedule. See the [preview upgrade](../server/fixtures/README.md)
+later changes to the schedule. See the [preview upgrade](https://github.com/alchemmist/monori/blob/main/server/fixtures/README.md)
 for the limits of reconstructing older reminders.
 
 ### `budgets`
@@ -593,8 +609,8 @@ accounts. A source batch can exist even if no transaction was inserted.
 | -------- | ------ | ------- |
 | `id` | INTEGER PK | |
 | `account_id` | INTEGER | → `accounts(id)`, `ON DELETE CASCADE` |
-| `connection_id` | INTEGER | → `bank_connections(id)`, `ON DELETE SET NULL`; `NULL` for pastes |
-| `source` | TEXT | `sync` or `manual_period` (paste imports currently leave `batch_id` `NULL`) |
+| `connection_id` | INTEGER | → `bank_connections(id)`, `ON DELETE SET NULL`; `NULL` for workbook batches |
+| `source` | TEXT | `sync`, `manual_period` or `workbook` (paste imports currently leave `batch_id` `NULL`) |
 | `inserted` / `skipped` | INTEGER | counts for the run |
 | `created_at` | TEXT | ISO datetime |
 
@@ -615,12 +631,10 @@ for coverage invalidation and replay rules.
 ### `users`
 
 In-app accounts that sign in to monori (issue #34). Passwords are stored only as
-Argon2 hashes. Ownership hangs off two roots: `accounts.user_id` and
-`category_groups.user_id`. Everything else is scoped through them — categories
-via their group, transactions via their account, budgets via their category,
-import batches via their account, connections via their own `user_id`. Rows that predate multi-user
-have `user_id NULL` and are claimed by the first user who registers; every new
-user starts with a default **Cash** account.
+Argon2 hashes. Accounts and category groups carry `user_id`. Scope transactions
+through accounts and budgets through categories and groups. Connections have
+their own `user_id`. New users get a **Cash** account; registration does not
+assign [unowned legacy data](configuration.md#existing-installations-and-unowned-data).
 
 | Column | Type | Notes |
 | -------- | ------ | ------- |
@@ -652,14 +666,14 @@ Databases created before accounts existed are upgraded on first connection: a
 default **T-Bank** account is created and every existing transaction is
 backfilled onto it, so current data behaves exactly as before. The migration
 rebuilds the `transactions` table to add the NOT NULL `account_id`; Alembic's
-version table ensures it runs only once. A brand-new database also starts with
-the default T-Bank account.
+version table ensures it runs only once. This is not a fresh database seed.
 
 ## Dedup hashing
 
-The `hash` is `sha1(f"{date}|{amount}|{description}")`. Two transactions are
-"the same" only when date, amount, and description all match. Import uses this to
-avoid inserting a row that already exists; see [Importing](importing.md).
+`tx_hash` in `server/app/importer.py` computes SHA-256 over the UTF-8 bytes of
+`account_id|date_iso|amount_kop|description`. Do not treat this as a unique key.
+Keep original `import_account_id` and `import_hash` distinct from editable row
+values. See [statement multiplicity](importing.md#deduplication).
 
 ## Backups
 

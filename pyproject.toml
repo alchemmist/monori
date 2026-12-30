@@ -17,15 +17,15 @@ monori-server = { workspace = true }
 members = ["common", "ci", "server", "mfk/bindings/python"]
 
 [dependency-groups]
-format = ["monori-ci", "ruff==0.17.6"]
+format = ["monori-ci", "ruff==0.17.8"]
 ci = ["monori-ci", "pytest>=8", "diff-cover>=10.4.1", "coverage>=7"]
 quality-graph = [
-  "quality-graph-core==0.2.26",
-  "quality-graph-cli==0.2.26",
-  "quality-graph-github==0.2.26",
-  "quality-graph-python==0.2.26",
+  "quality-graph-core==0.2.27",
+  "quality-graph-cli==0.2.27",
+  "quality-graph-github==0.2.27",
+  "quality-graph-python==0.2.27",
 ]
-lint = ["monori-ci", "ruff==0.17.6"]
+lint = ["monori-ci", "ruff==0.17.8"]
 test = [
   "monori-ci",
   "monori-server[connectors]",
@@ -38,6 +38,7 @@ type = [
   "monori-ci",
   "monori-server[connectors]",
   "mypy>=1.13",
+  "types-jsonschema>=4.20",
   "types-openpyxl>=3.1.5.20260724",
   "types-PyYAML>=6.0.12.20250516",
   "PyYAML>=6.0",

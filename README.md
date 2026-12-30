@@ -1,6 +1,6 @@
 # monori
 
-monori is a self-hosted, single-user **envelope budgeting** app — the YNAB-style workflow of a spreadsheet budget, rebuilt as a fast web app. It keeps the exact math of the Google Sheets budget it grew from, and adds inline editing, bank-statement import with auto-categorization, a full-year budget grid, and a dashboard with analytics. Ledger amounts are stored as integer kopecks/cents. Spreadsheet import and export use decimal-unit conversions subject to spreadsheet precision limits.
+monori is a self-hosted, multi-user **envelope budgeting** app — the YNAB-style workflow of a spreadsheet budget, rebuilt as a fast web app. It keeps the exact math of the Google Sheets budget it grew from, and adds inline editing, bank-statement import with auto-categorization, a full-year budget grid, and a dashboard with analytics. Ledger amounts are stored as integer kopecks/cents. Spreadsheet import and export use decimal-unit conversions subject to spreadsheet precision limits.
 
 ![monori dashboard](docs/screenshot.png)
 
@@ -41,5 +41,5 @@ For a closed installation, set `MONORI_SSO_ONLY_USER_IDS` on the backend to a
 comma-separated allowlist of existing, already-linked Monori user IDs. This
 turns off password login, registration, new account provisioning and self-service
 linking. Only OIDC-issued sessions for listed IDs are accepted. Existing sessions
-from before the switch must sign in again. An empty value denies everyone;
-unset the variable to restore the optional SSO policy. No user data is deleted.
+from before the switch must sign in again. An empty value denies all JWT sessions;
+unset the variable to restore the optional SSO policy. This does not revoke existing [MCP tokens](docs/mcp.md#disconnect). No user data is deleted.

@@ -2,6 +2,10 @@ version: 2
 updates:
     - package-ecosystem: npm
       directory: /web
+      groups:
+          mantine:
+              patterns:
+                  - "@mantine/*"
       schedule:
           interval: weekly
           day: monday

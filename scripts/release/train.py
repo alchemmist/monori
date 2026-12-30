@@ -178,6 +178,22 @@ def verify(run, receipt, digest, artifact, base):
     )
 
 
+def recovery_run(run_id):
+    require(re.fullmatch(r"[1-9][0-9]{0,18}", run_id), "Invalid recovery run ID")
+    run = api(f"{API}/runs/{run_id}")
+    require(
+        trusted(run)
+        and str(run["id"]) == run_id
+        and run["repository"]["full_name"] == REPO
+        and run["run_attempt"] == 1
+        and run["status"] == "completed"
+        and run["conclusion"] == "success"
+        and re.fullmatch("[0-9a-f]{40}", run["head_sha"]),
+        "Recovery requires an original successful main train",
+    )
+    return run
+
+
 def claim(event):
     run = event["workflow_run"]
     require(trusted(run), "Unexpected source workflow")
@@ -202,6 +218,7 @@ def claim(event):
     verify(run, receipt, manifest["graphDigest"], artifact, base)
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print(
+            f"train={rid}\nrevision={run['head_sha']}\n"
             f"base={base}\nartifact={artifact['id']}\ndigest={artifact['digest']}\nready=true",
             file=out,
         )
@@ -210,6 +227,8 @@ def claim(event):
 if __name__ == "__main__":
     if sys.argv[1] == "resolve":
         print(json.dumps(resolve(json.loads(Path("request.json").read_text()))))
+    elif sys.argv[1] == "recover-images":
+        claim({"workflow_run": recovery_run(os.environ["RECOVERY_TRAIN"])})
     elif sys.argv[1] == "claim":
         claim(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()))
     elif sys.argv[1] == "check-production":
