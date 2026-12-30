@@ -2,11 +2,14 @@
 """Exercise the browser contract on a private database."""
 
 from contextlib import closing
+from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from monori.server.app import db
+from monori.server.app import db, demo
+from monori.server.app.auth import current_user
 
 
 def _open(client: TestClient) -> dict[str, str]:
@@ -64,6 +67,46 @@ def test_isolated_writes(
     assert cell(second) == before
     for path in ("/api/mcp-token", "/api/demo-data", "/api/auth/token", "/api/connections"):
         assert anon.post(path, headers=first).status_code == 403
+
+
+def test_dev_database_enables_writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("MONORI_DEMO_MODE", "MONORI_FIXTURE_TARGET", "MONORI_OIDC_REDIRECT_URI"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("MONORI_DATABASE_URL", "postgresql://localhost/monori_dev")
+    assert demo.writable()
+
+
+def test_demo_token_must_match_scope(tmp_path: Path) -> None:
+    session = db.DemoSession(
+        "demo.first", tmp_path / "demo.db", 1, writable=True, expires=float("inf")
+    )
+    previous = db.demo_scope.set(session)
+    try:
+        with pytest.raises(HTTPException) as error:
+            current_user("demo.second")
+        assert error.value.status_code == 401
+    finally:
+        db.demo_scope.reset(previous)
+
+
+def test_demo_session_capacity(
+    anon: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("MONORI_DEMO_MODE", "rw")
+    monkeypatch.setattr(demo, "_MAX_SESSIONS", 1)
+    path = tmp_path / "expired.db"
+    path.touch()
+    expired = db.DemoSession("demo.expired", path, 1, writable=True, expires=0)
+    active = db.DemoSession(
+        "demo.active", tmp_path / "active.db", 2, writable=True, expires=float("inf")
+    )
+    sessions = {expired.token: expired, active.token: active}
+    monkeypatch.setattr(demo, "_sessions", sessions)
+    assert anon.post("/api/auth/demo").status_code == 400
+    assert path.exists()
+    assert anon.post("/api/auth/demo", headers={"X-Monori-Demo": "1"}).status_code == 503
+    assert not path.exists()
+    assert sessions == {active.token: active}
 
 
 def test_append(client: TestClient) -> None:

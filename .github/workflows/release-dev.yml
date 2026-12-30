@@ -105,6 +105,7 @@ jobs:
                   if-no-files-found: error
     browser:
         needs: deploy
+        environment: { name: dev-browser, deployment: false }
         strategy:
             fail-fast: false
             matrix:
@@ -134,6 +135,7 @@ jobs:
               env:
                   SHARD: ${{ matrix.shard }}
                   E2E_TARGET: dev
+                  DEV_BROWSER_COOKIE: ${{ secrets.DEV_BROWSER_COOKIE }}
               run: bash scripts/run-e2e-shard.sh
             - name: Retain sanitized Chromium results even on test failure
               if: ${{ !cancelled() && steps.browser.outcome != 'skipped' }}
