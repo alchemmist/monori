@@ -179,6 +179,16 @@ the cases where that wall clock is the problem:
   whose functions hash identically. Use it when files moved and mutmut would otherwise start
   from nothing.
 
+Put operator CLI tests in `scripts/tests/`. Both `make pytest-unit` and default
+pytest discovery include this directory. `make t-back` runs only `server/tests`.
+The release and PostgreSQL suites have separate setup requirements. To exercise
+the inventory against a disposable cluster, put the PostgreSQL server and client
+binaries on `PATH` and run from the repository root:
+
+```sh
+bash scripts/pgtests/run.sh scripts/tests/test_legacy_currency_inventory.py -k legacy_currency_inventory
+```
+
 The Python unit job also runs the intercepted Chromium connector tests: they live in
 `server/tests/integration` but do not carry the `integration` marker. To reproduce it,
 run `uv run --locked --group test playwright install chromium` and then

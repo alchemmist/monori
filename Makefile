@@ -341,7 +341,7 @@ vitest-unit:
 	cd web && npx vitest run --exclude "src/**/*.test.tsx" $(VITEST_ARGS)
 
 pytest-unit:
-	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests server/fixtures/tests -m "not integration"
+	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests server/fixtures/tests scripts/tests -m "not integration"
 
 t-medium: vitest-components pytest-integration
 
