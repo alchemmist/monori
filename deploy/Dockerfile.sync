@@ -25,9 +25,16 @@ RUN apt-get update && \
     certutil -A -d sql:/tmp/fns-nss -n GlobalSign-R46-DV-2025 -t ',,' -i server/app/connectors/globalsign-r46-dv-2025.pem && \
     install -D -m 0644 /tmp/fns-nss/cert9.db /app/.venv/share/monori-fns/cert9.db
 
+FROM dependencies AS split
+WORKDIR /app/.venv/lib/python3.15/site-packages
+RUN mkdir /vendor && \
+    for entry in *; do case "$entry" in monori*) ;; *) mv "$entry" /vendor/ || exit 1 ;; esac; done && \
+    find /vendor -exec touch -h -d @0 '{}' +
+
 FROM python:3.15-slim AS runtime
 WORKDIR /app
-COPY --from=dependencies /app/.venv ./.venv
+COPY --from=split /app/.venv ./.venv
+COPY --link --from=split /vendor/ /app/.venv/lib/python3.15/site-packages/
 COPY common ./common
 COPY server ./server
 RUN .venv/bin/python -c 'import monori_mfk; assert "value" in monori_mfk.calculate("{\"merchant\":\"test\"}")'

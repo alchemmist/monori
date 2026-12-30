@@ -32,6 +32,12 @@ does not change what you approve. A rebuild of the live revision is allowed.
 
 ## Recovery
 
+The production probe returns as soon as the exact images, Argo health, public
+endpoint and GitOps agree. It allows 36 minutes for a cold rollout (including
+up to 30 minutes for image warming and four for schema checks), then probes
+once more before declaring failure. The regular release also checks the public
+revision. The hotfix job reserves time for a separate rollback probe.
+
 Check Argo health and the public endpoint. A failed rollout attempts a
 rollback only if GitOps and the latest deployment still identify this fix.
 Cancellation, API failures or a runner loss may require manual recovery:
