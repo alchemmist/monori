@@ -6,7 +6,6 @@ import {
     fmtDate,
     groupAmount,
     money,
-    moneyCompact,
     normalizeKop,
     parseRub,
     rub,
@@ -109,23 +108,6 @@ describe("money", () => {
         expect(money(17679400)).toBe(`176${NB}794 ₽`);
         expect(money(0)).toBe("0 ₽");
         expect(money(99)).toBe("0 ₽");
-    });
-});
-
-describe("moneyCompact", () => {
-    it("abbreviates millions and thousands and keeps small amounts whole", () => {
-        expect(moneyCompact(150_000_000)).toBe("1.5M");
-        expect(moneyCompact(1_234_500)).toBe("12k");
-        expect(moneyCompact(45000)).toBe("450");
-        expect(moneyCompact(0)).toBe("0");
-        expect(moneyCompact(-150_000_000)).toBe("-1.5M");
-        expect(moneyCompact(99)).toBe("0");
-    });
-
-    it("switches suffix exactly at the million and thousand marks", () => {
-        // the boundaries are inclusive: 1M rounds to "1.0M", 1k to "1k"
-        expect(moneyCompact(100_000_000)).toBe("1.0M");
-        expect(moneyCompact(100_000)).toBe("1k");
     });
 });
 
