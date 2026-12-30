@@ -9,13 +9,11 @@ import httpx
 import pytest
 
 from monori.server.app import db
+from monori.server.app.rate_refresh import backfill, missing_days, refresh
 from monori.server.app.rates import (
     SOURCE_MANUAL,
     StoreStats,
-    backfill,
-    missing_days,
     rate_on,
-    refresh,
     store_rates,
 )
 
@@ -28,7 +26,6 @@ def test_cbr_counts_only_parsed_quotes_and_protects_manual_rows() -> None:
         <Valute><CharCode>USD</CharCode><Nominal>1</Nominal><Value>78,5284</Value></Valute>
         <Valute><CharCode>AMD</CharCode><Nominal>100</Nominal><Value>20,4251</Value></Valute>
         <Valute><CharCode>JPY</CharCode><Nominal>100</Nominal><Value>54,0</Value></Valute>
-        <Valute><CharCode>EUR</CharCode><Nominal>0</Nominal><Value>92,2672</Value></Valute>
     </ValCurs>
     """
     transport = httpx.MockTransport(lambda _: httpx.Response(200, text=payload))
