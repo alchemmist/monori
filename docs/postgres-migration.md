@@ -41,3 +41,9 @@ bash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or 
 The tests use a disposable Unix-socket cluster, not a configured database. They import a populated ledger at each revision from 0036 through 0048 and apply any pending migrations. The 0036 path links a later credit through the application. Later sources already contain that link, and sources from 0038 onward also include the transaction currency and masked card suffix. Upgrades to 0046 must clear the live category on a legacy transfer without changing its saved pre-link category. Sources from 0047 include both a default-source quote and a manual quote, plus a non-default reporting currency. The 0048 source also preserves a custom time zone. All paths must keep the original whole-purchase link and distinguish two equal allocations by UID. Both January budget activity and economic spending total 8.00: 7.00 for Food and 1.00 for Books. The February credit reduces only the targeted Books allocation.
 
 Back up the ledger before migration. SQLite downgrade to 0036 refuses to discard part links. For PostgreSQL, do not drop the column to roll back: restore a consistent pre-upgrade backup before accepting new writes or reconcile later writes separately.
+
+For a sync rollback check, run `bash scripts/pgtests/run.sh -k test_http_retry_after_rollback`.
+The [retry tests](../server/tests/integration/test_manual_sync.py) inject a
+receipt insertion failure with a database-specific trigger. Local and remote
+runner attempts must leave no transaction, import batch or receipt. Retrying
+with the same key then imports once and replays the committed response.
