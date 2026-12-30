@@ -1462,7 +1462,7 @@ def test_seam_category_missing_from_carry_sheet_is_left_alone() -> None:
     assert toys == []
 
 
-@pytest.mark.parametrize("text", ["NaN", "-Infinity", "1e999"])
+@pytest.mark.parametrize("text", ["NaN", "-Infinity", "1e999", "1e308"])
 def test_nonfinite_cell_is_not_money(text: str) -> None:
     ws = Workbook().active
     assert ws is not None
@@ -1486,3 +1486,10 @@ def test_workbook_budget_money_limit(sign: int) -> None:
     assert WorkbookBudget("Food", 2024, 2, amount).amount == amount
     with pytest.raises(ValidationError):
         WorkbookBudget("Food", 2024, 2, amount + sign)
+
+
+def test_fractional_kopecks_round_after_formula_sum() -> None:
+    ws = Workbook().active
+    assert ws is not None
+    assert _kop(ws.cell(1, 1, "=-0.004-0.004")) == -1
+    assert _kop(ws.cell(1, 2, "-0.004")) == 0
