@@ -183,6 +183,9 @@ The `resolution` counts show which currency source applies to legacy rows:
 To verify the command without a ledger copy, see the
 [operator tests and disposable PostgreSQL runner](development.md#test).
 On failure, check the target, read permissions and schema before retrying.
+Both inventory modes and the valuation preflight reject non-text labels
+other than NULL. Even an empty SQLite BLOB aborts the scan with exit 2 and
+no partial report.
 Keep the counts private and review discrepancies separately. Inference uses
 current account metadata. If an account changed currency, an older transaction
 with a blank label may have used a different currency. Inferred counts alone
