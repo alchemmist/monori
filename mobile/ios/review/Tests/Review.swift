@@ -18,8 +18,9 @@ final class Review: XCTestCase {
         app.buttons["Save"].firstMatch.tap()
         sleep(2)
         // iPhone 17 portrait: the demo menu is not exposed as a button in WKWebView.
-        app.coordinate(withNormalizedOffset:CGVector(dx: 0.89, dy: 0.91)).tap()
-                                  app.links["Transactions"].firstMatch.tap()
+        let dockY = add.frame.midY / app.frame.height
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: dockY)).tap()
+        app.links["Transactions"].firstMatch.tap()
         sleep(2)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '100.50'")).firstMatch.exists)
     }
