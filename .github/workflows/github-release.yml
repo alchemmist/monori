@@ -5564,7 +5564,7 @@ jobs:
     steps:
       - if: needs.qg-admit.outputs.reason == 'admitted'
         name: Report admission
-        run: echo "Release admitted" >> "$GITHUB_STEP_SUMMARY"
+        run: "set -euo pipefail\necho \"Release admitted\" >> \"$GITHUB_STEP_SUMMARY\"\nfor tool in curl jq ssh-keygen; do command -v \"$tool\" >/dev/null; done\nif [[ '${{ vars.MONORI_STAGED == 'enabled' }}' != true ]]; then\n  echo '::warning::Commissioning not confirmed at repository scope. Check production-auto MONORI_STAGED before migration.'\nfi\nif [[ '${{ vars.MONORI_COMPATIBLE_PAIR == format('{0}:{1}', needs.qg-admit.outputs.base, github.sha) }}' != true ]]; then\n  echo '::warning::Compatibility approval not visible at admission. Operator review may still be pending.'\nfi\nif ! curl --silent --fail --max-time 8 --max-filesize 128 --proto '=https' https://dev.monori.alchemmist.xyz/revision.txt | grep -Ex '[0-9a-f]{40}' >/dev/null; then\n  echo '::warning::Public Dev revision unavailable. Check release-access before deployment.'\nfi"
       - if: needs.qg-admit.outputs.reason != 'admitted'
         env:
           GH_TOKEN: ${{ github.token }}
