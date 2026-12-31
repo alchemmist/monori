@@ -1548,6 +1548,23 @@ def test_private_csv_failure_stage(pilot: SyncCapabilities, text: str, stage: st
     assert connector.journey.last == stage
 
 
+@pytest.mark.parametrize("error", [ValueError, OverflowError])
+def test_statement_parser_failure_hides_private_values(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    def fail_parse(text: str, *, delimiter: str | None = None) -> None:
+        assert delimiter == ";"
+        raise error(text)
+
+    monkeypatch.setattr("monori.server.app.connectors.tbank_statement.parse_statement", fail_parse)
+    connector = TBankConnector(CREDS, account_ref="test")
+    page = FakePage(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    with pytest.raises(PublicConnectorError, match="could not be parsed") as exc:
+        connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
+    assert "Cafe" not in str(exc.value)
+    assert connector.journey.last == "csv_value"
+
+
 @pytest.mark.parametrize("label", ["Transaction date", "Дата и время операции", "Operation date"])
 def test_date_column_need_not_be_first(pilot: SyncCapabilities, label: str) -> None:
     header = RANGE_HEADER.replace("Operation date;Payment date", f'Payment date;"{label}"')

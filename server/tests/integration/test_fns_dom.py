@@ -46,8 +46,9 @@ window.onmessage = event => {
         form.appendChild(submit);
     }
 };
-form.onsubmit = event => {
+form.onsubmit = async event => {
     event.preventDefault();
+    await fetch('/api/v2/auth/challenge/phone/start', {method: 'POST'});
     form.innerHTML = '<input type="tel" maxlength="1">'.repeat(6) +
         '<button type="submit">Confirm</button>';
     form.onsubmit = async event => {
@@ -112,6 +113,8 @@ def _intercept(monkeypatch: pytest.MonkeyPatch) -> list[str]:
                     </script>
                 """,
             )
+        elif url.endswith("/phone/start"):
+            handler.fulfill(status=200, body="{}")
         elif url.endswith("/verify"):
             codes.append(handler.request.post_data or "")
             handler.fulfill(status=200 if codes[-1] == "123456" else 400, body="{}")

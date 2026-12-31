@@ -139,7 +139,9 @@ def patch_transaction(
             """
             UPDATE transactions
                SET date=?, amount=?, description=?, bank_category=?, mcc=?, category_id=?,
-                   account_id=?, comment=?, hidden=?, hash=?
+                   account_id=?, comment=?, hidden=?, hash=?,
+                   base_amount=CASE WHEN date=? AND amount=? AND account_id=?
+                                    THEN base_amount ELSE NULL END
                WHERE id=?
             """,
             (
@@ -153,6 +155,9 @@ def patch_transaction(
                 comment,
                 hidden,
                 tx_hash(account, date, amount, description),
+                date,
+                amount,
+                account,
                 tx_id,
             ),
         )

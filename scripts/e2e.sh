@@ -14,6 +14,9 @@ default_port=8078
 if [ "${1:-}" = --visual ]; then
   project=monori-visual
   default_port=8079
+elif [ "${1:-}" = --flaky ]; then
+  project=monori-flaky
+  default_port=8080
 fi
 
 export E2E_PORT=${E2E_PORT:-$default_port}
@@ -73,6 +76,12 @@ if [ "$project" = monori-visual ]; then
     --user "$(id -u):$(id -g)" -e HOME=/tmp -e TZ=UTC \
     -v "$pool:/private-browser" -e E2E_HOUSEHOLDS=/private-browser -v "$PWD/web:/web" -w /web mcr.microsoft.com/playwright:v1.66.1-noble \
     node node_modules/@playwright/test/cli.js test -c playwright.visual.config.ts "$@"
+  exit
+fi
+
+if [ "$project" = monori-flaky ]; then
+  (cd web && npx playwright install chromium)
+  E2E_BASE_URL="$BASE_URL" uv run --locked python -m monori.ci.quality_graph.checks.flaky_tests "$2"
   exit
 fi
 

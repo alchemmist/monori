@@ -101,7 +101,10 @@ def _extract_credit(c: dbmod.DatabaseConnection, tx: TransactionRecord, body: Re
             "UPDATE transactions SET category_id=?, comment=? WHERE id=?",
             (last.category_id, "\n".join(filter(None, [tx.comment, last.comment])), tx.id),
         )
-    c.execute("UPDATE transactions SET amount=amount-? WHERE id=?", (part.amount, tx.id))
+    c.execute(
+        "UPDATE transactions SET amount=amount-?, base_amount=NULL WHERE id=?",
+        (part.amount, tx.id),
+    )
     cur = c.execute(
         "INSERT INTO transactions (date, amount, description, bank_category, mcc, account_id,"
         " comment, hash, source, currency, card, hidden) VALUES (?,?,?,?,?,?,?,?,'manual',?,?,?)",

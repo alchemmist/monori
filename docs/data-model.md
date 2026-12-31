@@ -551,10 +551,22 @@ refund can post as +97 USD (`amount = 300000`, `actual_account_amount = 9700`).
 Both transactions retain `currency = TRY`. The refund's bank credit is
 independent of the original debit.
 
-This revision adds storage only: no history inference, backfill, API fields,
-valuation or change to balances, reports or deduplication. Keep both columns
-unused by the application until legacy writers are drained and all write paths
-maintain them. Run the read-only operator preflight only on a copy.
+Legacy inserts leave both columns `NULL`, including payments created from a
+recurring schedule. Changing a posted transaction's amount, date or account
+clears `base_amount` in the same update. This includes account reassignment,
+transfer account corrections and the remainder of a split refund. Editing a
+schedule does not change posted payments. Metadata changes and links without
+moves preserve the value. Refund extraction still leaves the parent's hash
+intact and hashes the new credit separately. Legacy writers neither change
+`actual_account_amount` nor infer a credit from a purchase or a split.
+
+This is invalidation only: no history inference, backfill, API fields, valuation
+or change to balances, reports or deduplication. Require immutable account
+currencies and schema 0049 before deploying these writers. Drain older writers
+before any population. Keep mixed writes and signed bank postings disabled
+until writers validate edits, moves and refunds without reinterpreting a
+saved amount in different units or allocating it across splits implicitly.
+Run the read-only historical valuation preflight only on a protected copy.
 
 Indexes: `date`, `hash`, `category_id`, `account_id`.
 
