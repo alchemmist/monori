@@ -199,7 +199,7 @@ def test_archive_rejects_unsettled_or_invalid_postings(overrides: JsonObject, re
     item: JsonObject = {
         "account": "fixture",
         "operationId": "123",
-        "operationTime": 1709154000000,
+        "operationTime": int(datetime(2024, 2, 28, 21, tzinfo=UTC).timestamp() * 1000),
         "status": "OK",
         "type": "Debit",
         "description": "Cafe",
