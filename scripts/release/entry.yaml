@@ -1,13 +1,13 @@
 name: Release
-run-name: Release ${{ github.sha }}
+run-name: ${{ inputs.operation == 'dev' && 'Dev only' || 'Release' }} ${{ github.sha }}
 "on":
     workflow_dispatch:
         inputs:
             operation:
                 type: choice
-                options: [release, reconcile, rollback]
+                options: [release, dev, reconcile, rollback]
                 default: release
-                description: Run all checks and stages, reconcile production, or roll back
+                description: Run through Production (release) or Dev (dev), reconcile or roll back
             expected_sha:
                 type: string
                 description: Current full GitOps SHA required for reconcile or rollback
