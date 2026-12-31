@@ -251,7 +251,8 @@ CHECKS = {
     "onboarding_progress.onboarding_progress_step_check": "CHECK (((step >= 0) AND (step <= 6)))",
     "onboarding_progress.onboarding_progress_check": "CHECK ((completed = ((step = 6))::integer))",
     "onboarding_progress.onboarding_progress_check1": (
-        "CHECK (((skipped = ANY (ARRAY[0, 1])) AND ((completed + skipped) <= 1)))"
+        "CHECK (((skipped = ANY (ARRAY[(0)::bigint, (1)::bigint])) AND "
+        "((completed + skipped) <= 1)))"
     ),
     "recurring_transactions.recurring_transactions_frequency_check": (
         "CHECK ((frequency = ANY (ARRAY['daily'::text, 'weekly'::text, "

@@ -255,12 +255,30 @@ def _catalog(db):
     queries = [
         "SELECT * FROM transactions ORDER BY id",
         "SELECT * FROM alembic_version",
+        "SELECT * FROM onboarding_progress ORDER BY user_id",
         "SELECT * FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name, ordinal_position",
-        "SELECT * FROM pg_class WHERE relnamespace='public'::regnamespace ORDER BY oid",
-        "SELECT * FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY oid",
+        """
+        SELECT CASE WHEN relname IN ('onboarding_progress','onboarding_progress_pkey')
+                    THEN to_jsonb(c) - ARRAY['oid','reltype','relfilenode','relfrozenxid','relminmxid'] ELSE to_jsonb(c) END
+        FROM pg_class c WHERE relnamespace='public'::regnamespace ORDER BY relname
+        """,
+        """
+        SELECT CASE WHEN conrelid='public.onboarding_progress'::regclass
+                    THEN (to_jsonb(c) - ARRAY['oid','conrelid','conindid','conbin'])
+                         || jsonb_build_object('definition',pg_get_constraintdef(oid))
+                    ELSE to_jsonb(c) END
+        FROM pg_constraint c WHERE connamespace='public'::regnamespace ORDER BY conname,oid
+        """,
         "SELECT * FROM pg_indexes WHERE schemaname='public' ORDER BY indexname",
         "SELECT * FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename",
-        "SELECT * FROM pg_trigger WHERE tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace='public'::regnamespace) ORDER BY oid",
+        """
+        SELECT CASE WHEN 'public.onboarding_progress'::regclass IN (tgrelid,tgconstrrelid)
+                    THEN (to_jsonb(t) - ARRAY['oid','tgname','tgrelid','tgconstrrelid','tgconstraint'])
+                         || jsonb_build_object('parent',tgrelid::regclass::text,'target',tgconstrrelid::regclass::text)
+                    ELSE to_jsonb(t) END
+        FROM pg_trigger t WHERE tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace='public'::regnamespace)
+        ORDER BY oid
+        """,
         "SELECT * FROM pg_policies WHERE schemaname='public' ORDER BY tablename, policyname",
     ]
     return [db.exec_driver_sql(query).all() for query in queries]
@@ -277,25 +295,53 @@ def test_refund_upgrade_alembic(pg_target):
     from monori.server.postgres.graph.runner import plan, rehearse
 
     engine = create_engine(pg_target.replace("postgresql:", "postgresql+psycopg:"))
-    migration = Path("server/postgres/0049_transaction_amounts.sql").read_text()
+    migrations = Path("server/postgres")
+    grant = (migrations / "grants/0050.sql").read_text()
     with closing(engine.connect()) as db:
         version = db.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one()
         if version < "0048":
             with pytest.raises(ValueError, match="Unsupported"):
                 rehearse(db)
             return
-        if version == "0049":
-            assert rehearse(db) == "no-op"
+        if version == "0050":
+            with pytest.raises(ValueError, match="grant drift"):
+                rehearse(db)
+            db.rollback()
+            db.exec_driver_sql(grant)
+            db.commit()
+            for statement in (
+                "DROP TABLE onboarding_progress",
+                "ALTER TABLE onboarding_progress ALTER COLUMN step DROP NOT NULL",
+                "ALTER TABLE onboarding_progress DROP CONSTRAINT onboarding_progress_check",
+                "GRANT DELETE ON onboarding_progress TO monori_app",
+                "ALTER TABLE transactions ALTER COLUMN actual_account_amount SET DEFAULT 0",
+            ):
+                db.exec_driver_sql(statement)
+                with pytest.raises(ValueError):
+                    rehearse(db)
+                db.rollback()
+            with db.begin():
+                assert rehearse(db) == "no-op"
+                assert db.exec_driver_sql("SELECT * FROM onboarding_progress").all() == [(1, 2, 4, 0, 1)]
             return
-        db.exec_driver_sql(migration)
+        if version == "0048":
+            db.exec_driver_sql((migrations / "0049_transaction_amounts.sql").read_text())
+        db.exec_driver_sql((migrations / "0050_onboarding_progress.sql").read_text())
+        db.exec_driver_sql(grant)
         expected = _catalog(db)
         db.rollback()
         for statement in (
             "ALTER TABLE alembic_version ALTER COLUMN version_num TYPE text",
             "DELETE FROM alembic_version",
-            "INSERT INTO alembic_version VALUES ('0049')",
+            "INSERT INTO alembic_version VALUES ('0050')",
+            "UPDATE alembic_version SET version_num='0051'",
             "UPDATE alembic_version SET version_num='0050'",
-            "ALTER TABLE transactions ADD COLUMN base_amount TEXT",
+            "CREATE TABLE onboarding_progress (id BIGINT)",
+            (
+                "ALTER TABLE transactions ADD COLUMN base_amount TEXT"
+                if version == "0048"
+                else "ALTER TABLE transactions DROP COLUMN base_amount"
+            ),
         ):
             db.exec_driver_sql(statement)
             with pytest.raises(ValueError):
@@ -310,19 +356,26 @@ def test_refund_upgrade_alembic(pg_target):
             db.exec_driver_sql("SET LOCAL ROLE monori_app")
             rehearse(db)
 
-        def fail_second_ddl(connection, cursor, statement, params, context, many):
-            if statement.startswith("ALTER TABLE transactions ADD COLUMN actual_account_amount"):
+        def fail_ddl(connection, cursor, statement, params, context, many):
+            if statement.startswith(inject_at):
                 cursor.execute("SELECT 1 / 0")
 
-        event.listen(db, "before_cursor_execute", fail_second_ddl)
-        with pytest.raises(DBAPIError, match="division by zero"), db.begin():
-            rehearse(db)
-        event.remove(db, "before_cursor_execute", fail_second_ddl)
+        failures = ["GRANT SELECT, INSERT, UPDATE ON public.onboarding_progress"]
+        if version == "0048":
+            failures.append("ALTER TABLE transactions ADD COLUMN actual_account_amount")
+        for inject_at in failures:
+            event.listen(db, "before_cursor_execute", fail_ddl)
+            with pytest.raises(DBAPIError, match="division by zero"), db.begin():
+                rehearse(db)
+            event.remove(db, "before_cursor_execute", fail_ddl)
+            with db.begin():
+                assert db.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == version
+                assert db.exec_driver_sql("SELECT to_regclass('public.onboarding_progress')").scalar() is None
         barrier = Barrier(2, timeout=10)
         actual = []
 
         def capture(conn, cursor, statement, params, context, many):
-            if context.isddl:
+            if context.isddl or statement.startswith("GRANT "):
                 actual.extend(item.stmt for item in parse_sql(statement))
 
         def contender():
@@ -335,7 +388,8 @@ def test_refund_upgrade_alembic(pg_target):
             writers = [pool.submit(contender) for _ in range(2)]
             assert sorted(writer.result() for writer in writers) == ["applied", "no-op"]
         assert actual == [
-            item.stmt for item in parse_sql(plan()) if isinstance(item.stmt, ast.AlterTableStmt)
+            item.stmt for item in parse_sql(plan(version))
+            if isinstance(item.stmt, (ast.AlterTableStmt, ast.CreateStmt, ast.GrantStmt))
         ]
         assert _catalog(db) == expected
     engine.dispose()

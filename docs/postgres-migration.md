@@ -96,9 +96,12 @@ duplicating the earlier one. These triggers are test-only, not migrations.
 
 `server/postgres/graph` is a comparison, not a second production writer. Keep
 SQLite on its existing context. Do not edit historical SQL or stamp the database.
-The deployed hook still handles 0021 through 0049, including grants. The shadow
-anchor is 0048, not a bootstrap: the old SQL writes `alembic_version` itself,
-so Alembic expresses only the two nullable additions and writes `0049` once.
+The deployed hook still handles 0021 through 0050, including grants. The shadow
+anchor is 0048, not a bootstrap. Alembic independently expresses the two nullable
+amounts in 0049, then the empty onboarding table, deferred user foreign key and
+runtime grant in 0050. All five PostgreSQL columns in the new table are `BIGINT`;
+the checks still bound steps and flags. Do not execute the numbered SQL inside
+Alembic: each path must advance `alembic_version` exactly once per revision.
 `version_num` remains `VARCHAR(32)` with zero-padded identifiers.
 
 ```sh
@@ -108,11 +111,15 @@ bash scripts/pgtests/run.sh -k test_refund_upgrade
 ```
 
 The first command prints SQL only. The second verifies frozen history and the
-exact reviewed offline SQL and runs checksum-pinned Squawk. The last compares
-online catalogs and transaction rows against the historical path on a private
-cluster. Two contenders must produce one application and one no-op. The test
-compares parsed online DDL to the offline plan, denies the runtime role, injects
-a failure on the second column, then reconnects to verify the committed result.
+exact 0048:0050 offline SQL and runs checksum-pinned Squawk. The original
+0048:0049 plan remains pinned in `test_postgres_plan.py`. The last command
+compares online catalogs, grants and transaction rows against the numbered SQL
+on a private cluster. For the new objects it compares definitions rather than
+allocation-specific identifiers. From either 0048 or 0049, two contenders must
+produce one application and one no-op. Tests compare parsed DDL with the matching
+offline range, deny the runtime role, inject failures during the second column
+and the grant, then reconnect to verify the committed result. A 0050 import
+must already have its grant and intact checks before a no-op can preserve progress.
 Use the [two-backend rehearsal](release-environments.md#staged-promotion-runbook-not-activated)
 separately. Never run these tests against user data.
 
