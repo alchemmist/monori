@@ -678,3 +678,16 @@ android-smoke: android-check
 .PHONY: ios-test
 ios-test:
 	swift test --package-path mobile/ios
+
+.PHONY: ios-check ios-simulator ios-release-dry-run
+ios-check: ios-test mfk-web
+	python3 -m unittest discover -s scripts/ios
+	npm ci --prefix web
+	npm ci --prefix mobile
+	cargo fmt --manifest-path mobile/src-tauri/Cargo.toml --check
+
+ios-simulator: ios-check
+	bash scripts/ios/build.sh simulator
+
+ios-release-dry-run: ios-check
+	bash scripts/ios/build.sh release
