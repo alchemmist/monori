@@ -85,7 +85,7 @@ def features(changes):
     return groups.values()
 
 
-MODEL = "muse-turbo"
+MODEL = "muse-auto"
 
 
 def describe(feature, deadline):

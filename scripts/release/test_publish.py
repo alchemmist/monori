@@ -152,7 +152,7 @@ class ReleaseTest(unittest.TestCase):
     @patch.dict(os.environ, LITELLM_API_KEY="test", LITELLM_BASE_URL="https://example.org/v1")
     @patch("time.sleep")
     @patch("urllib.request.urlopen")
-    def test_retry_uses_only_muse_turbo(self, request, sleep):
+    def test_retry_uses_only_muse_auto(self, request, sleep):
         content = json.dumps({"title": "Calendar", "bullets": ["Restored focus."]})
         request.side_effect = [
             TimeoutError,
@@ -163,7 +163,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("#### Calendar", notes)
         self.assertEqual(
             [json.loads(call.args[0].data)["model"] for call in request.call_args_list],
-            ["muse-turbo"] * 3,
+            ["muse-auto"] * 3,
         )
         self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
 
@@ -178,7 +178,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("- Fix focus", notes)
         self.assertEqual(
             [json.loads(call.args[0].data)["model"] for call in request.call_args_list],
-            ["muse-turbo"],
+            ["muse-auto"],
         )
         sleep.assert_not_called()
 
