@@ -57,7 +57,13 @@ vi.mock("@mantine/charts", () => {
     return { BarChart: serialize("bar-chart"), LineChart: serialize("line-chart") };
 });
 
-import AnalyticsPage, { perRowColor } from "./AnalyticsPage.jsx";
+import { StaticAnalytics, useAnalyticsCards } from "./AnalyticsPage.jsx";
+import { perRowColor } from "./SpendingCharts.jsx";
+
+function AnalyticsPage(props: Parameters<typeof useAnalyticsCards>[0]) {
+    const cards = useAnalyticsCards(props);
+    return <StaticAnalytics cards={cards} />;
+}
 import { renderUI, resetStore, screen, seed, within } from "../test/render.jsx";
 import { computeRange } from "../engine/budget.js";
 import * as analytics from "../engine/analytics.js";
@@ -582,7 +588,7 @@ describe("AnalyticsPage", () => {
                 }),
             );
 
-            // merchantKey upper-cases and strips digits, so the two OZON rows fold
+            // the engine upper-cases and strips digits, so the two OZON rows fold
             expect(chartSeries("Top merchants ·")).toEqual([
                 { name: "OZON", Spent: 400 },
                 { name: "PEREKRESTOK", Spent: 250 },

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, renderUI, resetStore, screen, seed, waitFor } from "../test/render.jsx";
 import { api, ApiConflict } from "../api.js";
 import { useStore } from "../store.js";
+import type { ImportRow } from "../types.js";
 import ImportPanel from "./ImportPanel.jsx";
 
 const clearStorage = () => {
@@ -898,5 +899,135 @@ describe("ImportPanel", () => {
         upload(container, csv("first.csv"));
         await screen.findByText("first.csv");
         expect(screen.getByRole("button", { name: "Choose another CSV" })).toBeInTheDocument();
+    });
+    const shop = { date: "2026-07-03", description: "Shop", amount: -125, accountId: 1 };
+    function review(rows: ImportRow[]) {
+        vi.spyOn(api, "importPreview").mockResolvedValue({ rows, errors: [] });
+        const close = vi.fn();
+        const view = renderUI(<ImportPanel onClose={close} />);
+        upload(view.container);
+        return { ...view, close };
+    }
+
+    it("only offers a single CSV and cannot commit before preview", () => {
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        const input = container.querySelector('input[type="file"]');
+        expect(input).toHaveAttribute("accept", ".csv,text/csv");
+        expect(input).not.toHaveAttribute("multiple");
+        expect(screen.getByRole("button", { name: "Import 0" })).toBeDisabled();
+        expect(screen.getByText(/UTF-8 or windows-1251/)).toBeVisible();
+    });
+
+    it("sends BOM-free UTF-8 with original quoted fields and line endings", async () => {
+        const preview = vi
+            .spyOn(api, "importPreview")
+            .mockResolvedValue({ rows: [shop], errors: [] });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container, new File(['\uFEFFДата;"A;B"\r\n'], "bank.csv"));
+        expect(await screen.findByText("bank.csv")).toBeVisible();
+        expect(preview).toHaveBeenCalledExactlyOnceWith('Дата;"A;B"\r\n');
+        expect(screen.getByText("Shop")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeEnabled();
+    });
+
+    it("passes legacy Cyrillic bytes to preview as decoded text", async () => {
+        const preview = vi.spyOn(api, "importPreview").mockResolvedValue({ rows: [], errors: [] });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container, new File([new Uint8Array([0xcc, 0xe5, 0xf2, 0xf0, 0xee])], "legacy.csv"));
+        expect(await screen.findByText("legacy.csv")).toBeVisible();
+        expect(preview).toHaveBeenCalledExactlyOnceWith("Метро");
+        expect(screen.getByText("0 new")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Import 0" })).toBeDisabled();
+    });
+
+    it("rejects oversized uploads before reading or requesting preview", async () => {
+        const file = csv();
+        Object.defineProperty(file, "size", { value: 5000001 });
+        const read = vi.spyOn(file, "arrayBuffer");
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        const preview = vi.spyOn(api, "importPreview");
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container, file);
+        await waitFor(() => expect(notify.mock.calls[0]?.[0].content).toContain("5 MB"));
+        expect(read).not.toHaveBeenCalled();
+        expect(preview).not.toHaveBeenCalled();
+        expect(screen.getByRole("button", { name: "Upload bank CSV" })).toBeEnabled();
+    });
+
+    it("allows retry after the browser loses access to the selected file", async () => {
+        const file = csv("locked.csv");
+        vi.spyOn(file, "arrayBuffer").mockRejectedValue(new Error("access denied"));
+        const preview = vi
+            .spyOn(api, "importPreview")
+            .mockResolvedValue({ rows: [shop], errors: [] });
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container, file);
+        await waitFor(() => expect(notify.mock.calls[0]?.[0].content).toContain("access denied"));
+        expect(preview).not.toHaveBeenCalled();
+        upload(container, csv("retry.csv"));
+        expect(await screen.findByText("retry.csv")).toBeVisible();
+        expect(screen.queryByText("locked.csv")).not.toBeInTheDocument();
+    });
+
+    it("submits even a duplicate-only preview for authoritative deduplication", async () => {
+        const commit = vi
+            .spyOn(useStore.getState(), "commitImport")
+            .mockResolvedValue({ inserted: 0 });
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        const lookup = vi.spyOn(api, "importDuplicates");
+        const row = { ...shop, duplicate: true };
+        const { close, user } = review([row]);
+        expect(await screen.findByText("1 duplicates skipped")).toBeVisible();
+        expect(screen.getByText("0 new")).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Import 0" }));
+        expect(lookup).not.toHaveBeenCalled();
+        expect(commit).toHaveBeenCalledExactlyOnceWith([row]);
+        expect(notify).toHaveBeenCalledWith({ title: "Imported 0 transactions", theme: "success" });
+        expect(close).toHaveBeenCalledOnce();
+    });
+
+    it("requires routing even if a different row already has an account", async () => {
+        review([shop, { ...shop, description: "Other", accountId: null }]);
+        expect(await screen.findByText("1 need an account")).toBeVisible();
+        expect(screen.getByText("2 new")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Import 2" })).toBeDisabled();
+        expect(screen.getByText(/Choose an account for every/)).toBeVisible();
+    });
+
+    it("does not offer bulk assignment across statement currencies", async () => {
+        review([
+            { ...shop, currency: "USD", accountId: null },
+            { ...shop, currency: "RUB", accountId: null },
+        ]);
+        expect(await screen.findByText("2 need an account")).toBeVisible();
+        expect(screen.queryByText("Set account for all rows")).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Import 2" })).toBeDisabled();
+    });
+
+    it("commits equal purchases with separate account routing in preview order", async () => {
+        const commit = vi
+            .spyOn(useStore.getState(), "commitImport")
+            .mockResolvedValue({ inserted: 2 });
+        const { close, user } = review([shop, { ...shop, accountId: 2 }]);
+        expect(await screen.findByText("2 new")).toBeVisible();
+        expect(screen.getAllByText("Shop")).toHaveLength(2);
+        await user.click(screen.getByRole("button", { name: "Import 2" }));
+        expect(commit).toHaveBeenCalledExactlyOnceWith([
+            expect.objectContaining(shop),
+            expect.objectContaining({ ...shop, accountId: 2 }),
+        ]);
+        expect(close).toHaveBeenCalledOnce();
+    });
+
+    it("can cancel a populated review without writing or rechecking rows", async () => {
+        const commit = vi.spyOn(useStore.getState(), "commitImport");
+        const check = vi.spyOn(api, "importDuplicates");
+        const { close, user } = review([shop]);
+        expect(await screen.findByText("Shop")).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(close).toHaveBeenCalledOnce();
+        expect(commit).not.toHaveBeenCalled();
+        expect(check).not.toHaveBeenCalled();
     });
 });

@@ -56,6 +56,8 @@ def submit(release):
     require(re.fullmatch(r"[1-9][0-9]*", release["publisher"]), "Invalid publisher")
     require(re.fullmatch("[0-9a-f]{40}", release["base"]), "Invalid production SHA")
     require(not SCHEMA_REQUEST.is_symlink(), "Unsafe migration path")
+    require(not SCHEMA_REQUEST.exists(), "Reconcile the existing schema request before retrying")
+    check_run(release)
     request = dict(
         base=release["base"], candidate=revision, digest=images["back"], run=release["publisher"]
     )
@@ -98,6 +100,7 @@ def migrate(folder):
         "Prestable not enrolled",
     )
     _, serving = gitops(Path(VALUES).read_text())
+    started = time.monotonic()
     commit = submit(release)
     print(f"Waiting for monori-schema at Homelab {commit}", flush=True)
     for _ in range(90):
@@ -106,7 +109,8 @@ def migrate(folder):
             check_run(release)
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
                 print(
-                    f"Verified production migration for {release['revision']} via Homelab {commit}.",
+                    f"Verified production migration for {release['revision']} via Homelab {commit} "
+                    f"after {time.monotonic() - started:.1f}s (hook receipt, not a row count).",
                     file=out,
                 )
             return

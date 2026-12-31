@@ -128,6 +128,13 @@ def leases():
         yield previous_run
 
 
+def dev_only(run):
+    return (
+        run.get("event") == "workflow_dispatch"
+        and run.get("display_title") == f"Dev only {run['head_sha']}"
+    )
+
+
 def reason(request, base, history, reviewed_lease=None):
     head = request["head_sha"]
     retries = 0
@@ -135,6 +142,17 @@ def reason(request, base, history, reviewed_lease=None):
         if run["status"] != "completed":
             return "busy"
         if run["conclusion"] == "success":
+            if dev_only(run):
+                jobs = attempt_jobs(f"{API}/runs/{run['id']}", run["run_attempt"])
+                results = {job["name"]: job["conclusion"] for job in jobs}
+                require(
+                    results.get("dev / accept") == "success"
+                    and results.get("downstream") == "skipped"
+                    and results.get("production-maintenance") == "skipped"
+                    and not any(name.startswith("downstream / ") for name in results),
+                    "Ambiguous Dev-only lease",
+                )
+                continue
             if run["head_sha"] != base and (not reviewed_lease or run["id"] != reviewed_lease):
                 return "busy"
             break
@@ -202,6 +220,7 @@ def recovery_run(run_id):
     run = api(f"{API}/runs/{run_id}")
     require(
         trusted(run)
+        and not dev_only(run)
         and str(run["id"]) == run_id
         and run["repository"]["full_name"] == REPO
         and run["run_attempt"] == 1
