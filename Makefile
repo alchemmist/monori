@@ -664,6 +664,7 @@ android-check: android-test mfk-web
 	$(WEBBIN)/oxlint -D correctness mobile/vite.config.js mobile/common/*.js mobile/common/*.jsx mobile/android/platform/*.js mobile/android/platform/*.jsx
 	cd web && ./node_modules/.bin/vitest run src/demo/seedDemo.test.ts
 	cargo fmt --manifest-path mobile/src-tauri/Cargo.toml --check
+	cd mobile && ../web/node_modules/.bin/vitest run --config common/Quick.vitest.config.js
 	cd mobile && npm run build
 
 android-debug: android-check
@@ -685,6 +686,10 @@ ios-check: ios-test mfk-web
 	npm ci --prefix web
 	npm ci --prefix mobile
 	cargo fmt --manifest-path mobile/src-tauri/Cargo.toml --check
+
+	node --test mobile/ios/platform/bridge.test.js
+	cd mobile && ../web/node_modules/.bin/vitest run --config common/Quick.vitest.config.js
+	npm --prefix mobile run build:ios-ui
 
 ios-simulator: ios-check
 	bash scripts/ios/build.sh simulator

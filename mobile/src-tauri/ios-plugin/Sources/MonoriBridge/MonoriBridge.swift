@@ -82,10 +82,11 @@ private final class Session: NSObject, WKScriptMessageHandler {
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard reloading, message.frameInfo.isMainFrame else { return }
+        guard message.frameInfo.isMainFrame else { return }
         if message.body as? String == "start" {
+            for task in pending.values { task.cancel() }
             gateway = IOSGateway()
-        } else if gateway != nil, message.body as? String == "ready" {
+        } else if reloading, gateway != nil, message.body as? String == "ready" {
             reloading = false
             if UIApplication.shared.applicationState == .active { cover.removeFromSuperview() }
         }

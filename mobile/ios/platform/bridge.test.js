@@ -92,12 +92,14 @@ test("concurrent requests preserve bytes, opaque handles, query, HTTP conflicts 
     await new Promise(setImmediate);
     const post = calls.find((call) => call.input.method === "POST");
     const get = calls.find((call) => call.input.method === "GET");
+    const key = post.input.headers["idempotency-key"];
+    assert.match(key, /^[0-9a-f-]{36}$/);
     assert.deepEqual(post.input, {
         action: "request",
         method: "POST",
         path: "/api/transactions?offset=2",
         body: "AAD/",
-        headers: { authorization: "Bearer handle" },
+        headers: { authorization: "Bearer handle", "idempotency-key": key },
     });
     assert.equal(get.input.body, null);
     get.reply({ status: 304, body: "", headers: { ETag: "v1" } });

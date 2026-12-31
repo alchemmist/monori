@@ -86,6 +86,11 @@ struct Endpoint: Sendable {
         for (name, value) in input.headers {
             guard value.utf8.allSatisfy({ $0 >= 32 && $0 != 127 }) else { throw TransportError.invalidRequest }
             switch name {
+            case "idempotency-key":
+                guard UUID(uuidString: value) != nil else { throw TransportError.invalidRequest }
+                if input.method == "POST", path == "/api/transactions" || path == "/api/transfers" {
+                    request.setValue(value, forHTTPHeaderField: name)
+                }
             case "authorization":
                 guard value == "Bearer " + handle else { throw TransportError.invalidSession }
                 request.setValue("Bearer " + bearer, forHTTPHeaderField: name)

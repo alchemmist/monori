@@ -32,7 +32,12 @@ type Replies = {
     demo: object;
 };
 
-export const capabilities = { accounts: true, linkSettings: false } as const;
+export const capabilities = {
+    accounts: true,
+    admin: false,
+    linkSettings: false,
+    resetOnFailedVerification: true,
+} as const;
 const values = new Map<string, string>();
 const tokenKey = "monori_token";
 let generation = 0;
@@ -148,6 +153,9 @@ window.fetch = async (input, options) => {
             : encode(new Uint8Array(await request.arrayBuffer()));
     checkSession(epoch);
     signal.throwIfAborted();
+    // Tauri may replay an IPC envelope over its fallback channel. Identify the
+    // operation before invoking it, not after native dispatch.
+    if (method !== "GET" && method !== "HEAD") headers.set("idempotency-key", crypto.randomUUID());
     const result = await native("request", {
         path: url.pathname + url.search,
         method,

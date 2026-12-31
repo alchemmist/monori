@@ -48,7 +48,12 @@ function Connect() {
         }
     }
     async function enter(token) {
-        await workspace(false, token);
+        try {
+            await workspace(false, token);
+        } catch (error) {
+            if (capabilities.resetOnFailedVerification) monoriMemory.removeItem("monori_token");
+            throw error;
+        }
     }
     async function workspace(demo, token) {
         if (demo) isolateDemo();

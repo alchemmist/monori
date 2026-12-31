@@ -139,9 +139,11 @@ export default function SettingsPage({
     theme,
     onThemeChange,
     onMigrate,
+    dataTools = true,
     children,
 }: {
     children?: ReactNode;
+    dataTools?: boolean;
     theme: ThemePreference;
     onThemeChange: (value: ThemePreference) => void;
     onMigrate: () => void;
@@ -230,7 +232,7 @@ export default function SettingsPage({
                             </div>
                         </div>
                     </div>
-                    <SsoButton link />
+                    {dataTools && <SsoButton link />}
                     <Row label="Session" hint="End this session on this device">
                         <Button variant="outline" data-tone="danger" onClick={endSession}>
                             Log out
@@ -247,7 +249,7 @@ export default function SettingsPage({
                 {children}
                 {renderProfile()}
 
-                {!demoRoute() && user && <McpAccess key={user.id} />}
+                {dataTools && !demoRoute() && user && <McpAccess key={user.id} />}
                 <Section title="Appearance">
                     <Row label="Theme" hint="System follows your device">
                         <SegmentedControl<ThemePreference>
@@ -328,44 +330,46 @@ export default function SettingsPage({
                     </Section>
                 )}
 
-                <Section title="Data">
-                    <Row
-                        label="Export"
-                        hint={exportError || "Download all data as a YNAB-style Excel workbook"}
-                        hintBad={!!exportError}
-                    >
-                        <Button
-                            variant="default"
-                            loading={exporting}
-                            onClick={() => void exportXlsx()}
-                        >
-                            Export to Excel
-                        </Button>
-                    </Row>
-                    <Row
-                        label="Migrate"
-                        hint="Import categories, transactions and budgets from a YNAB-style workbook"
-                    >
-                        <Button variant="default" onClick={onMigrate}>
-                            Migrate from spreadsheet
-                        </Button>
-                    </Row>
-                    {!demoRoute() && (
+                {dataTools && (
+                    <Section title="Data">
                         <Row
-                            label="Demo data"
-                            hint="Add the sample accounts, categories, budgets and transactions from the demo"
+                            label="Export"
+                            hint={exportError || "Download all data as a YNAB-style Excel workbook"}
+                            hintBad={!!exportError}
                         >
                             <Button
                                 variant="default"
-                                loading={seedingDemo}
-                                disabled={!snapshot}
-                                onClick={() => void loadDemoData()}
+                                loading={exporting}
+                                onClick={() => void exportXlsx()}
                             >
-                                Add demo data
+                                Export to Excel
                             </Button>
                         </Row>
-                    )}
-                </Section>
+                        <Row
+                            label="Migrate"
+                            hint="Import categories, transactions and budgets from a YNAB-style workbook"
+                        >
+                            <Button variant="default" onClick={onMigrate}>
+                                Migrate from spreadsheet
+                            </Button>
+                        </Row>
+                        {!demoRoute() && (
+                            <Row
+                                label="Demo data"
+                                hint="Add the sample accounts, categories, budgets and transactions from the demo"
+                            >
+                                <Button
+                                    variant="default"
+                                    loading={seedingDemo}
+                                    disabled={!snapshot}
+                                    onClick={() => void loadDemoData()}
+                                >
+                                    Add demo data
+                                </Button>
+                            </Row>
+                        )}
+                    </Section>
+                )}
             </div>
         </div>
     );

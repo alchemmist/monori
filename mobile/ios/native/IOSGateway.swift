@@ -24,6 +24,8 @@ public actor IOSGateway {
     private var handle: String?
     private var generation = UUID()
     private var busy = false
+    private var writes = Set<UUID>()
+    private var signingOut = false
     private var browserEnabled = false
     private var demo = false
     private let push = PushService()
@@ -35,7 +37,7 @@ public actor IOSGateway {
     public func call(_ payload: String) async -> String {
         do {
             let data = Data(payload.utf8)
-            guard !demo, data.count <= 32 * 1024 * 1024 else { throw TransportError.tooLarge }
+            guard !demo, !signingOut, data.count <= 32 * 1024 * 1024 else { throw TransportError.tooLarge }
             let command = try JSONDecoder().decode(Command.self, from: data)
             switch command.action {
             case .server: return try encode(["server": server])
@@ -43,6 +45,9 @@ public actor IOSGateway {
                 let state = MobileSession.biometrics()
                 return try encode(["available": state.available, "saved": state.saved])
             case .cancel:
+                guard handle == nil, browserEnabled else { throw TransportError.invalidSession }
+                generation = UUID()
+                session = try MobileSession(server: server)
                 #if os(iOS)
                 if #available(iOS 17.4, *) { await SignInBrowser.shared.cancel() }
                 #endif
@@ -53,8 +58,14 @@ public actor IOSGateway {
                 return "{}"
             case .request:
                 let input = try JSONDecoder().decode(APIRequest.self, from: data)
-                guard let session, let handle, Self.allowed(input),
-                      input.headers["authorization"] == "Bearer " + handle else { throw TransportError.invalidRequest }
+                guard let session, let handle, Self.allowed(input) else { throw TransportError.invalidRequest }
+                if input.path != "/api/currencies" || input.headers["authorization"] != nil {
+                    guard input.headers["authorization"] == "Bearer " + handle else { throw TransportError.invalidSession }
+                }
+                if input.method != "GET" {
+                    guard let key = UUID(uuidString: input.headers["idempotency-key"] ?? ""),
+                          writes.count < 65536, writes.insert(key).inserted else { throw TransportError.invalidRequest }
+                }
                 let response = try await session.request(input)
                 guard self.session === session else { throw TransportError.invalidSession }
                 if response.status == 401 { try await reset(remove: true) }
@@ -83,7 +94,9 @@ public actor IOSGateway {
         let parts = path.split(separator: "/")
         guard parts.count >= 2, parts[0] == "api" else { return false }
         switch parts[1] {
-        case "dashboard", "snapshot", "changes", "currencies", "announcements", "export":
+        case "dashboard": return path == "/api/dashboard/layout" && ["GET", "PUT"].contains(input.method)
+        case "announcements": return ["GET", "PATCH", "DELETE"].contains(input.method)
+        case "snapshot", "changes", "currencies", "export":
             return input.method == "GET"
         case "accounts", "transactions", "transaction-links", "transfers", "categories", "budgets",
              "groups", "rules", "recurring": return true
@@ -96,14 +109,14 @@ public actor IOSGateway {
         let old = session, previous = handle
         session = nil
         handle = nil
+        signingOut = true
+        defer { signingOut = false }
+        if remove { try MobileSession.forget() }
         if let old {
             if remove, let previous { try? await push.disable(session: old, handle: previous) }
             await old.logout()
         }
-        if remove {
-            await push.forget()
-            try MobileSession.forget()
-        }
+        if remove, old == nil || previous == nil { await push.forget() }
     }
 
     private func account(_ command: Command, epoch: UUID) async throws -> String {
@@ -136,8 +149,7 @@ public actor IOSGateway {
                 guard generation == epoch else { throw TransportError.invalidSession }
                 let token = try await session.finish(flow, callback: result)
                 guard generation == epoch else { throw TransportError.invalidSession }
-                handle = token
-                return try encode(["token": token])
+                return try await complete(session, token, epoch)
             }
             #endif
             throw TransportError.invalidSession
@@ -150,21 +162,14 @@ public actor IOSGateway {
             }
             let token = try await session.login(email: email, password: password)
             guard generation == epoch else { throw TransportError.invalidSession }
-            handle = token
-            return try encode(["token": token])
+            return try await complete(session, token, epoch)
         case .unlock:
             guard session == nil else { throw TransportError.busy }
             let candidate = try MobileSession(server: server)
             let token = try await candidate.restore()
             guard generation == epoch else { throw TransportError.invalidSession }
             session = candidate
-            handle = token
-            #if os(iOS)
-            if await NotificationDelegate.shared.install() {
-                try? await push.resume(session: candidate, handle: token)
-            }
-            #endif
-            return try encode(["token": token])
+            return try await complete(candidate, token, epoch)
         case .enroll, .forget, .enablePush, .disablePush:
             guard let session, let handle else { throw TransportError.invalidSession }
             switch command.action {
@@ -180,6 +185,21 @@ public actor IOSGateway {
             return "{}"
         default: throw TransportError.invalidRequest
         }
+    }
+
+    private func complete(_ candidate: MobileSession, _ token: String, _ epoch: UUID) async throws -> String {
+        #if os(iOS)
+        if await NotificationDelegate.shared.install() {
+            do { try await push.resume(session: candidate, handle: token) }
+            catch PushError.rejected(401) {
+                if epoch == generation { session = nil }
+                throw TransportError.invalidSession
+            } catch { /* Notification availability must not block password sign-in. */ }
+        }
+        #endif
+        guard generation == epoch, session === candidate else { throw TransportError.invalidSession }
+        handle = token
+        return try encode(["token": token])
     }
 
     private func publicRequest(_ request: URLRequest) async throws -> APIResponse {

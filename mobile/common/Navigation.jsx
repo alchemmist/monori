@@ -1,6 +1,6 @@
 import { dailyUpdate } from "@platform/updates.js";
 import { t } from "./labels.js";
-import { native } from "@platform/bridge.js";
+import { native, capabilities } from "@platform/bridge.js";
 import React, { useRef, useState, useEffect } from "react";
 import { NavLink } from "react-router-dom";
 import {
@@ -108,7 +108,7 @@ export function Sidebar({ basePath }) {
                 <section>
                     {tabs.map(
                         ([id, label, Icon]) =>
-                            (id !== "admin" || user?.isAdmin) &&
+                            (id !== "admin" || (user?.isAdmin && capabilities.admin !== false)) &&
                             (!demo || id !== "rules") && (
                                 <NavLink
                                     key={id}

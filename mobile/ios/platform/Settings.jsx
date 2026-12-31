@@ -53,5 +53,9 @@ function DeviceSettings() {
 }
 
 export default function Settings(props) {
-    return <SettingsPage {...props}>{!isDemo() && <DeviceSettings />}</SettingsPage>;
+    return (
+        <SettingsPage {...props} dataTools={false}>
+            {!isDemo() && <DeviceSettings />}
+        </SettingsPage>
+    );
 }
