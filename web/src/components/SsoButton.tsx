@@ -89,6 +89,10 @@ async function finish() {
     }
     if (saved == null || !query.has("code") || !query.has("state"))
         throw new Error("SSO was cancelled or the request expired.");
+    return finishWeb(saved, query);
+}
+
+async function finishWeb(saved: string, query: URLSearchParams) {
     const { link, transaction } = pending.parse(JSON.parse(saved));
     const r = await fetch(`/api/auth/oidc/${link ? "link/" : ""}finish`, {
         method: "POST",

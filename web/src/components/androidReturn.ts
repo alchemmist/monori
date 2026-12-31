@@ -28,10 +28,12 @@ export function androidReturn(page: URL, userAgent: string): string | undefined 
             return;
         safe.set(key, value);
     }
-    const state = safe.get("state") ?? "";
-    const app =
-        nativeState(state) && state.startsWith("monori-debug.")
-            ? "io.monori.app.debug"
-            : "io.monori.app";
+    const app = androidPackage(safe.get("state") ?? "");
     return `intent://${page.hostname}/oidc/callback?${safe.toString()}#Intent;scheme=https;package=${app};end`;
+}
+
+function androidPackage(state: string) {
+    return nativeState(state) && state.startsWith("monori-debug.")
+        ? "io.monori.app.debug"
+        : "io.monori.app";
 }

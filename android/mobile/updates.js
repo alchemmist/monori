@@ -72,12 +72,10 @@ export async function run(op) {
         else if (result.available) {
             patch({ ...result, phase: "available" });
             if (op === "daily")
-                useStore
-                    .getState()
-                    .notify({
-                        title: `${t("Update available")} · ${result.available}`,
-                        content: t("Open Settings to download the update."),
-                    });
+                useStore.getState().notify({
+                    title: `${t("Update available")} · ${result.available}`,
+                    content: t("Open Settings to download the update."),
+                });
         } else if (op === "check") patch({ phase: "current", last: result.last });
     } catch {
         if (op !== "daily") patch({ issue: "unavailable" });
