@@ -566,6 +566,7 @@ currencies and schema 0049 before deploying these writers. Drain older writers
 before any population. Keep mixed writes and signed bank postings disabled
 until writers validate edits, moves and refunds without reinterpreting a
 saved amount in different units or allocating it across splits implicitly.
+Run the read-only historical valuation preflight only on a protected copy.
 
 Indexes: `date`, `hash`, `category_id`, `account_id`.
 
