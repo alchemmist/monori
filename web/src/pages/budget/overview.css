@@ -205,6 +205,31 @@
     width: 40%;
 }
 
+.quick-budget-month {
+    margin-inline-start: 12px;
+}
+
+.budget-grid .budget-quick-group {
+    position: relative;
+    padding-inline-start: 38px;
+}
+
+.budget-month-card .budget-editable:has(.quick-budget-cell) {
+    min-width: 136px;
+}
+
+.budget-editable:has(.quick-budget-cell) :is(.budget-cell, .budget-cell__input) {
+    padding-inline-start: 38px;
+}
+
+.quick-budget-cell {
+    position: absolute;
+    inset-inline-start: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+}
+
 .budget-grid tr:last-child td {
     border-bottom: none;
 }

@@ -4,7 +4,7 @@ import { reportBudget } from "../loadTrace.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
-import { normalizeKop } from "../format.js";
+import { MONTHS, normalizeKop } from "../format.js";
 import { goalProgress } from "../engine/goals.js";
 import { categoryUsage } from "../engine/splits.js";
 import { type BudgetYearResult } from "../engine/budget.js";
@@ -44,6 +44,7 @@ export function useBudgetEditor(
     const [showUnused, setShowUnused] = useState(false);
     const [dialog, setDialog] = useState<BudgetDialog | null>(null);
     const [selectedBudgetCell, setSelectedBudgetCell] = useState<SelectedBudgetCell | null>(null);
+    const [savingQuickBudget, setSavingQuickBudget] = useState(false);
     const [fillingForward, setFillingForward] = useState(false);
     // 0-based index of the month whose Available just hit zero, or -1. The
     // celebration is transient: it plays and then clears itself after the sweep.
@@ -145,6 +146,22 @@ export function useBudgetEditor(
             setCompleteMonth(targetMonth - 1);
             if (celebrateTimer.current) clearTimeout(celebrateTimer.current);
             celebrateTimer.current = setTimeout(() => setCompleteMonth(-1), 1100);
+        }
+    };
+
+    const saveQuickBudget = async (cells: BudgetCellModel[]) => {
+        setSavingQuickBudget(true);
+        try {
+            await setBudgets(cells);
+            notify({
+                title: "Budget updated",
+                content: `${MONTHS[month]} ${year} · ${cells.length} changed`,
+                theme: "success",
+            });
+        } catch (error) {
+            notify({ title: "Failed to update budget", content: String(error), theme: "danger" });
+        } finally {
+            setSavingQuickBudget(false);
         }
     };
 
@@ -269,6 +286,8 @@ export function useBudgetEditor(
         refunds,
         budgetedTotal,
         saveBudget,
+        savingQuickBudget,
+        saveQuickBudget,
         catMenu,
         selectedCategory,
         fillForward,

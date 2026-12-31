@@ -1,4 +1,5 @@
 import { demoSession } from "../demo/session.js";
+import { QuickBudget } from "./QuickBudget.js";
 import { BudgetUnavailable } from "./BudgetUnavailable.jsx";
 import { useBudgetEditor, useBudgetYear } from "./useBudgetEditor.js";
 import { GoalUrgency, DistributeGoalDialog } from "./BudgetGoals.js";
@@ -69,6 +70,7 @@ function BudgetContent({
     lastYear: number;
 }) {
     const editor = useBudgetEditor(snapshot, range, year, lastYear);
+    const quick = { snapshot, range, editor };
     const {
         now,
         todayYear,
@@ -275,7 +277,9 @@ function BudgetContent({
                         <table className="budget-grid ledger-grid">
                             <thead>
                                 <tr>
-                                    <th>Category</th>
+                                    <th>
+                                        Category <QuickBudget {...quick} />
+                                    </th>
                                     <th>Budgeted</th>
                                     <th>Activity</th>
                                     <th>Balance</th>
@@ -336,7 +340,8 @@ function BudgetContent({
                                                     <Plus width={12} height={12} />
                                                 </ActionIcon>
                                             </td>
-                                            <td>
+                                            <td className="budget-quick-group">
+                                                <QuickBudget {...quick} scope={g} />
                                                 <Money value={gb} />
                                             </td>
                                             <td>
@@ -435,6 +440,7 @@ function BudgetContent({
                                                                     )
                                                                 }
                                                             />
+                                                            <QuickBudget {...quick} scope={c} />
                                                         </td>
                                                         <td>
                                                             <Money value={m.outflows} signColor />

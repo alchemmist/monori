@@ -63,6 +63,29 @@ Edit a cell and press Enter or leave the field to commit; Escape cancels.
 Fill forward extends the selected amount through December. At the end of the
 year range check the new-year controls before copying prior assignments.
 
+### Quick budget
+
+In **Month**, open **Quick budget** for the whole month or use the lightning
+button beside a group or category's budgeted amount. Group and month actions
+include hidden and collapsed rows, but never income or archived categories.
+Check the replacements, clears and resulting available amount before choosing
+an action. It saves immediately, even if available will be negative.
+
+- **Budget like last month** replaces each assignment with the previous month's
+  amount. A zero clears the cell. January uses December of the previous year.
+- **Average budgeted** and **Average spent** use the previous three calendar
+  months, including zeroes. Spending uses net purchases after linked refunds.
+  The result rounds to the nearest kopeck. Missing history disables the action.
+- **Cover overspending** adds only the shortfall. If you carried 20 ₽, assigned
+  50 ₽ and spent 85 ₽, the new assignment is 65 ₽, leaving a zero balance.
+- **Set to target** adds the shortfall against cumulative goal assignments
+  through the selected month. It leaves future assignments alone. The combined
+  month action covers deficits and funds targets, using the larger shortfall
+  when both apply to the same category.
+
+Only changed cells are saved. A bulk edit is one request: if another edit
+changed a destination cell, reload and review the new amounts before retrying.
+
 ## Managing categories and groups
 
 Use **Categories** to:

@@ -11,6 +11,7 @@ import {
     within,
     type SnapshotPatch,
 } from "../test/render.jsx";
+import { api } from "../api.js";
 import { useStore } from "../store.js";
 import BudgetPage from "./BudgetPage.jsx";
 import type { UserEvent } from "@testing-library/user-event";
@@ -497,6 +498,91 @@ describe("BudgetPage", () => {
             await user.click(screen.getByText("Month"));
             await user.click(screen.getByText(label));
         };
+
+        it("previews and saves the exact quick budget for one category in the selected month", async () => {
+            pinSystemDate();
+            const save = vi.spyOn(useStore.getState(), "setBudget").mockResolvedValue();
+            const { user } = render(result({ groceries: () => month(1500, -1801) }));
+            await toMonth(user);
+            await user.click(screen.getByRole("button", { name: "Quick budget for Groceries" }));
+            expect(
+                await screen.findByRole("menuitem", {
+                    name: /Average budgeted.*Missing budget history/,
+                }),
+            ).toBeDisabled();
+            await user.click(screen.getByRole("menuitem", { name: /Cover overspending.*18,01/ }));
+            expect(save).toHaveBeenCalledWith(2, YEAR, 3, 1801);
+        });
+
+        it("previews a group clear without collapsing the group and reports rejected quick budgets", async () => {
+            const snapshot = seedWithGoal({
+                demoAsOf: "2026-03-01",
+                budgets: [
+                    { categoryId: 2, month: 3, amount: 350 },
+                    { categoryId: 3, month: 2, amount: 700 },
+                    { categoryId: 4, month: 2, amount: 900 },
+                ],
+            });
+            const save = vi
+                .spyOn(useStore.getState(), "setBudgets")
+                .mockRejectedValue(new Error("Conflict"));
+            const { user } = render(computeRange(snapshot, YEAR, YEAR).get(YEAR)!);
+            await user.click(screen.getByText("Month"));
+            await user.click(screen.getByRole("button", { name: "Quick budget for Living" }));
+            await user.click(
+                await screen.findByRole("menuitem", {
+                    name: /Budget like last month.*Replace 1, clear 1/,
+                }),
+            );
+            expect(save).toHaveBeenCalledWith([
+                { categoryId: 2, year: YEAR, month: 3, amount: 0 },
+                { categoryId: 3, year: YEAR, month: 3, amount: 700 },
+            ]);
+            expect(screen.getByText("Groceries")).toBeVisible();
+            expect(useStore.getState().toast).toMatchObject({
+                theme: "danger",
+                content: "Error: Conflict",
+            });
+        });
+
+        it("persists a month quick budget in one guarded batch and refreshes available and carry", async () => {
+            seedWithGoal({
+                demoAsOf: "2026-03-01",
+                budgets: [
+                    { categoryId: 2, month: 3, amount: 100 },
+                    { categoryId: 4, month: 1, amount: 500 },
+                ],
+                transactions: [{ date: "2026-03-01", amount: -300, categoryId: 2 }],
+            });
+            const save = vi.spyOn(api, "bulkBudgets").mockResolvedValue({ set: 2 });
+            function LiveBudget() {
+                const snapshot = useStore((state) => state.snapshot)!;
+                return (
+                    <BudgetPage
+                        results={computeRange(snapshot, YEAR, YEAR)}
+                        firstYear={YEAR}
+                        lastYear={YEAR}
+                    />
+                );
+            }
+            const { user } = renderUI(<LiveBudget />);
+            await user.click(screen.getByText("Month"));
+            await user.click(screen.getByRole("button", { name: "Quick budget for March 2026" }));
+            await user.click(
+                await screen.findByRole("menuitem", {
+                    name: /Cover overspending and fund targets/,
+                }),
+            );
+            expect(save).toHaveBeenCalledTimes(1);
+            expect(save).toHaveBeenCalledWith([
+                { categoryId: 2, year: YEAR, month: 3, amount: 300, expectedAmount: 100 },
+                { categoryId: 4, year: YEAR, month: 3, amount: 99_995_00, expectedAmount: 0 },
+            ]);
+            const available = screen.getByText("Available to budget").closest(".hero-card");
+            await waitFor(() => expect(available).toHaveTextContent("-99 003 ₽"));
+            await user.click(screen.getByText("Apr"));
+            expect(available).toHaveTextContent("-99 003 ₽");
+        });
 
         it("shows the month's hero metrics", async () => {
             const { user } = render();

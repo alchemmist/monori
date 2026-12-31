@@ -12,6 +12,7 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 | `live`, `X-Monori-Tab`, `/api/changes` | [Refresh](runtime.md#writes-and-invalidation) | [poll](../../server/app/live.py) |
 | MFK, `monori_mfk`, `mfk_wasm`, `BudgetBasis`, `MFKB`, `MBV2` | [Wire contracts](../../mfk/README.md) | [workspace](../../Cargo.toml), [kernel](../../kernel/src/lib.rs), [bindings](../../mfk/bindings/) |
 | Envelope, assignment, available, carry, goal | [Math](../budgeting.md#how-the-math-works) | [query](../../kernel/src/query/budget.rs), [editor](../../web/src/pages/useBudgetEditor.tsx) |
+| Quick budget, `quickBudget`, cover overspending, set to target | [Month actions](../budgeting.md#quick-budget) | [Plans](../../web/src/engine/quickBudget.ts), [menu](../../web/src/pages/QuickBudget.tsx), [batch writes](../../web/src/store/budgets.ts) |
 | `category_group_types`, sign, category, keyword | [Rules](../rules.md) | [groups](../../server/app/routers/groups.py), [rules](../../server/app/rules.py), [history](../../server/app/rule_history.py) |
 | Account, tracking, `off_budget`, opening, reconcile | [Accounts](../accounts.md#tracking-accounts) | [router](../../server/app/routers/accounts.py), [native balances](../../server/app/finance.py) |
 | PostgreSQL Alembic, Squawk | [Shadow range and recovery](../postgres-migration.md#postgresql-alembic-shadow-check) | [Runner](../../server/postgres/graph/runner.py), [contract](../../scripts/pgtests/contract.sh) |
