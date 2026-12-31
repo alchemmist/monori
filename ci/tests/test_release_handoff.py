@@ -7,6 +7,7 @@ import yaml
 from monori.ci.lib.flaky_tests import SubprocessExecutor
 
 ROOT = Path(".github/workflows")
+SOCRAT_ROUTE = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
 
 
 def test_chromium_tests_contribute_to_both_coverage_gates() -> None:
@@ -28,13 +29,34 @@ def test_non_admitted_tick_cancels_only_its_own_run() -> None:
     assert outcome["permissions"] == {"actions": "write"}
     admitted, idle = outcome["steps"]
     assert admitted["if"] == "needs.qg-admit.outputs.reason == 'admitted'"
-    assert admitted["env"] == {"GH_TOKEN": "${{ github.token }}"}
-    assert admitted["run"] == Path("scripts/release/fail-fast.sh").read_text()
+    assert "env" not in admitted
+    assert "cancel" not in admitted["run"]
     assert "github.event" not in admitted["run"]
     assert idle["if"] == "needs.qg-admit.outputs.reason != 'admitted'"
     assert "actions/runs/$GITHUB_RUN_ID/cancel" in idle["run"]
     assert idle["run"].endswith("exit 1\n")
     assert all("uses" not in step for step in outcome["steps"])
+
+
+def test_release_explicitly_binds_stage_secrets() -> None:
+    release = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
+    probe = yaml.safe_load((ROOT / "release-access.yml").read_text())["jobs"]["check"]
+    assert release["dev"]["secrets"] == probe["secrets"]
+    for name in ("dev", "downstream"):
+        workflow = yaml.safe_load((ROOT / f"release-{name}.yml").read_text())
+        names = workflow["on"]["workflow_call"]["secrets"]
+        assert release[name]["secrets"] == {key: "${{ secrets." + key + " }}" for key in names}
+
+
+def test_release_requires_full_production_graph() -> None:
+    graph = yaml.safe_load(Path("qg.yaml").read_text())
+    review_flow = graph["flows"]["review"]
+    release_flow = graph["flows"]["release"]
+    assert review_flow["dag"] == "quality"
+    assert release_flow["dag"] == "production"
+    assert review_flow["selection"] == "selective"
+    assert release_flow["selection"] == "full"
+    assert release_flow["nodes"]["accept"]["after-required"] is True
 
 
 def test_train_admits_full_graph_before_building_images() -> None:
@@ -47,14 +69,6 @@ def test_train_admits_full_graph_before_building_images() -> None:
     assert not (ROOT / "quality-graph-push.yml").exists()
     assert not (ROOT / "quality-graph-push-check.yml").exists()
     jobs = main["jobs"]
-    graph = yaml.safe_load(Path("qg.yaml").read_text())
-    review_flow = graph["flows"]["review"]
-    release_flow = graph["flows"]["release"]
-    assert review_flow["dag"] == "quality"
-    assert release_flow["dag"] == "production"
-    assert review_flow["selection"] == "selective"
-    assert release_flow["selection"] == "full"
-    assert release_flow["nodes"]["accept"]["after-required"] is True
     checks = {name for name, job in review.items() if "QG_OPERATION_ID" in job.get("env", {})}
     assert review.keys() - checks == {"qg_paths"}
     review_only = {"pr-size", "python-mutation", "web-mutation", "jscpd", "rust-code-analysis"}
@@ -132,7 +146,7 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert "github.run_attempt == 1" in candidate["if"]
     assert "github.repository == 'alchemmist/monori'" in jobs["qg-admit"]["if"]
     assert publish["needs"] == "candidate"
-    assert publish["if"] == "needs.candidate.outputs.ready == 'true'"
+    assert "needs.candidate.result == 'success'" in publish["if"]
     [checkout] = [
         step for step in publish["steps"] if step.get("uses", "").startswith("actions/checkout@")
     ]
@@ -146,7 +160,7 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert "recover-images" not in str(release)
     assert "github.ref_protected" in candidate["if"]
     assert "--immutable-only" in str(publish["steps"])
-    assert "needs.candidate.outputs.artifact" in str(publish["steps"])
+    assert "steps.source.outputs.artifact" in str(publish["steps"])
     assert "sha256sum -c" in str(publish["steps"])
     assert "inputs.migration_reviewed" in jobs["production-maintenance"]["if"]
     jobs = yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"]
@@ -156,7 +170,7 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert "skipped" not in gate
     assert "vars.MONORI_STAGED" in str(jobs["migrate"]["steps"][0])
     assert "github.workflow_ref" in gate
-    assert "github.run_attempt == 1" in gate
+    assert "github.run_attempt == inputs.attempt" in gate
     assert "needs.prestable.result == 'success'" in gate
     assert jobs["github-release"]["needs"] == "promote"
     promote = jobs["promote"]["steps"][-1]
@@ -227,12 +241,11 @@ def split_jobs[T](jobs: dict[str, T]) -> tuple[dict[str, T], dict[str, T]]:
 def test_socrat_runner_routing() -> None:
     push = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
-    route = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
     guard = (
         "(github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch') "
         "&& github.ref == 'refs/heads/main' && github.ref_protected"
     )
-    portable = "${{ " + guard + " && " + route + " }}"
+    portable = "${{ " + guard + " && " + SOCRAT_ROUTE + " }}"
     admission = push["qg-admit"]["if"]
     assert "github.ref_protected" in admission
     assert (
@@ -241,7 +254,7 @@ def test_socrat_runner_routing() -> None:
     )
     assert "github.workflow_sha == github.sha" in admission
     assert push["qg-admission-result"]["needs"] == ["qg-admit"]
-    protected_pool = "${{ " + route + " }}"
+    protected_pool = "${{ " + SOCRAT_ROUTE + " }}"
     overrides = {
         "qg-admit": protected_pool,
         "qg-admission-result": "ubuntu-latest",
@@ -254,12 +267,17 @@ def test_socrat_runner_routing() -> None:
         "visual-regression": "ubuntu-24.04-arm",
     }
     assert overrides.keys() <= push.keys()
-    push, release = split_jobs(push)
+    push, _ = split_jobs(push)
     for key, job in push.items():
         assert job["runs-on"] == overrides.get(key, portable), key
     for job in review.values():
         if "monori-main" in job["runs-on"]:
             assert job["runs-on"] == portable.replace("'repository_dispatch'", "'schedule'")
+
+
+def test_release_runner_routing() -> None:
+    push = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
+    _, release = split_jobs(push)
     assert release.pop("candidate")["runs-on"] == "ubuntu-latest"
     dev = release.pop("dev")
     assert dev["uses"] == "./.github/workflows/release-dev.yml"
@@ -290,8 +308,23 @@ def test_socrat_runner_routing() -> None:
     assert "needs.soak.result == 'success'" in release["promote"]["if"]
     maintenance = release.pop("production-maintenance")
     assert maintenance["environment"] == {"name": "production", "deployment": False}
+    build = release.pop("android-build")
+    assert build["uses"] == "./.github/workflows/android.yml"
+    assert build["needs"] == "github-release"
+    assert build["permissions"] == {"contents": "read"}
+    assert "secrets" not in build
+    android = release.pop("android-publish")
+    assert android["needs"] == ["github-release", "android-build"]
+    assert android["uses"] == "./.github/workflows/android-publish.yml"
+    assert "secrets" not in android
+    android = yaml.safe_load((ROOT / "android-publish.yml").read_text())["jobs"]["sign"]
+    assert android["runs-on"] == "ubuntu-24.04"
+    assert android["environment"] == {"name": "android-production", "deployment": False}
+    assert "github.ref_protected" in android["if"]
+    assert "github.workflow_ref" in android["if"]
+    assert "sha256sum --check" in str(android["steps"])
     for key, job in release.items():
-        assert job["runs-on"] == "${{ " + route + " }}"
+        assert job["runs-on"] == "${{ " + SOCRAT_ROUTE + " }}"
         name = "production-auto" if key == "promote" else "socrat-main"
         assert job["environment"] == {"name": name, "deployment": False}
 
@@ -359,47 +392,13 @@ def test_downstream_lock_covers_all_writers_and_notes() -> None:
     assert downstream["concurrency"] == jobs["production-maintenance"]["concurrency"] == lock
     assert any(job.get("concurrency") == lock for job in hotfix.values())
     inner = yaml.safe_load((ROOT / "release-downstream.yml").read_text())
-    assert set(inner["jobs"]) == {"migrate", "prestable", "soak", "promote", "github-release"}
+    assert set(inner["jobs"]) == {
+        "migrate",
+        "prestable",
+        "soak",
+        "promote",
+        "github-release",
+        "android-build",
+        "android-publish",
+    }
     assert "concurrency" not in str(inner)
-
-
-def test_first_failure_cancels_only_its_run(tmp_path: Path) -> None:
-    """Never wait for siblings or cancel a successful run on an API outage."""
-    stub = """
-export GITHUB_REPOSITORY=alchemmist/monori GITHUB_RUN_ID=123 GITHUB_STEP_SUMMARY=summary
-sleep() { :; }
-gh() {
-  if [[ $2 == --paginate ]]; then
-    if [[ ! -f retried ]]; then touch retried; return 1; fi
-    echo "$page"
-  else
-    echo "$4" >> calls
-  fi
-}
-page=$1
-"""
-    script = Path("scripts/release/fail-fast.sh").read_text()
-    for result in ("success", "failure", "timed_out"):
-        jobs = [{"name": "long", "status": "in_progress", "conclusion": None}]
-        job = {
-            "name": "qg-verified" if result == "success" else "lint",
-            "id": 88,
-            "status": "completed",
-            "conclusion": result,
-        }
-        page = json.dumps([{"jobs": jobs}, {"jobs": [job]}])
-        calls = tmp_path / "calls"
-        calls.unlink(missing_ok=True)
-        (tmp_path / "retried").unlink(missing_ok=True)
-        run = SubprocessExecutor().run(
-            ("bash", "-c", stub + script, "test", page), str(tmp_path), 5
-        )
-        if result == "success":
-            assert run.returncode == 0
-            assert not calls.exists()
-        else:
-            assert run.returncode == 1
-            assert calls.read_text().splitlines() == [
-                "repos/alchemmist/monori/actions/runs/123/cancel",
-                "repos/alchemmist/monori/actions/runs/123/force-cancel",
-            ]

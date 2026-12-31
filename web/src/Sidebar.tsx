@@ -1,3 +1,4 @@
+import { Tooltip } from "@mantine/core";
 import { demoSession } from "./demo/session.js";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useMediaQuery } from "@mantine/hooks";
@@ -72,6 +73,51 @@ export const PAGE_PATHS: Record<Page, string> = {
     settings: "/settings",
     admin: "/admin",
 };
+
+function DemoIndicator({
+    enabled,
+    mobile,
+    collapsed,
+}: {
+    enabled: boolean;
+    mobile: boolean;
+    collapsed: boolean;
+}) {
+    const asOf = useStore((s) => s.snapshot?.demoAsOf);
+    if (!enabled) return null;
+    const writable = demoSession()?.writable === true;
+    const sample = `Sample data${asOf != null ? ` as of ${asOf}` : ""}`;
+    const access = writable ? "Edits last only for this session." : "This demo is read-only.";
+    return mobile ? (
+        <div className="sidebar__item">Demo · {writable ? "Session only" : "Read-only"}</div>
+    ) : (
+        <Tooltip
+            label={
+                <>
+                    <strong>Demo mode</strong>
+                    <br />
+                    {sample}
+                    <br />
+                    {access}
+                </>
+            }
+            position="right"
+            offset={8}
+            ta="left"
+            withArrow
+            events={{ hover: true, focus: true, touch: true }}
+        >
+            <span
+                className="sidebar__demo"
+                tabIndex={0}
+                aria-label={`Demo mode. ${sample}. ${access}`}
+                role="img"
+            >
+                {collapsed ? "D" : "Demo"}
+            </span>
+        </Tooltip>
+    );
+}
 
 export function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
     const user = useStore((s) => s.user);
@@ -197,6 +243,7 @@ export function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
                         <span className="sidebar__label">Admin</span>
                     </NavLink>
                 )}
+                <DemoIndicator enabled={Boolean(basePath)} mobile={mobile} collapsed={collapsed} />
                 <a
                     className="sidebar__item"
                     href="/docs"

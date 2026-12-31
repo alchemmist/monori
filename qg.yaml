@@ -1266,6 +1266,7 @@ dags:
                     - scripts/setup-*.sh
                     - scripts/check_quality_paths.py
                     - ci/quality_graph/**
+                    - android/mobile/**
                     - .github/**
                     - .agents/**
                     - .claude/**
@@ -1395,6 +1396,7 @@ dags:
                     - scripts/setup-*.sh
                     - scripts/check_quality_paths.py
                     - ci/quality_graph/**
+                    - android/mobile/**
                     - ci/**
                     - scripts/maintainability.py
                     - scripts/release/**

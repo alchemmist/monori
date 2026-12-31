@@ -8,7 +8,7 @@ import soak
 
 class SoakTest(unittest.TestCase):
     def setUp(self):
-        self.release = {"base": "a" * 40, "revision": "b" * 40, "publisher": "17"}
+        self.release = {"base": "a" * 40, "revision": "b" * 40, "publisher": "17", "attempt": "1"}
         self.run_info = {
             "status": "in_progress",
             "conclusion": None,
@@ -66,6 +66,13 @@ class SoakTest(unittest.TestCase):
         if "environment=prestable" in path:
             return [self.record]
         raise AssertionError(path)
+
+    def test_only_fresh_publication_can_start_a_new_soak(self):
+        self.run_info["run_attempt"] = 2
+        with patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2"):
+            with self.assertRaises(SystemExit):
+                soak.check_run(self.release)
+            soak.check_run(dict(self.release, attempt="2"))
 
     def test_expiry_and_cancel(self):
         soak.check_run(self.release)

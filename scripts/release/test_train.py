@@ -21,6 +21,38 @@ class TrainTest(unittest.TestCase):
             "run_attempt": 1,
         }
 
+    def test_newest_lease_is_not_largest_artifact_id(self):
+        def lease(artifact, run_id, timestamp):
+            return {
+                "id": artifact,
+                "created_at": timestamp,
+                "workflow_run": {
+                    "id": run_id,
+                    "head_branch": "main",
+                    "repository_id": 1,
+                    "head_repository_id": 1,
+                },
+            }
+
+        old = lease(18317649010, 52936611516, "2026-12-31T09:06:34Z")
+        new = lease(18317119173, 52936884114, "2026-12-31T09:08:32Z")
+        page = {"artifacts": [old, new], "total_count": 2}
+        newest = dict(self.run, id=52936884114)
+        with patch.object(train, "api", side_effect=[page, newest, self.run]):
+            self.assertEqual(next(train.leases()), newest)
+        old["created_at"] = new["created_at"]
+        with (
+            patch.object(train, "api", side_effect=[page, self.run, newest]),
+            self.assertRaises(SystemExit),
+        ):
+            next(train.leases())
+
+    def test_missing_lease_history_fails_closed(self):
+        page = {"artifacts": [], "total_count": 101}
+        with patch.object(train, "api", return_value=page) as api, self.assertRaises(SystemExit):
+            next(train.leases())
+        self.assertTrue(api.call_args.args[0].endswith("&page=2"))
+
     def test_hotfix_starting_after_dispatch_defers_admission(self):
         request = dict(self.request, trigger="workflow_dispatch")
         with (
@@ -78,13 +110,21 @@ class TrainTest(unittest.TestCase):
                 with self.subTest(change=change), self.assertRaises(SystemExit):
                     train.recovery_run("71")
 
+    def test_publish_retry_only_before_deployment(self):
+        jobs = [{"name": "publish", "conclusion": "failure"}]
+        train.require_failed_publish(jobs)
+        for name, result in (("dev", "success"), ("lint", "failure"), ("candidate", "skipped")):
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                train.require_failed_publish([*jobs, {"name": name, "conclusion": result}])
+
     def test_green_skip_never_claims_an_artifact(self):
         evidence = {"total_count": 1, "jobs": [{"name": "qg-verified", "conclusion": "skipped"}]}
         with (
             patch.object(train, "api", return_value=evidence),
             patch.object(train, "leases") as leases,
         ):
-            train.claim({"workflow_run": self.run})
+            with self.assertRaises(SystemExit):
+                train.claim({"workflow_run": self.run})
             leases.assert_not_called()
 
     def test_receipt_is_bound_to_attempt_graph_base_and_bundle(self):
@@ -103,6 +143,10 @@ class TrainTest(unittest.TestCase):
         }
         bundle = {**artifact, "expired": False}
         train.verify(self.run, receipt, "graph", bundle, self.base)
+        retry = dict(self.run, status="in_progress", conclusion=None, run_attempt=2)
+        train.verify(retry, receipt, "graph", bundle, self.base, current=True, attempt=2)
+        with self.assertRaises(SystemExit):
+            train.verify(retry, receipt, "graph", bundle, self.base, current=True)
         for field in receipt:
             with self.subTest(field=field), self.assertRaises(SystemExit):
                 train.verify(self.run, {**receipt, field: None}, "graph", bundle, self.base)

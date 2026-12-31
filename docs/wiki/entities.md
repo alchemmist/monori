@@ -4,6 +4,7 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 
 | Entity or alias | Start here | Relevant source |
 | --- | --- | --- |
+| `io.monori.app`, `ANDROID_RELEASE`, `android-latest.json` | [Signing and updater contract](../../android/RELEASE.md) | [APK verifier](../../scripts/android/contract.py), [publisher](../../scripts/android/publish.py) |
 | `monori.server.app`, FastAPI, SPA fallback, lifespan | [Boundaries](runtime.md) | [main](../../server/app/main.py), [server dependencies](../../server/pyproject.toml) |
 | Mantine, Zustand, `useStore`, tabs | [Development](../development.md#tech-stack) | [Root](../../web/src/Root.tsx), [store](../../web/src/store.ts), [tab persistence](../../web/src/ui/tabPersist.ts), [packages](../../web/package.json) |
 | `SnapshotResponse`, `MFKS`, `LedgerPage`, `X-Monori-Ledger`, `ETag` | [Read paths](runtime.md#two-read-paths) | [serialization](../../server/app/deps.py), [client](../../web/src/ledgerTransport.ts) |
@@ -12,7 +13,7 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 | Envelope, assignment, available, carry, goal | [Math](../budgeting.md#how-the-math-works) | [query](../../kernel/src/query/budget.rs), [editor](../../web/src/pages/useBudgetEditor.tsx) |
 | `category_group_types`, sign, category, keyword | [Rules](../rules.md) | [groups](../../server/app/routers/groups.py), [rules](../../server/app/rules.py), [history](../../server/app/rule_history.py) |
 | Account, tracking, `off_budget`, opening, reconcile | [Accounts](../accounts.md#tracking-accounts) | [router](../../server/app/routers/accounts.py), [native balances](../../server/app/finance.py) |
-| `transactions.base_amount`, `actual_account_amount` | [Reporting amount vs signed bank posting](../data-model.md#transactions) | [SQLite storage](../../server/schema/transaction_amounts.sql), [PostgreSQL upgrade](../../server/postgres/0049_transaction_amounts.sql), [tests](../../server/tests/unit/test_transaction_amounts_migration.py) |
+| `transactions.base_amount`, `actual_account_amount` | [Reporting amount vs signed bank posting](../data-model.md#transactions) | [SQLite storage](../../server/schema/transaction_amounts.sql), [PostgreSQL upgrade](../../server/postgres/0049_transaction_amounts.sql), [migration tests](../../server/tests/unit/test_transaction_amounts_migration.py), [writer tests](../../server/tests/integration/test_transaction_amount_writers.py) |
 | Transfer pair, hidden leg, conversion | [Transfers](../accounts.md#transfers) | [matching](../../server/app/transfer_match.py), [writes](../../server/app/transfer_service.py) |
 | Split `uid`, `partUid`, refund | [Refunds](../transactions.md#refunds) | [validation](../../server/app/routers/transaction_refunds.py), [store](../../web/src/store/refunds.ts) |
 | SQL filter, selection, private transaction link | [SQL](../transactions.md#sql-filter), [links](../transactions.md#private-transaction-links) | [worker](../../web/src/transactionSql.worker.ts), [owner checks](../../server/app/routers/transaction_links.py) |
