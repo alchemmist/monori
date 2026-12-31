@@ -14,7 +14,7 @@ import monori_mfk
 import psycopg
 import pytest
 
-from monori.server.app import db
+from monori.server.app import db, rates
 from monori.server.app.db_types import DatabaseRow
 from scripts import currency_valuation_preflight as preflight
 from scripts import legacy_currency_inventory
@@ -37,7 +37,16 @@ def _snapshot(path: Path | None) -> list[list[DatabaseRow]]:
         ]
 
 
-def _seed(path: Path | None) -> None:
+@pytest.fixture
+def ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> Path | None:
+    path: Path | None = tmp_path / "ledger#?.sqlite"
+    if "MONORI_TEST_CLUSTER" in os.environ:
+        monkeypatch.setenv("MONORI_DATABASE_URL", request.getfixturevalue("pg_target"))
+        path = None
+    else:
+        monkeypatch.setenv("MONORI_DB", str(path))
     with closing(db.connect(path)) as connection:
         connection.execute("""
             INSERT INTO users (id, email, email_canonical, password_hash, created_at, base_currency)
@@ -56,6 +65,12 @@ def _seed(path: Path | None) -> None:
                 ('2026-01-03', 'TRY', 9007199254740993, 9007199254740992, 'manual'),
                 ('2026-01-04', 'USD', 99, 1, 'cbr'), ('2026-01-06', 'CHF', 108, 1, 'cbr')
         """)
+        connection.commit()
+    return path
+
+
+def _seed(path: Path | None) -> None:
+    with closing(db.connect(path)) as connection:
         connection.executemany(
             """
             INSERT INTO transactions (date, amount, account_id, currency, actual_account_amount,
@@ -85,17 +100,11 @@ def _seed(path: Path | None) -> None:
 
 
 def test_valuation_preflight_preserves_history_and_uses_exact_local_day_quotes(
-    tmp_path: Path,
+    ledger: Path | None,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    request: pytest.FixtureRequest,
 ) -> None:
-    path: Path | None = tmp_path / "ledger#?.sqlite"
-    if "MONORI_TEST_CLUSTER" in os.environ:
-        monkeypatch.setenv("MONORI_DATABASE_URL", request.getfixturevalue("pg_target"))
-        path = None
-    else:
-        monkeypatch.setenv("MONORI_DB", str(path))
+    path = ledger
     _seed(path)
     before = _snapshot(path)
     legacy_currency_inventory.main()
@@ -142,6 +151,43 @@ def test_valuation_preflight_preserves_history_and_uses_exact_local_day_quotes(
     convert.assert_any_call(12, *exact, 99, 1)
     convert.assert_any_call(1, 1, 1, 98, 1)
     convert.assert_any_call(-1, 92, 1, 98, 1)
+
+
+def test_streamed_quotes_match_rates_convert_across_publications(
+    ledger: Path | None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    convert = MagicMock(wraps=monori_mfk.convert_minor)
+    monkeypatch.setattr(monori_mfk, "convert_minor", convert)
+    rows = [("2026-01-02", 1), ("2026-01-02", 0), ("2026-01-03", -200), ("2026-01-05", 12)]
+    with closing(db.connect(ledger)) as connection:
+        connection.executemany(
+            "INSERT INTO transactions (date, amount, account_id, currency, hash)"
+            " VALUES (?, ?, 1, 'TRY', 'test')",
+            rows,
+        )
+        connection.commit()
+        for day, amount in rows:
+            for target in ("EUR", "USD"):
+                if day == "2026-01-02":
+                    with pytest.raises(rates.RateUnavailableError):
+                        rates.convert(connection, amount, "TRY", target, day)
+                else:
+                    rates.convert(connection, amount, "TRY", target, day)
+    expected = convert.call_args_list.copy()
+    convert.reset_mock()
+    preflight.main()
+    report = json.loads(capsys.readouterr().out)
+    assert (
+        report["reporting"]
+        == report["account"]
+        == {
+            "explicit/missing_source_rate": 1,
+            "explicit/no_quote_needed": 1,
+            "explicit/convertible": 2,
+        }
+    )
+    assert len(expected) == 4
+    assert convert.call_args_list == expected
 
 
 @pytest.fixture
