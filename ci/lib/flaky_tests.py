@@ -124,7 +124,10 @@ class RepetitionResult:
         """
         Return whether any attempt did not pass.
         """
-        return any(attempt.status is not AttemptStatus.PASSED for attempt in self.attempts)
+        return len(self.attempts) != REPETITIONS or any(
+            attempt.number != number or attempt.status is not AttemptStatus.PASSED
+            for number, attempt in enumerate(self.attempts, 1)
+        )
 
 
 class AttemptRunner(Protocol):
@@ -246,7 +249,20 @@ class PytestRunner(CommandAttemptRunner):
         Build the isolated pytest command.
         """
         return (
-            ("uv", "run", "--locked", "--group", "test", "pytest", "-q", test.runner_id),
+            (
+                "uv",
+                "run",
+                "--locked",
+                "--group",
+                "test",
+                "pytest",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "-p",
+                "monori.ci.lib.single_case",
+                test.runner_id,
+            ),
             ".",
         )
 
@@ -315,21 +331,25 @@ def repeat_tests(
     Playwright cleans a shared output directory, so serialize its invocations.
     """
     with ThreadPoolExecutor(workers) as pool, ThreadPoolExecutor(1) as browser:
+        manifest = tuple(tests)
         pending = []
-        for test in tests:
+        for index, test in sorted(
+            enumerate(manifest), key=lambda item: -LANE_TIMEOUT_SECONDS[item[1].lane]
+        ):
             executor = browser if test.stack is RunnerStack.PLAYWRIGHT else pool
             attempts = [
                 executor.submit(runners[test.stack].run, test, number)
                 for number in range(1, REPETITIONS + 1)
             ]
-            pending.append((test, attempts))
+            pending.append((index, test, attempts))
+        pending.sort(key=lambda item: item[0])
         if progress is not None:
-            owners = {future: test for test, attempts in pending for future in attempts}
+            owners = {future: test for _, test, attempts in pending for future in attempts}
             for future in as_completed(owners):
                 progress(owners[future], future.result())
         return tuple(
             RepetitionResult(test, tuple(attempt.result() for attempt in attempts))
-            for test, attempts in pending
+            for _, test, attempts in pending
         )
 
 

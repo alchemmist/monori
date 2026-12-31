@@ -19,6 +19,12 @@ ROLES = {"monori": "front", "monori-back": "back", "monori-sync": "sync"}
 ARGO = "https://argocd.socrat.alchemmist.xyz/api/v1/applications/"
 
 
+def verify_status(app):
+    status = app["status"]
+    require(status["sync"]["status"] == "Synced", "Stage is not synced")
+    require(status["health"]["status"] == "Healthy", "Stage is not healthy")
+
+
 def observation(stage, release, app, pods, public, values, sample):
     require(stage in ("dev", "prestable"), "No browser or stage observer on production")
     namespace = f"monori-{stage}"
@@ -27,9 +33,7 @@ def observation(stage, release, app, pods, public, values, sample):
     require(gitops(values) == (sha, images), "Unexpected GitOps pins")
     require(app["metadata"]["name"] == namespace, "Wrong application")
     require(app["spec"]["destination"]["namespace"] == namespace, "Wrong destination")
-    status = app["status"]
-    require(status["sync"]["status"] == "Synced", "Stage is not synced")
-    require(status["health"]["status"] == "Healthy", "Stage is not healthy")
+    verify_status(app)
     identities = []
     observed = {}
     for pod in pods:
@@ -125,6 +129,7 @@ def collect(stage, release, values):
 
     sample = time.time_ns() // 1_000_000
     app = argo("?project=default&refresh=normal")
+    verify_status(app)
     verify_source(stage, app, values)
     nodes = argo("/resource-tree?project=default")["nodes"]
     deployments = {}
