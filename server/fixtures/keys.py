@@ -277,6 +277,12 @@ KEYS = {
     "fixture_copies.fixture_copies_pkey": "PRIMARY KEY (email)",
     "fixture_copies.fixture_copies_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES users(id)",
     "fixture_copies.fixture_copies_user_id_key": "UNIQUE (user_id)",
+    "financial_create_receipts.financial_create_receipts_pkey": (
+        "PRIMARY KEY (user_id, idempotency_key)"
+    ),
+    "financial_create_receipts.financial_create_receipts_user_id_fkey": (
+        "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED"
+    ),
     "push_devices.push_devices_pkey": "PRIMARY KEY (registration)",
     "push_devices.push_devices_digest_key": "UNIQUE (digest)",
     "push_devices.push_devices_user_id_installation_key": "UNIQUE (user_id, installation)",

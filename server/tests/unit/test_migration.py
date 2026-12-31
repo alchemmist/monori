@@ -21,7 +21,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0050"
+HEAD = "0051"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -208,7 +208,7 @@ def test_explicit_sqlite_upgrade_is_isolated_from_postgres(
         postgres.assert_called_once_with(url)
 
 
-@pytest.mark.parametrize("revision", ["0046", "0048", "0049", "0050"])
+@pytest.mark.parametrize("revision", ["0046", "0048", "0049", "0050", "0051"])
 def test_adopting_unstamped_schema_clears_only_live_transfer_categories(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -227,6 +227,11 @@ def test_adopting_unstamped_schema_clears_only_live_transfer_categories(
         elif revision == "0049":
             schema = schema.partition("BEGIN;\nCREATE TABLE IF NOT EXISTS push_devices")[0]
             assert "push_devices" not in schema
+        elif revision == "0050":
+            schema = schema.partition(
+                "BEGIN;\nCREATE TABLE IF NOT EXISTS financial_create_receipts"
+            )[0]
+            assert "financial_create_receipts" not in schema
         raw.executescript(schema)
         if not before_rates:
             raw.execute("INSERT INTO exchange_rates VALUES ('2026-01-03','USD',321,4,'manual')")
@@ -1089,7 +1094,7 @@ def test_push_upgrade_and_revocation_required_for_downgrade(tmp_path: pathlib.Pa
     config = _alembic_config(path)
     command.upgrade(config, "0049")
     with closing(connect(path)) as db:
-        assert _revision(db) == "0050"
+        assert _revision(db) == HEAD
         assert not db.execute("SELECT 1 FROM push_devices").fetchone()
         db.execute("INSERT INTO push_devices VALUES ('r',1,'i','sandbox','app','d','cipher')")
         db.execute("INSERT INTO push_outbox VALUES ('r','announcement','b',0,10,20)")
@@ -1105,3 +1110,29 @@ def test_push_upgrade_and_revocation_required_for_downgrade(tmp_path: pathlib.Pa
     with closing(sqlite3.connect(path)) as db:
         assert _revision(db) == "0049"
         assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name GLOB 'push_*'").fetchone()
+
+
+def test_financial_create_receipts_guard_downgrade(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "receipts.db"
+    seed_refund_history(path)
+    config = _alembic_config(path)
+    command.upgrade(config, "0050")
+    connect(path).close()
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == HEAD
+        assert not db.execute("SELECT 1 FROM financial_create_receipts").fetchone()
+        db.execute("INSERT INTO financial_create_receipts VALUES (1,'key','digest','3')")
+        db.commit()
+    with pytest.raises(RuntimeError, match="Cannot downgrade with financial create receipts"):
+        command.downgrade(config, "0050")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == HEAD
+        assert db.execute("SELECT result_id FROM financial_create_receipts").fetchone() == ("3",)
+        db.execute("DELETE FROM financial_create_receipts")
+        db.commit()
+    command.downgrade(config, "0050")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0050"
+        assert not db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='financial_create_receipts'"
+        ).fetchone()

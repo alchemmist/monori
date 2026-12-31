@@ -369,6 +369,12 @@ erDiagram
         INTEGER available "required"
         INTEGER expires "required"
     }
+    financial_create_receipts {
+        INTEGER user_id PK, FK "-> users.id"
+        TEXT idempotency_key PK
+        TEXT request_hash "required"
+        TEXT result_id "required"
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -438,6 +444,7 @@ erDiagram
     recurring_transactions ||--o{ recurring_occurrences : "recurring_id"
     users ||--o{ push_devices : "user_id"
     push_devices ||--o{ push_outbox : "registration"
+    users ||--o{ financial_create_receipts : "user_id"
 ```
 
 <!-- schema-diagram:end -->
@@ -593,6 +600,19 @@ A **transfer** between your own accounts is two linked rows sharing a
 `transfer_id`: a negative leg on the source account and a positive leg on the
 destination. Both are uncategorized, so a transfer never counts as income or
 expense in analytics — this is enforced by construction, not by convention.
+
+### `financial_create_receipts`
+
+Revision 0051 adds an empty table keyed by `(user_id, idempotency_key)` for
+[manual create retries](api.md#retrying-financial-creates). Under the database
+write lock, the API checks the receipt before resolving accounts and commits a
+new receipt together with the transaction or linked pair. `request_hash` is
+SHA-256 of compact, sorted JSON containing the operation and validated fields
+with defaults, not `tx_hash`. Preserve this representation across upgrades.
+`result_id` stores the original transaction or transfer ID as text, not the body.
+There is no expiry or ledger foreign key: edits and deletions must not allow a
+retry to recreate money. Deleting the user cascades to their receipts. SQLite
+refuses downgrade to 0050 while receipts exist.
 
 ### `recurring_transactions` and `recurring_occurrences`
 

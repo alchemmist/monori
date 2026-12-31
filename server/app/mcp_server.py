@@ -71,7 +71,7 @@ def catalogue() -> dict[str, Operation]:
     operations: dict[str, Operation] = {}
     for path, method in _methods(spec["paths"]):
         operation = spec["paths"][path][method]
-        params = operation.get("parameters", [])
+        params = [p for p in operation.get("parameters", []) if p["in"] in {"path", "query"}]
         properties = {p["name"]: p["schema"] for p in params}
         required = [p["name"] for p in params if p.get("required")]
         if not _add_body(operation.get("requestBody"), properties, required):
