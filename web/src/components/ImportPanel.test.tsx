@@ -975,11 +975,13 @@ describe("ImportPanel", () => {
             .spyOn(useStore.getState(), "commitImport")
             .mockResolvedValue({ inserted: 0 });
         const notify = vi.spyOn(useStore.getState(), "notify");
+        const lookup = vi.spyOn(api, "importDuplicates");
         const row = { ...shop, duplicate: true };
         const { close, user } = review([row]);
         expect(await screen.findByText("1 duplicates skipped")).toBeVisible();
         expect(screen.getByText("0 new")).toBeVisible();
         await user.click(screen.getByRole("button", { name: "Import 0" }));
+        expect(lookup).not.toHaveBeenCalled();
         expect(commit).toHaveBeenCalledExactlyOnceWith([row]);
         expect(notify).toHaveBeenCalledWith({ title: "Imported 0 transactions", theme: "success" });
         expect(close).toHaveBeenCalledOnce();
