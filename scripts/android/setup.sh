@@ -2,6 +2,12 @@
 # Disposable hosted Linux runners only. Do not change a developer's SDK.
 set -euo pipefail
 [[ ${RUNNER_KIND:-} == github-hosted ]]
+export JAVA_HOME="$JAVA_HOME_17_X64"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+command -v sdkmanager >/dev/null || {
+  echo '::error::Missing Android SDK command-line tools on the hosted runner'
+  exit 1
+}
 echo "JAVA_HOME=$JAVA_HOME_17_X64" >>"$GITHUB_ENV"
 echo "$JAVA_HOME_17_X64/bin" >>"$GITHUB_PATH"
 npm install -g npm@11.6.2
