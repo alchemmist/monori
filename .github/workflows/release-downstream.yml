@@ -36,7 +36,7 @@ jobs:
     migrate:
         if: >-
             github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.ref_protected &&
-            github.run_attempt == 1
+            github.run_attempt == inputs.attempt
         environment:
             name: production-auto
             deployment: false
@@ -89,7 +89,7 @@ jobs:
         if: >-
             needs.migrate.result == 'success' &&
             github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.ref_protected &&
-            github.run_attempt == 1
+            github.run_attempt == inputs.attempt
         environment:
             name: prestable
             deployment: false
@@ -176,7 +176,7 @@ jobs:
                       await status({github, context}, process.env);
     soak:
         needs: prestable
-        if: success() && github.run_attempt == 1 && needs.prestable.result == 'success'
+        if: success() && github.run_attempt == inputs.attempt && needs.prestable.result == 'success'
         environment:
             name: production-soak
             deployment: false
@@ -189,7 +189,7 @@ jobs:
         needs: [prestable, soak]
         if: >-
             !cancelled() && github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' &&
-            github.run_attempt == 1 &&
+            github.run_attempt == inputs.attempt &&
             needs.prestable.result == 'success' && needs.soak.result == 'success'
         environment:
             name: production-auto

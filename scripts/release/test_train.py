@@ -78,13 +78,21 @@ class TrainTest(unittest.TestCase):
                 with self.subTest(change=change), self.assertRaises(SystemExit):
                     train.recovery_run("71")
 
+    def test_publish_retry_only_before_deployment(self):
+        jobs = [{"name": "publish", "conclusion": "failure"}]
+        train.require_failed_publish(jobs)
+        for name, result in (("dev", "success"), ("lint", "failure"), ("candidate", "skipped")):
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                train.require_failed_publish([*jobs, {"name": name, "conclusion": result}])
+
     def test_green_skip_never_claims_an_artifact(self):
         evidence = {"total_count": 1, "jobs": [{"name": "qg-verified", "conclusion": "skipped"}]}
         with (
             patch.object(train, "api", return_value=evidence),
             patch.object(train, "leases") as leases,
         ):
-            train.claim({"workflow_run": self.run})
+            with self.assertRaises(SystemExit):
+                train.claim({"workflow_run": self.run})
             leases.assert_not_called()
 
     def test_receipt_is_bound_to_attempt_graph_base_and_bundle(self):
@@ -103,6 +111,10 @@ class TrainTest(unittest.TestCase):
         }
         bundle = {**artifact, "expired": False}
         train.verify(self.run, receipt, "graph", bundle, self.base)
+        retry = dict(self.run, status="in_progress", conclusion=None, run_attempt=2)
+        train.verify(retry, receipt, "graph", bundle, self.base, current=True, attempt=2)
+        with self.assertRaises(SystemExit):
+            train.verify(retry, receipt, "graph", bundle, self.base, current=True)
         for field in receipt:
             with self.subTest(field=field), self.assertRaises(SystemExit):
                 train.verify(self.run, {**receipt, field: None}, "graph", bundle, self.base)

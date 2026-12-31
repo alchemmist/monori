@@ -28,8 +28,8 @@ def test_non_admitted_tick_cancels_only_its_own_run() -> None:
     assert outcome["permissions"] == {"actions": "write"}
     admitted, idle = outcome["steps"]
     assert admitted["if"] == "needs.qg-admit.outputs.reason == 'admitted'"
-    assert admitted["env"] == {"GH_TOKEN": "${{ github.token }}"}
-    assert admitted["run"] == Path("scripts/release/fail-fast.sh").read_text()
+    assert "env" not in admitted
+    assert "cancel" not in admitted["run"]
     assert "github.event" not in admitted["run"]
     assert idle["if"] == "needs.qg-admit.outputs.reason != 'admitted'"
     assert "actions/runs/$GITHUB_RUN_ID/cancel" in idle["run"]
@@ -135,7 +135,7 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert "github.run_attempt == 1" in candidate["if"]
     assert "github.repository == 'alchemmist/monori'" in jobs["qg-admit"]["if"]
     assert publish["needs"] == "candidate"
-    assert publish["if"] == "needs.candidate.outputs.ready == 'true'"
+    assert "needs.candidate.result == 'success'" in publish["if"]
     [checkout] = [
         step for step in publish["steps"] if step.get("uses", "").startswith("actions/checkout@")
     ]
@@ -149,7 +149,7 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert "recover-images" not in str(release)
     assert "github.ref_protected" in candidate["if"]
     assert "--immutable-only" in str(publish["steps"])
-    assert "needs.candidate.outputs.artifact" in str(publish["steps"])
+    assert "steps.source.outputs.artifact" in str(publish["steps"])
     assert "sha256sum -c" in str(publish["steps"])
     assert "inputs.migration_reviewed" in jobs["production-maintenance"]["if"]
     jobs = yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"]
@@ -159,7 +159,7 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert "skipped" not in gate
     assert "vars.MONORI_STAGED" in str(jobs["migrate"]["steps"][0])
     assert "github.workflow_ref" in gate
-    assert "github.run_attempt == 1" in gate
+    assert "github.run_attempt == inputs.attempt" in gate
     assert "needs.prestable.result == 'success'" in gate
     assert jobs["github-release"]["needs"] == "promote"
     promote = jobs["promote"]["steps"][-1]
@@ -364,45 +364,3 @@ def test_downstream_lock_covers_all_writers_and_notes() -> None:
     inner = yaml.safe_load((ROOT / "release-downstream.yml").read_text())
     assert set(inner["jobs"]) == {"migrate", "prestable", "soak", "promote", "github-release"}
     assert "concurrency" not in str(inner)
-
-
-def test_first_failure_cancels_only_its_run(tmp_path: Path) -> None:
-    """Never wait for siblings or cancel a successful run on an API outage."""
-    stub = """
-export GITHUB_REPOSITORY=alchemmist/monori GITHUB_RUN_ID=123 GITHUB_STEP_SUMMARY=summary
-sleep() { :; }
-gh() {
-  if [[ $2 == --paginate ]]; then
-    if [[ ! -f retried ]]; then touch retried; return 1; fi
-    echo "$page"
-  else
-    echo "$4" >> calls
-  fi
-}
-page=$1
-"""
-    script = Path("scripts/release/fail-fast.sh").read_text()
-    for result in ("success", "failure", "timed_out"):
-        jobs = [{"name": "long", "status": "in_progress", "conclusion": None}]
-        job = {
-            "name": "qg-verified" if result == "success" else "lint",
-            "id": 88,
-            "status": "completed",
-            "conclusion": result,
-        }
-        page = json.dumps([{"jobs": jobs}, {"jobs": [job]}])
-        calls = tmp_path / "calls"
-        calls.unlink(missing_ok=True)
-        (tmp_path / "retried").unlink(missing_ok=True)
-        run = SubprocessExecutor().run(
-            ("bash", "-c", stub + script, "test", page), str(tmp_path), 5
-        )
-        if result == "success":
-            assert run.returncode == 0
-            assert not calls.exists()
-        else:
-            assert run.returncode == 1
-            assert calls.read_text().splitlines() == [
-                "repos/alchemmist/monori/actions/runs/123/cancel",
-                "repos/alchemmist/monori/actions/runs/123/force-cancel",
-            ]

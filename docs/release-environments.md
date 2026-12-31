@@ -168,8 +168,8 @@ digest, publisher run/attempt and per-role image digests. Both Dev and the
 production job fetch that artifact by numeric ID. Neither reads rolling tags.
 
 Leave `MONORI_DEV_GATE` **unset** during rollout. Automatic production
-promotion is blocked until both gates are enabled and all stages succeed on
-the first attempt. Missing flags never restore direct promotion. Maintenance
+promotion is blocked until both gates are enabled and all deployment stages succeed on
+the same attempt as publication. Only failed pre-Dev publication is retryable. Missing flags never restore direct promotion. Maintenance
 remains separately protected. When infrastructure
 owners have verified [Dev prerequisites](https://github.com/alchemmist/homelab/blob/main/deploy/monori/stages/README.md),
 provision the main-only `dev` environment with `DEV_GITOPS_KEY` and

@@ -5560,14 +5560,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
-    timeout-minutes: 180
+    timeout-minutes: 5
     steps:
       - if: needs.qg-admit.outputs.reason == 'admitted'
-        name: Stop Release on first failed check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: "#!/usr/bin/env bash\n# Embedded at generation time. This job never checks out or executes candidate code.\nset -euo pipefail\nrun=\"repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"\nwhile :; do\n  if ! jobs=$(gh api --paginate --slurp \"$run/jobs?per_page=100\" | jq -ce '[.[].jobs[]]'); then\n    echo '::warning::Job status unavailable; retrying without assuming failure'\n    sleep 15\n    continue\n  fi\n  failed=$(jq -r '[.[] | select(.conclusion == \"failure\" or .conclusion == \"timed_out\" or .conclusion == \"startup_failure\" or .conclusion == \"action_required\" or .conclusion == \"stale\")] | .[].id' <<<\"$jobs\")\n  if [[ -n $failed ]]; then\n    echo \"Stopping Release $GITHUB_RUN_ID after failed jobs: $failed\" | tee -a \"$GITHUB_STEP_SUMMARY\"\n    gh api -X POST \"$run/cancel\" --silent || {\n      sleep 10\n      continue\n    }\n    sleep 45\n    gh api -X POST \"$run/force-cancel\" --silent\n    exit 1\n  fi\n  if jq -e 'any(.[]; .name == \"qg-verified\"\
-          \ and .status == \"completed\")' <<<\"$jobs\" >/dev/null; then\n    jq -e 'any(.[]; .name == \"qg-verified\" and .conclusion == \"success\")' <<<\"$jobs\" >/dev/null\n    exit 0\n  fi\n  sleep 15\ndone\n"
+        name: Report admission
+        run: echo "Release admitted" >> "$GITHUB_STEP_SUMMARY"
       - if: needs.qg-admit.outputs.reason != 'admitted'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -5702,12 +5699,15 @@ jobs:
   publish:
     needs: candidate
     concurrency:
-      group: monori-registry-${{ needs.candidate.outputs.revision }}
+      group: monori-registry-${{ github.sha }}
       queue: max
     outputs:
       manifest: ${{ steps.manifest.outputs.artifact-id }}
       attempt: ${{ steps.seal.outputs.attempt }}
-    if: needs.candidate.outputs.ready == 'true'
+      base: ${{ steps.source.outputs.base }}
+      artifact: ${{ steps.source.outputs.artifact }}
+      digest: ${{ steps.source.outputs.digest }}
+    if: success() && github.ref_protected && github.ref == 'refs/heads/main' && needs.candidate.result == 'success' && github.run_attempt <= 3
     environment:
       name: socrat-main
       deployment: false
@@ -5715,17 +5715,29 @@ jobs:
     permissions:
       actions: read
       contents: read
+      deployments: read
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: 'false'
+      - name: Revalidate the original verified candidate and current lease
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: 'set -euo pipefail
+
+          cd "$(mktemp -d)"
+
+          python3 -I "$GITHUB_WORKSPACE/scripts/release/train.py" publish
+
+          '
       - name: Verify the exact candidate archive before registry login
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ needs.candidate.outputs.artifact }}
-          DIGEST: ${{ needs.candidate.outputs.digest }}
+          ARTIFACT: ${{ steps.source.outputs.artifact }}
+          DIGEST: ${{ steps.source.outputs.digest }}
         run: "set -euo pipefail\ncd \"$RUNNER_TEMP\"\ncurl --proto '=https' --proto-redir '=https' -fsSL --retry 2 \\\n  -H \"Authorization: Bearer $GH_TOKEN\" \\\n  \"https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip\" -o images.zip\necho \"${DIGEST#sha256:}  images.zip\" | sha256sum -c -\npython3 -m zipfile -e images.zip images\nrm images.zip\n"
       - run: scripts/setup-socrat.sh publish
         if: runner.environment == 'self-hosted'
@@ -5735,7 +5747,7 @@ jobs:
         env:
           USERNAME: ${{ secrets.HARBOR_USERNAME }}
           PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-          SHA: ${{ needs.candidate.outputs.revision }}
+          SHA: ${{ steps.source.outputs.revision }}
         run: 'set -euo pipefail
 
           cd "$RUNNER_TEMP/images"
@@ -5760,36 +5772,16 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
           HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-          SOURCE_SHA: ${{ needs.candidate.outputs.revision }}
-        run: 'set -euo pipefail
-
-          auth_dir=$(mktemp -d)
-
-          trap ''rm -rf "$auth_dir"'' EXIT
-
-          export REGISTRY_AUTH_FILE="$auth_dir/auth.json"
-
-          printf ''%s'' "$GHCR_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
-
-          printf ''%s'' "$HARBOR_PASSWORD" | skopeo login --username "$HARBOR_USERNAME" --password-stdin harbor.socrat.alchemmist.xyz
-
-          unset GHCR_TOKEN HARBOR_PASSWORD
-
-          flags=()
-
-          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then flags+=(--immutable-only); fi
-
-          GITHUB_SHA="$SOURCE_SHA" scripts/release/publish-images.sh "$RUNNER_TEMP/images" "${flags[@]}"
-
-          '
+          SOURCE_SHA: ${{ steps.source.outputs.revision }}
+        run: "set -euo pipefail\nauth_dir=$(mktemp -d)\ntrap 'rm -rf \"$auth_dir\"' EXIT\nexport REGISTRY_AUTH_FILE=\"$auth_dir/auth.json\"\nlogin() {\n  local delay\n  for delay in 0 5 15; do\n    sleep \"$delay\"\n    if printf '%s' \"$1\" | skopeo login --username \"$2\" --password-stdin \"$3\"; then return 0; fi\n  done\n  return 1\n}\nlogin \"$GHCR_TOKEN\" \"$GITHUB_ACTOR\" ghcr.io\nlogin \"$HARBOR_PASSWORD\" \"$HARBOR_USERNAME\" harbor.socrat.alchemmist.xyz\nunset GHCR_TOKEN HARBOR_PASSWORD\nflags=()\nif [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then flags+=(--immutable-only); fi\nGITHUB_SHA=\"$SOURCE_SHA\" scripts/release/publish-images.sh \"$RUNNER_TEMP/images\" \"${flags[@]}\"\n"
       - name: Seal release provenance before leaving the publisher
         id: seal
         env:
-          SOURCE_SHA: ${{ needs.candidate.outputs.revision }}
-          BASE_SHA: ${{ needs.candidate.outputs.base }}
-          TRAIN_ID: ${{ needs.candidate.outputs.train }}
-          ARCHIVE_ID: ${{ needs.candidate.outputs.artifact }}
-          ARCHIVE_DIGEST: ${{ needs.candidate.outputs.digest }}
+          SOURCE_SHA: ${{ steps.source.outputs.revision }}
+          BASE_SHA: ${{ steps.source.outputs.base }}
+          TRAIN_ID: ${{ steps.source.outputs.train }}
+          ARCHIVE_ID: ${{ steps.source.outputs.artifact }}
+          ARCHIVE_DIGEST: ${{ steps.source.outputs.digest }}
         run: 'python3 scripts/release/candidate.py seal "$RUNNER_TEMP/images"
 
           echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
@@ -5798,7 +5790,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: manifest
         with:
-          name: release-manifest-${{ needs.candidate.outputs.revision }}-${{ github.run_attempt }}
+          name: release-manifest-${{ steps.source.outputs.revision }}-${{ github.run_attempt }}
           path: '${{ runner.temp }}/images/images.json
 
             ${{ runner.temp }}/images/release.json
@@ -5818,15 +5810,15 @@ jobs:
     with:
       manifest: ${{ needs.publish.outputs.manifest }}
       attempt: ${{ needs.publish.outputs.attempt }}
-      base: ${{ needs.candidate.outputs.base }}
-      archive: ${{ needs.candidate.outputs.artifact }}
-      digest: ${{ needs.candidate.outputs.digest }}
+      base: ${{ needs.publish.outputs.base }}
+      archive: ${{ needs.publish.outputs.artifact }}
+      digest: ${{ needs.publish.outputs.digest }}
   downstream:
     needs:
       - candidate
       - publish
       - dev
-    if: '!cancelled() && github.ref == ''refs/heads/main'' && github.ref_protected && github.run_attempt == 1 && needs.candidate.result == ''success'' && needs.publish.result == ''success'' && needs.dev.result == ''success'''
+    if: '!cancelled() && github.ref == ''refs/heads/main'' && github.ref_protected && github.run_attempt == needs.publish.outputs.attempt && needs.candidate.result == ''success'' && needs.publish.result == ''success'' && needs.dev.result == ''success'''
     concurrency:
       group: monori-production-write
       queue: max
@@ -5843,9 +5835,9 @@ jobs:
     with:
       manifest: ${{ needs.publish.outputs.manifest }}
       attempt: ${{ needs.publish.outputs.attempt }}
-      base: ${{ needs.candidate.outputs.base }}
-      archive: ${{ needs.candidate.outputs.artifact }}
-      digest: ${{ needs.candidate.outputs.digest }}
+      base: ${{ needs.publish.outputs.base }}
+      archive: ${{ needs.publish.outputs.artifact }}
+      digest: ${{ needs.publish.outputs.digest }}
       bump: ${{ inputs.bump || 'patch' }}
   production-maintenance:
     concurrency:
