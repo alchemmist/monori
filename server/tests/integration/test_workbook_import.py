@@ -297,20 +297,15 @@ def test_workbook_import_lands_as_rollbackable_batch(api: Api, client: TestClien
     assert batch["inserted"] == 3
 
 
-def test_workbook_upload_guards(client: TestClient) -> None:
-    r = client.post(
-        "/api/import/workbook/preview",
-        files={"file": ("book.xlsx", b"", "application/octet-stream")},
-    )
+@pytest.mark.parametrize("action", ["preview", "commit"])
+def test_workbook_upload_guards(client: TestClient, action: str) -> None:
+    path = f"/api/import/workbook/{action}"
+    r = _upload(client, path, b"", {"mapping": "{}"})
     assert r.status_code == 400
     assert r.json()["detail"] == "empty upload"
 
-    r = client.post(
-        "/api/import/workbook/preview",
-        files={"file": ("book.xlsx", b"x" * (30 * 1024 * 1024), "application/octet-stream")},
-    )
-    assert r.status_code == 400
-    assert r.json()["detail"] != "workbook is too large"
+    r = _upload(client, path, b"x" * (9 * 1024 * 1024), {"mapping": "{}"})
+    assert r.status_code == 413
 
 
 def _mixed_currency_book() -> bytes:

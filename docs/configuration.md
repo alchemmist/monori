@@ -36,6 +36,37 @@ The production back container sets `MONORI_DB=/app/data/monori.db` in
 front (nginx) container. Outside Docker the server also auto-detects a bundled
 frontend at `server/static` (populated by `make build`).
 
+## Workbook upload limits
+
+Preview and commit share these API settings. Set positive integers in the
+backend environment and restart the API. Zero does not disable a limit.
+
+| Variable | Default | Scope |
+| --- | --- | --- |
+| `MONORI_WORKBOOK_MAX_FILE_BYTES` | `8388608` | Compressed `.xlsx` file (8 MiB) |
+| `MONORI_WORKBOOK_MAX_ENTRIES` | `512` | All ZIP entries |
+| `MONORI_WORKBOOK_MAX_UNCOMPRESSED_BYTES` | `33554432` | Sum of expanded ZIP entry sizes (32 MiB) |
+| `MONORI_WORKBOOK_MAX_SHEETS` | `64` | Sheet declarations, including hidden sheets |
+| `MONORI_WORKBOOK_MAX_ROWS` | `100000` | Total row spans across the workbook |
+| `MONORI_WORKBOOK_MAX_CELLS` | `500000` | Total cell budget, including sparse grids and expanded ranges |
+| `MONORI_WORKBOOK_CONCURRENCY` | `2` | Simultaneous reads and imports per API process, shared by preview and commit |
+
+The cell limit covers the grids the importer iterates, not just saved values.
+For example, even one cell at `AD20000` extends the grid to 20,000 rows by
+30 columns: 600,000 cells, over the 500,000 default before other sheets count.
+Remove unused rows and columns first. If the range is intentional, test a
+representative copy with a higher `MONORI_WORKBOOK_MAX_CELLS` and check peak
+memory at the configured concurrency before raising the production limit.
+
+The API caps the entire multipart request at the file limit plus 1 MiB for
+headers and form fields. Keep `client_max_body_size` for `/api/import/workbook/`
+in `deploy/nginx.conf` in sync (default `9m`). For example, for 16 MiB files,
+set `MONORI_WORKBOOK_MAX_FILE_BYTES=16777216`, change that directive to `17m`
+and rebuild the front image or mount the updated config at
+`/etc/nginx/http.d/default.conf`. Check any outer proxy as well. This does not
+change limits for statement imports. Multipart spooling happens before a worker
+slot is acquired; each request is bounded even when all slots are busy.
+
 ## Deployed bank browser preview
 
 Opt in by injecting the same dedicated Fernet key (`MONORI_BANK_PREVIEW_KEY`)

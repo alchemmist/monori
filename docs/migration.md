@@ -30,6 +30,21 @@ does not store it — re-importing an export leaves comments blank.
 6. Import. The result screen shows exactly what was created and what was
    skipped as a duplicate.
 
+## Upload limits
+
+Preview and commit accept up to **8 MiB** per `.xlsx` file by default. A
+small file can still exceed the [workbook limits](configuration.md#workbook-upload-limits)
+when unpacked. The archive limits include metadata. Structural checks follow
+workbook relationships and count spreadsheet elements, not unrelated custom XML.
+Linked comments count toward their worksheet’s grid even if the package manifest
+omits their content type. Unlinked metadata still counts toward archive limits.
+It counts rows through the last row position, and charges at least the rectangle
+from A1 through the last row and column of each sheet. Stored cells and expanded
+merged or linked ranges also count. Clear stray formatting far below or to the
+right of the data and remove unused sheets from a copy, then export it again.
+A rejected file makes no changes. If another import is using the last slot,
+wait and retry rather than changing the file.
+
 ## How a workbook is read
 
 There is one reader, and it never asks what kind of file it was handed. A

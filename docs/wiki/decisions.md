@@ -2,6 +2,10 @@
 
 These are implemented choices, not a claim of formal ADR approval. Commit subjects and diffs establish the transitions; where no rationale was recorded, the consequences below are not claims about intent. Use [runtime contracts](runtime.md) for current behavior.
 
+## Workbook admission precedes parsing
+
+`6c161f3b` removed the old nginx and backend size caps. **Superseded for workbook migration:** [shared limits](../configuration.md#workbook-upload-limits) allow multipart overhead but bound the file separately. [Archive preflight](../../server/app/workbook/limits.py) checks expanded sizes and grid spans before openpyxl allocates cells; the compressed size alone cannot bound that work.
+
 ## Ownership is not registration order
 
 `2d1199df` introduced per-user scoping with first-registrant adoption. **Superseded in part:** `41b2f2a6` removed the reassignment and changed the [auth regression](../../server/tests/integration/test_auth.py). A new account cannot establish who owns old financial records. Preserve explicit [operator mapping](../configuration.md#existing-installations-and-unowned-data); do not reinstate automatic adoption during schema migration.

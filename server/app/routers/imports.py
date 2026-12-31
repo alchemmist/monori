@@ -5,7 +5,7 @@ import json
 from collections.abc import Iterable, Mapping
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
@@ -44,6 +44,7 @@ from monori.server.app.routers.imports_models import (
 from monori.server.app.rules import Engine, load_engine
 from monori.server.app.transfer_service import detect
 from monori.server.app.workbook.apply import apply_workbook, budget_conflicts
+from monori.server.app.workbook.limits import validate_workbook_archive
 from monori.server.app.workbook.models import (
     ACCOUNT_MAPPING_ADAPTER,
     ParsedWorkbook,
@@ -53,6 +54,7 @@ from monori.server.app.workbook.models import (
 )
 from monori.server.app.workbook.parser import account_slot, parse_workbook
 from monori.server.app.workbook.sheet_values import DEFAULT_CURRENCY, WorkbookError
+from monori.server.app.workbook.upload import MAX_REQUEST_BYTES, workbook_upload
 
 router = APIRouter(prefix="/api/import", tags=["import"])
 
@@ -251,13 +253,6 @@ def import_commit(
         c.close()
 
 
-async def _read_workbook_upload(file: UploadFile) -> bytes:
-    data = await file.read()
-    if not data:
-        raise HTTPException(400, "empty upload")
-    return data
-
-
 def _account_slots(transactions: Iterable[WorkbookTransaction]) -> list[WorkbookAccountSlot]:
     """
     Handle What the user has to map: one entry per card marker per currency. Splitting.
@@ -310,6 +305,7 @@ def _workbook_preview_summary(
 
 def _parse_or_400(data: bytes) -> ParsedWorkbook:
     try:
+        validate_workbook_archive(data)
         return parse_workbook(data)
     except (WorkbookError, ValidationError) as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -427,20 +423,19 @@ def _commit_workbook(
         c.close()
 
 
-@router.post("/workbook/preview")
+@router.post("/workbook/preview", max_body_size=MAX_REQUEST_BYTES, form_limits={"max_files": 1})
 async def workbook_preview(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
-    file: Annotated[UploadFile, File()],
+    data: Annotated[bytes, Depends(workbook_upload)],
 ) -> WorkbookPreviewResponse:
     """Handle workbook preview."""
-    data = await _read_workbook_upload(file)
     return await run_in_threadpool(_preview_workbook, data, user.id)
 
 
-@router.post("/workbook/commit")
+@router.post("/workbook/commit", max_body_size=MAX_REQUEST_BYTES, form_limits={"max_files": 1})
 async def workbook_commit(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
-    file: Annotated[UploadFile, File()],
+    data: Annotated[bytes, Depends(workbook_upload)],
     mapping: Annotated[str, Form()],
     *,
     budget_policy: Annotated[str, Form(alias="budgetPolicy")] = "overwrite",
@@ -449,7 +444,6 @@ async def workbook_commit(
     """Handle workbook commit."""
     if budget_policy not in ("overwrite", "skip"):
         raise HTTPException(400, "budgetPolicy must be overwrite or skip")
-    data = await _read_workbook_upload(file)
     return await run_in_threadpool(
         _commit_workbook,
         data,
