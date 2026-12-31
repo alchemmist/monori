@@ -32,7 +32,7 @@
 ## Finance kernel toolchain
 
 For native development install Rust 1.100.0 and run `rustup target add wasm32-unknown-unknown`
-and `cargo install --locked wasm-bindgen-cli --version 0.2.130`. Run `make mfk-web`
+and `cargo install --locked wasm-bindgen-cli --version 0.2.131`. Run `make mfk-web`
 after modifying Rust and before invoking Vitest or Vite directly. The generated
 `web/mfk/` directory is ignored. `uv sync --group test` builds the Python extension
 from this checkout. `make up` uses container builders instead. Rebuild the dev

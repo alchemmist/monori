@@ -78,3 +78,35 @@ failed coverage or progress writes, a skipped journal update, and failure on
 the second receipt. The [stream tests](../server/tests/integration/test_sync_stream.py)
 require the worker to resume at the first uncommitted window without losing or
 duplicating the earlier one. These triggers are test-only, not migrations.
+
+### PostgreSQL Alembic shadow check
+
+`server/postgres/graph` is a comparison, not a second production writer. Keep
+SQLite on its existing context. Do not edit historical SQL or stamp the database.
+The deployed hook still handles 0021 through 0049, including grants. The shadow
+anchor is 0048, not a bootstrap: the old SQL writes `alembic_version` itself,
+so Alembic expresses only the two nullable additions and writes `0049` once.
+`version_num` remains `VARCHAR(32)` with zero-padded identifiers.
+
+```sh
+uv run --locked --group test python -m monori.server.postgres.graph
+bash scripts/pgtests/contract.sh
+bash scripts/pgtests/run.sh -k test_refund_upgrade
+```
+
+The first command prints SQL only. The second verifies frozen history and the
+exact reviewed offline SQL and runs checksum-pinned Squawk. The last compares
+online catalogs and transaction rows against the historical path on a private
+cluster. Use the [two-backend rehearsal](release-environments.md#staged-promotion-runbook-not-activated)
+separately. Never run these tests against user data.
+
+The frozen range is deliberately REVIEW, even for this Expand. A mismatch,
+missing tool or new head stops CI. For a successor, propose one reviewed linear
+Alembic revision, its offline range and online equivalence tests; do not extend
+this shadow snapshot by merely refreshing hashes. Before adopting a new head,
+move bootstrap and restore consumers to the same graph and prove immutable-image
+rehearsal, sync handoff, catalog checks and protected evidence. Only then retire
+`schema_upgrade.py` and the pair gate together with their last consumers.
+Backfills need resumable bounded batches; Contract needs proof that old readers
+and writers are gone and the rollback window has closed. Reverting the shadow
+check changes no database state. After expansion revert the application only.

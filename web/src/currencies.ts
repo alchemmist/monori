@@ -38,17 +38,6 @@ export function normalizeCurrency(code: string | null | undefined, fallback = DE
     return normalized || fallback;
 }
 
-/** The symbol printed after an amount; an unknown code prints as itself. */
-export function currencySymbol(entries: Currency[], code: string | null | undefined) {
-    const normalized = normalizeCurrency(code, "");
-    return entries.find((entry) => entry.code === normalized)?.symbol ?? normalized;
-}
-
-export function currencyName(entries: Currency[], code: string | null | undefined) {
-    const normalized = normalizeCurrency(code, "");
-    return entries.find((entry) => entry.code === normalized)?.name ?? normalized;
-}
-
 /** Keep an unknown initial code as its own option in a prefilled select. */
 export function currencyOptions(entries: Currency[], current?: string | null) {
     const options = entries

@@ -78,6 +78,22 @@ class TrainTest(unittest.TestCase):
         self.assertEqual(train.reason(later, self.run["head_sha"], [self.run]), "admitted")
         self.assertEqual(train.reason(later, later["head_sha"], []), "unchanged")
 
+    def test_dev_only_never_masks_a_production_lease(self):
+        dev = dict(
+            self.run, event="workflow_dispatch", display_title="Dev only " + self.run["head_sha"]
+        )
+        jobs = [
+            dict(name="dev / accept", conclusion="success"),
+            dict(name="downstream", conclusion="skipped"),
+            dict(name="production-maintenance", conclusion="skipped"),
+        ]
+        with patch.object(train, "attempt_jobs", return_value=jobs):
+            self.assertEqual(train.reason(self.request, self.base, [dev]), "admitted")
+            self.assertEqual(train.reason(self.request, self.base, [dev, self.run]), "busy")
+            jobs.append(dict(name="downstream / migrate", conclusion="success"))
+            with self.assertRaises(SystemExit):
+                train.reason(self.request, self.base, [dev])
+
     def test_quality_hold_manual_retry_and_infrastructure_budget(self):
         failed = {**self.run, "conclusion": "failure"}
         self.assertEqual(train.reason(self.request, self.base, [failed]), "quality-failed")
@@ -99,6 +115,7 @@ class TrainTest(unittest.TestCase):
             self.assertEqual(train.recovery_run("71"), run)
             for change in (
                 {"id": 72},
+                {"event": "workflow_dispatch", "display_title": "Dev only " + run["head_sha"]},
                 {"run_attempt": 2},
                 {"conclusion": "failure"},
                 {"head_branch": "topic"},
