@@ -5,6 +5,9 @@ from collections import Counter
 from datetime import UTC, datetime
 from unittest.mock import Mock, patch
 
+import pytest
+
+from monori.common import JsonObject
 from monori.server.app.connectors import tbank_archive as archive
 from monori.server.app.connectors.base import SyncRow
 from monori.server.app.connectors.tbank_archive import (
@@ -12,6 +15,7 @@ from monori.server.app.connectors.tbank_archive import (
     _MAX_RESPONSE_BYTES,
     _bank_json,
     _collect,
+    _detail,
     _identity,
     _rub_title,
     _Scan,
@@ -180,3 +184,28 @@ def test_archive_titles_require_rubles_and_nonblank_description() -> None:
     assert _rub_title({"description": "Cafe"}, rub) == "Cafe"
     assert _rub_title({"description": " "}, rub) is None
     assert _rub_title({"description": "Cafe"}, {"currency": "EUR"}) is None
+
+
+@pytest.mark.parametrize(
+    ("overrides", "reason"),
+    [
+        ({"status": "PENDING"}, "status"),
+        ({"description": " "}, "posting"),
+        ({"amount": {"value": "2.001", "currency": "RUB"}}, "posting"),
+        ({"type": "Unknown"}, "posting"),
+    ],
+)
+def test_archive_rejects_unsettled_or_invalid_postings(overrides: JsonObject, reason: str) -> None:
+    item: JsonObject = {
+        "account": "fixture",
+        "operationId": "123",
+        "operationTime": 1709154000000,
+        "status": "OK",
+        "type": "Debit",
+        "description": "Cafe",
+        "amount": {"value": "2.00", "currency": "RUB"},
+    }
+    stats: Counter[str] = Counter()
+    assert _detail(item, "fixture", Counter()) is not None
+    assert _detail(item | overrides, "fixture", stats) is None
+    assert stats == {"candidates": 1, reason: 1}
