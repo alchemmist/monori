@@ -49,7 +49,6 @@ def test_refresh_policy_only_accepts_explicit_read_only_metadata() -> None:
 
 
 def test_undo_rejects_path_segments_before_dispatch() -> None:
-    # Register the financial routes before the first cached catalogue lookup.
     importlib.import_module("monori.server.app.main")
     with pytest.raises(jsonschema.ValidationError, match="is not of type 'integer'"):
         _tool_path("undo_rules", {"event_id": "../other"})
