@@ -9,6 +9,12 @@ body .layout {
 body .entry {
     padding-bottom: env(safe-area-inset-bottom);
 }
+body .menu-sheet header {
+    padding-top: calc(16px + env(safe-area-inset-top));
+}
+body .inbox header {
+    padding-top: calc(24px + env(safe-area-inset-top));
+}
 @media (prefers-reduced-transparency: reduce) {
     .mobile-nav > button {
         backdrop-filter: none;
