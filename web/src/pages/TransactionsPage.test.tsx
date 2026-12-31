@@ -18,11 +18,6 @@ import { useStore } from "../store.js";
 import TransactionsPage from "./TransactionsPage.jsx";
 
 vi.mock("../api.js");
-vi.mock("../components/ImportDialog.jsx", () => ({
-    default: ({ onClose }: { onClose: () => void }) => (
-        <button onClick={onClose}>Close import</button>
-    ),
-}));
 vi.mock("../components/TransferDialog.jsx", () => ({
     default: ({ accounts, onClose }: { accounts: unknown[]; onClose: () => void }) => (
         <button onClick={onClose}>Transfer with {accounts.length} accounts</button>
