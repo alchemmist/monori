@@ -666,7 +666,9 @@ def test_fns_refresh_does_not_reissue_a_stale_image(
         (422, {"detail": [{"loc": ["body", "phone"]}]}, ("phone", "phone number")),
         (422, {"code": "CAPTCHA_INVALID"}, ("captcha", "CAPTCHA")),
         (422, {"code": "private-value"}, ("unknown", "could not start SMS")),
+        (422, {"code": "TOO_MANY_REQUESTS"}, ("rate_limit", "Too many")),
         (429, {}, ("rate_limit", "Too many")),
+        (503, {"code": "CAPTCHA_INVALID"}, ("unknown", "could not start SMS")),
     ],
 )
 def test_sms_start_reports_only_allowlisted_reasons(
