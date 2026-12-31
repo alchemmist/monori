@@ -1020,6 +1020,7 @@
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
               "mobile/**",
+              "scripts/ios/**",
               ".github/**",
               ".agents/**",
               ".claude/**",
@@ -1202,6 +1203,7 @@
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
               "mobile/**",
+              "scripts/ios/**",
               "ci/**",
               "scripts/maintainability.py",
               "scripts/release/**",
@@ -3486,7 +3488,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "6321a4443e26ff4e4a7667a168f208b9b3aa75b6dd2aae21a7dfb8ab01e6b6d5",
+  "graphDigest": "c4979ecb97336c5902efcb1592a93d235b701c1dad665b136aa3cb0a7ed6716e",
   "graphVersion": 0,
   "labels": {
     "enabled": true,

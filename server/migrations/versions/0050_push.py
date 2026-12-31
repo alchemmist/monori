@@ -17,9 +17,11 @@ def _begin_write() -> None:
 
 def _create(statement: str) -> None:
     name = statement.split()[5]
-    existing = op.get_bind().exec_driver_sql(
-        "SELECT sql FROM sqlite_master WHERE name=?", (name,)
-    ).scalar()
+    existing = (
+        op.get_bind()
+        .exec_driver_sql("SELECT sql FROM sqlite_master WHERE name=?", (name,))
+        .scalar()
+    )
     if existing is None:
         op.execute(statement)
     elif existing.split() != statement.replace("IF NOT EXISTS ", "").split():
