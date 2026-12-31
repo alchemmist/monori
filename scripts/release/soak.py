@@ -48,7 +48,8 @@ def check_run(release, *, committing=False):
         run["status"] == "in_progress" and run["conclusion"] is None, "Release no longer running"
     )
     require(
-        run["run_attempt"] == 1 and os.environ["GITHUB_RUN_ATTEMPT"] == "1",
+        str(run["run_attempt"]) == os.environ["GITHUB_RUN_ATTEMPT"] == release["attempt"]
+        and release["attempt"] in {"1", "2", "3"},
         "Start a fresh candidate after cancellation",
     )
     require(

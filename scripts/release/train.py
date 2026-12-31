@@ -150,10 +150,10 @@ def resolve(request):
     return {"request": request, "reason": result, "base_sha": base}
 
 
-def verify(run, receipt, digest, artifact, base, *, current=False):
+def verify(run, receipt, digest, artifact, base, *, current=False, attempt=1):
     require(
         trusted(run)
-        and run["run_attempt"] == 1
+        and run["run_attempt"] == attempt
         and (
             (run["status"] == "in_progress" and run["conclusion"] is None)
             if current
@@ -199,33 +199,52 @@ def recovery_run(run_id):
     return run
 
 
-def claim(event):
+def attempt_jobs(path, attempt):
+    page = api(f"{path}/attempts/{attempt}/jobs?per_page=100")
+    require(len(page["jobs"]) == page["total_count"], "Incomplete verification evidence")
+    return page["jobs"]
+
+
+def require_failed_publish(jobs):
+    [publish] = [job for job in jobs if job["name"] == "publish"]
+    require(publish["conclusion"] in ("failure", "timed_out"), "No failed publication")
+    for job in jobs:
+        if job["name"] in {"dev", "downstream", "production-maintenance"}:
+            require(job["conclusion"] == "skipped", "Deployment already started")
+        elif job["name"] != "publish":
+            require(job["conclusion"] == "success", "Unexpected failure before publication")
+
+
+def claim(event, *, publishing=False):
     run = event["workflow_run"]
     require(trusted(run), "Unexpected source workflow")
     rid = run["id"]
     path = f"{API}/runs/{rid}"
-    jobs = api(f"{path}/attempts/1/jobs?per_page=100")
-    require(len(jobs["jobs"]) == jobs["total_count"], "Incomplete verification evidence")
-    [verified] = [j for j in jobs["jobs"] if j["name"] == "qg-verified"]
-    if verified["conclusion"] == "skipped":
-        print("No verified candidate; skipping publication")
-        return
+    attempt = int(os.environ["GITHUB_RUN_ATTEMPT"]) if publishing else 1
+    require(1 <= attempt <= 3 and run["run_attempt"] == attempt, "Invalid release attempt")
+    jobs = attempt_jobs(path, 1)
+    [verified] = [j for j in jobs if j["name"] == "qg-verified"]
     require(verified["conclusion"] == "success", "Incomplete graph")
     require(
         str(rid) == os.environ["GITHUB_RUN_ID"] and run["head_sha"] == os.environ["GITHUB_SHA"],
         "Wrong Release",
     )
-    require(
-        all(
-            j["conclusion"] == "success"
-            for j in jobs["jobs"]
-            if j["name"] not in {"candidate", "production-maintenance"}
-            and j["status"] == "completed"
-        ),
-        "Incomplete train",
-    )
+    if attempt > 1:
+        require_failed_publish(jobs)
+        for previous in range(2, attempt):
+            require_failed_publish(attempt_jobs(path, previous))
+    else:
+        require(
+            all(
+                j["conclusion"] == "success"
+                for j in jobs
+                if j["name"] not in {"candidate", "production-maintenance"}
+                and j["status"] == "completed"
+            ),
+            "Incomplete train",
+        )
     live = next(leases(), None)
-    require(live and live["id"] == rid and live["run_attempt"] == 1, "Stale lease")
+    require(live and live["id"] == rid and live["run_attempt"] == attempt, "Stale lease")
     subprocess.run(
         ["gh", "run", "download", str(rid), "-R", REPO, "-n", "qg-candidate-1"], check=True
     )
@@ -233,7 +252,7 @@ def claim(event):
     manifest = json.loads(raw(REPO, ".quality-graph/manifest.json", run["head_sha"]))
     [artifact] = api(f"{path}/artifacts?name=images-{rid}-1")["artifacts"]
     base = production()
-    verify(run, receipt, manifest["graphDigest"], artifact, base, current=True)
+    verify(run, receipt, manifest["graphDigest"], artifact, base, current=True, attempt=attempt)
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print(
             f"train={rid}\nrevision={run['head_sha']}\n"
@@ -245,8 +264,11 @@ def claim(event):
 if __name__ == "__main__":
     if sys.argv[1] == "resolve":
         print(json.dumps(resolve(json.loads(Path("request.json").read_text()))))
-    elif sys.argv[1] == "claim":
-        claim({"workflow_run": api(f"{API}/runs/{os.environ['GITHUB_RUN_ID']}")})
+    elif sys.argv[1] in ("claim", "publish"):
+        claim(
+            {"workflow_run": api(f"{API}/runs/{os.environ['GITHUB_RUN_ID']}")},
+            publishing=sys.argv[1] == "publish",
+        )
     elif sys.argv[1] == "check-production":
         require(production() == sys.argv[2], "Revision is not current production")
     elif sys.argv[1] == "check-base":
