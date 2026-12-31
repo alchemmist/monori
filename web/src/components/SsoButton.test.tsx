@@ -84,10 +84,7 @@ it("offers a manual Android return without exchanging or retaining the query in 
     expect(request).not.toHaveBeenCalled();
 });
 
-it.each([
-    ["debug", "io.monori.app.debug"],
-    ["app", "io.monori.app"],
-])("routes %s once and keeps manual retry when blocked", async (variant, pkg) => {
+async function retryBlockedReturn(variant: string, pkg: string) {
     const state = `monori-${variant}.random`;
     const assign = vi.fn(() => {
         if (assign.mock.calls.length === 1) throw new Error("blocked");
@@ -108,14 +105,23 @@ it.each([
     fireEvent.click(button);
     expect(assign).toHaveBeenCalledTimes(2);
     expect(sessionStorage.getItem("monori_oidc_transaction")).toBe("other");
+}
+
+it("routes debug once and keeps manual retry when blocked", async () => {
+    await retryBlockedReturn("debug", "io.monori.app.debug");
 });
 
-it.each(["xmonori-app.random", "monori-debug.random!"])(
-    "rejects partial native state %s",
-    (state) => {
-        expect(nativeState(state)).toBe(false);
-    },
-);
+it("routes release once and keeps manual retry when blocked", async () => {
+    await retryBlockedReturn("app", "io.monori.app");
+});
+
+it("rejects extra characters before a native state", () => {
+    expect(nativeState("xmonori-app.random")).toBe(false);
+});
+
+it("rejects extra punctuation after a native state", () => {
+    expect(nativeState("monori-debug.random!")).toBe(false);
+});
 
 it("reports a native callback missing its authorization code", async () => {
     vi.stubGlobal("navigator", { userAgent: "Android" });
