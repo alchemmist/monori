@@ -22,17 +22,7 @@ from monori.server.app import db as dbmod
 from monori.server.app.connectors.base import JSON_OBJECT_ADAPTER
 from monori.server.app.security import load_or_create_secret_file
 
-
-class CryptoUnavailableError(RuntimeError):
-    """Raised when a secret must be handled but no encryption key is configured."""
-
-
 _key_cache: dict[str, str] = {}
-
-
-def available() -> bool:
-    """Handle available."""
-    return True
 
 
 def generate_key() -> str:

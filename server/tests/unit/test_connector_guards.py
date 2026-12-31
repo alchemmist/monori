@@ -42,7 +42,7 @@ def test_transfer_candidate_rejects_a_pair_across_an_exceeded_window() -> None:
     assert _transfer_candidate(out_row, in_row, 5000, 1, frozenset()) is None
 
 
-def test_import_row_serializes_itself_for_the_ingest_boundary() -> None:
+def test_import_row_preserves_typed_sync_fields() -> None:
     row = ImportRow(
         date="2026-01-01",
         amount=-5000,
@@ -52,11 +52,39 @@ def test_import_row_serializes_itself_for_the_ingest_boundary() -> None:
         card="*1234",
         category_id=7,
     )
-    assert row.to_ingest_dict() == {
-        "date": "2026-01-01",
-        "amount": -5000,
-        "description": "Lenta",
-        "bank_category": "Supermarkets",
-        "mcc": "5411",
-        "category_id": 7,
-    }
+    sync = row.to_sync_dict()
+    assert sync.date == "2026-01-01"
+    assert isinstance(sync.amount, int)
+    assert sync.amount == -5000
+    assert sync.description == "Lenta"
+    assert sync.bank_category == "Supermarkets"
+    assert sync.mcc == "5411"
+    assert sync.category_id == 7
+    omitted = ImportRow(
+        date="2026-01-01",
+        amount=-5000,
+        description="Lenta",
+        bank_category="Supermarkets",
+        mcc="5411",
+        card="*1234",
+    )
+    assert omitted.to_sync_dict().category_id is None
+
+
+def test_sync_row_keeps_account_and_statement_currency() -> None:
+    row = ImportRow("2026-04-03", 125, "Income", "", "", "*9876", account_id=12, currency="GEL")
+    sync = row.to_sync_dict()
+    assert sync.account_id == 12
+    assert sync.card == "*9876"
+    assert sync.currency == "GEL"
+    assert sync.amount == 125
+
+
+def test_sync_row_snapshots_duplicate_identity_before_preview_edits() -> None:
+    row = ImportRow("2026-04-03", -125, "Shop", "", "", "", duplicate=True, hash="original")
+    sync = row.to_sync_dict()
+    row.duplicate = False
+    row.hash = "edited"
+    assert sync.duplicate is True
+    assert sync.hash == "original"
+    assert sync.account_id is None

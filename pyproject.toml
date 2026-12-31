@@ -43,10 +43,6 @@ type = [
   "types-openpyxl>=3.1.5.20260724",
   "types-PyYAML>=6.0.12.20250516",
   "PyYAML>=6.0",
-  "google-api-python-client>=2.0",
-  "google-api-python-client-stubs>=1.39.0",
-  "google-auth>=2.0",
-  "google-auth-stubs>=0.2",
   "httpx2>=0.1",
   "pytest>=8",
 ]

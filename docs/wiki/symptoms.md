@@ -34,6 +34,7 @@ These are diagnostic branches from code and tests, not incident reports. Inspect
 | Preview startup refuses transaction amounts at `0049` | Check whether the preview used the earlier debit-only column. A non-NULL debit or unexpected constraints stop the upgrade. Preserve reviewer data; do not reset or restamp. | [Preview compatibility](../../server/fixtures/README.md#trusted-pr-beta), [restart tests](../../server/fixtures/tests/postgres_preview.py) |
 | Wiki tests pass locally but fail under mutmut | Check for `AGENTS.md`, `docs/README.md` and `docs/wiki/` inside `mutants/`, not just the checkout. | [Two copy stages](../development.md#test), [navigation assertions](../../ci/tests/test_wiki.py) |
 | Markdown exists but `/docs` cannot open it | Compare the slug with `NAV`, not just the filesystem. | [Publication boundary](maintenance.md#repository-versus-browser) |
+| `make deploy` exits with an error | The target is retired and never dispatches or approves a deployment. | [Release gates](../release-environments.md), [manual hotfix](../hotfix.md) |
 | Release stops at `commissioning` | Check the admitted base and enrollment before publication. Use a Dev-only dispatch to qualify an image without shared writes. | [Staged promotion](../release-environments.md#staged-promotion-runbook-not-activated) |
 | Green admission or preview URL, no required check | Compare the exact remote head to Quality Graph; preview evidence is advisory. | [Handoff](../development.md#preview-and-release-handoff), [train](../quality-graph-migration.md#production-release) |
 
