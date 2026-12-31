@@ -33,6 +33,11 @@ let loadGeneration: { pendingSnapshot?: boolean } = {};
 export function invalidateLoad() {
     loadGeneration = {};
 }
+
+export function invalidatePendingSnapshot() {
+    if (loadGeneration.pendingSnapshot === true) invalidateLoad();
+}
+
 export function createLoadingActions({
     get,
     set,
