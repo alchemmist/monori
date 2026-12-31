@@ -83,6 +83,8 @@ Artifact consumers require every producer to succeed. A change to `Makefile`,
 `qg.yaml`, shared setup scripts or the workspace Python configuration selects the
 full graph. A README change does not compile Rust. Top-level Markdown files
 under `docs/` do affect the frontend: Vite embeds them via `web/src/content.ts`.
+Changes under `android/mobile/` select `ci-unit` through `infra-changed` and
+`ci-changed` to check the release handoff alongside the Android verification workflow.
 The workflow validation job rejects tracked files without any matching route.
 
 The hybrid publisher refreshes the same PR comment on workflow completion,
@@ -126,11 +128,13 @@ receive the additional permissions they need.
 ### Production release
 
 Run `gh workflow run github-release.yml --ref main -f operation=release -f bump=patch`.
-The n8n clock checks every five minutes and edits #853 only for a new main SHA after Release finishes. Run-level concurrency serializes
+The n8n clock checks every five minutes and sends a `monori-release`
+repository dispatch for a new main SHA after Release finishes. Issue #853 is a
+receipt only; editing any issue cannot start Release. Run-level concurrency serializes
 candidates. Admission pins the protected main SHA. Verification, publication,
 Dev, browser shards, migration, Prestable, the one-hour environment timer,
 production promotion and notes share a run ID. Dev and downstream are internal
-workflow calls only. There is no workflow completion trigger, watchdog, journal lease repair or manual dispatch between stages. Stop the run to
+workflow calls only. No manual dispatch is needed between stages. Stop the run to
 veto promotion. Use the same entry point for exceptional reconcile or rollback.
 
 `Admission: admitted` means checks can start, not that they passed. Only `qg-verified`
@@ -152,10 +156,12 @@ admission. The Argo CD observer verifies convergence at promotion time, not cont
 Busy or unchanged ticks skip verification. A failed SHA waits for a new commit or fresh
 dispatch; explicit infrastructure conclusions (`timed_out`, `startup_failure`, `stale`)
 get at most two automatic retries. Unknown failures are treated as quality failures.
-Never rerun the verification run: only attempt one is eligible. A successful candidate
-holds the lane until its GitOps revision is confirmed. If publication fails before GitOps
-promotion, rerun the **Release** workflow for the same source run, not the train. If only
-notes fail, rerun the failed notes job. For expired artifacts or unexpected GitOps drift,
+Only attempt one can verify and claim a candidate. If only `publish` fails before Dev,
+the clock requests a rerun of that job and its dependents, at most twice. The publisher
+revalidates the original successful graph, unexpired archive digest, current lease and
+production base. Dev and promotion use the new publication attempt, not an earlier
+manifest. Cancellation, migration, soak and promotion failures are never retried by
+the clock. If only notes fail, rerun the failed notes job. For expired artifacts or unexpected GitOps drift,
 stop scheduling and reconcile before recovering the lane. Do not move the base to the
 latest tag or bypass a failed verification.
 
@@ -283,3 +289,16 @@ These checks compare line patterns, not program semantics. Parameterized cases c
 as one declaration. Reformatting or consolidating tests can affect counts, and new
 assertions can offset deleted ones. Inspect the base and head when a check fails.
 Run `node --test ci/tests/integrity.test.mjs` for regression fixtures.
+
+### Stop on first failure
+
+The same five-minute n8n clock checks active verification jobs. A failed check
+before `qg-verified` succeeds triggers a `monori-release-control` dispatch. The
+separate control workflow rechecks the latest main run, SHA, attempt and job
+conclusions before requesting cancellation. Only this narrow executor needs
+Actions write access for monitoring; the admitted job no longer polls GitHub.
+A missing API response is not a failure signal. Inspect the failed job's logs
+even if the run is marked cancelled. Dev browser shards use native matrix fail-fast. Downstream
+jobs remain sequential: never force-cancel a database migration or production
+rollout from the CI monitor. An operator cancellation without failed checks
+is not an application incident. A subsequent main push does not preempt a run.

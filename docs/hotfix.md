@@ -75,3 +75,14 @@ No deployment job will run. To deploy those verified images, start another
 run with the same full SHA and the successful run ID in `existing` while the
 production baseline is unchanged. Backend builds can read the existing cache. Frontend builds overlap npm
 installation with WASM compilation and skip remote cache restoration.
+
+## Sync browser layers
+
+The production sync image inherits the repository's public **browser-only**
+Linux/amd64 base by digest. It contains no preview application, fixtures or
+credentials. Keep `uv.lock`, `deploy/beta/Dockerfile.browsers`, the runtime
+base digest and the Playwright compatibility check in `deploy/Dockerfile.sync`
+in sync. Verify a replacement's source and manifest before updating the pin.
+The first publish to a registry project or first pull on a node can be cold.
+Subsequent builds reuse identical browser and OS blobs until that pin changes
+or the cache is evicted. Older source revisions use their own Dockerfiles.

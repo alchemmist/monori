@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from candidate import main as verify_manifest
+from candidate import render
 from deployment import healthy
 from observe_stage import collect
 from compatibility import check_compatibility
@@ -48,11 +49,12 @@ def check_run(release, *, committing=False):
         run["status"] == "in_progress" and run["conclusion"] is None, "Release no longer running"
     )
     require(
-        run["run_attempt"] == 1 and os.environ["GITHUB_RUN_ATTEMPT"] == "1",
+        str(run["run_attempt"]) == os.environ["GITHUB_RUN_ATTEMPT"] == release["attempt"]
+        and release["attempt"] in {"1", "2", "3"},
         "Start a fresh candidate after cancellation",
     )
     require(
-        run["event"] in ("workflow_dispatch", "issues", "schedule")
+        run["event"] in ("workflow_dispatch", "issues", "repository_dispatch", "schedule")
         and run["head_sha"] == release["revision"]
         and str(run["id"]) == release["publisher"]
         and run["path"] == ".github/workflows/github-release.yml",
@@ -103,12 +105,30 @@ def observe(release):
     return collect("prestable", release, STAGE.read_text())
 
 
+def prepare_stage(release):
+    """Use the same reviewed plan before migration and for the final atomic GitOps write."""
+    require(STAGE.is_file() and not STAGE.is_symlink(), "Unexpected Prestable values path")
+    values = STAGE.read_text()
+    switches = [line for line in values.splitlines() if line.strip().startswith("internalOnly:")]
+    require(
+        switches in (["internalOnly: true"], ["internalOnly: false"]), "Invalid Prestable state"
+    )
+    result = render("prestable", values, release)
+    if switches == ["internalOnly: true"]:
+        evidence = check_compatibility(release)
+        require(evidence.get("commission_prestable") is True, "Missing first activation approval")
+        require(result != values, "Refusing to activate the parked image set")
+        result = result.replace("\ninternalOnly: true\n", "\ninternalOnly: false\n", 1)
+    require("\ninternalOnly: false\n" in result, "Prestable remains parked")
+    return result
+
+
 def run(action, folder):
     verify_manifest("verify", folder)
     release = json.loads((folder / "release.json").read_bytes())
     check_run(release, committing=action == "commit")
     if action == "prepare":
-        verify_manifest("prestable", folder)
+        STAGE.write_text(prepare_stage(release))
         return
     if action == "smoke":
         for _ in range(45):

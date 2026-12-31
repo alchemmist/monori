@@ -13,7 +13,7 @@ from pathlib import Path
 from candidate import main as verify_manifest
 from deployment import ARGO, REGISTRY, SCHEMA_REQUEST, NoRedirect, synced, valid_set
 from observe_stage import ARGO as STAGE_API
-from soak import check_run
+from soak import check_run, prepare_stage
 from train import VALUES, current_deployment, gitops, require
 
 
@@ -90,6 +90,7 @@ def migrate(folder):
         record and record["payload"]["mode"] in ("release", "reconcile"),
         "Reconcile production before migration",
     )
+    prepare_stage(release)
     stage = application(STAGE_API + "monori-prestable?project=default", "STAGE_ARGO_TOKEN")
     require(
         stage["metadata"]["name"] == "monori-prestable"

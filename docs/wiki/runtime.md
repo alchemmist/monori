@@ -63,3 +63,7 @@ For bank sync start at [connections](../../server/app/routers/connections.py). [
 3. `_commit_window` calls [receipt application](../../server/app/routers/sync_receipts.py) before acknowledging a stream window. Rows, coverage, progress and replay evidence must agree before the next delivery. Imported rows alone do not prove complete coverage. Use [recovery by status](../sync-history.md), not a blanket rerun.
 
 [Scheduled refresh](../../server/app/sync_schedule.py) is a separately gated API lifespan thread. [Recurring payments](../api.md#recurring-payments) instead advance on explicit processing; they do not depend on a bank session.
+
+## Android boundary
+
+The [Tauri client](../../android/mobile/README.md) embeds the Vite workspace and MFK WASM. Only the local HTTPS main frame may call the Kotlin bridge. Session handles stay distinct from native bearer credentials. Mobile demo startup uses the bundled fixture in memory, unlike the server-backed browser demo. The [distribution contract](../../android/RELEASE.md) is independent of account authentication.

@@ -24,10 +24,10 @@ run-name: Release ${{ github.sha }}
                 options: [patch, minor, major]
                 default: patch
                 required: true
-    issues:
-        types: [edited]
+    repository_dispatch:
+        types: [monori-release]
 permissions:
     contents: read
 concurrency:
-    group: ${{ github.event_name == 'issues' && (github.event.issue.number != 853 || github.actor != 'alchemmist' || !startsWith(github.event.issue.body, 'Socrat Release requested for main ')) && github.run_id || 'monori-release' }}
+    group: monori-release
     cancel-in-progress: false
