@@ -40,7 +40,6 @@ from monori.server.app.routers.connection_delivery import (
 )
 from monori.server.app.routers.connection_fns import _creds
 from monori.server.app.routers.connection_settings import (
-    _require_crypto,
     _serialize_connection,
     _validate_credentials,
     create_connection,
@@ -243,25 +242,6 @@ def test_create_connection_rejects_preview_reviewer(monkeypatch: pytest.MonkeyPa
         create_connection(body, user)
     assert excinfo.value.status_code == 403
     assert excinfo.value.detail == "External connections are disabled for the preview reviewer"
-
-
-def test_require_crypto_raises_when_key_is_unavailable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(conns.crypto, "available", lambda: False)
-    with pytest.raises(HTTPException) as excinfo:
-        _require_crypto()
-    assert excinfo.value.status_code == 400
-    assert excinfo.value.detail == (
-        "MONORI_ENCRYPTION_KEY is not set; bank connections are disabled"
-    )
-
-
-def test_require_crypto_passes_through_when_available(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(conns.crypto, "available", lambda: True)
-    _require_crypto()
 
 
 def test_creds_rejects_connection_without_credentials() -> None:

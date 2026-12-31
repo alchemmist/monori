@@ -11,19 +11,7 @@ from monori.server.app.workbook.export import _parse_dt as export_parse_dt
 from monori.server.app.workbook.parser import parse_workbook
 from monori.server.app.workbook.sheet_values import WorkbookError, _unquote
 from monori.server.app.workbook.transaction_sheet import _amount, _parse_dt
-
-
-def _workbook_datetime(*parts: int) -> dt.datetime:
-    values = list(parts) + [0] * (6 - len(parts))
-    return dt.datetime(
-        values[0],
-        values[1],
-        values[2],
-        values[3],
-        values[4],
-        values[5],
-        tzinfo=dt.UTC,
-    ).replace(tzinfo=None)
+from monori.server.tests.unit.workbook_factories import workbook_datetime as _workbook_datetime
 
 
 def _active(wb: Workbook) -> Worksheet:

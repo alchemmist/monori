@@ -113,17 +113,6 @@ export function mergeTransferRows(
     return groups.flat();
 }
 
-/** The date a merged row shows: the outgoing leg's, since that is when the
- * money left. Both legs' dates are handed back so the row can say so when the
- * bank posted them on different days. */
-export function transferDates(item: {
-    out: Pick<Transaction, "date">;
-    in: Pick<Transaction, "date">;
-}) {
-    const from = item.out.date.slice(0, 10);
-    const to = item.in.date.slice(0, 10);
-    return { date: item.out.date, sameDay: from === to };
-}
 import type { Transaction } from "../types.js";
 
 function transferLegs(all: Transaction[]) {

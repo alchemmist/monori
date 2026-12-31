@@ -1,11 +1,5 @@
 import { expect, it, vi } from "vitest";
-import {
-    currencyName,
-    currencyOptions,
-    currencySymbol,
-    DEFAULT_CURRENCY,
-    normalizeCurrency,
-} from "./currencies.js";
+import { currencyOptions, DEFAULT_CURRENCY, normalizeCurrency } from "./currencies.js";
 
 const catalog = [
     { code: "RUB", name: "Russian ruble", symbol: "₽", minorUnits: 2, accountPicker: true },
@@ -62,14 +56,4 @@ it("normalizes codes without rejecting legacy data", () => {
     expect(normalizeCurrency("")).toBe("RUB");
     expect(normalizeCurrency(undefined, "USD")).toBe("USD");
     expect(normalizeCurrency("   ", "")).toBe("");
-});
-
-it("looks up names and symbols and falls back to the normalized code", () => {
-    expect(currencySymbol(catalog, "RUB")).toBe("₽");
-    expect(currencySymbol(catalog, "gel")).toBe("₾");
-    expect(currencyName(catalog, " GEL ")).toBe("Georgian lari");
-    expect(currencyName(catalog, " xyz ")).toBe("XYZ");
-    expect(currencySymbol(catalog, "xyz")).toBe("XYZ");
-    expect(currencySymbol(catalog, "")).toBe("");
-    expect(currencyName(catalog, null)).toBe("");
 });

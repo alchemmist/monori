@@ -14,7 +14,6 @@ the counts must match what the spec hardcodes.
 import datetime
 import pathlib
 import logging
-import sys
 from collections.abc import Callable
 from io import BytesIO
 from typing import Protocol

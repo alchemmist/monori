@@ -125,3 +125,6 @@ class MigrationTest(unittest.TestCase):
                 self.assertEqual(
                     request, dict(base="2" * 40, candidate="1" * 40, run="713", digest=self.digest)
                 )
+                with self.assertRaisesRegex(SystemExit, "existing schema request"):
+                    migrate.submit(release)
+                self.assertEqual(git("ls-remote", "origin").split()[0], commit)

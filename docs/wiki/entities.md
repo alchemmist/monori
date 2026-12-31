@@ -4,16 +4,17 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 
 | Entity or alias | Start here | Relevant source |
 | --- | --- | --- |
-| iOS `MobileSession`, URLSession | [iOS transport](runtime.md#ios-transport) | [Swift session](../../mobile/ios/native/MobileSession.swift) |
 | `io.monori.app`, `ANDROID_RELEASE`, `android-latest.json` | [Signing and updater contract](../../android/RELEASE.md) | [APK verifier](../../scripts/android/contract.py), [publisher](../../scripts/android/publish.py) |
 | `monori.server.app`, FastAPI, SPA fallback, lifespan | [Boundaries](runtime.md) | [main](../../server/app/main.py), [server dependencies](../../server/pyproject.toml) |
 | Mantine, Zustand, `useStore`, tabs | [Development](../development.md#tech-stack) | [Root](../../web/src/Root.tsx), [store](../../web/src/store.ts), [tab persistence](../../web/src/ui/tabPersist.ts), [packages](../../web/package.json) |
 | `SnapshotResponse`, `MFKS`, `LedgerPage`, `X-Monori-Ledger`, `ETag` | [Read paths](runtime.md#two-read-paths) | [serialization](../../server/app/deps.py), [client](../../web/src/ledgerTransport.ts) |
+| iOS `MobileSession`, URLSession | [iOS transport](runtime.md#ios-transport) | [Swift session](../../mobile/ios/native/MobileSession.swift) |
 | `live`, `X-Monori-Tab`, `/api/changes` | [Refresh](runtime.md#writes-and-invalidation) | [poll](../../server/app/live.py) |
 | MFK, `monori_mfk`, `mfk_wasm`, `BudgetBasis`, `MFKB`, `MBV2` | [Wire contracts](../../mfk/README.md) | [workspace](../../Cargo.toml), [kernel](../../kernel/src/lib.rs), [bindings](../../mfk/bindings/) |
 | Envelope, assignment, available, carry, goal | [Math](../budgeting.md#how-the-math-works) | [query](../../kernel/src/query/budget.rs), [editor](../../web/src/pages/useBudgetEditor.tsx) |
 | `category_group_types`, sign, category, keyword | [Rules](../rules.md) | [groups](../../server/app/routers/groups.py), [rules](../../server/app/rules.py), [history](../../server/app/rule_history.py) |
 | Account, tracking, `off_budget`, opening, reconcile | [Accounts](../accounts.md#tracking-accounts) | [router](../../server/app/routers/accounts.py), [native balances](../../server/app/finance.py) |
+| PostgreSQL Alembic, Squawk | [Shadow range and recovery](../postgres-migration.md#postgresql-alembic-shadow-check) | [Runner](../../server/postgres/graph/runner.py), [contract](../../scripts/pgtests/contract.sh) |
 | `transactions.base_amount`, `actual_account_amount` | [Reporting amount vs signed bank posting](../data-model.md#transactions) | [SQLite storage](../../server/schema/transaction_amounts.sql), [PostgreSQL upgrade](../../server/postgres/0049_transaction_amounts.sql), [migration tests](../../server/tests/unit/test_transaction_amounts_migration.py), [writer tests](../../server/tests/integration/test_transaction_amount_writers.py) |
 | Transfer pair, hidden leg, conversion | [Transfers](../accounts.md#transfers) | [matching](../../server/app/transfer_match.py), [writes](../../server/app/transfer_service.py) |
 | Split `uid`, `partUid`, refund | [Refunds](../transactions.md#refunds) | [validation](../../server/app/routers/transaction_refunds.py), [store](../../web/src/store/refunds.ts) |
@@ -22,7 +23,7 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 | `base_currency`, `exchange_rates`, `accountPicker` | [Currency constraints](../currencies.md) | [registry](../../server/app/currencies.py), [storage](../../server/schema/exchange_rates.sql) |
 | CBR, `parse_cbr`, `fetch_cbr`, `refresh`, `StoreStats`, `missing_days`, `backfill`, `BackfillResult`, `BackfillFailure` | [Bank of Russia publications](../currencies.md#bank-of-russia-publications) | [provider](../../server/app/bank_of_russia.py), [refresh](../../server/app/rate_refresh.py), [rates](../../server/app/rates.py), [offline examples](../../server/tests/unit/test_rates_cbr.py) |
 | `MONORI_RECURRING`, `time_zone`, `recurring_occurrences`, `processRecurring` | [Schedule API](../api.md#recurring-payments) | [client](../../web/src/transactionsApi.ts), [process](../../server/app/routers/recurring.py), [tables](../../server/schema/recurring.sql) |
-| Paste, CSV, `import_hash`, `bank_operation`, batches | [Identity](../importing.md#deduplication) | [parser](../../server/app/importer.py), [ingest](../../server/app/ingest.py) |
+| `ImportPanel`, CSV, `import_hash`, `bank_operation`, batches | [Identity](../importing.md#deduplication) | [parser](../../server/app/importer.py), [ingest](../../server/app/ingest.py) |
 | XLSX, workbook, spreadsheet migration | [Import guarantees](../migration.md#what-the-importer-guarantees) | [spec](../../server/app/workbook/spec.py), [apply](../../server/app/workbook/apply.py), [export](../../server/app/workbook/export.py) |
 | FNS, receipts, `fns_sms_start`, `fns_sms` | [Import](../importing.md) | [sign-in](../../server/app/connectors/fns.py), [CAPTCHA](../../server/app/connectors/fns_captcha.py), [matching](../../server/app/fns.py), [decisions](../../server/app/routers/fns_receipts.py) |
 | T-Bank, Yandex Pay, Split, `bankRef`, `MONORI_MANUAL_PERIODS` | [Support matrix](../sync-history.md#support-matrix) | [adapters](../../server/app/connectors/), [source selection](../../server/app/routers/sync_claims.py) |

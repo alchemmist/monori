@@ -12,7 +12,6 @@ import io
 import logging
 import os
 import pathlib
-import sys
 import tarfile
 import tempfile
 

@@ -6,9 +6,13 @@ out=${1:?output directory}
 mkdir -p "$out"
 pids=()
 for component in sync back front; do
-  docker buildx build --platform linux/amd64 --file "deploy/Dockerfile.$component" \
-    --build-arg "SOURCE_REVISION=$GITHUB_SHA" --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-    --output "type=oci,dest=$out/$component.tar" . &
+  (
+    started=$SECONDS
+    docker buildx build --platform linux/amd64 --file "deploy/Dockerfile.$component" \
+      --build-arg "SOURCE_REVISION=$GITHUB_SHA" --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+      --output "type=oci,dest=$out/$component.tar" .
+    printf 'OCI %s: %ss, %s bytes\n' "$component" "$((SECONDS - started))" "$(wc -c <"$out/$component.tar")"
+  ) &
   pids+=("$!")
 done
 failed=0

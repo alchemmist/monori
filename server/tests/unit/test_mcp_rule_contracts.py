@@ -4,6 +4,7 @@ Check MCP contracts independently of cached discovery and HTTP serialization.
 """
 
 import asyncio
+import importlib
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, Mock, call
@@ -48,6 +49,7 @@ def test_refresh_policy_only_accepts_explicit_read_only_metadata() -> None:
 
 
 def test_undo_rejects_path_segments_before_dispatch() -> None:
+    importlib.import_module("monori.server.app.main")
     with pytest.raises(jsonschema.ValidationError, match="is not of type 'integer'"):
         _tool_path("undo_rules", {"event_id": "../other"})
 

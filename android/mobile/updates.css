@@ -1,0 +1,28 @@
+.app-updates .settings__row {
+    flex-flow: row wrap;
+    align-items: center;
+    padding: 14px 16px;
+    gap: 12px;
+}
+.app-updates .settings__row > div:first-child {
+    flex: 1 1 140px;
+}
+.app-updates .settings__row button {
+    width: auto;
+    min-height: 44px;
+    border-radius: 12px;
+    font-weight: 600;
+}
+.app-updates .update-detail {
+    align-items: stretch;
+    flex-direction: column;
+    font-size: 14px;
+}
+.update-detail .settings__hint {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+.update-detail progress {
+    width: 100%;
+    accent-color: var(--m-accent);
+}

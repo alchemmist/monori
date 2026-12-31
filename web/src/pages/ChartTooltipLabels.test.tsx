@@ -25,8 +25,17 @@ vi.mock("@mantine/charts", async (importOriginal) => {
     };
 });
 
-import DashboardPage from "./DashboardPage.jsx";
-import AnalyticsPage from "./AnalyticsPage.jsx";
+import { StaticDashboard, useDashboardCards } from "./DashboardPage.jsx";
+import { StaticAnalytics, useAnalyticsCards } from "./AnalyticsPage.jsx";
+
+function DashboardPage(props: Parameters<typeof useDashboardCards>[0]) {
+    const cards = useDashboardCards(props);
+    return <StaticDashboard cards={cards} />;
+}
+function AnalyticsPage(props: Parameters<typeof useAnalyticsCards>[0]) {
+    const cards = useAnalyticsCards(props);
+    return <StaticAnalytics cards={cards} />;
+}
 import { computeRange } from "../engine/budget.js";
 import { PALETTE } from "./chartTheme.js";
 import { renderUI, resetStore, screen, seed, waitFor, within } from "../test/render.jsx";

@@ -10,6 +10,7 @@ class SoakTest(unittest.TestCase):
     def setUp(self):
         self.release = {"base": "a" * 40, "revision": "b" * 40, "publisher": "17", "attempt": "1"}
         self.run_info = {
+            "display_title": "Release " + "b" * 40,
             "status": "in_progress",
             "conclusion": None,
             "run_attempt": 1,
@@ -19,6 +20,9 @@ class SoakTest(unittest.TestCase):
             "path": ".github/workflows/github-release.yml",
             "head_branch": "main",
         }
+        self.lease = self.enterContext(
+            patch.object(soak, "leases", side_effect=lambda: iter([self.run_info]))
+        )
         self.rules = {
             "can_admins_bypass": True,
             "protection_rules": [{"type": "wait_timer", "wait_timer": 60}],
@@ -73,6 +77,18 @@ class SoakTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 soak.check_run(self.release)
             soak.check_run(dict(self.release, attempt="2"))
+
+    def test_dev_only_and_lost_lease_cannot_authorize_writes(self):
+        with (
+            patch.dict(self.run_info, display_title="Dev only " + "b" * 40),
+            self.assertRaisesRegex(SystemExit, "full release"),
+        ):
+            soak.check_run(self.release)
+        for lease in ([], [dict(self.run_info, id=22)], [dict(self.run_info, run_attempt=2)]):
+            self.lease.side_effect = lambda entries=lease: iter(entries)
+            with self.assertRaisesRegex(SystemExit, "Lost release lease"):
+                soak.check_run(self.release)
+        self.compatibility.assert_not_called()
 
     def test_expiry_and_cancel(self):
         soak.check_run(self.release)

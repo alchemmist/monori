@@ -233,17 +233,6 @@ class ImportRow:
             "hash": self.hash,
         }
 
-    def to_ingest_dict(self) -> dict[str, ImportValue]:
-        """Serialize at the SQLite ingest boundary, which uses snake_case keys."""
-        return {
-            "date": self.date,
-            "amount": self.amount,
-            "description": self.description,
-            "bank_category": self.bank_category,
-            "mcc": self.mcc,
-            "category_id": self.category_id,
-        }
-
     def to_sync_dict(self) -> SyncRow:
         """Handle to sync dict."""
         return SyncRow(
