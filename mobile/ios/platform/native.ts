@@ -23,13 +23,16 @@ type Replies = {
     biometrics: { available: boolean; saved: boolean };
     unlock: Handle;
     enroll: object;
+    forget: object;
+    enablePush: object;
+    disablePush: object;
     request: { status: number; headers: HeadersMap; body?: string };
     export: object;
     logout: object;
     demo: object;
 };
 
-export const capabilities = { accounts: true } as const;
+export const capabilities = { accounts: true, linkSettings: false } as const;
 const values = new Map<string, string>();
 const tokenKey = "monori_token";
 let generation = 0;

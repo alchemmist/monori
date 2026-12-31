@@ -8,6 +8,7 @@ public actor MobileSession {
     private struct Token: Decodable { let access_token: String }
     private var state = State.anonymous
     private let endpoint: Endpoint
+    nonisolated var server: String { endpoint.server }
     private let transport: any Transport
     private let vault: BiometricVault?
     private var enrolling = false
@@ -71,10 +72,19 @@ public actor MobileSession {
 
     /// Only the opaque handle may cross the WebView boundary.
     public func login(email: String, password: String) async throws -> String {
+        try await authenticate(endpoint.login(email: email, password: password))
+    }
+
+    func finish(_ flow: BrowserFlow, callback: URL) async throws -> String {
+        guard server == "https://" + BrowserFlow.host else { throw TransportError.invalidServer }
+        return try await authenticate(flow.finish(callback))
+    }
+
+    private func authenticate(_ request: URLRequest) async throws -> String {
         guard case .anonymous = state else { throw TransportError.busy }
         state = .signingIn
         defer { if case .signingIn = state { state = .anonymous } }
-        let response = try await transport.send(endpoint.login(email: email, password: password))
+        let response = try await transport.send(request)
         try Task.checkCancellation()
         guard case .signingIn = state else { throw TransportError.invalidSession }
         guard response.status == 200 else { throw TransportError.loginRejected(response.status) }
