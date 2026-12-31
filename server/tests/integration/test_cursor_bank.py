@@ -175,7 +175,7 @@ def _due(client: TestClient, endpoint: str) -> str:
 def test_scheduler_with_case_sensitive_postgres_records(
     client: TestClient, scheduled: str, api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Use PostgreSQL record semantics with offline SQLite queries, not a live PostgreSQL server."""
+    """Exercise native PostgreSQL records or emulate their case sensitivity on SQLite."""
     connect = db.connect
     now = datetime(2024, 3, 1, 23, 55, tzinfo=UTC)
     monkeypatch.setattr(sync_lease, "database_time", lambda _c: int(now.timestamp()))
@@ -186,10 +186,10 @@ def test_scheduler_with_case_sensitive_postgres_records(
         description = [SimpleNamespace(name=column[0].lower()) for column in cursor.description]
         return record_factory(Mock(description=description))(values)
 
-    def strict_connection() -> sqlite3.Connection:
+    def strict_connection() -> db.DatabaseConnection:
         c = connect()
-        assert isinstance(c, sqlite3.Connection)
-        c.row_factory = record
+        if isinstance(c, sqlite3.Connection):
+            c.row_factory = record
         return c
 
     monkeypatch.setattr(db, "connect", strict_connection)

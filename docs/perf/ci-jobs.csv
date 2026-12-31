@@ -1,0 +1,87 @@
+job,n,min_s,median_s,max_s,median_dispatch_to_start_s,runner_min,ref_path_wall_s,ref_gap_s,highest_median_step,step_median_s,cache_state,transfer_bytes
+qg-admit,6,9,10.0,12,10.0,1.02,9.0,5.0,Run set -euo pipefail,5.0,unknown,unknown
+Workflow graph validation,6,12,14.0,18,31.5,1.43,14.0,2.0,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Admission: admitted,6,2,3.0,4,26.0,0.3,,,Set up job,0.0,unknown,unknown
+Constant assertion stubs,6,15,16.5,21,52.0,1.73,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Assertion statement count,6,12,16.5,24,52.5,1.68,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Disabled web lint rules,6,12,16.0,19,58.5,1.58,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,2.5,unknown,unknown
+Fixture Contract,6,304,313.5,343,53.0,32.05,,,Run Fixture Contract,187.0,unknown,unknown
+Python Ruff format,6,11,13.5,15,57.5,1.3,,,Set up job,2.0,unknown,unknown
+Test declaration count,6,14,19.0,22,52.5,1.82,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Shfmt,6,9,12.0,15,87.5,1.2,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Python object annotation gate,6,11,15.0,20,71.5,1.53,,,Collect Python object annotation gate result,2.5,unknown,unknown
+Python Bandit,6,13,19.5,21,94.5,1.82,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Source file line limit,6,13,19.5,24,57.5,1.87,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Documentation links,6,13,15.0,18,71.0,1.53,,,Run Documentation links,4.0,unknown,unknown
+Gitleaks,6,20,25.0,30,59.0,2.48,,,Run Gitleaks,9.0,unknown,unknown
+Disabled tests,6,13,15.5,23,60.0,1.65,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Shellcheck,6,11,11.5,15,69.5,1.23,,,Collect Shellcheck result,3.0,unknown,unknown
+Yamllint,6,13,16.5,18,60.0,1.58,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,2.5,unknown,unknown
+Markdownlint,6,12,13.5,14,63.0,1.33,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,2.5,unknown,unknown
+Lint suppression gate,6,11,14.0,18,94.0,1.42,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Python pytest - workflows and quality gates (with coverage),6,50,62.0,70,75.0,6.08,,,Run Python pytest - workflows and quality gates (with coverage),35.0,unknown,unknown
+Actionlint,6,9,10.0,15,74.0,1.07,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,2.5,unknown,unknown
+Triple-quoted string style,6,12,17.5,20,103.5,1.63,,,Collect Triple-quoted string style result,3.0,unknown,unknown
+Coverage and mutation floors,6,15,17.0,19,64.0,1.7,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Prettier,6,24,26.5,28,67.5,2.63,,,Run Prettier,10.5,unknown,unknown
+Rounded left accent gate,6,34,39.5,52,171.0,4.08,,,Run npm install --no-audit --no-fund --prefix web,24.0,unknown,unknown
+Compile MFK for WebAssembly,6,39,50.5,57,114.5,4.87,,,Run scripts/setup-mfk.sh,39.0,unknown,unknown
+Frontend absolute budgets (advisory),6,212,234.0,236,70.0,22.98,,,Run if ! bash scripts/frontend-shadow.sh; then,212.5,unknown,unknown
+Visual regression (advisory),6,147,179.0,190,69.0,17.55,,,Run if ! make t-visual; then,143.5,unknown,unknown
+Python lint no comments,6,12,15.5,17,80.5,1.5,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Time bomb guardrail,6,10,13.5,19,85.5,1.37,,,Collect Time bomb guardrail result,2.5,unknown,unknown
+Rust cargo replay,6,36,38.0,42,119.5,3.83,,,Run Rust cargo replay,17.5,unknown,unknown
+Frontend performance regression,6,514,636.5,752,121.0,63.5,,,Run Frontend performance regression,597.5,unknown,unknown
+Oxlint,6,32,47.5,50,106.0,4.48,,,Run npm install --no-audit --no-fund --prefix web,27.5,unknown,unknown
+SQLFluff (PostgreSQL),6,12,13.5,20,132.5,1.5,,,Set up job,2.0,unknown,unknown
+Rust cargo test,6,68,91.0,105,130.0,8.7,,,Run Rust cargo test,63.5,unknown,unknown
+Playwright end-to-end tests,6,215,232.0,418,152.0,26.03,,,Run Playwright end-to-end tests,168.5,unknown,unknown
+HTMLHint,6,31,43.5,48,139.5,4.17,,,Run npm install --no-audit --no-fund --prefix web,29.0,unknown,unknown
+pip-audit,6,21,27.0,32,158.0,2.7,,,Run for attempt in 1 2 3; do,9.0,unknown,unknown
+Stylelint,6,23,44.5,48,175.5,4.08,,,Run npm install --no-audit --no-fund --prefix web,29.0,unknown,unknown
+Flaky test detection,5,1604,1721,2085,185.0,148.52,1869.0,239.0,Run Flaky test detection,1623,unknown,unknown
+Hardcoded color gate,6,10,12.5,19,134.0,1.33,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,2.5,unknown,unknown
+Shared calendar gate,6,27,48.0,55,176.0,4.47,,,Run npm install --no-audit --no-fund --prefix web,26.5,unknown,unknown
+Mypy,6,46,56.5,61,108.0,5.42,,,Run Mypy,31.0,unknown,unknown
+Codespell,6,12,14.0,20,188.0,1.53,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Shared select gate,6,36,42.0,47,154.5,4.18,,,Run npm install --no-audit --no-fund --prefix web,27.5,unknown,unknown
+Semgrep,6,29,38.5,44,143.0,3.77,,,Run Semgrep,22.0,unknown,unknown
+Postgres finance,6,96,115.0,143,179.0,11.68,,,Run Postgres finance,84.5,unknown,unknown
+npm audit (web),6,46,52.0,54,194.0,5.1,,,Run npm audit (web),32.0,unknown,unknown
+Mfk proofs,6,13,17.5,21,165.5,1.7,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Knip,6,27,45.5,56,182.5,4.45,,,Run npm install --no-audit --no-fund --prefix web,28.0,unknown,unknown
+Schema diagram,6,9,11.0,14,161.5,1.12,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,2.5,unknown,unknown
+Mfk parity,6,236,336.0,376,142.0,32.77,,,Collect Mfk parity result,167.5,unknown,unknown
+npm audit (perf),6,23,28.0,33,189.0,2.82,,,Run npm audit (perf),8.5,unknown,unknown
+Rustfmt,6,19,22.0,27,129.0,2.22,,,Run for attempt in 1 2 3; do,9.0,unknown,unknown
+SQLFluff,6,14,18.0,21,138.5,1.82,,,Run SQLFluff,4.0,unknown,unknown
+Unsafe type cast gate,6,17,23.5,25,113.5,2.22,,,Run Unsafe type cast gate,7.0,unknown,unknown
+Rust Clippy,6,34,41.0,47,117.5,4.08,,,Run Rust Clippy,18.5,unknown,unknown
+Python Ruff,6,12,15.5,20,82.0,1.57,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Python pytest unit,6,418,468.0,503,168.5,46.45,,,Run mkdir -p coverage-parts,406.5,unknown,unknown
+Vulture,6,11,16.5,20,117.0,1.6,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Python pytest integration,6,162,190.0,231,221.0,19.48,,,Run mkdir -p coverage-parts,166.0,unknown,unknown
+Hadolint,6,9,12.5,15,109.0,1.23,,,Collect Hadolint result,3.0,unknown,unknown
+ESLint,6,76,89.0,111,262.5,9.0,,,Run ESLint,42.5,unknown,unknown
+Build frontend,6,34,51.5,59,275.0,4.9,,,Run npm install --no-audit --no-fund --prefix web,29.0,unknown,unknown
+Mfk compare,6,21,23.5,36,279.5,2.58,,,Run TZ=UTC node mfk/tests/compare.mjs,8.0,unknown,unknown
+TypeScript,6,32,49.5,60,268.5,4.78,,,Run npm install --no-audit --no-fund --prefix web,33.0,unknown,unknown
+Web Vitest components,6,144,224.0,251,259.5,20.68,,,"Run make vitest-components VITEST_ARGS=""--coverage --reporter=default --reporter=blob --outputF",173.0,unknown,unknown
+Oxlint (type-aware),6,31,49.5,57,277.5,4.82,,,Run npm install --no-audit --no-fund --prefix web,28.5,unknown,unknown
+Web Vitest unit,6,70,83.5,105,281.5,8.48,,,"Run make vitest-unit VITEST_ARGS=""--coverage --reporter=default --reporter=blob --outputFile.bl",41.5,unknown,unknown
+Frontend bundle size,6,68,89.5,95,337.0,8.72,,,Run rustup target add wasm32-unknown-unknown,53.5,unknown,unknown
+Web coverage,6,40,52.5,66,486.0,5.15,,,Run npm install --no-audit --no-fund --prefix web,28.0,unknown,unknown
+Python coverage,6,15,21.5,28,664.0,2.17,,,"Run make BASE=""${QG_BASE_SHA:-$BASE}"" coverage-backend-diff",4.0,unknown,unknown
+Save coverage baseline,6,14,16.5,23,696.0,1.72,,,Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1,3.0,unknown,unknown
+Release Accept (accept),5,158,194,229,1927.0,16.1,194.0,7.0,Run set -euo pipefail,97,unknown,unknown
+Release Build (image),5,171,217,263,2088.0,18.43,171.0,14.0,"Run scripts/release/build-images.sh ""$RUNNER_TEMP/images""",153,unknown,unknown
+qg-verified,5,4,5,6,2360.0,0.4,5.0,5.0,Set up job,1,unknown,unknown
+candidate,4,8,9.0,11,2394.0,0.62,11.0,1.0,Run set -euo pipefail,7.0,unknown,unknown
+publish,4,139,175.5,195,2409.5,11.42,139.0,8.0,Upload Harbor layers in bounded chunks and verify each immutable manifest,71.5,unknown,unknown
+dev / report,2,5,5.5,6,3115.5,0.18,,,Set up job,1.0,unknown,unknown
+dev / deploy,1,495,495,495,2696.0,8.25,495.0,3.0,Verify the public revision and all Dev replicas,480,unknown,unknown
+dev / browser (1),1,104,104,104,3197.0,1.73,104.0,6.0,Run shared Chromium tests without GitOps or database credentials,88,unknown,unknown
+dev / browser (2),1,66,66,66,3198.0,1.1,,,Run shared Chromium tests without GitOps or database credentials,51,unknown,unknown
+dev / accept,1,22,22,22,3308.0,0.37,22.0,7.0,"Reject stale GitOps, public route or serving replicas",9,unknown,unknown
+build,1,505,505,505,4.0,8.42,,,Run make android-debug,238,unknown,unknown
+emulator,1,574,574,574,3.0,9.57,,,Run make android-smoke,419,unknown,unknown

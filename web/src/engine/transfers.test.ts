@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isTransfer, mergeTransferRows, transferDates } from "./transfers.js";
+import { isTransfer, mergeTransferRows } from "./transfers.js";
 import type { Transaction } from "../types.js";
 import type { TransferTableItem } from "./transfers.js";
 
@@ -40,6 +40,14 @@ describe("isTransfer", () => {
 });
 
 describe("mergeTransferRows", () => {
+    it("keeps the outgoing timestamp when the credit posts after midnight", () => {
+        const debit = { ...tx(1, -500, 1, "x"), date: "2026-03-10T23:59:00" };
+        const credit = { ...tx(2, 500, 2, "x"), date: "2026-03-11T00:01:00" };
+        const pair = transferItem(mergeTransferRows([credit, debit])[0]!);
+        expect(pair.out.date).toBe(debit.date);
+        expect(pair.in.date).toBe(credit.date);
+    });
+
     it("sorts a transfer by its displayed value and outgoing date before expanding its legs", () => {
         const rows = [
             tx(1, 500, 2, "x", "2026-03-12"),
@@ -136,31 +144,5 @@ describe("mergeTransferRows", () => {
     it("does not merge a malformed group of three legs", () => {
         const rows = [tx(1, -500, 1, "x"), tx(2, 500, 2, "x"), tx(3, 500, 3, "x")];
         expect(mergeTransferRows(rows).map((i) => i.kind)).toEqual(["tx", "tx", "tx"]);
-    });
-});
-
-describe("transferDates", () => {
-    const item = (outDate: string, inDate: string) => ({
-        out: { date: outDate },
-        in: { date: inDate },
-    });
-
-    it("reports the outgoing leg's full timestamp as the row date", () => {
-        const d = transferDates(item("2026-03-10T09:30:00", "2026-03-11T21:00:00"));
-        expect(d.date).toBe("2026-03-10T09:30:00");
-    });
-
-    it("calls a same-day pair same, ignoring the time of day", () => {
-        // both legs on the 10th but hours apart: comparing the day part, not the
-        // full timestamp, is what makes this a same-day transfer
-        expect(transferDates(item("2026-03-10T09:30:00", "2026-03-10T23:15:00")).sameDay).toBe(
-            true,
-        );
-    });
-
-    it("calls legs posted on different days not same-day", () => {
-        expect(transferDates(item("2026-03-10T23:59:00", "2026-03-11T00:01:00")).sameDay).toBe(
-            false,
-        );
     });
 });

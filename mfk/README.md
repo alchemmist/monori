@@ -58,7 +58,7 @@ Use Rust 1.100.0 with rustfmt and Clippy, Python 3.15, uv and Node 22:
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install --locked wasm-bindgen-cli --version 0.2.130
+cargo install --locked wasm-bindgen-cli --version 0.2.131
 (cd web && npm install && npx playwright install chromium)
 make mfk-parity # includes headless Chromium
 make mfk-proofs # requires z3

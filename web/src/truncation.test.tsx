@@ -9,7 +9,6 @@ import { renderUI, resetStore, screen, seed, tx } from "./test/render.jsx";
 // getComputedStyle *does* honour. That guards both ends: the element must carry
 // the class in the JSX, and the class must still define the clipping in the CSS.
 vi.mock("./api.js");
-vi.mock("./components/ImportDialog.jsx", () => ({ default: () => null }));
 vi.mock("./components/TransferDialog.jsx", () => ({ default: () => null }));
 
 import TransactionsPage from "./pages/TransactionsPage.jsx";
