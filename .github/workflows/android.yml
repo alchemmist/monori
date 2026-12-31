@@ -2,7 +2,8 @@ name: Android verification
 "on":
     pull_request:
         paths:
-            - "android/mobile/**"
+            - "mobile/**"
+            - "!mobile/ios/**"
             - "scripts/android/**"
             - "scripts/install-wasm-bindgen.sh"
             - "scripts/release/publish.py"
