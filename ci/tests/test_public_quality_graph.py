@@ -470,7 +470,11 @@ def test_artifact_consumers_wait_for_their_producers() -> None:
             publish = jobs.pop("publish")
             assert publish["needs"] == "candidate"
             assert publish["permissions"]["packages"] == "write"
-            assert jobs["candidate"]["needs"] == ["qg-verified", "qg-admission-result"]
+            assert jobs["candidate"]["needs"] == [
+                "qg-verified",
+                "qg-admission-result",
+                "commissioning",
+            ]
             for call in ("dev", "downstream"):
                 assert "publish" in jobs[call]["needs"]
                 assert jobs[call]["with"]["manifest"] == "${{ needs.publish.outputs.manifest }}"

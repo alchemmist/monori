@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Linux builders use the same release as the Rust bindings in Cargo.lock.
 set -euo pipefail
-version=0.2.130
+version=0.2.131
 arch=$(uname -m)
 case "$arch" in
-x86_64) digest=9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f ;;
-aarch64) digest=99ffc93ce80081b91632e2b539b782821a8f3439ab0fddc645287462b2f55d3d ;;
+x86_64) digest=98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862 ;;
+aarch64) digest=7fee020e871fe4dc66dbda572e7a12f3d7d8178e026f7f287802d0c44daf5b42 ;;
 *)
   echo "Unsupported builder: $arch" >&2
   exit 1
