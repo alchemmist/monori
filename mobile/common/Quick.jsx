@@ -1,8 +1,8 @@
 import { t } from "./labels.js";
 import React, { useRef, useState, useEffect } from "react";
 import { useStore, isDemo } from "@web/store.ts";
-import { api } from "@web/api.ts";
-import { parseExactRub, exactAmountInput } from "@web/format.ts";
+import { categoryFits, prepareEntry, writeEntry } from "./quickEntry.js";
+import { exactAmountInput } from "@web/format.ts";
 import { ensureKernelReady } from "@web/engine/kernel.ts";
 
 function today() {
@@ -15,20 +15,19 @@ function today() {
 }
 export default function Quick() {
     const snapshot = useStore((s) => s.snapshot);
-    const [open, setOpen] = useState(false);
-    const [editing, setEditing] = useState(null);
-    const [account, setAccount] = useState(null);
+    const [draft, setDraft] = useState(null);
     const [saved, setSaved] = useState(false);
     useEffect(() => {
         const show = (e) => {
-            const tx = e.detail?.edit;
-            setEditing(tx);
-            setAccount(
-                tx?.accountId ??
-                    e.detail ??
-                    document.querySelector(".mobile-page button[data-scope]")?.value,
-            );
-            setOpen(true);
+            if (!useStore.getState().snapshot?.accounts.some((a) => !a.archived)) return;
+            const editing = e.detail?.edit;
+            const account =
+                editing?.accountId ??
+                e.detail ??
+                document.querySelector(".mobile-page button[data-scope]")?.value;
+            // A second launch must not retarget an open form or reset its write lock.
+            setDraft((current) => current ?? { editing, account });
+            setSaved(false);
         };
         window.addEventListener("quick", show);
         return () => window.removeEventListener("quick", show);
@@ -41,17 +40,16 @@ export default function Quick() {
     }, [saved]);
     if (!snapshot) return null;
     const accounts = snapshot.accounts.filter((a) => !a.archived);
-    if (!accounts.length) return null;
     return (
         <>
-            {open && (
+            {draft && (
                 <Entry
-                    editing={editing}
-                    account={account}
+                    {...draft}
+                    groups={snapshot.groups}
                     accounts={accounts}
                     categories={snapshot.categories.filter((c) => !c.archived)}
                     close={(success) => {
-                        setOpen(false);
+                        setDraft(null);
                         setSaved(success);
                     }}
                 />
@@ -64,20 +62,24 @@ export default function Quick() {
         </>
     );
 }
-function Entry({ editing, account, accounts, categories, close }) {
+function Entry({ editing, account, accounts, categories, groups, close }) {
     const dialog = useRef(null);
-    const writing = useRef(false);
+    const locked = useRef(false);
     const dirty = useRef(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [discard, setDiscard] = useState(false);
-    const [unknown, setUnknown] = useState(false);
+    const [finished, setFinished] = useState(false);
     const [mode, setMode] = useState(editing?.amount > 0 ? "Income" : "Expense");
-    const [source, setSource] = useState(
-        accounts.find((a) => a.id === Number(account)) ?? accounts[0],
+    const [source, setSource] = useState(() =>
+        account == null || account === ""
+            ? accounts[0]
+            : accounts.find((a) => String(a.id) === String(account)),
     );
     const transfer = mode === "Transfer";
-    const targets = accounts.filter((a) => a.id !== source.id && a.currency === source.currency);
+    const targets = accounts.filter((a) => a.id !== source?.id && a.currency === source?.currency);
+    const [target, setTarget] = useState("");
+    const choices = categories.filter((c) => categoryFits(groups, c, mode));
     const [category, setCategory] = useState(editing?.categoryId ? String(editing.categoryId) : "");
     useEffect(() => {
         const el = dialog.current;
@@ -91,88 +93,47 @@ function Entry({ editing, account, accounts, categories, close }) {
     }, []);
     function cancel(event) {
         event.preventDefault();
-        if (writing.current) return;
+        if (finished) return close(false);
+        if (locked.current) return;
         if (discard) setDiscard(false);
         else if (dirty.current) setDiscard(true);
         else close(false);
     }
     async function save(e) {
         e.preventDefault();
-        if (writing.current || unknown) return;
-        const form = e.currentTarget,
-            data = new FormData(form);
-        writing.current = true;
+        if (locked.current || discard) return;
+        locked.current = true;
         setBusy(true);
         setError("");
-        let sent = false;
-        try {
-            await ensureKernelReady();
-            const text = data.get("amount").trim();
-            const amount = /^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d{1,2})?$/.test(text)
-                ? parseExactRub(text)
-                : null;
-            if (!amount || amount < 0) {
-                form.elements.amount.focus();
-                setError(t("Enter a positive amount with up to two decimals."));
-                return;
-            }
-            if (transfer && !targets.length) {
-                setError(t("Select two accounts in the same currency."));
-                return;
-            }
-            const state = useStore.getState();
-            if (!state.snapshot.accounts.some((a) => a.id === source.id && !a.archived)) {
-                setError("Select an active account.");
-                return;
-            }
-            const body = {
-                accountId: Number(data.get("account")),
-                amount: mode === "Income" ? amount : -amount,
-                categoryId: category ? Number(category) : null,
-                date: data.get("date"),
-                description: data.get("description").trim(),
-                comment: data.get("comment"),
-            };
-            if (editing) {
-                const latest = state.snapshot.transactions.find((t) => t.id === editing.id);
-                if (JSON.stringify(latest) !== JSON.stringify(editing)) {
-                    setError("This transaction changed. Reopen it before editing.");
-                    return;
-                }
-                if (body.date === editing.date.slice(0, 10)) delete body.date;
-                if (isDemo()) {
-                    await state.updateTransaction(editing.id, body);
-                    close(true);
-                    return;
-                }
-                if (!body.categoryId) body.categoryId = 0;
-                sent = true;
-                await api.patchTx(editing.id, body);
-                close(true);
-                await state.load({ preserveView: true });
-                return;
-            }
-            sent = true;
-            if (transfer)
-                await useStore.getState().createTransfer({
-                    fromAccountId: source.id,
-                    toAccountId: Number(data.get("to")),
-                    date: data.get("date") + "T12:00:00",
-                    amount,
-                    comment: data.get("comment"),
-                });
-            else await state.addTransaction(body);
-            close(true);
-        } catch (e) {
-            if (sent && !(e.cause >= 400 && e.cause < 500)) {
-                setUnknown(true);
-                setError(t("Save not confirmed. Check Transactions before entering it again."));
-            } else setError(t("Could not save. Check the amount, account and date."));
-        } finally {
-            writing.current = false;
+        const form = e.currentTarget;
+        function reject(message = "Could not save. Check the amount, account and date.", field) {
+            locked.current = false;
             setBusy(false);
+            setError(message);
+            if (field) form.elements.namedItem(field)?.focus();
         }
+        let entry, state;
+        try {
+            const data = new FormData(form);
+            await ensureKernelReady();
+            state = useStore.getState();
+            entry = prepareEntry(state.snapshot, data, { mode, source, target, category, editing });
+        } catch {
+            return reject();
+        }
+        if (entry.error) return reject(entry.error, entry.field);
+        const outcome = await writeEntry(state, entry.body, { editing, transfer, demo: isDemo() });
+        if (outcome === "rejected") return reject();
+        if (outcome === "saved") return close(true);
+        setBusy(false);
+        setFinished(true);
+        setError(
+            outcome === "stale"
+                ? "Transaction saved. Refresh Transactions before editing again."
+                : "Save not confirmed. Check Transactions before entering it again.",
+        );
     }
+    const frozen = busy || finished;
     return (
         <dialog ref={dialog} className="entry" onCancel={cancel} aria-label={t("Add transaction")}>
             {discard && (
@@ -184,15 +145,16 @@ function Entry({ editing, account, accounts, categories, close }) {
             )}
             <form hidden={discard} onSubmit={save} onChange={() => (dirty.current = true)}>
                 <header>
-                    <button type="button" onClick={cancel}>
-                        {t("Cancel")}
+                    <button type="button" disabled={busy} onClick={cancel}>
+                        {t(finished ? "Close" : "Cancel")}
                     </button>
                     <strong>{t(editing ? "Edit transaction" : "New transaction")}</strong>
-                    <button disabled={busy || unknown}>{t("Save")}</button>
+                    <button disabled={frozen}>{t("Save")}</button>
                 </header>
                 {error && <div role="alert">{t(error)}</div>}
                 <section>
                     <input
+                        readOnly={frozen}
                         name="amount"
                         defaultValue={editing ? exactAmountInput(Math.abs(editing.amount)) : ""}
                         inputMode="decimal"
@@ -210,8 +172,10 @@ function Entry({ editing, account, accounts, categories, close }) {
                             <button
                                 type="button"
                                 key={name}
+                                disabled={frozen}
                                 aria-pressed={mode === name}
                                 onClick={() => {
+                                    if (name !== mode) setCategory("");
                                     setMode(name);
                                     dirty.current = true;
                                 }}
@@ -223,12 +187,17 @@ function Entry({ editing, account, accounts, categories, close }) {
                     <label>
                         {t("Account")}
                         <select
+                            disabled={frozen}
                             name="account"
-                            value={source.id}
-                            onChange={(e) =>
-                                setSource(accounts.find((a) => a.id === Number(e.target.value)))
-                            }
+                            value={source?.id ?? ""}
+                            onChange={(e) => {
+                                setSource(accounts.find((a) => String(a.id) === e.target.value));
+                                setTarget("");
+                            }}
                         >
+                            {!accounts.some((a) => a.id === source?.id) && (
+                                <option value="">—</option>
+                            )}
                             {accounts.map((a) => (
                                 <option key={a.id} value={a.id}>
                                     {a.name} · {a.currency}
@@ -239,7 +208,13 @@ function Entry({ editing, account, accounts, categories, close }) {
                     {transfer ? (
                         <label>
                             {t("To")}
-                            <select required name="to">
+                            <select
+                                disabled={frozen}
+                                name="to"
+                                value={target}
+                                onChange={(e) => setTarget(e.target.value)}
+                            >
+                                <option value="">—</option>
                                 {targets.map((a) => (
                                     <option key={a.id} value={a.id}>
                                         {a.name} · {a.currency}
@@ -250,9 +225,19 @@ function Entry({ editing, account, accounts, categories, close }) {
                     ) : (
                         <label>
                             {t("Category")}
-                            <select value={category} onChange={(e) => setCategory(e.target.value)}>
+                            <select
+                                disabled={frozen}
+                                name="category"
+                                value={category}
+                                onChange={(e) => setCategory(e.target.value)}
+                            >
+                                {category && !choices.some((c) => String(c.id) === category) && (
+                                    <option value={category} disabled>
+                                        —
+                                    </option>
+                                )}
                                 <option value="">{t("Uncategorized")}</option>
-                                {categories.map((c) => (
+                                {choices.map((c) => (
                                     <option key={c.id} value={c.id}>
                                         {c.name}
                                     </option>
@@ -267,6 +252,7 @@ function Entry({ editing, account, accounts, categories, close }) {
                         {t("Date")}
                         <input
                             type="date"
+                            readOnly={frozen}
                             name="date"
                             defaultValue={editing?.date.slice(0, 10) ?? today()}
                             required
@@ -276,12 +262,14 @@ function Entry({ editing, account, accounts, categories, close }) {
                         hidden={transfer}
                         placeholder={t("Description")}
                         aria-label={t("Description")}
+                        readOnly={frozen}
                         name="description"
                         defaultValue={editing?.description}
                     />
                     <input
                         placeholder={t("Comment")}
                         aria-label={t("Comment")}
+                        readOnly={frozen}
                         name="comment"
                         defaultValue={editing?.comment}
                     />
