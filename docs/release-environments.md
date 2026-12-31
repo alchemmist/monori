@@ -173,7 +173,10 @@ the same attempt as publication. Only failed pre-Dev publication is retryable. M
 remains separately protected. When infrastructure
 owners have verified [Dev prerequisites](https://github.com/alchemmist/homelab/blob/main/deploy/monori/stages/README.md),
 provision the main-only `dev` environment with `DEV_GITOPS_KEY` and
-`DEV_ARGO_READ_TOKEN`. Restrict access to Dev. Require automatic sync on the
+`DEV_ARGO_READ_TOKEN`. Restrict access to Dev. A missing stage writer must fail
+before creating the stage deployment: otherwise checkout falls back to the read-only
+workflow token and the cross-repository push fails with HTTP 403. The read-only
+Dev acceptance checkout does not need the writer. Require automatic sync on the
 onboarded Dev application, reachable Argo read API including workload resources,
 valid public DNS/TLS, a verified separate database, a candidate serving
 `/revision.txt`, working signup, storage limits and an isolated runner path.
@@ -273,7 +276,8 @@ A changed predecessor still blocks promotion rather than reusing old evidence.
 2. **Stop:** Cancel workflow on that exact Release run before GitOps promotion.
    Verify the final job did not push and Production still serves the predecessor.
    Do not rerun. Under the exclusive release lock, creating the Prestable
-   deployment consumes the SHA before any GitOps write. A subsequent Release
+   deployment consumes the SHA before any GitOps write. A retry of publication may
+   enter Prestable for the first time only on the attempt that sealed its manifest. A subsequent Release
    run for that SHA is refused even if the original status is pending, failed,
    inactive or missing. Preserve deployment history. A cancellation before
    deployment creation consumes no slot. Submit a reviewed forward fix with a
