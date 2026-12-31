@@ -20,33 +20,33 @@ export function quickBudget(
     scope: { groupId?: Id; categoryId?: Id } = {},
 ) {
     const groups = new Map(snapshot.groups.map((group) => [group.id, group.kind]));
-    const rows = snapshot.categories.flatMap((category) => {
-        const { id, groupId, archived } = category;
+    const categories = snapshot.categories.filter(({ id, groupId, archived }) => {
         const kind = groups.get(groupId);
-        if (archived || (kind !== "expense" && kind !== "goal")) return [];
-        if (scope.groupId != null && groupId !== scope.groupId) return [];
-        if (scope.categoryId != null && id !== scope.categoryId) return [];
+        if (archived || (kind !== "expense" && kind !== "goal")) return false;
+        if (scope.groupId != null && groupId !== scope.groupId) return false;
+        return scope.categoryId == null || id === scope.categoryId;
+    });
+    const rows = categories.map((category) => {
+        const { id, groupId } = category;
         const at = (index: number) =>
             range.get(index < 0 ? year - 1 : year)?.byCategory.get(id)?.[(index + 12) % 12];
         const current = at(month - 1);
         const assigned = BigInt(current?.budgeted ?? 0);
         const cover = Number(assigned - BigInt(Math.min(0, current?.balance ?? 0)));
         let target = Number(assigned);
-        if (kind === "goal" && (category.goalTarget ?? 0) > 0) {
+        if (groups.get(groupId) === "goal" && (category.goalTarget ?? 0) > 0) {
             const progress = goalProgress(category, snapshot.budgets, year, month);
             if (progress.funded < progress.target) {
                 target = Number(assigned + BigInt(progress.target) - BigInt(progress.funded));
             }
         }
-        return [
-            {
-                category,
-                current,
-                cover,
-                target,
-                history: [at(month - 2), at(month - 3), at(month - 4)],
-            },
-        ];
+        return {
+            category,
+            current,
+            cover,
+            target,
+            history: [at(month - 2), at(month - 3), at(month - 4)],
+        };
     });
     function plan(value: (row: (typeof rows)[number]) => number | undefined) {
         const cells: BudgetCell[] = [];

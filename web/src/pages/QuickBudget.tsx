@@ -28,6 +28,12 @@ function preview({ cells, available, unavailable }: Plan, single: boolean) {
     return `${changes} · ${exactAmountInput(available) || "0"} ₽ available`;
 }
 
+function budgetScope(scope?: Category | CategoryGroup) {
+    if (!scope) return { category: null, filter: {} };
+    if ("groupId" in scope) return { category: scope, filter: { categoryId: scope.id } };
+    return { category: null, filter: { groupId: scope.id } };
+}
+
 export function QuickBudget({
     snapshot,
     range,
@@ -40,7 +46,7 @@ export function QuickBudget({
     scope?: Category | CategoryGroup;
 }) {
     const [opened, setOpened] = useState(false);
-    const category = scope && "groupId" in scope ? scope : null;
+    const { category, filter } = budgetScope(scope);
     if (demoSession()?.writable === false || category?.archived === true) return null;
     const {
         res: { year },
@@ -48,15 +54,7 @@ export function QuickBudget({
     } = editor;
     const month = editor.month + 1;
     const name = scope?.name ?? `${MONTHS[month - 1]} ${year}`;
-    const plans = opened
-        ? quickBudget(
-              snapshot,
-              range,
-              year,
-              month,
-              category ? { categoryId: category.id } : scope ? { groupId: scope.id } : {},
-          )
-        : null;
+    const plans = opened ? quickBudget(snapshot, range, year, month, filter) : null;
     function apply(cells: BudgetCell[]) {
         if (category) editor.saveBudget(category.id, year, month, cells[0]!.amount);
         else void editor.saveQuickBudget(cells);
