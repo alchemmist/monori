@@ -176,7 +176,10 @@ provision the main-only `dev` environment with `DEV_GITOPS_KEY` and
 `DEV_ARGO_READ_TOKEN`. Restrict access to Dev. A missing stage writer must fail
 before creating the stage deployment: otherwise checkout falls back to the read-only
 workflow token and the cross-repository push fails with HTTP 403. The read-only
-Dev acceptance checkout does not need the writer. Require automatic sync on the
+Dev acceptance checkout does not need the writer. Run `gh workflow run release-access.yml`
+on main to check the Dev writer format, Argo read and browser gate through the
+same reusable workflow boundary. Bind each stage secret name explicitly at both
+ends of the call; never use `secrets: inherit` for these jobs. Require automatic sync on the
 onboarded Dev application, reachable Argo read API including workload resources,
 valid public DNS/TLS, a verified separate database, a candidate serving
 `/revision.txt`, working signup, storage limits and an isolated runner path.

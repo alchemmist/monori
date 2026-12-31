@@ -37,6 +37,16 @@ def test_non_admitted_tick_cancels_only_its_own_run() -> None:
     assert all("uses" not in step for step in outcome["steps"])
 
 
+def test_release_explicitly_binds_stage_secrets() -> None:
+    release = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
+    probe = yaml.safe_load((ROOT / "release-access.yml").read_text())["jobs"]["check"]
+    assert release["dev"]["secrets"] == probe["secrets"]
+    for name in ("dev", "downstream"):
+        workflow = yaml.safe_load((ROOT / f"release-{name}.yml").read_text())
+        names = workflow["on"]["workflow_call"]["secrets"]
+        assert release[name]["secrets"] == {key: "${{ secrets." + key + " }}" for key in names}
+
+
 def test_release_requires_full_production_graph() -> None:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     review_flow = graph["flows"]["review"]

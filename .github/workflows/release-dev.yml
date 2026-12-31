@@ -1,6 +1,13 @@
 name: Validate immutable Dev candidate
 "on":
     workflow_call:
+        secrets:
+            DEV_GITOPS_KEY:
+                required: false
+            DEV_ARGO_READ_TOKEN:
+                required: false
+            DEV_BROWSER_COOKIE:
+                required: false
         inputs:
             manifest:
                 type: string
