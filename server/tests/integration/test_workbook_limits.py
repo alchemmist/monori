@@ -52,7 +52,11 @@ def test_workbook_file_boundary(
     parse = Mock(side_effect=AssertionError)
     monkeypatch.setattr(imports, "parse_workbook", parse)
     monkeypatch.setattr(imports, "_connection", Mock(side_effect=AssertionError))
+    slots = Mock()
+    slots.acquire.return_value = False
+    monkeypatch.setattr(upload, "_SLOTS", slots)
     response = _post(client, action, data + b"\0\0")
+    slots.acquire.assert_not_called()
     assert response.status_code == 413
     assert response.json()["detail"] == f"workbook exceeds {maximum} uploaded bytes"
     parse.assert_not_called()

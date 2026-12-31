@@ -65,7 +65,8 @@ set `MONORI_WORKBOOK_MAX_FILE_BYTES=16777216`, change that directive to `17m`
 and rebuild the front image or mount the updated config at
 `/etc/nginx/http.d/default.conf`. Check any outer proxy as well. This does not
 change limits for statement imports. Multipart spooling happens before a worker
-slot is acquired; each request is bounded even when all slots are busy.
+slot is acquired. If the measured file size exceeds the limit, the API returns
+`413` without taking a slot. The API also enforces the limit while reading.
 
 ## Deployed bank browser preview
 

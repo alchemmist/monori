@@ -14,8 +14,14 @@ MAX_REQUEST_BYTES = MAX_FILE_BYTES + 1024 * 1024
 _SLOTS = BoundedSemaphore(workbook_limit("CONCURRENCY", 2))
 
 
+def _check_file_size(size: int | None) -> None:
+    if size is not None and size > MAX_FILE_BYTES:
+        raise HTTPException(413, f"workbook exceeds {MAX_FILE_BYTES} uploaded bytes")
+
+
 async def workbook_upload(file: Annotated[UploadFile, File()]) -> AsyncIterator[bytes]:
     """Hold a worker slot from the first file read through parsing and application."""
+    _check_file_size(file.size)
     if not _SLOTS.acquire(blocking=False):
         raise HTTPException(503, "workbook import busy; retry later")
     try:
@@ -29,8 +35,7 @@ async def read_workbook_upload(file: UploadFile) -> bytes:
     data = bytearray()
     while chunk := await file.read(min(64 * 1024, MAX_FILE_BYTES + 1 - len(data))):
         data.extend(chunk)
-        if len(data) > MAX_FILE_BYTES:
-            raise HTTPException(413, f"workbook exceeds {MAX_FILE_BYTES} uploaded bytes")
+        _check_file_size(len(data))
     if not data:
         raise HTTPException(400, "empty upload")
     return bytes(data)
