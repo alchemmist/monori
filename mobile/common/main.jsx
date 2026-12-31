@@ -1,6 +1,6 @@
 import { t } from "./labels.js";
 import "./export.js";
-import { native, isolateDemo } from "@platform/bridge.js";
+import { native, isolateDemo, capabilities } from "@platform/bridge.js";
 import { useColorScheme } from "@mantine/hooks";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -25,6 +25,7 @@ function Connect() {
     const [waiting, setWaiting] = useState(false);
     const [Workspace, setWorkspace] = useState(null);
     useEffect(() => {
+        if (!capabilities.accounts) return;
         native("biometrics")
             .then((r) => setUnlock(r.available && r.saved))
             .catch(() => {});
@@ -107,110 +108,114 @@ function Connect() {
                     <img src="/favicon.svg" width="44" alt="" />
                     Monori
                 </header>
-                <h1>
-                    {t(
-                        !policy
-                            ? "Connect to your server"
-                            : register
-                              ? "Create account"
-                              : "Sign in",
-                    )}
-                </h1>
-                {!policy ? (
+                {capabilities.accounts && (
                     <>
-                        <p>{t("Use the address where you open Monori in your browser.")}</p>
-                        {unlock && (
-                            <button
-                                type="button"
-                                disabled={loading}
-                                onClick={() =>
-                                    run(async () => enter((await native("unlock")).token))
-                                }
-                            >
-                                Unlock {address}
-                            </button>
-                        )}
-                        <label>
-                            {t("Server address")}
-                            <input
-                                required
-                                autoCapitalize="none"
-                                autoCorrect="off"
-                                type="text"
-                                inputMode="url"
-                                autoComplete="off"
-                                placeholder="budget.example.org"
-                                value={address}
-                                onChange={(e) => {
-                                    setUnlock(false);
-                                    setAddress(e.target.value);
-                                }}
-                            />
-                        </label>
-                    </>
-                ) : (
-                    <>
-                        <p>{address}</p>
-                        {policy.enabled && (
-                            <button
-                                type="button"
-                                disabled={loading && !waiting}
-                                onClick={() =>
-                                    waiting
-                                        ? native("cancel")
-                                        : run(async () => {
-                                              setWaiting(true);
-                                              await enter((await native("sso")).token);
-                                          })
-                                }
-                            >
-                                {t(waiting ? "Cancel browser sign-in" : "Sign in with SSO")}
-                            </button>
-                        )}
-                        {policy.enabled && !waiting && (
-                            <details>
-                                <summary>{t("Browser not returning to Monori?")}</summary>
-                                <p>
-                                    {t(
-                                        "Enable Open supported links, add the server domain, then start SSO again. In Firefox, also allow opening links in apps.",
-                                    )}
-                                </p>
-                                <button
-                                    type="button"
-                                    onClick={() => run(() => native("linkSettings"))}
-                                >
-                                    {t("Open link settings")}
-                                </button>
-                            </details>
-                        )}
-                        {!policy.ssoOnly && !waiting && (
+                        <h1>
+                            {t(
+                                !policy
+                                    ? "Connect to your server"
+                                    : register
+                                      ? "Create account"
+                                      : "Sign in",
+                            )}
+                        </h1>
+                        {!policy ? (
                             <>
-                                <label>
-                                    {t("Email")}
-                                    <input
-                                        name="email"
-                                        type="email"
-                                        autoComplete="username"
-                                        required
-                                    />
-                                </label>
-                                <label>
-                                    {t("Password")}
-                                    <input
-                                        name="password"
-                                        type="password"
-                                        required
-                                        autoComplete={
-                                            register ? "new-password" : "current-password"
+                                <p>{t("Use the address where you open Monori in your browser.")}</p>
+                                {unlock && (
+                                    <button
+                                        type="button"
+                                        disabled={loading}
+                                        onClick={() =>
+                                            run(async () => enter((await native("unlock")).token))
                                         }
+                                    >
+                                        Unlock {address}
+                                    </button>
+                                )}
+                                <label>
+                                    {t("Server address")}
+                                    <input
+                                        required
+                                        autoCapitalize="none"
+                                        autoCorrect="off"
+                                        type="text"
+                                        inputMode="url"
+                                        autoComplete="off"
+                                        placeholder="budget.example.org"
+                                        value={address}
+                                        onChange={(e) => {
+                                            setUnlock(false);
+                                            setAddress(e.target.value);
+                                        }}
                                     />
                                 </label>
+                            </>
+                        ) : (
+                            <>
+                                <p>{address}</p>
+                                {policy.enabled && (
+                                    <button
+                                        type="button"
+                                        disabled={loading && !waiting}
+                                        onClick={() =>
+                                            waiting
+                                                ? native("cancel")
+                                                : run(async () => {
+                                                      setWaiting(true);
+                                                      await enter((await native("sso")).token);
+                                                  })
+                                        }
+                                    >
+                                        {t(waiting ? "Cancel browser sign-in" : "Sign in with SSO")}
+                                    </button>
+                                )}
+                                {policy.enabled && !waiting && (
+                                    <details>
+                                        <summary>{t("Browser not returning to Monori?")}</summary>
+                                        <p>
+                                            {t(
+                                                "Enable Open supported links, add the server domain, then start SSO again. In Firefox, also allow opening links in apps.",
+                                            )}
+                                        </p>
+                                        <button
+                                            type="button"
+                                            onClick={() => run(() => native("linkSettings"))}
+                                        >
+                                            {t("Open link settings")}
+                                        </button>
+                                    </details>
+                                )}
+                                {!policy.ssoOnly && !waiting && (
+                                    <>
+                                        <label>
+                                            {t("Email")}
+                                            <input
+                                                name="email"
+                                                type="email"
+                                                autoComplete="username"
+                                                required
+                                            />
+                                        </label>
+                                        <label>
+                                            {t("Password")}
+                                            <input
+                                                name="password"
+                                                type="password"
+                                                required
+                                                autoComplete={
+                                                    register ? "new-password" : "current-password"
+                                                }
+                                            />
+                                        </label>
+                                    </>
+                                )}
                             </>
                         )}
                     </>
                 )}
                 {error && <div role="alert">{t(error)}</div>}
-                {!policy?.ssoOnly && !waiting && (
+                {capabilities.accounts && !policy?.ssoOnly && !waiting && (
                     <button disabled={loading}>
                         {t(
                             loading

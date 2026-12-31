@@ -1,0 +1,17 @@
+html body {
+    font-family: -apple-system, system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+body .layout {
+    padding-top: env(safe-area-inset-top);
+}
+body .entry {
+    padding-bottom: env(safe-area-inset-bottom);
+}
+@media (prefers-reduced-transparency: reduce) {
+    .mobile-nav > button {
+        backdrop-filter: none;
+        background: var(--m-surface);
+    }
+}
