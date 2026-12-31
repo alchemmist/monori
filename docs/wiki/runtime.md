@@ -14,6 +14,10 @@ flowchart LR
 
 [Example Compose](../../deploy/docker-compose.example.yml) separates [nginx](../../deploy/nginx.conf), back and browser sync. This is not a map of hosted environments. [FastAPI](../../server/app/main.py) can alternatively serve a built SPA when the static directory exists at import. Register routes **before** the unknown `/api` fallback, not behind the SPA. The [React root](../../web/src/Root.tsx) separates public routes, login and demo from [application navigation](../../web/src/App.tsx); the [live demo](../../server/fixtures/README.md#live-demo-accounts) authenticates into a temporary server database. Its successful startup does not validate personal login or the configured personal ledger.
 
+## iOS transport
+
+The [Swift package](../../mobile/ios/README.md) is not yet a running client. Its session actor keeps the bearer in memory and exchanges only a handle with callers. The [transport](../../mobile/ios/native/Transport.swift) disables redirects, cookies, credential storage and caching. An authenticated 401 ends the session. A lost response is not evidence that a write failed.
+
 ## Identity and storage
 
 - [Registration](../../server/app/routers/auth_router.py) creates a user and Cash account. [OIDC](../../server/app/routers/oidc.py) linking is distinct from email matching. [Authentication](../../server/app/auth.py) identifies the caller; queries must still scope every referenced ID. Check group ownership for categories and account ownership for transactions. Admin capabilities are separate; see [configuration](../configuration.md#api-authentication).
