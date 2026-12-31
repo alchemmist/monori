@@ -113,6 +113,7 @@
     "Notifications disabled": "Уведомления отключены",
     "Disable biometric sign-in": "Отключить вход по биометрии",
     "Biometric sign-in disabled": "Вход по биометрии отключён",
+    "Write limit reached. Sign in again.": "Достигнут лимит записей. Войдите снова.",
     "Could not complete the request.": "Не удалось выполнить запрос.",
     "Sign-in failed. Check your email and password.": "Не удалось войти. Проверьте почту и пароль.",
     "Unlock": "Разблокировать",

@@ -194,6 +194,17 @@ private actor PushTransport: Transport {
         #expect(await next.requests.last?.url == path)
     }
 
+    @Test func refreshFailurePreservesVerifiedRegistration() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (session, handle) = try await PushTransport().login()
+        try await service().enable(session: session, handle: handle)
+        let (fresh, token) = try await PushTransport(status: 503).login()
+        await confirmation("Keep existing registration", expectedCount: 0) { stopped in
+            let push = service(prompt: false, token: Data([2]), unregister: { stopped() })
+            await #expect(throws: PushError.disabled) { try await push.resume(session: fresh, handle: token) }
+        }
+    }
+
     @Test func expiredLoginUnregistersAndReportsUnauthorized() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let (session, handle) = try await PushTransport().login()

@@ -30,6 +30,16 @@ def main() -> None:
         thread = threading.Thread(target=server.run, args=([listener],), daemon=True)
         thread.start()
         try:
+            for _ in range(100):
+                if server.started:
+                    break
+                if not thread.is_alive():
+                    msg = "Loopback server exited during startup"
+                    raise RuntimeError(msg)
+                thread.join(timeout=0.1)
+            else:
+                msg = "Loopback server did not start"
+                raise TimeoutError(msg)
             subprocess.run(
                 ["swift", "test", "--package-path", "mobile/ios", "--filter", "localLedger"],
                 env={**os.environ, "MONORI_TEST_PORT": str(port)},

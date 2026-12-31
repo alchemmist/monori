@@ -170,6 +170,7 @@ window.fetch = async (input, options) => {
         memory.removeItem(tokenKey);
     }
     signal.throwIfAborted();
+    if (result.status === 200 && !result.body) throw new Error("Invalid iOS response.");
     const bytes = result.body ? decode(result.body) : null;
     const response = new Response(bytes, { status: result.status, headers: result.headers });
     Object.defineProperty(response, "url", { value: request.url });

@@ -115,7 +115,8 @@ public actor PushService {
                 }
             }
         } catch {
-            await unregister()
+            if existing == nil { await unregister() }
+            else { await Self.didFail() }
             throw error
         }
     }

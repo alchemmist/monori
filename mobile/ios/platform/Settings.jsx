@@ -14,9 +14,9 @@ function DeviceSettings() {
         setMessage("");
         try {
             await native(action);
-            setMessage(success);
+            setMessage(t(success));
         } catch (error) {
-            setMessage(error.message);
+            setMessage(t(error?.message || "Could not complete the request."));
         } finally {
             setBusy(false);
         }
@@ -46,7 +46,7 @@ function DeviceSettings() {
                 >
                     {t("Disable biometric sign-in")}
                 </Button>
-                <div role="status">{t(message)}</div>
+                <div role="status">{message}</div>
             </Stack>
         </section>
     );

@@ -46,8 +46,9 @@ public actor IOSGateway {
                 return try encode(["available": state.available, "saved": state.saved])
             case .cancel:
                 guard handle == nil, browserEnabled else { throw TransportError.invalidSession }
+                let replacement = try MobileSession(server: server)
                 generation = UUID()
-                session = try MobileSession(server: server)
+                session = replacement
                 #if os(iOS)
                 if #available(iOS 17.4, *) { await SignInBrowser.shared.cancel() }
                 #endif
@@ -63,8 +64,11 @@ public actor IOSGateway {
                     guard input.headers["authorization"] == "Bearer " + handle else { throw TransportError.invalidSession }
                 }
                 if input.method != "GET" {
+                    guard writes.count < 65536 else {
+                        return #"{"error":"Write limit reached. Sign in again."}"#
+                    }
                     guard let key = UUID(uuidString: input.headers["idempotency-key"] ?? ""),
-                          writes.count < 65536, writes.insert(key).inserted else { throw TransportError.invalidRequest }
+                          writes.insert(key).inserted else { throw TransportError.invalidRequest }
                 }
                 let response = try await session.request(input)
                 guard self.session === session else { throw TransportError.invalidSession }
@@ -109,6 +113,7 @@ public actor IOSGateway {
         let old = session, previous = handle
         session = nil
         handle = nil
+        writes.removeAll()
         signingOut = true
         defer { signingOut = false }
         if remove { try MobileSession.forget() }

@@ -167,6 +167,14 @@ test("token removal clears memory and logs out once, invalidating pending respon
     assert.equal(calls.length, 2);
 });
 
+test("a successful API reply must include its payload", async (t) => {
+    const { fetch, calls } = await documentBridge(t);
+    const pending = fetch(origin + "/api/transactions", { method: "POST" });
+    await new Promise((resolve) => setImmediate(resolve));
+    calls[0].reply({ status: 200, headers: {} });
+    await assert.rejects(pending, /Invalid iOS response/);
+});
+
 test("only an authenticated 401 for the current handle expires the session", async (t) => {
     const { fetch, memory, calls } = await documentBridge(t);
     const read = (handle) =>
@@ -178,6 +186,7 @@ test("only an authenticated 401 for the current handle expires the session", asy
     await assert.rejects(stale, /session/i);
     assert.equal(memory.getItem("monori_token"), "second");
     const current = read("second");
+    memory.setItem("monori_token", "second");
     calls[1].reply({ status: 401 });
     assert.equal((await current).status, 401);
     assert.equal(memory.getItem("monori_token"), null);
