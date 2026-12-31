@@ -1,5 +1,8 @@
 import { api } from "../api.js";
 import { compareTx } from "../mergeTransactions.js";
+import type { SessionStamp } from "./context.js";
+import { epochs } from "./epochs.js";
+import { invalidatePendingSnapshot } from "./loading.js";
 import type {
     Id,
     Snapshot,
@@ -24,6 +27,8 @@ export interface TransferActions {
 }
 
 interface TransferContext {
+    sessionStamp: () => SessionStamp;
+    currentSession: (stamp: SessionStamp) => boolean;
     get: () => {
         snapshot: Snapshot | null;
         hiddenTx: Transaction[] | null;
@@ -41,6 +46,8 @@ interface TransferContext {
 }
 
 export function createTransferActions({
+    sessionStamp,
+    currentSession,
     get,
     set,
     isDemo,
@@ -172,30 +179,40 @@ export function createTransferActions({
 
         /** Keep both bank rows and save their original categories for a later split. */
         async linkTransfer(outTxId, inTxId, accounts) {
-            const demo = isDemo();
-            const transferId = demo
-                ? `demo-link-${outTxId}-${inTxId}`
-                : (await api.linkTransfer({ outTxId, inTxId, ...accounts })).transferId;
+            const stamp = isDemo() ? null : sessionStamp();
+            const replacementEpoch = epochs.snapshotReplacement;
+            const transferId = stamp
+                ? (await api.linkTransfer({ outTxId, inTxId, ...accounts })).transferId
+                : `demo-link-${outTxId}-${inTxId}`;
+            if (stamp) {
+                if (!currentSession(stamp)) return transferId;
+                invalidatePendingSnapshot();
+            }
             // Read after the request so concurrent merges build on the latest ledger.
             const { snapshot, txProgress } = get();
             const out = snapshot?.transactions.find((t) => t.id === outTxId);
             const incoming = snapshot?.transactions.find((t) => t.id === inTxId);
+            const sameAccount =
+                (accounts?.fromAccountId ?? out?.accountId) ===
+                (accounts?.toAccountId ?? incoming?.accountId);
             function needsReload() {
-                return !demo && Boolean(accounts || txProgress || !out || !incoming);
+                return Boolean(
+                    stamp &&
+                    (replacementEpoch !== epochs.snapshotReplacement ||
+                        accounts ||
+                        txProgress ||
+                        !out ||
+                        !incoming ||
+                        sameAccount),
+                );
             }
 
             if (needsReload()) {
                 await get().load();
                 return transferId;
             }
-            if (
-                !snapshot ||
-                !out ||
-                !incoming ||
-                (accounts?.fromAccountId ?? out.accountId) ===
-                    (accounts?.toAccountId ?? incoming.accountId)
-            )
-                throw new Error("Choose two different accounts");
+            if (!snapshot || !out || !incoming) throw new Error("Both transactions must be loaded");
+            if (sameAccount) throw new Error("Choose two different accounts");
             set({
                 snapshot: {
                     ...snapshot,
@@ -286,9 +303,22 @@ export function createTransferActions({
          * own transactions by accident. */
         async deleteTransferWithLegs(transferId) {
             const transactions = requireSnapshot().transactions;
-            const deleted = isDemo()
-                ? transactions.filter((transaction) => transaction.transferId === transferId).length
-                : (await api.deleteTransferWithLegs(transferId)).deleted;
+            let deleted: number;
+            if (isDemo()) {
+                deleted = transactions.filter(
+                    (transaction) => transaction.transferId === transferId,
+                ).length;
+            } else {
+                const stamp = sessionStamp();
+                const replacementEpoch = epochs.snapshotReplacement;
+                deleted = (await api.deleteTransferWithLegs(transferId)).deleted;
+                if (!currentSession(stamp)) return;
+                invalidatePendingSnapshot();
+                if (replacementEpoch !== epochs.snapshotReplacement) {
+                    await get().load();
+                    return;
+                }
+            }
             const snapshot = requireSnapshot();
             set({
                 snapshot: {
