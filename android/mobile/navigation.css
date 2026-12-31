@@ -71,7 +71,7 @@ body:has(.ui-tab, .mantine-Modal-content, dialog[open]) .mobile-nav > button {
     --glass-blur: 24px;
 }
 .menu-sheet::backdrop {
-    background: #10101552;
+    background: color-mix(in srgb, var(--m-accent-contrast) 32%, transparent);
 }
 .menu-sheet header {
     display: flex;
@@ -151,8 +151,8 @@ body:has(.ui-tab, .mantine-Modal-content, dialog[open]) .mobile-nav > button {
     right: -7px;
     padding: 3px 6px;
     border-radius: 999px;
-    background: #ff722e;
-    color: #22130c;
+    background: var(--m-accent);
+    color: var(--m-accent-contrast);
     font-size: 10px;
     font-weight: 800;
     line-height: 12px;

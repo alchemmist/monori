@@ -64,7 +64,9 @@ def smoke(folder, version):
     base = "/data/data/" + APP
     address = "https://upgrade.invalid"
     shell(
-        f"""cd {base} && mkdir -p shared_prefs && echo '<map><string name="server">{address}</string></map>' > shared_prefs/address.xml && chown -R $(stat -c %u .) shared_prefs && restorecon -R shared_prefs"""
+        f"cd {base} && mkdir -p shared_prefs && "
+        f"echo '<map><string name=\"server\">{address}</string></map>' > shared_prefs/address.xml && "
+        "chown -R $(stat -c %u .) shared_prefs && restorecon -R shared_prefs"
     )
     reject(folder / "other.apk", "INSTALL_FAILED_UPDATE_INCOMPATIBLE")
     (apk,) = folder.glob("Monori-*.apk")

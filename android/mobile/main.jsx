@@ -1,6 +1,7 @@
 import { t } from "./labels.js";
 import "./export.js";
 import { native, isolateDemo } from "./bridge.js";
+import { useColorScheme } from "@mantine/hooks";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@mantine/core/styles.css";
@@ -14,6 +15,7 @@ import "./mobile.css";
 import "./navigation.css";
 
 function Connect() {
+    const scheme = useColorScheme();
     const [address, setAddress] = useState("");
     const [policy, setPolicy] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -99,7 +101,7 @@ function Connect() {
         });
     }
     return (
-        <main className="door">
+        <main className={scheme === "dark" ? "door theme-dark" : "door"}>
             <form onSubmit={submit}>
                 <header>
                     <img src="/favicon.svg" width="44" alt="" />

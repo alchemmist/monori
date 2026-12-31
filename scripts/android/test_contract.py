@@ -17,7 +17,8 @@ class Tests(unittest.TestCase):
         versions = ["0.0.0", "0.3.15", "0.31.5", "0.999.999", "1.0.0", "99.999.999"]
         codes = [code(v) for v in versions]
         self.assertEqual(sorted(set(codes)), codes)
-        self.assertTrue(3004 < min(codes) < max(codes) <= 2100000000)
+        self.assertTrue(3004 < min(codes) < max(codes))
+        self.assertEqual(max(codes), 100_999_999)
         self.assertEqual(code("0.0.11"), 1000011)
         for bad in ["0.0.1-rc.1", "00.1.1", "1.0.1000", "100.0.0", "../", "1.0.1+2"]:
             self.assertRaises(ValueError, code, bad)
