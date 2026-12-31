@@ -59,7 +59,18 @@ jobs:
             - name: Verify commissioning before writing the shared database
               env:
                   STAGED: ${{ vars.MONORI_STAGED }}
-              run: test "$STAGED" = enabled || { echo "::error::Shared database and Prestable not commissioned"; exit 1; }
+              run: |
+                  set -euo pipefail
+                  failed=0
+                  if [[ "$STAGED" != enabled ]]; then
+                    echo "::error::MONORI_STAGED is not enabled. Complete the shared database commissioning review in docs/release-environments.md."
+                    failed=1
+                  fi
+                  if [[ "$APPROVED_PAIR" != "$BASE_SHA:$SOURCE_SHA" ]]; then
+                    echo "::error::Missing MONORI_COMPATIBLE_PAIR approval for $BASE_SHA:$SOURCE_SHA (archive $ARCHIVE_DIGEST)"
+                    failed=1
+                  fi
+                  exit "$failed"
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
                   ref: ${{ github.sha }}
@@ -141,7 +152,7 @@ jobs:
                   script: |
                       const status = require('./source/scripts/release/stage-status.cjs');
                       return status({github, context}, process.env);
-            - name: Require reviewed predecessor and update only Prestable pins
+            - name: Apply reviewed Prestable pins and first activation together
               working-directory: homelab
               env:
                   GH_TOKEN: ${{ github.token }}
