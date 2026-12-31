@@ -32,8 +32,8 @@ from monori.server.app.ledger_models import (
     UserResponse,
 )
 from monori.server.app.pg_runtime import Connection
-from monori.server.app.routers.transaction_pages import _read_page
 from monori.server.app.routers.transactions_models import TransactionListFilters
+from monori.server.app.transaction_queries import read_page
 from monori.server.app.transfer_service import TransferResponse
 from monori.server.app.value_types import MAX_MONEY, Money, validate_transaction_date
 
@@ -271,7 +271,7 @@ class _LedgerProjection:
 
     def page(self, filters: TransactionListFilters) -> ValuedPage:
         """Retain the filtered total without scanning the ledger again."""
-        page = _read_page(self._active(), self._principal, filters)
+        page = read_page(self._active(), self._principal, filters)
         return ValuedPage(total=page.total, rows=[self._transaction(row) for row in page.rows])
 
     def snapshot(self, tx_limit: int | None = None) -> ValuedSnapshot:

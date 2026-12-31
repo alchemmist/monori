@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 
-from monori.server.app import db, deps
+from monori.server.app import db, deps, transaction_queries
 from monori.server.app.auth import user_by_id
 from monori.server.app.db_types import DatabaseCursor, DatabaseRow
 from monori.server.app.ledger_models import TransactionResponse
@@ -83,6 +83,7 @@ def test_legacy_ledger_ignores_staged_amounts(
 
     monkeypatch.setattr(deps, "serialize_transactions", legacy_rows)
     monkeypatch.setattr(transaction_pages, "serialize_transactions", legacy_rows)
+    monkeypatch.setattr(transaction_queries, "serialize_transactions", legacy_rows)
     monkeypatch.setattr(transaction_pages, "_PAGE_TAGS", {})
     assert client.get("/api/snapshot").json() == full
     assert client.get("/api/accounts").json() == full["accounts"]

@@ -8,16 +8,17 @@ from unittest.mock import MagicMock, Mock, call
 
 import pytest
 
-from monori.server.app import load_trace
+from monori.server.app import load_trace, transaction_queries
 from monori.server.app.auth import AuthenticatedUser
 from monori.server.app.db_records import RowTypeError, TransactionRecord
 from monori.server.app.deps import serialize_transactions
 from monori.server.app.ledger_models import TransactionResponse
 from monori.server.app.pg_runtime import Connection as PostgresConnection
 from monori.server.app.routers import transaction_pages
-from monori.server.app.routers.transaction_pages import _next_window, _read_page, _Window
+from monori.server.app.routers.transaction_pages import _next_window, _Window
 from monori.server.app.routers.transactions_models import TransactionListFilters
 from monori.server.app.sqlite_schema import schema_sql
+from monori.server.app.transaction_queries import read_page
 
 USER = AuthenticatedUser(
     1, "reader@example.com", "2026-01-01", is_admin=False, last_login=None, default_account_id=None
@@ -33,6 +34,7 @@ def _serialize_legacy_rows(cur: sqlite3.Cursor, rows: sqlite3.Cursor) -> list[Tr
 @pytest.fixture
 def ledger(monkeypatch: pytest.MonkeyPatch) -> Iterator[sqlite3.Connection]:
     monkeypatch.setattr(transaction_pages, "serialize_transactions", _serialize_legacy_rows)
+    monkeypatch.setattr(transaction_queries, "serialize_transactions", _serialize_legacy_rows)
     with closing(sqlite3.connect(":memory:")) as c:
         c.row_factory = sqlite3.Row
         c.executescript(schema_sql())
@@ -60,7 +62,7 @@ def test_read_page_counts_and_hydrates_the_same_filtered_window(
     monkeypatch.setattr(load_trace, "stage", stage)
     c = Mock(spec=sqlite3.Connection, wraps=ledger)
     filters = TransactionListFilters(limit=2, offset=2, account_id=10, q="SHOP")
-    page = _read_page(c, USER, filters)
+    page = read_page(c, USER, filters)
     assert page.total == 5
     assert [(row.id, row.amount) for row in page.rows] == [(3, -300), (2, -200)]
     assert stage.call_args_list == [
@@ -82,7 +84,7 @@ def test_read_page_counts_and_hydrates_the_same_filtered_window(
     )
     assert id_window.search(page_sql)
 
-    hidden = _read_page(c, USER, TransactionListFilters(hidden=True, uncategorized=True))
+    hidden = read_page(c, USER, TransactionListFilters(hidden=True, uncategorized=True))
     assert hidden.total == 1
     assert [row.id for row in hidden.rows] == [4]
     query, params = c.execute.call_args.args
@@ -115,6 +117,6 @@ def test_read_page_rejects_missing_or_malformed_count() -> None:
     c = Mock(spec=sqlite3.Connection)
     c.execute.return_value.fetchone.side_effect = [None, (1.5,)]
     with pytest.raises(RuntimeError, match=r"^transaction count query returned no row$"):
-        _read_page(c, USER, TransactionListFilters())
+        read_page(c, USER, TransactionListFilters())
     with pytest.raises(RowTypeError, match="SQL column 'transaction count' must be an int"):
-        _read_page(c, USER, TransactionListFilters())
+        read_page(c, USER, TransactionListFilters())

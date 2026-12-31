@@ -20,8 +20,8 @@ from monori.server.app.ledger_projection import (
     ledger_read,
 )
 from monori.server.app.pg_runtime import Record, record_factory
-from monori.server.app.routers.transaction_pages import _read_page
 from monori.server.app.routers.transactions_models import TransactionListFilters
+from monori.server.app.transaction_queries import read_page
 from monori.server.app.value_types import MAX_MONEY
 
 
@@ -245,6 +245,43 @@ def test_ledger_read_defaults_to_legacy_even_with_unpriced_rows(ledger: list[str
 
 
 @pytest.mark.usefixtures("ledger")
+@pytest.mark.parametrize(
+    ("amount", "source", "target", "day"),
+    [
+        (-17, "USD", "RUB", "2026-01-02"),
+        (45, "RUB", "USD", "2026-01-05"),
+        (-135, "RUB", "USD", "2026-01-05"),
+        (3000, "TRY", "USD", "2026-01-04"),
+        (-3000, "USD", "TRY", "2026-01-05"),
+        (17, "USD", "RUB", "2025-12-31"),
+        (-17, "RUB", "USD", "2025-12-31"),
+    ],
+)
+def test_account_conversion_matches_dated_rates_convert(
+    amount: int, source: str, target: str, day: str
+) -> None:
+    with closing(db.connect()) as c:
+        c.execute("UPDATE users SET base_currency=? WHERE id=2", (source,))
+        c.execute("UPDATE accounts SET currency=? WHERE id=20", (target,))
+        c.execute(
+            "UPDATE transactions SET date=?, amount=?, currency=?, base_amount=? WHERE id=5",
+            (day, amount, source, amount),
+        )
+        c.commit()
+        read = ledger_read(user_by_id(2), server_ready=True, compatible_client=True)
+        if day == "2025-12-31":
+            with pytest.raises(rates.RateUnavailableError, match="no exchange rate for USD"):
+                rates.convert(c, amount, source, target, day)
+            with pytest.raises(UnpricedLedgerError, match="missing dated quote for USD"), read:
+                pytest.fail("a future quote cannot price the transaction")
+            return
+        expected = rates.convert(c, amount, source, target, day)
+        with read as projection:
+            assert projection is not None
+            assert projection.snapshot().transactions[0].account_amount == expected
+
+
+@pytest.mark.usefixtures("ledger")
 def test_same_currency_and_zero_do_not_require_quotes() -> None:
     with closing(db.connect()) as c:
         c.execute("UPDATE transactions SET currency='RUB', amount=0, base_amount=0 WHERE id=5")
@@ -256,6 +293,8 @@ def test_same_currency_and_zero_do_not_require_quotes() -> None:
         )
         c.execute("DELETE FROM exchange_rates")
         c.commit()
+        with pytest.raises(rates.RateUnavailableError, match="no exchange rate for CHF"):
+            rates.convert(c, 0, "RUB", "CHF", "2026-01-01")
     with ledger_read(user_by_id(2), server_ready=True, compatible_client=True) as projection:
         assert projection is not None
         state = projection.snapshot()
@@ -317,11 +356,11 @@ def test_read_pins_one_quote_day_with_postgres_column_names(
 def test_read_rejects_an_unverified_page_row(monkeypatch: pytest.MonkeyPatch) -> None:
     filters = TransactionListFilters()
     with closing(db.connect()) as c:
-        foreign = _read_page(c, user_by_id(2), filters)
+        foreign = read_page(c, user_by_id(2), filters)
     assert [row.id for row in foreign.rows] == [5]
     with ledger_read(user_by_id(1), server_ready=True, compatible_client=True) as projection:
         assert projection is not None
         assert [r.id for r in projection.page(filters).rows] == [4, 3, 2, 1]
-        monkeypatch.setattr(ledger_projection, "_read_page", Mock(return_value=foreign))
+        monkeypatch.setattr(ledger_projection, "read_page", Mock(return_value=foreign))
         with pytest.raises(UnpricedLedgerError, match=r"^transaction was not verified$"):
             projection.page(filters)

@@ -101,7 +101,9 @@ requests would retain a database snapshot. Neither is a rollout strategy.
 The dormant projection needs only the existing valuation storage, conversion
 support and legacy loaders. Activation still requires writer drain, backfill,
 identity cutover, coordinated client and binary/cache migration, and a bounded
-readiness check invalidated when the ledger or pricing inputs change.
+readiness check tied to the ledger revision, historical quote changes, base
+currency and backfill or valuation freshness. A fixed number of SQL statements
+does not bound setup time or memory.
 
 ## Snapshot
 
