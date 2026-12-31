@@ -23,7 +23,10 @@ name="monori-probe-$$-$RANDOM"
 root=/tmp/monori-compat.temporary
 vol=$(podman volume create "$name-socket")
 db=''
+log=$(mktemp)
 cleanup() {
+  rm -f -- "$log"
+  podman rm -f --ignore "$name-seed" >/dev/null || true
   if [[ -n $db ]]; then podman rm -f -v "$db" >/dev/null; fi
   podman volume rm "$vol" >/dev/null
 }
@@ -45,7 +48,9 @@ ALTER DATABASE monori_compat OWNER TO monori_owner;
 SQL
 run() {
   local dsn="postgresql:///monori_compat?host=$root&port=55442"
-  podman run --rm --pull=never --network none --platform linux/amd64 --entrypoint /app/.venv/bin/python \
+  local flags=(--rm)
+  if [[ ${4:-} == seed ]]; then flags+=(--name "$name-seed"); fi
+  podman run "${flags[@]}" --pull=never --network none --platform linux/amd64 --entrypoint /app/.venv/bin/python \
     -v "$vol:$root:z" -e PGUSER="$2" -e MONORI_DB=/tmp/probe.db -e MONORI_DATABASE_URL="$dsn" \
     -e MIGRATION_URL="$dsn" -i "$1" - "${@:3}"
 }
@@ -65,10 +70,10 @@ probe() {
   run "$1" monori_app "$root/work" "$2" --image <scripts/release/probe_ledger.py
 }
 run "$old" monori_owner <"$hook"
-probe "$old" seed
-run "$new" monori_owner <"$hook"
-run "$new" monori_owner <"$hook"
-probe "$new" candidate
-probe "$old" predecessor
-probe "$new" confirm
+migrate() {
+  run "$new" monori_owner <"$hook"
+  run "$new" monori_owner <"$hook"
+}
+source scripts/release/rehearse-ledger.sh
+rehearse_ledger "$old" "$new" "$log"
 printf 'Isolated ledger checks passed: %s %s -> %s %s\n' "$3" "$4" "$5" "$6"

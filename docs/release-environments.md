@@ -266,7 +266,11 @@ The job commits only `charts/monori/files/release-schema.json` to Homelab. Argo
 runs `monori-schema` as a production PreSync Job with the verified candidate
 backend digest; the database credential stays in Kubernetes. The job waits for
 that exact commit and hook image, then verifies predecessor images and health
-before Prestable can start. Promotion removes the request. The normal PreSync
+before Prestable can start. Promotion removes the request. A new migration will not overwrite a
+pending request, even with another approved pair. Reconcile the original hook
+and catalog first; leave the compatible migrator pinned during soak. Shared
+write checks require the latest lease to belong to the same full release and
+attempt, not a Dev-only dispatch. The normal PreSync
 revision check does not replay applied SQL. A cancellation after Git push does
 not undo a schema change. Inspect Argo, the request and actual database revision
 before recovery. Never downgrade the schema or reset the version marker.
@@ -281,8 +285,14 @@ older incompatible MCP API. PostgreSQL tools must be on PATH.
 The harness starts a temporary Unix-socket-only cluster. It exercises a real
 lock timeout, runs the pinned PreSync upgrader twice in separate transactions,
 checks transactional DDL rollback on an intentionally invalid synthetic next
-migration and requires downgrade refusal. Alternating predecessor and candidate
-API sessions check prior transactions and budget/snapshot cursor agreement.
+migration and requires downgrade refusal. The predecessor stays running across the upgrade with a live runtime
+connection. The candidate edits a historical row and the predecessor edits
+candidate metadata while both API sessions are active. Synthetic SQL fixtures
+exercise zero and nonzero storage (not a production conversion writer). The
+probe checks preservation, rollback, a second user, budget/snapshot cursor
+agreement and a restarted predecessor writing on the expanded schema. Keep
+conversion writes disabled while older processes can change amounts without
+invalidating cached conversions. Both harnesses use the same overlap checks.
 This source-level rehearsal does not prove container identity, sync ownership,
 production restore readiness or authorization to write compatibility evidence.
 
