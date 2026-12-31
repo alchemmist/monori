@@ -235,6 +235,14 @@ unset until that review and the verified Dev gate. After Dev acceptance, the
 observers for production and Prestable. It rejects unreconciled hotfixes, missing
 Prestable enrollment, stale manifests and missing pair evidence before writing.
 
+For first activation only, the operator must also record `"commission_prestable": true`
+in the same short-lived, pair-specific `deploy/monori/stages/compatibility.json`
+after reviewing shared writes, dedicated credentials, PostgreSQL policy, DNS/TLS,
+OIDC subject mapping and sole sync ownership. The migration job validates the
+proposed stage values **before** submitting the schema request. After migration,
+Prestable rechecks approval and commits `internalOnly: false` in the same change
+as all three verified Harbor digests. Never flip that flag on the baseline alone.
+
 The job commits only `charts/monori/files/release-schema.json` to Homelab. Argo
 runs `monori-schema` as a production PreSync Job with the verified candidate
 backend digest; the database credential stays in Kubernetes. The job waits for
