@@ -39,6 +39,20 @@ it("publishes a read-only table before WASM and starts warming only after readin
     expect(fetch).toHaveBeenCalledTimes(2);
 });
 
+it("finishes an already published bootstrap after a transfer deletion", async () => {
+    const view = budgetBootstrapFixture();
+    const gate = stalledKernel();
+    vi.spyOn(api, "snapshot").mockResolvedValue({ ...view, transactionsTotal: 3 });
+    vi.spyOn(api, "deleteTransferWithLegs").mockResolvedValue({ deleted: 2 });
+    const opening = useStore.getState().load({ budgetFloor: 2020 });
+    await vi.waitFor(() => expect(useStore.getState().kernelPending).toBe(true));
+    await useStore.getState().deleteTransferWithLegs("pair");
+    gate.resume();
+    await expect(opening).resolves.toBeNull();
+    expect(useStore.getState().kernelPending).toBe(false);
+    expect(useStore.getState().snapshot?.transactionsTotal).toBe(1);
+});
+
 it("reports failed initialization and can retry the same compact view", async () => {
     const view = budgetBootstrapFixture();
     const gate = stalledKernel();

@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "./api.js";
 import { useStore } from "./store.js";
+import type { Transaction, TransferReview } from "./types.js";
 import { resetStore, seed, setPath, tx } from "./test/render.js";
 
 beforeEach(() => {
@@ -25,8 +26,26 @@ it("stores the demo transfer comment on the transfer itself", async () => {
     );
 });
 
-it("rejects a demo link when the outgoing row is missing", async () => {
-    seed({ transactions: [incoming] });
+async function expectMissingDemoLeg(row: Transaction) {
+    seed({ transactions: [row] });
+    const before = useStore.getState().snapshot;
+    await expect(useStore.getState().linkTransfer(7, 8)).rejects.toThrow(
+        "Both transactions must be loaded",
+    );
+    expect(useStore.getState().snapshot).toBe(before);
+}
+
+it("rejects a demo link when the outgoing row is missing", () => expectMissingDemoLeg(incoming));
+it("rejects a demo link when the incoming row is missing", () => expectMissingDemoLeg(outgoing));
+
+it("reports missing demo rows before any snapshot is loaded", async () => {
+    await expect(useStore.getState().linkTransfer(7, 8)).rejects.toThrow(
+        "Both transactions must be loaded",
+    );
+});
+
+it("distinguishes a same-account demo pair from missing rows", async () => {
+    seed({ transactions: [outgoing, { ...incoming, accountId: 1 }] });
     await expect(useStore.getState().linkTransfer(7, 8)).rejects.toThrow(
         "Choose two different accounts",
     );
@@ -39,27 +58,35 @@ it("leaves unrelated transactions untouched when linking demo rows", async () =>
     expect(useStore.getState().snapshot?.transactions.find((row) => row.id === 9)).toEqual(other);
 });
 
-it.each(["missing outgoing row", "active fill", "reviewed accounts"])(
-    "reloads after linking remote transactions with %s",
-    async (scenario) => {
-        setPath("/transactions");
-        seed({
-            transactions: scenario === "missing outgoing row" ? [incoming] : [outgoing, incoming],
-        });
-        if (scenario === "active fill") useStore.setState({ txProgress: { loaded: 2, total: 3 } });
-        vi.spyOn(api, "linkTransfer").mockResolvedValue({ transferId: "linked" });
-        const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
-        await useStore.getState().linkTransfer(
-            7,
-            8,
-            scenario === "reviewed accounts"
-                ? {
-                      originalAccounts: [1, 2],
-                      accountNames: ["Card", "Cash"],
-                      toAccountId: 3,
-                  }
-                : undefined,
-        );
-        expect(load).toHaveBeenCalledOnce();
-    },
-);
+async function expectRemoteReload(review?: TransferReview) {
+    setPath("/transactions");
+    vi.spyOn(api, "linkTransfer").mockResolvedValue({ transferId: "linked" });
+    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
+    await useStore.getState().linkTransfer(7, 8, review);
+    expect(load).toHaveBeenCalledOnce();
+}
+
+it("reloads after linking without the outgoing row", async () => {
+    seed({ transactions: [incoming] });
+    await expectRemoteReload();
+});
+
+it("reloads after linking without the incoming row", async () => {
+    seed({ transactions: [outgoing] });
+    await expectRemoteReload();
+});
+
+it("reloads after linking during an active fill", async () => {
+    seed({ transactions: [outgoing, incoming] });
+    useStore.setState({ txProgress: { loaded: 2, total: 3 } });
+    await expectRemoteReload();
+});
+
+it("reloads after linking reviewed accounts", async () => {
+    seed({ transactions: [outgoing, incoming] });
+    await expectRemoteReload({
+        originalAccounts: [1, 2],
+        accountNames: ["Card", "Cash"],
+        toAccountId: 3,
+    });
+});

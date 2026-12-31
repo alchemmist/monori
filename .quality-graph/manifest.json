@@ -2863,14 +2863,6 @@
         },
         {
           "checkpoint": {},
-          "id": "python-mutation",
-          "needs": [
-            "python-coverage"
-          ],
-          "operation": "python-mutation"
-        },
-        {
-          "checkpoint": {},
           "condition": {
             "changed": [
               "qg.yaml",
@@ -3000,15 +2992,6 @@
           "ports": {
             "web-runtime-changed": true
           }
-        },
-        {
-          "checkpoint": {},
-          "id": "web-mutation",
-          "needs": [
-            "wasm-build",
-            "web-coverage"
-          ],
-          "operation": "web-mutation"
         },
         {
           "checkpoint": {},
@@ -3488,7 +3471,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "c4979ecb97336c5902efcb1592a93d235b701c1dad665b136aa3cb0a7ed6716e",
+  "graphDigest": "a3b8bdfb80c5d68ee3b0fc0349b5cacdd5c20240ca9301cc652733c4ac9ba35e",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -4529,36 +4512,6 @@
       },
       "title": "Python lint no comments"
     },
-    "python-mutation": {
-      "diffOnly": false,
-      "env": {
-        "BASE": "${{ github.event.pull_request.base.sha }}"
-      },
-      "id": "python-mutation",
-      "policy": {
-        "approvals": {
-          "files": false,
-          "findings": true,
-          "node": true
-        },
-        "blocking": true,
-        "blockingSeverities": [
-          "error"
-        ]
-      },
-      "profile": "backend",
-      "result": {
-        "adapter": "exit-code"
-      },
-      "step": {
-        "env": {
-          "BASE": "${{ github.event.pull_request.base.sha }}"
-        },
-        "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" m-back-diff"
-      },
-      "timeoutMinutes": 360,
-      "title": "Python mutation"
-    },
     "python-mypy": {
       "diffOnly": false,
       "env": {},
@@ -5557,36 +5510,6 @@
         "run": "make analyze-javascript-dead-code"
       },
       "title": "Knip"
-    },
-    "web-mutation": {
-      "diffOnly": false,
-      "env": {
-        "BASE": "${{ github.event.pull_request.base.sha }}"
-      },
-      "id": "web-mutation",
-      "policy": {
-        "approvals": {
-          "files": false,
-          "findings": true,
-          "node": true
-        },
-        "blocking": true,
-        "blockingSeverities": [
-          "error"
-        ]
-      },
-      "profile": "wasm",
-      "result": {
-        "adapter": "exit-code"
-      },
-      "step": {
-        "env": {
-          "BASE": "${{ github.event.pull_request.base.sha }}"
-        },
-        "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" m-front-diff"
-      },
-      "timeoutMinutes": 360,
-      "title": "Web mutation"
     },
     "web-oxlint": {
       "diffOnly": false,

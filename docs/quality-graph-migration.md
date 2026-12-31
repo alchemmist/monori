@@ -22,7 +22,7 @@ flowchart LR
     src --> python{Python?} --> ruff[Ruff] --> static[Bandit / Vulture]
     static & sqlite & migrations & service --> suite{Backend suite?}
     suite --> unit[pytest unit] & integration[pytest integration]
-    unit & integration --> runtime{App / common code?} --> pc[Python coverage] --> pm[Python mutation]
+    unit & integration --> runtime{App / common code?} --> pc[Python coverage]
     src --> native{Native?} --> rust[Rustfmt / Clippy] --> cargo[Cargo tests] --> core{Kernel?}
     native --> py[Python binding] & wasm[WASM binding] & cli[CLI / scenarios]
     core & py --> suite
@@ -32,7 +32,7 @@ flowchart LR
     web --> styles[Styles and colors] & code[ESLint / Oxlint / Knip]
     core & wasm & web --> artifact[WebAssembly]
     styles & artifact & code --> vitest{Web suite?} --> vu[Vitest unit] & vc[Vitest components]
-    vu & vc --> wr{Web code?} --> wc[Web coverage] --> wm[Web mutation]
+    vu & vc --> wr{Web code?} --> wc[Web coverage]
     unit & integration & vu & vc --> browser{Browser inputs?}
     browser -->|yes| slow[Playwright]
     slow --> delivery{Web build?} --> build[Build] --> bundle[Bundle size]
@@ -46,7 +46,7 @@ its own inputs. Mixed diffs activate the union of the relevant routes.
 
 | Change | Why the route differs |
 | --- | --- |
-| `server/app/`, `common/` | Server tests, PostgreSQL, coverage and mutation, browser stacks. CI also imports `common`. |
+| `server/app/`, `common/` | Server tests, PostgreSQL, coverage, browser stacks. CI also imports `common`. |
 | `server/tests/` | Run both pytest commands: the `integration` marker does not follow directory boundaries. Test-only diffs do not mutate application code. |
 | `server/schema.sql` and `server/schema/` | SQLite SQLFluff, diagram consistency, migration-chain unit tests, server, PostgreSQL transfer and browser stacks. |
 | `server/migrations/` | Python checks and database consumers; not SQL text lint. |
@@ -63,7 +63,7 @@ Both Vitest suites read stylesheet files directly (`theme.test.ts`,
 `YearGrid.layout.test.ts`, `truncation.test.tsx`). The web suite decision joins the active branches
 using `join: active` and still requires the WASM artifact on either route.
 Playwright, performance, the build and bundle checks remain downstream.
-The coverage and mutation gates target TypeScript, not CSS. A mixed diff
+The coverage gate targets TypeScript, not CSS. A mixed diff
 activates each relevant branch; there is no global CSS-only early exit.
 A new file type under `web/src/` must be classified in `web-code-changed`,
 `stylesheet-changed` or `web-assets-changed` before workflow validation can pass. Each npm audit
@@ -111,7 +111,7 @@ python3 scripts/check_quality_paths.py
 
 Define shared operations once. `review` uses
 `dags.quality` with selective routing. `release` uses `dags.production` with full
-selection. Python and web mutation checks run on PR diffs, not on the release train.
+selection. Neither graph runs Python or web mutation tests.
 `mutation-full.yaml` runs both full suites nightly at 23:00 UTC and on manual dispatch.
 After graph validation, main checks wait only for artifact producers.
 For example, `build` needs WebAssembly but does not wait for Playwright. The
@@ -198,7 +198,7 @@ base SHA cache when available. Run `make coverage-diff` locally for both.
 | flaky tests | `flaky-tests` | Monori discovery and repetition commands |
 | frontend build | `build` | existing `make build` |
 | total and changed-line coverage | `coverage` | existing `make coverage-diff` |
-| changed-line mutation testing | `mutation` | existing `make mutation-diff` |
+| local changed-line mutation testing | `mutation` | existing `make mutation-diff` |
 | bundle regression | `bundle-size` | Monori measurement producer |
 | browser performance | `frontend-performance` | existing performance producer |
 | dependency and secret audits | `audit` | existing `make audit` |
