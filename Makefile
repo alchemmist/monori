@@ -680,13 +680,15 @@ android-smoke: android-check
 ios-test:
 	swift test --package-path mobile/ios
 
-.PHONY: ios-check ios-simulator ios-release-dry-run
+.PHONY: ios-check ios-simulator ios-release-dry-run ios-integration
+ios-integration:
+	uv run --locked --group test python scripts/ios/integration.py
+
 ios-check: ios-test mfk-web
 	python3 -m unittest discover -s scripts/ios
 	npm ci --prefix web
 	npm ci --prefix mobile
 	cargo fmt --manifest-path mobile/src-tauri/Cargo.toml --check
-
 	node --test mobile/ios/platform/bridge.test.js
 	cd mobile && ../web/node_modules/.bin/vitest run --config common/Quick.vitest.config.js
 	npm --prefix mobile run build:ios-ui

@@ -46,3 +46,10 @@ class ReleaseTest(unittest.TestCase):
             )
         for api in privacy["NSPrivacyAccessedAPITypes"]:
             self.assertTrue(api["NSPrivacyAccessedAPITypeReasons"])
+
+    def test_entitlements(self):
+        from release import entitlements
+
+        self.assertEqual(entitlements(False)["aps-environment"], "development")
+        self.assertEqual(entitlements(True)["aps-environment"], "production")
+        self.assertNotIn("get-task-allow", entitlements(True))

@@ -122,7 +122,7 @@ export async function writeEntry(state, body, { editing, transfer, demo }) {
         } else await state.addTransaction(body);
     } catch (error) {
         // 409 is a distinct API error. A timeout (including 408), invalid response or
-        // transport failure is NOT a rejection: neither POST has an idempotency key.
+        // transport failure is NOT a rejection: a new submission would have a different identity.
         if (
             demo ||
             error instanceof ApiConflict ||

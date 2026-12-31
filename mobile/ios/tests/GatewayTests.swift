@@ -47,3 +47,16 @@ func privateRoutes(path: String) {
         #expect(throws: TransportError.invalidResponse) { try flow.finish(url) }
     }
 }
+
+@Test func workspaceContracts() throws {
+    let endpoint = try Endpoint("example.invalid")
+    let key = UUID().uuidString
+    for (method, path) in [("GET", "/api/snapshot"), ("PUT", "/api/dashboard/layout?owner_id=2"),
+                           ("PATCH", "/api/announcements"), ("DELETE", "/api/announcements/id"),
+                           ("GET", "/api/currencies"), ("POST", "/api/transactions"), ("POST", "/api/transfers")] {
+        let input = APIRequest(method: method, path: path, headers: ["idempotency-key": key], body: nil)
+        #expect(IOSGateway.allowed(input))
+        let request = try endpoint.request(input, handle: "opaque", bearer: "synthetic")
+        #expect(request.value(forHTTPHeaderField: "Idempotency-Key") == (method == "POST" ? key : nil))
+    }
+}

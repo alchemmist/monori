@@ -1,18 +1,6 @@
 # Local simulator review
 
-This target only opens the offline demo. No signing or real account adapter is required. The iOS overlay builds a Safari bundle in `dist-ios` and uses `io.monori.app.debug`. Do not distribute this target.
-
-With full Xcode, a matching iOS Simulator runtime, XcodeGen, CocoaPods and the Rust simulator target installed, run from the repository root:
-
-```sh
-npm ci --prefix web
-make mfk-web
-cd mobile
-npm ci
-npm run build:ios-ui
-npm run tauri ios init -- --ci --skip-targets-install
-npm run tauri ios build -- --debug --target aarch64-sim --no-sign
-```
+Use `make ios-simulator` in a clean checkout after [toolchain setup](RELEASE.md). The debug bundle `io.monori.app.debug` supports real accounts. Never enter private credentials. Use only a disposable synthetic HTTPS server, or choose Open demo for an offline session. The app is `mobile/src-tauri/gen/apple/build/app_iOS.xcarchive/Products/Applications/Monori.app`.
 
 Initialize only in a clean checkout. Use `xcrun simctl list runtimes available` before building. Create a disposable device, install the simulator `.app` with `xcrun simctl install <udid> <app>` and launch with `xcrun simctl launch <udid> io.monori.app.debug`. Do not target an arbitrary booted device.
 
@@ -26,4 +14,4 @@ cp -R ios/review/. "$review/"
 (cd "$review" && xcodegen generate && xcodebuild test -scheme ReviewUI -destination "id=$SIM_ID" -parallel-testing-enabled NO)
 ```
 
-Verified locally with Xcode 27.3 and iOS 27.3: launch, Open demo, Dashboard, enter `100,50`, save and find the expense in Transactions. The keyboard previously left the next heading beneath the status bar. Restore the scroll offset when the form unmounts and reset it for explicit menu navigation. The menu still needs an accessibility fix; the smoke test uses a coordinate for this control. Simulator results do not cover device signing, production sessions or physical performance.
+Verified locally with Xcode 27.3 and iOS 27.3: launch, Open demo, Dashboard, enter `100,50`, save and find the expense in Transactions. The keyboard previously left the next heading beneath the status bar. Restore the scroll offset when the form unmounts and reset it for explicit menu navigation. The smoke test activates Menu by name and attaches screenshots. The server consent test cancels before any request to the reserved example.invalid host. Simulator results do not cover device signing, production sessions or physical performance.

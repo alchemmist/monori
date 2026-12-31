@@ -117,7 +117,8 @@ final class BiometricVault: @unchecked Sendable {
     func forget() throws { try lock.withLock { try clear() } }
 
     func enroll(endpoint: String, bearer: String, revision: UUID) async throws {
-        let context = try await keychain.authenticate("Enable biometric sign-in to Monori")
+        let context = try await keychain.authenticate(Locale.preferredLanguages.first?.hasPrefix("ru") == true
+            ? "Включить вход в Monori по биометрии" : "Enable biometric sign-in to Monori")
         defer { context.invalidate() }
         try lock.withLock {
             try Task.checkCancellation()
@@ -145,7 +146,8 @@ final class BiometricVault: @unchecked Sendable {
 
     func restore(endpoint: String, revision: UUID) async throws -> String {
         guard saved else { throw TransportError.invalidSession }
-        let context = try await keychain.authenticate("Unlock Monori")
+        let context = try await keychain.authenticate(Locale.preferredLanguages.first?.hasPrefix("ru") == true
+            ? "Разблокировать Monori" : "Unlock Monori")
         defer { context.invalidate() }
         return try lock.withLock {
             try Task.checkCancellation()
