@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Lock } from "@gravity-ui/icons";
 import { useLoginPolicy } from "../useLoginPolicy.js";
+import { androidReturn, nativeState } from "./androidReturn.js";
 import { z } from "zod";
 
 const transactionKey = "monori_oidc_transaction";
@@ -71,10 +72,21 @@ export function SsoAction({ link = false }: { link?: boolean }) {
 }
 
 async function finish() {
-    const query = new URLSearchParams(window.location.search);
+    const page = new URL(window.location.href);
+    const query = page.searchParams;
     window.history.replaceState(null, "", window.location.pathname);
+    // A reused browser tab may still have an unrelated web sign-in pending.
+    if (nativeState(query.get("state"))) {
+        const target = androidReturn(page, navigator.userAgent);
+        if (target === undefined) throw new Error("Return to Monori and try signing in again.");
+        return { target, automatic: true };
+    }
     const saved = sessionStorage.getItem(transactionKey);
     sessionStorage.removeItem(transactionKey);
+    if (saved == null) {
+        const target = androidReturn(page, navigator.userAgent);
+        if (target !== undefined) return { target, automatic: false };
+    }
     if (saved == null || !query.has("code") || !query.has("state"))
         throw new Error("SSO was cancelled or the request expired.");
     const { link, transaction } = pending.parse(JSON.parse(saved));
@@ -96,13 +108,26 @@ async function finish() {
     window.location.replace(link ? "/settings" : "/budget");
 }
 
-let completion: Promise<void> | undefined;
 export function SsoCallback() {
     const [error, setError] = useState("");
+    const [target, setTarget] = useState<string>();
+    const attempted = useRef(false);
+    const completion = useRef<ReturnType<typeof finish> | null>(null);
     useEffect(() => {
-        completion ??= finish();
-        void completion.catch((e: unknown) =>
-            setError(e instanceof Error ? e.message : "Sign-in failed."),
+        completion.current ??= finish();
+        void completion.current.then(
+            (result) => {
+                if (!result) return;
+                setTarget(result.target);
+                if (!result.automatic || attempted.current) return;
+                attempted.current = true;
+                try {
+                    window.location.assign(result.target);
+                } catch {
+                    // Browsers may require a user gesture. Keep the explicit button.
+                }
+            },
+            (e: unknown) => setError(e instanceof Error ? e.message : "Sign-in failed."),
         );
     }, []);
     return (
@@ -111,9 +136,23 @@ export function SsoCallback() {
                 <h1 className="login__brand" aria-label="Monori">
                     もの<span>り</span>
                 </h1>
-                <p role="status" className={error ? undefined : "login__pending"}>
-                    {error || "Completing sign-in…"}
+                <p
+                    role="status"
+                    className={error || target !== undefined ? undefined : "login__pending"}
+                >
+                    {target !== undefined
+                        ? "Return to the Android app to finish signing in."
+                        : error || "Completing sign-in…"}
                 </p>
+                {target !== undefined && (
+                    <button
+                        className="login__sso"
+                        type="button"
+                        onClick={() => window.location.assign(target)}
+                    >
+                        Open Monori
+                    </button>
+                )}
                 {error && <a href="/login">Return to sign in</a>}
             </div>
         </main>
