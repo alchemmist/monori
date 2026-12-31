@@ -7,6 +7,7 @@ import yaml
 from monori.ci.lib.flaky_tests import SubprocessExecutor
 
 ROOT = Path(".github/workflows")
+SOCRAT_ROUTE = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
 
 
 def test_chromium_tests_contribute_to_both_coverage_gates() -> None:
@@ -240,12 +241,11 @@ def split_jobs[T](jobs: dict[str, T]) -> tuple[dict[str, T], dict[str, T]]:
 def test_socrat_runner_routing() -> None:
     push = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
-    route = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
     guard = (
         "(github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch') "
         "&& github.ref == 'refs/heads/main' && github.ref_protected"
     )
-    portable = "${{ " + guard + " && " + route + " }}"
+    portable = "${{ " + guard + " && " + SOCRAT_ROUTE + " }}"
     admission = push["qg-admit"]["if"]
     assert "github.ref_protected" in admission
     assert (
@@ -254,7 +254,7 @@ def test_socrat_runner_routing() -> None:
     )
     assert "github.workflow_sha == github.sha" in admission
     assert push["qg-admission-result"]["needs"] == ["qg-admit"]
-    protected_pool = "${{ " + route + " }}"
+    protected_pool = "${{ " + SOCRAT_ROUTE + " }}"
     overrides = {
         "qg-admit": protected_pool,
         "qg-admission-result": "ubuntu-latest",
@@ -267,12 +267,17 @@ def test_socrat_runner_routing() -> None:
         "visual-regression": "ubuntu-24.04-arm",
     }
     assert overrides.keys() <= push.keys()
-    push, release = split_jobs(push)
+    push, _ = split_jobs(push)
     for key, job in push.items():
         assert job["runs-on"] == overrides.get(key, portable), key
     for job in review.values():
         if "monori-main" in job["runs-on"]:
             assert job["runs-on"] == portable.replace("'repository_dispatch'", "'schedule'")
+
+
+def test_release_runner_routing() -> None:
+    push = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
+    _, release = split_jobs(push)
     assert release.pop("candidate")["runs-on"] == "ubuntu-latest"
     dev = release.pop("dev")
     assert dev["uses"] == "./.github/workflows/release-dev.yml"
@@ -319,7 +324,7 @@ def test_socrat_runner_routing() -> None:
     assert "github.workflow_ref" in android["if"]
     assert "sha256sum --check" in str(android["steps"])
     for key, job in release.items():
-        assert job["runs-on"] == "${{ " + route + " }}"
+        assert job["runs-on"] == "${{ " + SOCRAT_ROUTE + " }}"
         name = "production-auto" if key == "promote" else "socrat-main"
         assert job["environment"] == {"name": name, "deployment": False}
 
