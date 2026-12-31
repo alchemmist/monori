@@ -546,4 +546,4 @@ Never paste Authorization headers, upload state URLs or robot credentials into l
 
 ## Android builds
 
-Use [Android release tooling](../mobile/android/RELEASE.md) in a dedicated checkout. `make android-check` installs both npm locks and builds the shared WASM and frontend. `make android-release-dry-run` uses temporary keys only; `make android-smoke` requires a disposable AOSP emulator. No release dispatch is needed.
+In a dedicated checkout, follow the Android release guide at `mobile/android/RELEASE.md`. `make android-check` installs both npm locks and builds the shared WASM and frontend. `make android-release-dry-run` uses temporary keys only; `make android-smoke` requires a disposable AOSP emulator. No release dispatch is needed.
