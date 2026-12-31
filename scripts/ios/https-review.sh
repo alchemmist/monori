@@ -41,7 +41,7 @@ check_server() {
 deadline=$((SECONDS + 15))
 until probe; do
   check_server
-  if (( SECONDS >= deadline )); then
+  if ((SECONDS >= deadline)); then
     echo "Review server did not become ready at $endpoint within 15 seconds." >&2
     exit 1
   fi
