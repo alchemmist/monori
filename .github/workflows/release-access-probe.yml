@@ -1,0 +1,51 @@
+name: Validate Dev environment bindings
+"on":
+    workflow_call:
+permissions: {}
+jobs:
+    dev:
+        if: github.repository == 'alchemmist/monori' && github.ref == 'refs/heads/main' && github.ref_protected
+        environment:
+            name: dev
+            deployment: false
+        runs-on: ubuntu-latest
+        timeout-minutes: 3
+        steps:
+            - name: Validate Dev GitOps key without writing to GitOps
+              env:
+                  CONFIGURED: ${{ secrets.DEV_GITOPS_KEY != '' }}
+                  WRITER: ${{ secrets.DEV_GITOPS_KEY }}
+              run: |
+                  set -euo pipefail
+                  echo "Writer condition: $CONFIGURED"
+                  test -n "$WRITER" || { echo '::error::Missing DEV_GITOPS_KEY'; exit 1; }
+                  umask 077
+                  key=$(mktemp)
+                  trap 'rm -f "$key"' EXIT
+                  printf '%s\n' "$WRITER" > "$key"
+                  ssh-keygen -y -P '' -f "$key" >/dev/null
+            - name: Check Dev Argo observer
+              if: ${{ !cancelled() }}
+              env:
+                  OBSERVER: ${{ secrets.DEV_ARGO_READ_TOKEN }}
+              run: |
+                  set -euo pipefail
+                  test -n "$OBSERVER" || { echo '::error::Missing DEV_ARGO_READ_TOKEN'; exit 1; }
+                  curl -fsS --max-time 20 -H "Authorization: Bearer $OBSERVER" \
+                    'https://argocd.socrat.alchemmist.xyz/api/v1/applications/monori-dev?project=default' | \
+                    jq -e '.metadata.name == "monori-dev" and .spec.destination.namespace == "monori-dev"'
+    browser:
+        if: github.repository == 'alchemmist/monori' && github.ref == 'refs/heads/main' && github.ref_protected
+        environment:
+            name: dev-browser
+            deployment: false
+        runs-on: ubuntu-latest
+        timeout-minutes: 3
+        steps:
+            - name: Check browser admission without logging in
+              env:
+                  COOKIE: ${{ secrets.DEV_BROWSER_COOKIE }}
+              run: |
+                  set -euo pipefail
+                  [[ "$COOKIE" =~ ^[a-f0-9]{64}$ ]] || { echo '::error::Invalid DEV_BROWSER_COOKIE'; exit 1; }
+                  test "$(curl -sS -o /dev/null --max-time 20 -w '%{http_code}' --cookie "__Host-monori_dev=$COOKIE" https://dev.monori.alchemmist.xyz/)" = 200
