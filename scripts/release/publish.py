@@ -106,6 +106,7 @@ def describe(feature, deadline):
         )
     payload = {
         "model": MODEL,
+        "response_format": {"type": "json_object"},
         "max_tokens": 512,
         "chat_template_kwargs": {"enable_thinking": False},
         "messages": [
@@ -149,7 +150,8 @@ def request_notes(base, key, payload, timeout):
     with urllib.request.urlopen(request, timeout=timeout) as response:
         text = json.load(response)["choices"][0]["message"]["content"]
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
-    data = json.loads(text)
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, re.DOTALL | re.IGNORECASE)
+    data = json.loads(fenced[1] if fenced else text)
     title, bullets = data["title"], data["bullets"]
     if (
         isinstance(bullets, list)

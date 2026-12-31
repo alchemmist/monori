@@ -101,6 +101,7 @@ class ReleaseTest(unittest.TestCase):
         content = json.dumps(
             {"title": "Totals", "bullets": ["Fixed rounding.", "Updated reports."]}
         )
+        content = f"```json\n{content}\n```"
         request.return_value = io.BytesIO(
             json.dumps({"choices": [{"message": {"content": content}}]}).encode()
         )
@@ -108,6 +109,7 @@ class ReleaseTest(unittest.TestCase):
             publish.summary(changes), "#### Totals (#42)\n\n- Fixed rounding.\n- Updated reports."
         )
         sent = request.call_args.args[0]
+        self.assertEqual(json.loads(sent.data)["response_format"], {"type": "json_object"})
         self.assertNotIn("Authorization", sent.headers)
         self.assertEqual(sent.get_header("Authorization"), "Bearer test")
         with patch.dict(os.environ, LITELLM_BASE_URL="http://example.org"):
