@@ -2,6 +2,7 @@ import XCTest
 final class Review: XCTestCase {
     @MainActor func testDemo() throws {
         let app = XCUIApplication(bundleIdentifier: "io.monori.app.debug")
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let open = app.buttons["Open demo"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 12))
@@ -20,8 +21,10 @@ final class Review: XCTestCase {
         // iPhone 17 portrait: the demo menu is not exposed as a button in WKWebView.
         let dockY = add.frame.midY / app.frame.height
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: dockY)).tap()
-        app.links["Transactions"].firstMatch.tap()
-        sleep(2)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '100.50'")).firstMatch.exists)
+        let transactions = app.links["Transactions"].firstMatch
+        XCTAssertTrue(transactions.waitForExistence(timeout: 5))
+        transactions.tap()
+        let expense = app.buttons.matching(NSPredicate(format: "label CONTAINS '100.50'")).firstMatch
+        XCTAssertTrue(expense.waitForExistence(timeout: 10))
     }
 }
