@@ -280,9 +280,15 @@ def test_push_expired_job_is_not_sent(
 def test_invalid_destination_and_malformed_rejection(
     sender: apns.Provider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    assert sender.environment == "sandbox"
     monkeypatch.setenv("MONORI_APNS_ENVIRONMENT", "unknown")
     assert apns.configure() is None
-    transport = httpx.MockTransport(lambda _: httpx.Response(400, content=b"not json"))
+
+    def reject(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "api.sandbox.push.apple.com"
+        return httpx.Response(400, content=b"not json")
+
+    transport = httpx.MockTransport(reject)
     assert sender.send(transport, BODY["token"], "announcement") == apns.Result.REJECTED
 
 
@@ -342,10 +348,13 @@ def test_push_worker_redacts_unexpected_errors(
     def fail(request: httpx.Request) -> httpx.Response:
         logging.getLogger("hpack.hpack").warning("%s", request.url)
         attempted.set()
-        raise RuntimeError(str(request.url))
+        message = f"private transport failure: {request.url}"
+        raise RuntimeError(message)
 
     monkeypatch.setattr(httpx, "HTTPTransport", Mock(return_value=httpx.MockTransport(fail)))
     with client:
         assert attempted.wait(5)
     assert "APNs worker interrupted" in caplog.text
+    assert "RuntimeError: Redacted" in caplog.text
+    assert "private transport failure" not in caplog.text
     assert BODY["token"] not in caplog.text

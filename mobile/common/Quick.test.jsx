@@ -390,6 +390,8 @@ it("does not delete a transaction changed after confirmation opened", async () =
     });
     expect(fetch).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toContain("transaction changed");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save" }).disabled).toBe(false);
 });
 
 it("reconciles an unacknowledged DELETE without submitting again", async () => {
