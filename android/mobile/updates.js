@@ -60,7 +60,7 @@ export async function run(op) {
         if (op === "download" && !demo)
             timer = setInterval(async () => {
                 const status = await request("status").catch(() => null);
-                if (state.busy === "download" && status?.progress >= 0)
+                if (timer !== undefined && status?.progress >= state.progress)
                     patch({ progress: status.progress });
             }, 350);
         const result = demo
@@ -87,6 +87,7 @@ export async function run(op) {
         if (op !== "daily") patch({ issue: "unavailable" });
     } finally {
         clearInterval(timer);
+        timer = undefined;
         patch({ busy: null });
     }
 }
