@@ -18,7 +18,7 @@ commissioning:
           env:
               STAGED: ${{ vars.MONORI_STAGED }}
               PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
-              BASE: ${{ needs.qg-admit.outputs.base }}
+              BASE: ${{ needs.qg-admit.outputs.deployed }}
           run: |
               set -euo pipefail
               trap 'echo "Commissioning preflight: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"' EXIT

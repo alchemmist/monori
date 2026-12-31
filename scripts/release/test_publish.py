@@ -10,6 +10,19 @@ import publish
 
 
 class ReleaseTest(unittest.TestCase):
+    def test_only_reviewed_identical_release_trees_bridge_the_rewrite(self):
+        old = "03fd52a5e1d258944cb9728c2b4ee9f245eda542"
+        tree = "748549d2d4899e58cce2c01964190e759d7c05bb"
+        with patch.object(publish, "run", side_effect=[old, tree, tree]):
+            self.assertEqual(
+                publish.notes_base("v0.0.10"), "f78656fa6a9a1a178dc6ac5e909811e9e27c24ff"
+            )
+        with (
+            patch.object(publish, "run", side_effect=[old, tree, "changed"]),
+            self.assertRaises(SystemExit),
+        ):
+            publish.notes_base("v0.0.10")
+
     def test_fallback_title(self):
         self.assertEqual(publish.plain_title("[site](url)"), r"\[site\]\(url\)")
 
@@ -50,7 +63,7 @@ class ReleaseTest(unittest.TestCase):
             patch.object(
                 publish,
                 "run",
-                side_effect=["new", "v0.0.10", "prev", "prev", "new", "", history, history],
+                side_effect=["new", "v0.0.11", "prev", "prev", "new", "", history, history],
             ),
             patch.object(publish, "context", return_value=[]),
             patch.object(publish, "summary", return_value=long_text),
@@ -63,7 +76,7 @@ class ReleaseTest(unittest.TestCase):
                 self.assertIn(history, document)
                 self.assertLess(len(kwargs["input"].encode()), 63000)
                 self.assertIn("CHANGELOG.md", kwargs["input"])
-                self.assertEqual(args[3], "v0.0.11")
+                self.assertEqual(args[3], "v0.0.12")
 
             create.side_effect = inspect
             publish.main()
@@ -77,10 +90,10 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn(".draft == false", run.call_args.args[-1])
 
     @patch.dict(os.environ, RELEASE_BUMP="patch")
-    @patch("publish.run", side_effect=["new", "v0.0.10", "base", "base", "new", "v0.0.11"])
+    @patch("publish.run", side_effect=["new", "v0.0.11", "base", "base", "new", "v0.0.12"])
     @patch("subprocess.run")
     def test_orphan_next_tag_blocks_creation(self, create, _run):
-        with self.assertRaisesRegex(SystemExit, "Tag v0.0.11 already exists"):
+        with self.assertRaisesRegex(SystemExit, "Tag v0.0.12 already exists"):
             publish.main()
         create.assert_not_called()
 

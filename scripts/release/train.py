@@ -166,6 +166,21 @@ def reason(request, base, history, reviewed_lease=None):
     return "unchanged" if head == base else "admitted"
 
 
+def graph_base(deployed):
+    """Use the tree-identical #913 merge after the December metadata rewrite."""
+    if deployed != "98a80e3f04d27d0f47c8087377ed97d34176bda0":
+        return deployed
+    equivalent = "278beb5311bb3bef55cbd80d8b1a4d151e0cdea3"
+    for commit in (deployed, equivalent):
+        record = api(f"repos/{REPO}/git/commits/{commit}")
+        require(
+            record["sha"] == commit
+            and record["tree"]["sha"] == "ec443e6bd0b28ecb21a5b26362326d8628edfa4a",
+            "Unexpected production history boundary",
+        )
+    return equivalent
+
+
 def resolve(request):
     busy = any(
         run["status"] != "completed"
@@ -179,7 +194,7 @@ def resolve(request):
         else None
     )
     result = "busy" if busy else reason(request, base, leases(), reviewed)
-    return {"request": request, "reason": result, "base_sha": base}
+    return {"request": request, "reason": result, "base_sha": graph_base(base), "deployed": base}
 
 
 def verify(run, receipt, digest, artifact, base, *, current=False, attempt=1):
@@ -204,7 +219,7 @@ def verify(run, receipt, digest, artifact, base, *, current=False, attempt=1):
             "flow": "release",
             "trigger": run["event"],
             "base_ref": "refs/heads/main",
-            "base_sha": base,
+            "base_sha": graph_base(base),
             "head_sha": run["head_sha"],
             "graph_digest": digest,
             "run_id": str(run["id"]),

@@ -236,7 +236,20 @@ def test_mutation_sandbox_delivers_quality_graph() -> None:
 
 def test_shared_schema_migration_precedes_prestable() -> None:
     jobs = yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"]
+    access = jobs["prestable-access"]
+    assert access["environment"] == {"name": "prestable", "deployment": False}
+    assert access["permissions"] == {}
+    [step] = access["steps"]
+    assert step["env"] == {
+        "PRODUCTION_READ": "${{ secrets.ARGOCD_MONORI_TOKEN != '' }}",
+        "STAGE_READ": "${{ secrets.PRESTABLE_ARGO_READ_TOKEN != '' }}",
+        "STAGE_WRITE": "${{ secrets.PRESTABLE_GITOPS_KEY != '' }}",
+    }
+    for key in step["env"]:
+        assert f'test "${key}" = true ||' in step["run"]
     migrate = jobs["migrate"]
+    assert migrate["needs"] == "prestable-access"
+    assert "needs.prestable-access.result == 'success'" in migrate["if"]
     assert migrate["environment"] == {"name": "production-auto", "deployment": False}
     assert migrate["permissions"]["deployments"] == "read"
     assert "migrate.py" in migrate["steps"][-1]["run"]
@@ -317,8 +330,8 @@ def test_release_runner_routing() -> None:
     downstream = release.pop("downstream")
     assert downstream["uses"] == "./.github/workflows/release-downstream.yml"
     release.update(yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"])
-    migrate = release.pop("migrate")
-    assert migrate["runs-on"] == "ubuntu-latest"
+    for name in ("prestable-access", "migrate"):
+        assert release.pop(name)["runs-on"] == "ubuntu-latest"
     prestable = release.pop("prestable")
     assert prestable["environment"] == {"name": "prestable", "deployment": False}
     assert "playwright" not in str(prestable).lower()
@@ -415,6 +428,7 @@ def test_downstream_lock_covers_all_writers_and_notes() -> None:
     assert any(job.get("concurrency") == lock for job in hotfix.values())
     inner = yaml.safe_load((ROOT / "release-downstream.yml").read_text())
     assert set(inner["jobs"]) == {
+        "prestable-access",
         "migrate",
         "prestable",
         "soak",

@@ -238,21 +238,35 @@ def previous_release():
     )
 
 
+def notes_base(tag):
+    """Keep the published tag immutable across the December metadata rewrite."""
+    if tag != "v0.0.10":
+        return tag
+    replacement = "f78656fa6a9a1a178dc6ac5e909811e9e27c24ff"
+    if run("git", "rev-parse", tag + "^{commit}") != "03fd52a5e1d258944cb9728c2b4ee9f245eda542":
+        raise SystemExit("Unexpected v0.0.10 tag target")
+    for ref in (tag, replacement):
+        if run("git", "rev-parse", ref + "^{tree}") != "748549d2d4899e58cce2c01964190e759d7c05bb":
+            raise SystemExit("Unexpected v0.0.10 release tree")
+    return replacement
+
+
 def main():
     sha = run("git", "rev-parse", "HEAD")
     previous = previous_release()
-    if previous and run("git", "merge-base", previous, sha) != run(
-        "git", "rev-parse", previous + "^{commit}"
+    baseline = notes_base(previous)
+    if baseline and run("git", "merge-base", baseline, sha) != run(
+        "git", "rev-parse", baseline + "^{commit}"
     ):
         return
-    revision = f"{previous}..{sha}" if previous else sha
+    revision = f"{baseline}..{sha}" if previous else sha
     if not run("git", "rev-list", "-1", revision):
         return
     tag = next_tag(previous or "v0.0.0", os.getenv("RELEASE_BUMP", "patch"))
     if run("git", "tag", "--list", tag):
         raise SystemExit(f"Tag {tag} already exists without a matching published release")
     changes = context(revision)
-    path = f"compare/{previous}...{sha}" if previous else f"commits/{sha}"
+    path = f"compare/{baseline}...{sha}" if previous else f"commits/{sha}"
     url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/{path}"
     full = summary(changes, limit=float("inf"))
     history = run("git", "log", "--format=%H %s", revision)

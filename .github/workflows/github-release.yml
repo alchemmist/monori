@@ -5525,6 +5525,7 @@ jobs:
     outputs:
       reason: ${{ steps.resolve.outputs.reason }}
       base: ${{ steps.resolve.outputs.base }}
+      deployed: ${{ steps.resolve.outputs.deployed }}
     steps:
       - name: Prepare pinned GitHub CLI without checking out candidate code
         if: runner.environment == 'self-hosted'
@@ -5533,7 +5534,8 @@ jobs:
       - id: resolve
         shell: bash
         run: "set -euo pipefail\njq -n '{repository:env.GITHUB_REPOSITORY, flow:env.FLOW, trigger:env.GITHUB_EVENT_NAME,\n  base_ref:env.GITHUB_REF, head_sha:env.GITHUB_SHA, graph_digest:env.GRAPH,\n  run_id:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT}' > request.json\nbranch=$(gh api \"repos/$GITHUB_REPOSITORY/branches/$GITHUB_REF_NAME\")\njq -e '.protected == true and (.commit.sha | test(\"^[0-9a-f]{40}$\"))' <<< \"$branch\" >/dev/null\ntip=$(jq -er .commit.sha <<< \"$branch\")\nif [[ $tip != \"$GITHUB_SHA\" ]]; then\n  gh api \"repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$tip\" |\n    jq -e '.status == \"ahead\" and .merge_base_commit.sha == env.GITHUB_SHA' >/dev/null\nfi\ngh api \"repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$GITHUB_SHA\" -H 'Accept: application/vnd.github.raw+json' > train.py\npython3 -I train.py resolve > state.json\njq -se 'length == 1 and (.[0] | type == \"object\")' state.json >/dev/null\njq -e '.request == input and (.reason | test(\"\
-          ^[a-z-]+$\")) and (.base_sha | type == \"string\" and test(\"^[0-9a-f]{40}$\") and length == 40)' state.json request.json >/dev/null\nbase=$(jq -r .base_sha state.json)\nreason=$(jq -er '.reason | select(contains(\"\\n\") | not)' state.json)\ncase \"$reason\" in\n  admitted)\n    export BASE_SHA=\"$base\"\n    gh api \"repos/$GITHUB_REPOSITORY/compare/$base...$GITHUB_SHA\" |\n      jq -e '.status == \"ahead\" and .base_commit.sha == env.BASE_SHA and\n        .merge_base_commit.sha == env.BASE_SHA' >/dev/null ;;\n  unchanged) test \"$base\" = \"$GITHUB_SHA\" ;;\n  quality-failed|retry-exhausted) test \"$base\" != \"$GITHUB_SHA\" ;;\n  busy) ;;\n  *) exit 1 ;;\nesac\njq '. + (input | {reason,base_sha})' request.json state.json > admission.json\nprintf 'reason=%s\\nbase=%s\\n' \"$reason\" \"$base\" >> \"$GITHUB_OUTPUT\"\nprintf 'Release train: **%s** %s \u2192 %s\\n' \"$reason\" \"$base\" \"$GITHUB_SHA\" >> \"$GITHUB_STEP_SUMMARY\"\n"
+          ^[a-z-]+$\")) and (.base_sha | type == \"string\" and test(\"^[0-9a-f]{40}$\") and length == 40)' state.json request.json >/dev/null\nbase=$(jq -r .base_sha state.json)\nreason=$(jq -er '.reason | select(contains(\"\\n\") | not)' state.json)\ncase \"$reason\" in\n  admitted)\n    export BASE_SHA=\"$base\"\n    gh api \"repos/$GITHUB_REPOSITORY/compare/$base...$GITHUB_SHA\" |\n      jq -e '.status == \"ahead\" and .base_commit.sha == env.BASE_SHA and\n        .merge_base_commit.sha == env.BASE_SHA' >/dev/null ;;\n  unchanged) test \"$base\" = \"$GITHUB_SHA\" ;;\n  quality-failed|retry-exhausted) test \"$base\" != \"$GITHUB_SHA\" ;;\n  busy) ;;\n  *) exit 1 ;;\nesac\njq '. + (input | {reason,base_sha})' request.json state.json > admission.json\nprintf 'reason=%s\\nbase=%s\\n' \"$reason\" \"$base\" >> \"$GITHUB_OUTPUT\"\nprintf 'Release train: **%s** %s \u2192 %s\\n' \"$reason\" \"$base\" \"$GITHUB_SHA\" >> \"$GITHUB_STEP_SUMMARY\"\n\ndeployed=$(jq -er '.deployed | select(test(\"\
+          ^[0-9a-f]{40}$\") and length == 40)' state.json)\necho \"deployed=$deployed\" >> \"$GITHUB_OUTPUT\"\n"
         env:
           FLOW: release
           GRAPH: 6321a4443e26ff4e4a7667a168f208b9b3aa75b6dd2aae21a7dfb8ab01e6b6d5
@@ -5568,7 +5570,7 @@ jobs:
     steps:
       - if: needs.qg-admit.outputs.reason == 'admitted'
         name: Report admission
-        run: "set -euo pipefail\necho \"Release admitted\" >> \"$GITHUB_STEP_SUMMARY\"\nfor tool in curl jq ssh-keygen; do command -v \"$tool\" >/dev/null; done\nif [[ '${{ vars.MONORI_STAGED == 'enabled' }}' != true ]]; then\n  echo '::warning::Commissioning not confirmed at repository scope. Check production-auto MONORI_STAGED before migration.'\nfi\nif [[ '${{ vars.MONORI_COMPATIBLE_PAIR == format('{0}:{1}', needs.qg-admit.outputs.base, github.sha) }}' != true ]]; then\n  echo '::warning::Compatibility approval not visible at admission. Operator review may still be pending.'\nfi\nif ! curl --silent --fail --max-time 8 --max-filesize 128 --proto '=https' https://dev.monori.alchemmist.xyz/revision.txt | grep -Ex '[0-9a-f]{40}' >/dev/null; then\n  echo '::warning::Public Dev revision unavailable. Check release-access before deployment.'\nfi"
+        run: "set -euo pipefail\necho \"Release admitted\" >> \"$GITHUB_STEP_SUMMARY\"\nfor tool in curl jq ssh-keygen; do command -v \"$tool\" >/dev/null; done\nif [[ '${{ vars.MONORI_STAGED == 'enabled' }}' != true ]]; then\n  echo '::warning::Commissioning not confirmed at repository scope. Check production-auto MONORI_STAGED before migration.'\nfi\nif [[ '${{ vars.MONORI_COMPATIBLE_PAIR == format('{0}:{1}', needs.qg-admit.outputs.deployed, github.sha) }}' != true ]]; then\n  echo '::warning::Compatibility approval not visible at admission. Operator review may still be pending.'\nfi\nif ! curl --silent --fail --max-time 8 --max-filesize 128 --proto '=https' https://dev.monori.alchemmist.xyz/revision.txt | grep -Ex '[0-9a-f]{40}' >/dev/null; then\n  echo '::warning::Public Dev revision unavailable. Check release-access before deployment.'\nfi"
       - if: needs.qg-admit.outputs.reason != 'admitted'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -5697,7 +5699,7 @@ jobs:
         env:
           STAGED: ${{ vars.MONORI_STAGED }}
           PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
-          BASE: ${{ needs.qg-admit.outputs.base }}
+          BASE: ${{ needs.qg-admit.outputs.deployed }}
         run: "set -euo pipefail\ntrap 'echo \"Commissioning preflight: ${SECONDS}s\" >> \"$GITHUB_STEP_SUMMARY\"' EXIT\nif [[ \"$STAGED\" != enabled ]]; then\n  echo '::error::Shared database not commissioned. Review docs/release-environments.md before enabling MONORI_STAGED.'\n  exit 1\nfi\nif [[ ! \"$BASE\" =~ ^[0-9a-f]{40}$ || \"$PAIR\" != \"$BASE:$GITHUB_SHA\" ]]; then\n  echo '::error::Missing current MONORI_COMPATIBLE_PAIR. Do not publish without compatibility review.'\n  exit 1\nfi\n"
   candidate:
     needs:

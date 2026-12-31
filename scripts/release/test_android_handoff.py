@@ -24,7 +24,7 @@ class AndroidHandoff(unittest.TestCase):
                 patch.object(
                     publish,
                     "run",
-                    side_effect=["sha", "v0.0.10", "prev", "prev", "sha", "", "log", "log"],
+                    side_effect=["sha", "v0.0.11", "prev", "prev", "sha", "", "log", "log"],
                 ),
                 patch.object(publish, "context", return_value=[]),
                 patch.object(publish, "summary", return_value="Prior content"),

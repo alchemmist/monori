@@ -21,6 +21,19 @@ class TrainTest(unittest.TestCase):
             "run_attempt": 1,
         }
 
+    def test_only_reviewed_production_tree_can_supply_graph_base(self):
+        old = "98a80e3f04d27d0f47c8087377ed97d34176bda0"
+        new = "278beb5311bb3bef55cbd80d8b1a4d151e0cdea3"
+        records = [
+            {"sha": sha, "tree": {"sha": "ec443e6bd0b28ecb21a5b26362326d8628edfa4a"}}
+            for sha in (old, new)
+        ]
+        with patch.object(train, "api", side_effect=records):
+            self.assertEqual(train.graph_base(old), new)
+        records[1]["tree"]["sha"] = "wrong"
+        with patch.object(train, "api", side_effect=records), self.assertRaises(SystemExit):
+            train.graph_base(old)
+
     def test_newest_lease_is_not_largest_artifact_id(self):
         def lease(artifact, run_id, timestamp):
             return {

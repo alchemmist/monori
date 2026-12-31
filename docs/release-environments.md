@@ -301,7 +301,12 @@ The reviewed predecessor and candidate must match `MONORI_COMPATIBLE_PAIR`
 (`<40-char-base>:<40-char-candidate>`). This is a conservative per-pair stop,
 not automated evidence of migration safety. `prestable` needs its own GitOps
 key, an Argo read token (`PRESTABLE_ARGO_READ_TOKEN`) and read-only production
-health access. The production writer also needs read-only Prestable health.
+health access. Configure a separate expiring `ARGOCD_MONORI_TOKEN` for
+`monori-observer` in the main-only `prestable` environment. GitHub does not
+share `production-auto` secrets with this job. `prestable-access` checks all
+three bindings before migration, without checkout or token permissions. It
+checks presence, not token validity. Never widen the stage observer's role.
+The production writer also needs read-only Prestable health.
 Verify environment rule read permission for the workflow token before cutover.
 Dev owns `monori-release-dev` through browser acceptance. Only then does
 `release-downstream.yml` acquire the shared write slot through Prestable,
@@ -385,6 +390,15 @@ not rolling tags, deployments, notes or a new admission. This does not resolve
 a production hold. Never clear a lease or enable a stage to rescue an old run.
 
 ## Release history boundary
+
+The December metadata rewrite changed commit IDs, not shipped files. For the
+`98a80e3f` deployment only, admission and receipt verification compare both
+Git trees against the pinned tree of `278beb53` before using that ancestor for
+Quality Graph. The separate `deployed` output, operator pair, archive manifest
+and GitOps checks retain the actual live commit. For notes after `v0.0.10`,
+check the immutable tag target and both trees before using `f78656fa` for the
+range. Do not retag, reintroduce the old history or generalize these exceptions
+to other commits. Other deployments and tags retain normal ancestry checks.
 
 The publisher reads all pages of published GitHub Releases and selects the
 highest stable `vMAJOR.MINOR.PATCH`. Drafts, prereleases, tag-only refs, hotfix
