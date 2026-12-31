@@ -168,12 +168,18 @@ digest, publisher run/attempt and per-role image digests. Both Dev and the
 production job fetch that artifact by numeric ID. Neither reads rolling tags.
 
 Leave `MONORI_DEV_GATE` **unset** during rollout. Automatic production
-promotion is blocked until both gates are enabled and all stages succeed on
-the first attempt. Missing flags never restore direct promotion. Maintenance
+promotion is blocked until both gates are enabled and all deployment stages succeed on
+the same attempt as publication. Only failed pre-Dev publication is retryable. Missing flags never restore direct promotion. Maintenance
 remains separately protected. When infrastructure
 owners have verified [Dev prerequisites](https://github.com/alchemmist/homelab/blob/main/deploy/monori/stages/README.md),
 provision the main-only `dev` environment with `DEV_GITOPS_KEY` and
-`DEV_ARGO_READ_TOKEN`. Restrict access to Dev. Require automatic sync on the
+`DEV_ARGO_READ_TOKEN`. Restrict access to Dev. A missing stage writer must fail
+before creating the stage deployment: otherwise checkout falls back to the read-only
+workflow token and the cross-repository push fails with HTTP 403. The read-only
+Dev acceptance checkout does not need the writer. Run `gh workflow run release-access.yml`
+on main to check the Dev writer format, Argo read and browser gate through the
+same reusable workflow boundary. Bind each stage secret name explicitly at both
+ends of the call; never use `secrets: inherit` for these jobs. Require automatic sync on the
 onboarded Dev application, reachable Argo read API including workload resources,
 valid public DNS/TLS, a verified separate database, a candidate serving
 `/revision.txt`, working signup, storage limits and an isolated runner path.
@@ -229,6 +235,14 @@ unset until that review and the verified Dev gate. After Dev acceptance, the
 observers for production and Prestable. It rejects unreconciled hotfixes, missing
 Prestable enrollment, stale manifests and missing pair evidence before writing.
 
+For first activation only, the operator must also record `"commission_prestable": true`
+in the same short-lived, pair-specific `deploy/monori/stages/compatibility.json`
+after reviewing shared writes, dedicated credentials, PostgreSQL policy, DNS/TLS,
+OIDC subject mapping and sole sync ownership. The migration job validates the
+proposed stage values **before** submitting the schema request. After migration,
+Prestable rechecks approval and commits `internalOnly: false` in the same change
+as all three verified Harbor digests. Never flip that flag on the baseline alone.
+
 The job commits only `charts/monori/files/release-schema.json` to Homelab. Argo
 runs `monori-schema` as a production PreSync Job with the verified candidate
 backend digest; the database credential stays in Kubernetes. The job waits for
@@ -273,7 +287,8 @@ A changed predecessor still blocks promotion rather than reusing old evidence.
 2. **Stop:** Cancel workflow on that exact Release run before GitOps promotion.
    Verify the final job did not push and Production still serves the predecessor.
    Do not rerun. Under the exclusive release lock, creating the Prestable
-   deployment consumes the SHA before any GitOps write. A subsequent Release
+   deployment consumes the SHA before any GitOps write. A retry of publication may
+   enter Prestable for the first time only on the attempt that sealed its manifest. A subsequent Release
    run for that SHA is refused even if the original status is pending, failed,
    inactive or missing. Preserve deployment history. A cancellation before
    deployment creation consumes no slot. Submit a reviewed forward fix with a
@@ -348,8 +363,10 @@ deployments and reconciliation records never advance the notes baseline. A
 conflicting next tag stops publication for inspection; never move it to unblock
 a run. The upper bound is the checked-out promoted commit, not a later main tip.
 The summary uses first-parent PR and direct changes; the attached `CHANGELOG.md`
-includes every reachable commit in the range. The summary tries `muse-auto`,
-then `v-deepseek-uc`, then deterministic titles if inference is unavailable.
+includes every reachable commit in the range. The summary uses only `muse-auto`
+and falls back to deterministic titles if inference is unavailable. Run
+`release-notes-probe.yml` on protected main to verify JSON responses for both
+direct commits and PRs with the release key, without publishing or accepting fallback.
 
 ## Isolated backend image pair
 
@@ -384,3 +401,7 @@ contents are not part of this artifact. A report is not deployment evidence:
 require both successful shards and the separate fresh rollout observation.
 The ordinary remote config discovers `.spec.ts` files, not the private
 `.household.ts` suite. Do not mark the latter covered by a remote report.
+
+## Android assets
+
+After release creation, `ANDROID_RELEASE=enabled` opts into read-only builds followed by the hosted `android-production` environment. Do not bind its secrets to the generated caller. The signed manifest commits the update after anonymous asset checks. See [owner provisioning, failure handling and client contract](../android/RELEASE.md).

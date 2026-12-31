@@ -51,6 +51,7 @@ test("Prestable consumes a SHA even if cancelled before its first status", async
         SOURCE_SHA: "a".repeat(40),
         MANIFEST_ID: "712",
         GITHUB_RUN_ATTEMPT: "1",
+        PUBLISH_ATTEMPT: "1",
     };
     const history = [];
     const api = {
@@ -75,9 +76,18 @@ test("Prestable consumes a SHA even if cancelled before its first status", async
     };
     const context = { repo, runId: 18, serverUrl: "https://github.com" };
     const args = { github: { rest: { repos: api } }, context };
-    await assert.rejects(stage(args, { ...env, GITHUB_RUN_ATTEMPT: "2" }), /reruns/);
+    await assert.rejects(stage(args, { ...env, GITHUB_RUN_ATTEMPT: "2" }), /publication/);
+    await assert.rejects(
+        stage(args, { ...env, GITHUB_RUN_ATTEMPT: "4", PUBLISH_ATTEMPT: "4" }),
+        /publication/,
+    );
     await assert.rejects(stage(args, env), /cancelled/);
     context.runId = 19;
     await assert.rejects(stage(args, { ...env, MANIFEST_ID: "713" }), /already attempted/);
     assert.equal(history.length, 1);
+    const retry = { ...env, GITHUB_RUN_ATTEMPT: "2", PUBLISH_ATTEMPT: "2" };
+    await assert.rejects(stage(args, retry), /already attempted/);
+    history.length = 0;
+    await assert.rejects(stage(args, retry), /cancelled/);
+    assert.equal(history[0].payload.runAttempt, 2);
 });

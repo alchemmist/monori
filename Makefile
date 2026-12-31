@@ -650,3 +650,27 @@ coverage-frontend-diff: coverage-frontend-merge
 	uv run --locked --group ci python -m monori.ci.lib.coverage_diff normalize-lcov --input web/coverage/lcov.info --output coverage-report/frontend.lcov
 	uv run --locked --group ci diff-cover coverage-report/frontend.lcov --compare-branch "$(BASE)" --include 'web/src/**' --fail-under=100 --total-percent-float
 	uv run --locked --group ci python -m monori.ci.lib.coverage_diff check-total frontend web/coverage/coverage-summary.json --base "$(BASE)"
+
+.PHONY: android-test android-check android-debug android-release-dry-run android-smoke
+android-test:
+	python3 -m unittest discover -s scripts/android
+	npm --prefix android/mobile test
+
+android-check: android-test mfk-web
+	@echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  android/mobile/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.jar" | shasum -a 256 -c -
+	npm ci --prefix web
+	npm ci --prefix android/mobile
+	$(WEBBIN)/prettier --check 'android/mobile/*.{js,jsx,css,html,json}'
+	$(WEBBIN)/oxlint -D correctness android/mobile/*.js android/mobile/*.jsx
+	cd web && ./node_modules/.bin/vitest run src/demo/seedDemo.test.ts
+	cargo fmt --manifest-path android/mobile/src-tauri/Cargo.toml --check
+	cd android/mobile && npm run build
+
+android-debug: android-check
+	bash scripts/android/build.sh debug
+
+android-release-dry-run: android-check
+	bash scripts/android/build.sh
+
+android-smoke: android-check
+	bash scripts/android/build.sh smoke

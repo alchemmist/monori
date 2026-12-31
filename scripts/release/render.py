@@ -101,13 +101,12 @@ fi
         "needs": ["qg-admit"],
         "runs-on": "ubuntu-latest",
         "permissions": {"actions": "write"},
-        "timeout-minutes": 180,
+        "timeout-minutes": 5,
         "steps": [
             {
                 "if": "needs.qg-admit.outputs.reason == 'admitted'",
-                "name": "Stop Release on first failed check",
-                "env": {"GH_TOKEN": "${{ github.token }}"},
-                "run": Path(__file__).with_name("fail-fast.sh").read_text(),
+                "name": "Report admission",
+                "run": 'echo "Release admitted" >> "$GITHUB_STEP_SUMMARY"',
             },
             {
                 "if": "needs.qg-admit.outputs.reason != 'admitted'",

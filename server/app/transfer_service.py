@@ -43,6 +43,8 @@ from monori.server.app.transfer_match import (
 PAIR_SIZE = 2
 SQL_CHUNK = 500
 
+MOVE_TRANSACTION_SQL = "UPDATE transactions SET account_id=?, hash=?, base_amount=NULL WHERE id=?"
+
 LINKABLE_COLUMNS = (
     "SELECT t.id, t.date, t.amount, t.description, t.account_id, t.transfer_id"
     " FROM transactions t JOIN accounts a ON a.id = t.account_id"
@@ -181,7 +183,7 @@ def _move_leg(c: DatabaseConnection, row: TransactionRecord, account: int) -> No
     if account == row.account_id:
         return
     c.execute(
-        "UPDATE transactions SET account_id=?, hash=? WHERE id=?",
+        MOVE_TRANSACTION_SQL,
         (account, tx_hash(account, row.date, row.amount, row.description), row.id),
     )
 

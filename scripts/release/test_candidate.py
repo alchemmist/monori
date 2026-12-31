@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import candidate
+import soak
 from train import gitops
 
 
@@ -64,3 +65,28 @@ class ReleaseManifestTest(unittest.TestCase):
         for stage in ("production", "prestable"):
             with self.assertRaises(SystemExit):
                 candidate.render(stage, values, self.record)
+
+    def test_first_activation_requires_review_and_replaces_all_pins_together(self):
+        stage = self.root / "prestable.yaml"
+        parked = "---\nreleaseStage: prestable\ninternalOnly: true\nimages:\n" + "".join(
+            f"  {name}:\n    repository: harbor.socrat.alchemmist.xyz/monori/monori\n"
+            f"    tag: {'a' * 40}\n    digest: sha256:{'0' * 64}\n"
+            for name in self.images
+        )
+        stage.write_text(parked)
+        with patch.object(soak, "STAGE", stage), patch.object(soak, "check_compatibility") as proof:
+            for approval in (False, None, "true"):
+                proof.return_value = {"commission_prestable": approval}
+                with self.assertRaisesRegex(SystemExit, "activation approval"):
+                    soak.prepare_stage(self.record)
+            proof.return_value = {"commission_prestable": True}
+            active = soak.prepare_stage(self.record)
+            self.assertEqual(stage.read_text(), parked)
+            self.assertEqual(gitops(active), (self.record["revision"], self.images))
+            self.assertIn("internalOnly: false", active)
+            stage.write_text(active)
+            self.assertEqual(soak.prepare_stage(self.record), active)
+            for invalid in ("true", "null", "false\ninternalOnly: true"):
+                stage.write_text(active.replace("internalOnly: false", f"internalOnly: {invalid}"))
+                with self.assertRaises(SystemExit):
+                    soak.prepare_stage(self.record)

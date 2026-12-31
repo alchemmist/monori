@@ -1,0 +1,120 @@
+.door {
+    --ink: var(--m-text);
+    --muted: var(--m-text-dim);
+    --line: var(--m-border);
+    --paper: var(--m-surface);
+    background: var(--paper);
+    color: var(--ink);
+    min-height: 100dvh;
+    display: grid;
+    justify-items: center;
+    align-items: start;
+    padding: clamp(24px, 15dvh, 160px) 24px 24px;
+    box-sizing: border-box;
+}
+.door form {
+    width: min(100%, 400px);
+    display: grid;
+    gap: 18px;
+    min-width: 0;
+}
+.door header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-weight: 800;
+    font-size: 26px;
+    letter-spacing: -1px;
+    margin-bottom: clamp(8px, 5dvh, 50px);
+}
+.door h1 {
+    font-size: 23px;
+    margin: 0;
+    letter-spacing: -0.7px;
+    font-weight: 800;
+}
+.door p {
+    font-size: 16px;
+    line-height: 1.55;
+    color: var(--muted);
+    margin: -10px 0 6px;
+    overflow-wrap: anywhere;
+}
+.door label {
+    font-size: 14px;
+    font-weight: 600;
+    display: grid;
+    gap: 8px;
+}
+.door input,
+.door button {
+    font: inherit;
+    font-size: 16px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    min-height: 52px;
+    padding: 12px;
+    background: var(--paper);
+    color: inherit;
+    min-width: 0;
+}
+.door input {
+    font-weight: 400;
+}
+.door input:focus {
+    outline: 2px solid var(--m-accent);
+    outline-offset: 1px;
+}
+.door button {
+    background: var(--m-accent);
+    color: var(--m-accent-contrast);
+    border: 0;
+    font-weight: 700;
+}
+.door button:disabled {
+    opacity: 0.6;
+}
+.door footer {
+    display: flex;
+    justify-content: space-between;
+}
+.door footer button {
+    background: none;
+    color: var(--ink);
+    font-weight: 500;
+}
+.door [role="alert"] {
+    color: color-mix(in srgb, var(--m-expense) 65%, var(--m-text));
+    font-size: 15px;
+}
+@media (max-height: 500px) {
+    .door {
+        padding-top: 16px;
+    }
+    .door header {
+        margin: 0;
+    }
+    .door form {
+        gap: 14px;
+    }
+}
+.door summary {
+    padding: 12px 0;
+    font-size: 15px;
+    line-height: 1.4;
+    font-weight: 600;
+}
+.door details p {
+    margin: 0 0 14px;
+}
+.door details button {
+    width: 100%;
+    background: transparent;
+    border: 1px solid var(--line);
+    color: var(--ink);
+}
+.door .open-demo {
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid var(--line);
+}
