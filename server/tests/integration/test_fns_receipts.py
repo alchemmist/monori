@@ -67,6 +67,36 @@ def test_match_and_decisions(api: Api, client: TestClient) -> None:
     assert client.get(url).status_code == 404
 
 
+def test_outstanding_receipts_across_syncs(api: Api, client: TestClient) -> None:
+    """Resume all open receipts, independent of the last batch or a selected transaction."""
+    assert client.get(URL).json() == []
+    tx = api.tx("2026-03-01T11:00:00", -7250)
+    api.tx("2026-03-01T12:00:00", -7250)
+    api.tx("2026-03-02T10:00:00", 7250)
+    report = _match(client, BATCH, auto_link=True)
+    assert (report.ambiguous, report.matched) == (1, 1)
+    url = f"{URL}/{tx}"
+    decision = {
+        "transaction_uid": client.get(url).json()[0]["transaction_uid"],
+        "previous": None,
+        "key": "c",
+        "link": False,
+    }
+    assert client.put(url, json=decision).is_success
+    later = [
+        replace(PURCHASE, key="d", issued="2026-04-04T10:00:00"),
+        replace(BATCH[2], key="e"),
+    ]
+    assert _match(client, later, auto_link=False).new == 2
+    assert _match(client, later, auto_link=True).new == 0
+    response = client.get(URL)
+    assert response.headers["cache-control"] == "no-store"
+    assert [r["key"] for r in response.json()] == ["d", "e", "a"]
+    assert response.json()[-1]["amount"] == -7250
+    client.headers.update(login_as(client, "another@example.com"))
+    assert client.get(URL).json() == []
+
+
 def test_match_after_transaction_arrives(api: Api, client: TestClient) -> None:
     """Re-evaluate open receipts but leave occupied transactions alone."""
     assert _match(client, BATCH, auto_link=True).unmatched == 2

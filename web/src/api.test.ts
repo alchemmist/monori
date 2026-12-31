@@ -109,6 +109,7 @@ const responseFor = (url: string, method?: string): unknown => {
     if (url === "/api/budgets/bulk") return { set: 1 };
     if (url === "/api/accounts/1/reconciles") return [];
     if (url === "/api/accounts/1/reconcile") return { delta: 0 };
+    if (url === "/api/fns-receipts") return [];
     if (url === "/api/transfers/suggestions?reviewAccounts=true")
         return { rows: [], transactions: [] };
     if (url === "/api/transfers/detect") return { merged: [], suggested: 0 };
@@ -413,6 +414,13 @@ const ENDPOINTS: Endpoint[] = [
         "/api/transfers/link",
         "POST",
         { outTxId: 1, inTxId: 2 },
+    ],
+    [
+        "outstandingReceipts",
+        () => api.outstandingReceipts(),
+        "/api/fns-receipts",
+        undefined,
+        undefined,
     ],
     [
         "transferSuggestions",

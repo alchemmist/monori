@@ -47,6 +47,17 @@ import {
 } from "./apiSchemas.js";
 export { readToken, ApiConflict } from "./apiTransport.js";
 
+const receiptSchema = z.object({
+    key: z.string(),
+    issued: z.string(),
+    operation: z.number(),
+    total: z.number(),
+    amount: z.number(),
+    seller: z.string(),
+    inn: z.string(),
+    place: z.string(),
+});
+
 async function copyBudgetYear(
     fromYear: number,
     toYear: number,
@@ -96,6 +107,9 @@ export const api = {
         if (!response.ok) return json(z.never())(response);
         return new Uint8Array(await response.arrayBuffer());
     },
+    outstandingReceipts() {
+        return apiFetch("/api/fns-receipts").then(json(z.array(receiptSchema)));
+    },
     receiptChoices(id: Id) {
         return apiFetch(`/api/fns-receipts/${id}`).then(
             json(
@@ -104,16 +118,7 @@ export const api = {
                         linked: z.number().nullable(),
                         transaction_uid: z.string().min(1),
                         manual: z.boolean(),
-                        receipt: z.object({
-                            key: z.string(),
-                            issued: z.string(),
-                            operation: z.number(),
-                            total: z.number(),
-                            amount: z.number(),
-                            seller: z.string(),
-                            inn: z.string(),
-                            place: z.string(),
-                        }),
+                        receipt: receiptSchema,
                     }),
                 ),
             ),
