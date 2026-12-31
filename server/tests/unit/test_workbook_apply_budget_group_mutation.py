@@ -23,22 +23,7 @@ from monori.server.app.workbook.models import (
     WorkbookCategory,
     WorkbookGroup,
 )
-
-
-def _db(tmp_path: pathlib.Path) -> tuple[sqlite3.Connection, int, int]:
-    c = dbmod.connect(str(tmp_path / "t.db"))
-    c.execute(
-        "INSERT INTO users (email, email_canonical, password_hash, created_at)"
-        " VALUES ('u@e.co', 'u@e.co', 'h', 't')",
-    )
-    uid = c.execute("SELECT id FROM users").fetchone()[0]
-    c.execute(
-        "INSERT INTO accounts (user_id, name, type, currency, sort)"
-        " VALUES (?, 'Card', 'card', 'RUB', 1)",
-        (uid,),
-    )
-    c.commit()
-    return c, uid, c.execute("SELECT id FROM accounts").fetchone()[0]
+from monori.server.tests.unit.workbook_factories import workbook_db as _db
 
 
 def test_grouped_budget_targets_the_category_in_its_own_group(

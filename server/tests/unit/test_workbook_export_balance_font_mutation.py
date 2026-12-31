@@ -36,6 +36,7 @@ from monori.server.app.domain_types import (
     TransactionSource,
 )
 from monori.server.app.workbook import export
+from monori.server.tests.unit.workbook_factories import workbook_category as _category
 
 
 def _account(record_id: int) -> AccountResponse:
@@ -59,20 +60,6 @@ def _account(record_id: int) -> AccountResponse:
 
 def _group(record_id: int, name: str, kind: CategoryGroupKind) -> GroupResponse:
     return GroupResponse(id=record_id, name=name, sort=1, kind=kind)
-
-
-def _category(record_id: int, group_id: int, name: str) -> CategoryResponse:
-    return CategoryResponse(
-        id=record_id,
-        name=name,
-        keywords="k",
-        sort=1,
-        archived=False,
-        group_id=group_id,
-        goal_target=None,
-        goal_status=None,
-        goal_target_date=None,
-    )
 
 
 def _transaction(record_id: int, date: str, amount: int, category_id: int) -> TransactionResponse:

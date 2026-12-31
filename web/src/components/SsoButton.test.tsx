@@ -1,4 +1,4 @@
-import { androidReturn } from "./androidReturn.js";
+import { androidReturn, nativeState } from "./androidReturn.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import SsoButton, { SsoCallback } from "./SsoButton.jsx";
@@ -82,4 +82,55 @@ it("offers a manual Android return without exchanging or retaining the query in 
         "intent://example.org/oidc/callback?state=test&code=ok#Intent;scheme=https;package=io.monori.app;end",
     );
     expect(request).not.toHaveBeenCalled();
+});
+
+async function retryBlockedReturn(variant: string, pkg: string) {
+    const state = `monori-${variant}.random`;
+    const assign = vi.fn(() => {
+        if (assign.mock.calls.length === 1) throw new Error("blocked");
+    });
+    vi.stubGlobal("navigator", { userAgent: "Android" });
+    vi.stubGlobal("location", {
+        href: `https://example.org/oidc/callback?state=${state}&code=ok&access_token=no`,
+        pathname: "/oidc/callback",
+        assign,
+    });
+    sessionStorage.setItem("monori_oidc_transaction", "other");
+    render(<SsoCallback />, { reactStrictMode: true });
+    const button = await screen.findByRole("button", { name: "Open Monori" });
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(
+        `intent://example.org/oidc/callback?state=${state}&code=ok#Intent;scheme=https;package=${pkg};end`,
+    );
+    fireEvent.click(button);
+    expect(assign).toHaveBeenCalledTimes(2);
+    expect(sessionStorage.getItem("monori_oidc_transaction")).toBe("other");
+}
+
+it("routes debug once and keeps manual retry when blocked", async () => {
+    await retryBlockedReturn("debug", "io.monori.app.debug");
+});
+
+it("routes release once and keeps manual retry when blocked", async () => {
+    await retryBlockedReturn("app", "io.monori.app");
+});
+
+it("rejects extra characters before a native state", () => {
+    expect(nativeState("xmonori-app.random")).toBe(false);
+});
+
+it("rejects extra punctuation after a native state", () => {
+    expect(nativeState("monori-debug.random!")).toBe(false);
+});
+
+it("reports a native callback missing its authorization code", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Android" });
+    vi.stubGlobal("location", {
+        href: "https://example.org/oidc/callback?state=monori-app.random",
+        pathname: "/oidc/callback",
+    });
+    render(<SsoCallback />);
+    expect(
+        await screen.findByText("Return to Monori and try signing in again."),
+    ).toBeInTheDocument();
 });

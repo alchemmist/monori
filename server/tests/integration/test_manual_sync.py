@@ -20,6 +20,7 @@ from monori.server.app import db, sync_lease
 from monori.server.app.connectors import base
 from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncRow
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
+from monori.server.app.pg_runtime import Connection
 from monori.server.app.routers import connections, manual_sync
 from monori.server.app.routers import sync_receipts as receipts
 from monori.server.app.routers import sync_runtime as runtime
@@ -1670,8 +1671,8 @@ def test_heartbeat_shutdown_and_db_failure(
     stop = Event()
     with monkeypatch.context() as shutting_down:
 
-        def stop_after_lock(c: sqlite3.Connection) -> None:
-            assert isinstance(c, sqlite3.Connection)
+        def stop_after_lock(c: db.DatabaseConnection) -> None:
+            assert isinstance(c, sqlite3.Connection | Connection)
             stop.set()
 
         shutting_down.setattr(db, "begin_write", stop_after_lock)
@@ -1731,12 +1732,27 @@ def test_legacy_credentials_upgrade_is_guarded(cid: int, client: TestClient, rac
             "UPDATE bank_connections SET credentials_encrypted=? WHERE id=?",
             (crypto.encrypt({"phone": "+7"}), cid),
         )
-        if race == "before_code":
+        if isinstance(c, Connection) and race != "none":
+            action = (
+                "RETURN NULL;"
+                if race == "before_code"
+                else "UPDATE accounts SET bank_ref='other' WHERE connection_id=NEW.id; RETURN NEW;"
+            )
+            timing = "BEFORE" if race == "before_code" else "AFTER"
+            c.execute(
+                "CREATE FUNCTION credential_race() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                f"BEGIN {action} END; $$"
+            )
+            c.execute(
+                f"CREATE TRIGGER credential_race {timing} UPDATE OF credentials_encrypted "
+                "ON bank_connections FOR EACH ROW EXECUTE FUNCTION credential_race()"
+            )
+        elif race == "before_code":
             c.execute(
                 "CREATE TRIGGER skip_code BEFORE UPDATE OF credentials_encrypted"
                 " ON bank_connections BEGIN SELECT RAISE(IGNORE); END"
             )
-        if race == "before_claim":
+        elif race == "before_claim":
             c.execute(
                 "CREATE TRIGGER change_link AFTER UPDATE OF credentials_encrypted"
                 " ON bank_connections BEGIN UPDATE accounts SET bank_ref='other'"
