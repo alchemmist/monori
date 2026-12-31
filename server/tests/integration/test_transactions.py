@@ -1000,9 +1000,7 @@ def test_ledger_tag_skips_hydration_only_for_the_exact_revision_and_window(
     first = client.get(url, headers=media)
     conditional = {**media, "If-None-Match": first.headers["etag"]}
     with monkeypatch.context() as patch:
-        patch.setattr(
-            transaction_pages, "serialize_transactions", lambda *_: pytest.fail("rehydrated page")
-        )
+        patch.setattr(transaction_pages, "read_page", lambda *_: pytest.fail("rehydrated page"))
         cached = client.get(url, headers=conditional)
         assert cached.status_code == 304
         assert cached.headers["x-monori-ledger"] == first.headers["x-monori-ledger"]
@@ -1030,7 +1028,7 @@ def test_ledger_seek_preserves_tied_dates_and_invalidates_after_edit(
     client.get(url + "0", headers=media)
     with monkeypatch.context() as patch:
         patch.setattr(
-            transaction_pages, "_read_page", lambda *_: pytest.fail("repeated deep offset")
+            transaction_pages, "read_page", lambda *_: pytest.fail("repeated deep offset")
         )
         assert client.get(url + "2", headers=media).content == expected.content
         assert client.get(url + "4", headers=media).content.startswith(b"MFKL\x01\x05\x01")

@@ -7,10 +7,18 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 
-from monori.server.app import db, deps
+from monori.server.app import db, deps, transaction_queries
+from monori.server.app.auth import user_by_id
 from monori.server.app.db_types import DatabaseCursor, DatabaseRow
 from monori.server.app.ledger_models import TransactionResponse
+from monori.server.app.ledger_projection import (
+    UnpricedLedgerError,
+    ValuedPage,
+    ValuedSnapshot,
+    ledger_read,
+)
 from monori.server.app.routers import transaction_pages
+from monori.server.app.routers.transactions_models import TransactionListFilters
 from monori.server.tests.conftest import AccountOptions, Api, login_as
 
 pytestmark = pytest.mark.integration
@@ -75,6 +83,7 @@ def test_legacy_ledger_ignores_staged_amounts(
 
     monkeypatch.setattr(deps, "serialize_transactions", legacy_rows)
     monkeypatch.setattr(transaction_pages, "serialize_transactions", legacy_rows)
+    monkeypatch.setattr(transaction_queries, "serialize_transactions", legacy_rows)
     monkeypatch.setattr(transaction_pages, "_PAGE_TAGS", {})
     assert client.get("/api/snapshot").json() == full
     assert client.get("/api/accounts").json() == full["accounts"]
@@ -103,3 +112,84 @@ def test_legacy_transactions_reject_valuation_inputs(api: Api, client: TestClien
     for field in ("actualAccountAmount", "accountAmount", "baseAmount"):
         assert client.post("/api/transactions", json={**purchase, field: -10000}).status_code == 422
         assert client.patch(f"/api/transactions/{debit}", json={field: -10000}).status_code == 422
+
+
+def test_valued_read_is_internal_and_checks_history_outside_the_window(
+    api: Api,
+    client: TestClient,
+) -> None:
+    account = api.account("Dollar", AccountOptions(currency="USD", opening_balance=500))
+    user = user_by_id(client.get("/api/auth/me").json()["id"])
+    purchase = {"accountId": account, "date": "2026-01-02", "amount": -300000, "currency": "TRY"}
+    debit = client.post("/api/transactions", json=purchase).json()["id"]
+    refund = {**purchase, "date": "2026-01-03", "amount": 300000}
+    credit = client.post("/api/transactions", json=refund).json()["id"]
+    legacy = client.get("/api/snapshot").json()
+    with closing(db.connect()) as c:
+        c.execute(
+            "INSERT INTO exchange_rates(day, code, numerator, denominator) VALUES "
+            "('2026-01-01','USD',90,1), ('2026-01-01','TRY',3,1), ('2026-01-03','TRY',29,10)"
+        )
+        c.execute(
+            "UPDATE transactions SET base_amount=870000, actual_account_amount=9700 WHERE id=?",
+            (credit,),
+        )
+        c.commit()
+    with (
+        pytest.raises(UnpricedLedgerError, match="missing reporting"),
+        ledger_read(user, server_ready=True, compatible_client=True),
+    ):
+        pytest.fail("the older debit is not priced")
+    with closing(db.connect()) as c:
+        c.execute("UPDATE transactions SET base_amount=-900000 WHERE id=?", (debit,))
+        c.commit()
+    with ledger_read(user, server_ready=True, compatible_client=True) as projection:
+        assert projection is not None
+        state = projection.snapshot(tx_limit=1)
+        wire = TypeAdapter(ValuedSnapshot).dump_python(state, by_alias=True, mode="json")
+        assert wire["baseCurrency"] == "RUB"
+        assert wire["transactionsTotal"] == 2
+        assert wire["transactions"] == [
+            {
+                **legacy["transactions"][1],
+                "actualAccountAmount": 9700,
+                "accountAmount": 9700,
+                "baseAmount": 870000,
+            }
+        ]
+        assert next(a for a in wire["accounts"] if a["id"] == account)["openingBaseAmount"] == 45000
+        page = projection.page(TransactionListFilters(limit=1, offset=1))
+        assert TypeAdapter(ValuedPage).dump_python(page, by_alias=True, mode="json") == {
+            "total": 2,
+            "rows": [{**legacy["transactions"][0], "accountAmount": -10000, "baseAmount": -900000}],
+        }
+    assert client.get("/api/snapshot").json() == legacy
+    assert client.get("/api/transactions?offset=1&limit=1").json() == {
+        "total": 2,
+        "rows": legacy["transactions"][:1],
+    }
+    with closing(db.connect()) as c:
+        row = c.execute(
+            "SELECT actual_account_amount FROM transactions WHERE id=?", (debit,)
+        ).fetchone()
+        assert row is not None
+        assert row[0] is None
+
+
+def test_valued_read_distinguishes_blank_from_null_even_for_a_zero_opening(
+    api: Api, client: TestClient
+) -> None:
+    account = api.account("Empty")
+    user = user_by_id(client.get("/api/auth/me").json()["id"])
+    with ledger_read(user, server_ready=True, compatible_client=True) as projection:
+        assert projection is not None
+        opening = next(a for a in projection.snapshot().accounts if a.id == account)
+        assert opening.opening_base_amount == 0
+    with closing(db.connect()) as c:
+        c.execute("UPDATE accounts SET opening_date='' WHERE id=?", (account,))
+        c.commit()
+    with (
+        pytest.raises(UnpricedLedgerError, match="invalid valuation date"),
+        ledger_read(user, server_ready=True, compatible_client=True),
+    ):
+        pytest.fail("a supplied opening date must be valid")
