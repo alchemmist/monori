@@ -68,7 +68,12 @@ vi.mock("../components/TimeNavigator.jsx", () => ({
 }));
 
 import { PALETTE } from "./chartTheme.js";
-import DashboardPage from "./DashboardPage.jsx";
+import { StaticDashboard, useDashboardCards } from "./DashboardPage.jsx";
+
+function DashboardPage(props: Parameters<typeof useDashboardCards>[0]) {
+    const cards = useDashboardCards(props);
+    return <StaticDashboard cards={cards} />;
+}
 import { renderUI, resetStore, screen, seed } from "../test/render.jsx";
 import type { Account, Transaction } from "../types.js";
 

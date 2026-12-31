@@ -1,13 +1,6 @@
 import { nativeSnapshots, partialSnapshots } from "./ledger.js";
-import { amounts, budgetTable, number, utility, period } from "./kernel.js";
-import type { Account, BudgetCell, Category, Id, Snapshot, Transaction } from "../types.js";
-
-type BudgetTransaction = Pick<Transaction, "date" | "amount" | "categoryId"> &
-    Partial<Pick<Transaction, "id" | "refundOfId" | "transferId" | "splits">>;
-type OpeningAccount = Pick<Account, "id" | "openingBalance"> &
-    Partial<Pick<Account, "openingDate" | "offBudget">>;
-type AccountTransaction = Pick<Transaction, "accountId" | "date">;
-type BudgetCategory = Pick<Category, "id" | "groupId">;
+import { budgetTable, number, period } from "./kernel.js";
+import type { BudgetCell, Id, Snapshot, Transaction } from "../types.js";
 
 export interface BudgetMonth {
     budgeted: number;
@@ -28,33 +21,6 @@ export interface BudgetYearResult {
     available: number[];
 }
 
-export function txKey(year: number, month: number, categoryId: Id | null) {
-    return `${year}-${month}-${categoryId}`;
-}
-export function monthKey(year: number, month: number) {
-    return `${year}-${month}`;
-}
-function index(input: unknown) {
-    return new Map(Object.entries(utility(amounts, input)).map(([key, v]) => [key, number(v)]));
-}
-export function buildTxIndex(transactions: BudgetTransaction[]) {
-    return index({ activity: { transactions } });
-}
-export function buildOpeningIndex(
-    accounts: OpeningAccount[] | undefined,
-    firstYear: number,
-    transactions: AccountTransaction[] = [],
-) {
-    return index({
-        openings: {
-            snapshot: { accounts: accounts ?? [], transactions },
-            floor: period(firstYear, 1),
-        },
-    });
-}
-export function buildBudgetIndex(budgets: BudgetCell[]) {
-    return new Map(budgets.map((b) => [txKey(b.year, b.month, b.categoryId), b.amount]));
-}
 const historyYears = new WeakMap<
     Array<Pick<Transaction, "date">>,
     { first: number; last: number }
@@ -152,7 +118,4 @@ export function readBudgetTable(table: BigInt64Array, firstYear: number, lastYea
         results.set(year, result);
     }
     return results;
-}
-export function groupTotals(result: BudgetYearResult, _categories: BudgetCategory[], id: Id) {
-    return result.groups?.get(id) ?? [];
 }
