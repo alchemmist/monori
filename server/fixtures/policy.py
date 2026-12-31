@@ -84,6 +84,16 @@ TABLES = {
         "empty",
         "Reviewer uses password login, never a production OIDC identity.",
     ),
+    "push_devices": Policy(
+        "registration user_id installation environment topic digest encrypted",
+        "empty",
+        "No device identifiers in synthetic households.",
+    ),
+    "push_outbox": Policy(
+        "registration event batch attempts available expires",
+        "empty",
+        "No delivery to external services.",
+    ),
     "reconcile_events": Policy(
         (
             "id account_id user_id created_at actual_balance computed_balance delta "

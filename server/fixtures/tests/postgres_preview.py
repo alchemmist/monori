@@ -112,6 +112,7 @@ def test_legacy_recurring_preview(preview: str, password: str) -> None:
     payment = copy.ids["purchase.pending"]
     with psycopg.connect(preview) as db:
         db.execute("""
+            DROP TABLE push_outbox, push_devices;
             ALTER TABLE transactions DROP COLUMN base_amount, DROP COLUMN actual_account_amount;
             ALTER TABLE users DROP COLUMN base_currency, DROP COLUMN time_zone;
             DROP TABLE exchange_rates;
@@ -140,7 +141,7 @@ def test_legacy_recurring_preview(preview: str, password: str) -> None:
         assert broken.execute("SELECT to_regclass('exchange_rates')").fetchone() == (None,)
     assert _run(preview, password).ids == copy.ids
     with psycopg.connect(preview) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0049",)]
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0050",)]
         assert db.execute(
             "SELECT count(*) FROM transactions"
             " WHERE base_amount IS NOT NULL OR actual_account_amount IS NOT NULL"
@@ -169,6 +170,8 @@ def _debit_preview(preview: str, password: str) -> Copy:
     copy = _run(preview, password)
     with psycopg.connect(preview) as db:
         db.execute("""
+            DROP TABLE push_outbox, push_devices;
+            UPDATE alembic_version SET version_num='0049';
             ALTER TABLE transactions RENAME COLUMN actual_account_amount TO actual_account_debit;
             ALTER TABLE transactions ADD CHECK (actual_account_debit >= 0);
         """)
@@ -200,7 +203,7 @@ def test_0049_debit_preview_restarts_without_reseeding(preview: str, password: s
         db.execute("UPDATE transactions SET actual_account_amount=-100 WHERE id=%s", (item,))
     assert not _run(preview, password).created
     with psycopg.connect(preview) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0049",)]
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0050",)]
         assert db.execute(
             "SELECT comment,base_amount,actual_account_amount FROM transactions WHERE id=%s",
             (item,),

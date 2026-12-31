@@ -165,7 +165,7 @@ actual data directory, disabled TCP listening, database name, ownership and
 schema revision before writing. Do not copy this marker to another server.
 Remote targets including Kosm are intentionally not supported by this adapter.
 
-Only schema revision `0049` is accepted. When adding a migration, review the
+Only schema revision `0050` is accepted. When adding a migration, review the
 fixture mapping and update the exact revision in `postgres._verify_schema` alongside
 `server/postgres/revision`. Do not accept unknown future schemas by range.
 The seed explicitly uses `READ COMMITTED` so a concurrent initializer sees the

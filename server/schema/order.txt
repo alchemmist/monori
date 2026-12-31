@@ -8,3 +8,4 @@ ledger.sql
 exchange_rates.sql
 recurring.sql
 transaction_amounts.sql
+push.sql

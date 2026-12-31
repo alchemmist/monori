@@ -352,6 +352,23 @@ erDiagram
         INTEGER reminder_pending "required"
         TEXT reminder_snapshot
     }
+    push_devices {
+        TEXT registration PK
+        INTEGER user_id FK "-> users.id, required"
+        TEXT installation "required"
+        TEXT environment "required"
+        TEXT topic "required"
+        TEXT digest "required"
+        TEXT encrypted "required"
+    }
+    push_outbox {
+        TEXT registration PK, FK "-> push_devices.registration"
+        TEXT event PK
+        TEXT batch "required"
+        INTEGER attempts "required"
+        INTEGER available "required"
+        INTEGER expires "required"
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -419,6 +436,8 @@ erDiagram
     users ||--o{ recurring_transactions : "user_id"
     transactions |o--o{ recurring_occurrences : "transaction_id"
     recurring_transactions ||--o{ recurring_occurrences : "recurring_id"
+    users ||--o{ push_devices : "user_id"
+    push_devices ||--o{ push_outbox : "registration"
 ```
 
 <!-- schema-diagram:end -->
@@ -605,6 +624,19 @@ transactions are reassigned.
 later changes to the schedule. See the [preview upgrade](https://github.com/alchemmist/monori/blob/main/server/fixtures/README.md)
 for the limits of reconstructing older reminders.
 
+### `push_devices` and `push_outbox`
+
+Revision 0050 starts empty. A device belongs to one user and installation UUID.
+The unique digest binds the APNs token to its environment and topic. The token
+itself is Fernet-encrypted with the same key as bank sessions; protect both
+backups and keys. A new registration ID fences pending work from token rotation.
+Deleting the user cascades to devices and deleting a device cascades to its work.
+
+One row per registration and event type holds an opaque batch ID, attempts,
+next attempt and expiry (Unix seconds), not alert contents. Delivery is best
+effort. Preserve inbox entries and recurring reminders as the source of truth.
+Keep delivery disabled on restored copies until consent is re-established.
+
 ### `budgets`
 
 One assigned amount per category per month.
@@ -723,7 +755,7 @@ before copying the database and any existing WAL sidecar. Keep the matching
 `.encryption_key` and `.auth_secret` files beside the database. If these secrets
 are supplied through `MONORI_ENCRYPTION_KEY` or `MONORI_AUTH_SECRET`, preserve
 the configured values separately. Losing the encryption key makes saved bank
-credentials and sessions unreadable; losing the auth secret invalidates login
+credentials, sessions and device tokens unreadable; losing the auth secret invalidates login
 tokens.
 
 Store private migration snapshots in `.local-data/`, which is ignored by Git.
