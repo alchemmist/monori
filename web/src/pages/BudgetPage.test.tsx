@@ -1,5 +1,5 @@
 import { act } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     fireEvent,
     renderUI,
@@ -19,14 +19,6 @@ import { computeRange } from "../engine/budget.js";
 import type { BudgetMonth, BudgetYearResult } from "../engine/budget.js";
 
 const YEAR = 2026;
-
-const pinSystemDate = (year = YEAR) => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    onTestFinished(() => {
-        vi.useRealTimers();
-    });
-    vi.setSystemTime(new Date(`${year}-07-01T12:00:00`));
-};
 
 /** A month of one category: what the engine would hand the page. */
 const month = (budgeted: number, outflows: number): BudgetMonth => ({
@@ -108,9 +100,12 @@ const n = (s: string) => s.replace(/(\d) (?=\d)/g, "$1 ");
 
 describe("BudgetPage", () => {
     beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date(`${YEAR}-07-01T12:00:00`));
         resetStore();
         seed();
     });
+    afterEach(() => vi.useRealTimers());
 
     describe("year mode", () => {
         it("opens the new category form from the annual grid", async () => {
@@ -162,7 +157,6 @@ describe("BudgetPage", () => {
         });
 
         it("uses the preceding year's carry in the initial January explanation", () => {
-            pinSystemDate();
             const previous = {
                 ...result(),
                 year: YEAR - 1,
@@ -186,7 +180,6 @@ describe("BudgetPage", () => {
         });
 
         it("loads the missing predecessor when selecting the earlier bootstrap year", async () => {
-            pinSystemDate();
             const snapshot = seed({
                 transactions: [
                     tx(1, {
@@ -330,7 +323,6 @@ describe("BudgetPage", () => {
         });
 
         it("creates the selected preview year from the latest planning year", async () => {
-            pinSystemDate();
             const copyBudgetYear = vi
                 .spyOn(useStore.getState(), "copyBudgetYear")
                 .mockResolvedValue(24);
@@ -361,7 +353,6 @@ describe("BudgetPage", () => {
         });
 
         it("reports a failed year copy and re-enables the action", async () => {
-            pinSystemDate();
             const copyBudgetYear = vi
                 .spyOn(useStore.getState(), "copyBudgetYear")
                 .mockRejectedValue(new Error("offline"));
@@ -382,7 +373,6 @@ describe("BudgetPage", () => {
         });
 
         it("uses a singular success message for one copied budget cell", async () => {
-            pinSystemDate();
             vi.spyOn(useStore.getState(), "copyBudgetYear").mockResolvedValue(1);
             const notify = vi.spyOn(useStore.getState(), "notify");
             const { user } = render();
@@ -399,7 +389,6 @@ describe("BudgetPage", () => {
         });
 
         it("disables the create action while the year copy is pending", async () => {
-            pinSystemDate();
             let finish: ((count: number) => void) | undefined;
             vi.spyOn(useStore.getState(), "copyBudgetYear").mockReturnValue(
                 new Promise((resolve) => {
@@ -422,7 +411,7 @@ describe("BudgetPage", () => {
             [2100, true],
             [2101, false],
         ])("marks preview year %s create availability as %s", (previewYear, available) => {
-            pinSystemDate(previewYear);
+            vi.setSystemTime(new Date(`${previewYear}-07-01T12:00:00`));
             const preview = { ...result(), year: previewYear };
             renderUI(
                 <BudgetPage
@@ -442,7 +431,6 @@ describe("BudgetPage", () => {
         });
 
         it("offers the action only on the final preview year", async () => {
-            pinSystemDate();
             const { user } = renderUI(
                 <BudgetPage
                     results={
@@ -469,7 +457,6 @@ describe("BudgetPage", () => {
         });
 
         it("offers to create the selected preview year", () => {
-            pinSystemDate();
             render();
 
             expect(screen.getByRole("button", { name: `Create ${YEAR}` })).toBeInTheDocument();
@@ -500,7 +487,6 @@ describe("BudgetPage", () => {
         };
 
         it("previews and saves the exact quick budget for one category in the selected month", async () => {
-            pinSystemDate();
             const save = vi.spyOn(useStore.getState(), "setBudget").mockResolvedValue();
             const { user } = render(result({ groceries: () => month(1500, -1801) }));
             await toMonth(user);
@@ -510,8 +496,18 @@ describe("BudgetPage", () => {
                     name: /Average budgeted.*Missing budget history/,
                 }),
             ).toBeDisabled();
+            const unchanged = screen.getByRole("menuitem", {
+                name: /Budget like last month.*No change/,
+            });
+            expect(unchanged).toBeDisabled();
+            await user.click(unchanged);
+            expect(save).not.toHaveBeenCalled();
             await user.click(screen.getByRole("menuitem", { name: /Cover overspending.*18,01/ }));
             expect(save).toHaveBeenCalledWith(2, YEAR, 3, 1801);
+            expect(useStore.getState().toast).toMatchObject({
+                title: "Budget updated",
+                theme: "success",
+            });
         });
 
         it("previews zero available and clears a category when last month had no assignment", async () => {
@@ -530,6 +526,47 @@ describe("BudgetPage", () => {
             expect(save).not.toHaveBeenCalled();
             await user.click(clear);
             expect(save).toHaveBeenCalledWith(2, YEAR, 3, 0);
+        });
+
+        it("locks all quick budget actions until a rejected category save rolls back", async () => {
+            const snapshot = seed({
+                demoAsOf: "2026-03-01",
+                budgets: [{ categoryId: 2, month: 3, amount: 350 }],
+            });
+            let rejectWrite!: (error: Error) => void;
+            const save = vi.spyOn(api, "putBudget").mockReturnValue(
+                new Promise((_resolve, reject) => {
+                    rejectWrite = reject;
+                }),
+            );
+            const { user } = render(computeRange(snapshot, YEAR, YEAR).get(YEAR)!);
+            await user.click(screen.getByText("Month"));
+            const category = screen.getByRole("button", { name: "Quick budget for Groceries" });
+            const all = screen.getByRole("button", { name: "Quick budget for March 2026" });
+            await user.click(category);
+            await user.click(
+                await screen.findByRole("menuitem", { name: /Budget like last month/ }),
+            );
+            expect(save).toHaveBeenCalledExactlyOnceWith({
+                categoryId: 2,
+                year: YEAR,
+                month: 3,
+                amount: 0,
+                expectedAmount: 350,
+            });
+            expect(category).toBeDisabled();
+            expect(all).toBeDisabled();
+            expect(useStore.getState().toast).toBeNull();
+            expect(useStore.getState().snapshot?.budgets).toEqual([]);
+            await act(async () => rejectWrite(new Error("Conflict")));
+            expect(category).toBeEnabled();
+            expect(all).toBeEnabled();
+            expect(useStore.getState().snapshot?.budgets).toEqual(snapshot.budgets);
+            expect(useStore.getState().toast).toMatchObject({
+                title: "Failed to save budget",
+                theme: "danger",
+                content: "Error: Conflict",
+            });
         });
 
         it("previews a group clear without collapsing the group and reports rejected quick budgets", async () => {
@@ -896,7 +933,6 @@ describe("BudgetPage", () => {
         });
 
         it("opens goal distribution from the annual grid", async () => {
-            pinSystemDate();
             const save = vi.spyOn(useStore.getState(), "setBudgets").mockResolvedValue();
             seedWithGoal();
             const { user } = renderGoal();
@@ -1101,10 +1137,8 @@ describe("BudgetPage", () => {
         // the badge counts down from the real clock, so pin "today" or the exact
         // "19d left" / overdue / quiet branches would drift as the date advances
         beforeEach(() => {
-            vi.useFakeTimers({ shouldAdvanceTime: true });
             vi.setSystemTime(new Date("2026-07-28T12:00:00"));
         });
-        afterEach(() => vi.useRealTimers());
 
         const withDate = (date: string | null) =>
             seedWithGoal({

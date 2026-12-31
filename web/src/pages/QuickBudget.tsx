@@ -5,16 +5,17 @@ import { demoSession } from "../demo/session.js";
 import { exactAmountInput, MONTHS } from "../format.js";
 import { quickBudget } from "../engine/quickBudget.js";
 import type { BudgetYearResult } from "../engine/budget.js";
-import type { BudgetCell, Category, CategoryGroup, Snapshot } from "../types.js";
+import type { Category, CategoryGroup, Snapshot } from "../types.js";
 import type { useBudgetEditor } from "./useBudgetEditor.js";
 
 type Plan = ReturnType<typeof quickBudget>["last"];
 
 function preview({ cells, available, unavailable }: Plan, single: boolean) {
     if (unavailable !== "") return unavailable;
-    if (!cells.length) return "No change";
+    const first = cells[0];
+    if (!first) return "No change";
     const cleared = cells.filter((cell) => cell.amount === 0).length;
-    const amount = cells[0]!.amount;
+    const { amount } = first;
     const changes = single
         ? amount === 0
             ? "Clear budget"
@@ -55,17 +56,19 @@ export function QuickBudget({
     const month = editor.month + 1;
     const name = scope?.name ?? `${MONTHS[month - 1]} ${year}`;
     const plans = opened ? quickBudget(snapshot, range, year, month, filter) : null;
-    function apply(cells: BudgetCell[]) {
-        if (category) editor.saveBudget(category.id, year, month, cells[0]!.amount);
-        else void editor.saveQuickBudget(cells);
-    }
     const label = `Quick budget for ${name}`;
     const icon = <Thunderbolt aria-hidden="true" width={15} height={15} />;
     function item(title: string, plan: Plan) {
+        const first = plan.cells[0];
+        const disabled = busy || plan.unavailable !== "" || !first;
         return (
             <Menu.Item
-                disabled={busy || plan.unavailable !== "" || !plan.cells.length}
-                onClick={() => apply(plan.cells)}
+                disabled={disabled}
+                onClick={
+                    disabled
+                        ? undefined
+                        : () => void editor.saveQuickBudget(category ? first : plan.cells)
+                }
             >
                 {title}
                 <Text component="span" display="block" size="xs">

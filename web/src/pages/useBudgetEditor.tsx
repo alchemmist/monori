@@ -141,25 +141,34 @@ export function useBudgetEditor(
         const before = normalizeKop(target?.available[targetMonth - 1] ?? 0);
         const after = normalizeKop(before - delta);
         const hitsZero = before !== 0 && after === 0;
-        void setBudget(categoryId, targetYear, targetMonth, amount);
+        const write = setBudget(categoryId, targetYear, targetMonth, amount);
         if (targetYear === year && hitsZero) {
             setCompleteMonth(targetMonth - 1);
             if (celebrateTimer.current) clearTimeout(celebrateTimer.current);
             celebrateTimer.current = setTimeout(() => setCompleteMonth(-1), 1100);
         }
+        return write;
     };
 
-    const saveQuickBudget = async (cells: BudgetCellModel[]) => {
+    const saveQuickBudget = async (edit: BudgetCellModel | BudgetCellModel[]) => {
         setSavingQuickBudget(true);
+        const bulk = Array.isArray(edit);
         try {
-            await setBudgets(cells);
+            if (bulk) await setBudgets(edit);
+            else await saveBudget(edit.categoryId, edit.year, edit.month, edit.amount);
             notify({
                 title: "Budget updated",
-                content: `${MONTHS[month]} ${year} · ${cells.length} changed`,
+                content: `${MONTHS[month]} ${year} · ${bulk ? edit.length : 1} changed`,
                 theme: "success",
             });
         } catch (error) {
-            notify({ title: "Failed to update budget", content: String(error), theme: "danger" });
+            // setBudget already rolls back and reports single-cell failures for the active session.
+            if (bulk)
+                notify({
+                    title: "Failed to update budget",
+                    content: String(error),
+                    theme: "danger",
+                });
         } finally {
             setSavingQuickBudget(false);
         }
@@ -285,7 +294,7 @@ export function useBudgetEditor(
         income,
         refunds,
         budgetedTotal,
-        saveBudget,
+        saveBudget: (...args: Parameters<typeof saveBudget>) => void saveBudget(...args),
         savingQuickBudget,
         saveQuickBudget,
         catMenu,

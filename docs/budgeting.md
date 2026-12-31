@@ -83,8 +83,11 @@ an action. It saves immediately, even if available will be negative.
   month action covers deficits and funds targets, using the larger shortfall
   when both apply to the same category.
 
-Only changed cells are saved. A bulk edit is one request: if another edit
-changed a destination cell, reload and review the new amounts before retrying.
+Only changed cells are saved. Quick budget buttons stay disabled until the
+save finishes. A category edit updates the grid immediately and rolls back if
+rejected. A group or month edit updates the grid after one successful request.
+If another edit changed a destination cell, reload and review the new amounts
+before retrying.
 
 ## Managing categories and groups
 
