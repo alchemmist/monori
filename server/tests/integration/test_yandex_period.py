@@ -459,7 +459,6 @@ def test_current_year_needs_no_challenge(
             return cls(2026, 12, 16, 12, tzinfo=tz)
 
     monkeypatch.setattr(yandex_pay, "datetime", Calendar)
-    monkeypatch.setenv("MONORI_YANDEX_CONFIRM_YEAR", "1")
     factory = MagicMock()
     context = (
         factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value

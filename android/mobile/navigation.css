@@ -173,3 +173,19 @@ body:has(.inbox-dot[aria-hidden="false"]) .notifications-toggle::after {
 body:has(.inbox-track[data-open="true"]) .mobile-nav > button {
     display: none;
 }
+
+/* Keep seasonal frost clear of the dock and financial figures. */
+body .winter-snow {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    opacity: 0.72;
+}
+body .winter-snow::before,
+body .winter-snow::after {
+    mask-size: min(28vw, 140px) auto;
+    opacity: 0.28;
+}
+@media (max-width: 600px) {
+    .winter-snow span:nth-child(n + 23) {
+        display: none;
+    }
+}

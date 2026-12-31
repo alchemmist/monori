@@ -129,3 +129,5 @@ and MFKD or full replacement. This is not a server-side change log. In
 particular a changed revision can still require checking every older page.
 Compare time to first row, final counter and first uncached query separately:
 the final counter on a warm default view no longer means all records are in RAM.
+
+See the [CI and release timing study](ci-release.md) for Actions measurements.

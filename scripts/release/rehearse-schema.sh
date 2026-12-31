@@ -33,14 +33,19 @@ done
   cd "$root/old/monori"
   MONORI_SCHEMA_REHEARSAL=1 KOSM_POSTGRES_DSN="$dsn&options=-crole%3Dmonori_owner" "$python" deploy/beta/prepare.py
 )
+psql -X -v ON_ERROR_STOP=1 "$dsn" <<'SQL'
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO monori_app;
+REVOKE INSERT, UPDATE, DELETE ON alembic_version FROM monori_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO monori_app;
+SQL
 probe() {
   local interpreter=$python
   if [[ $1 == new ]]; then interpreter=$candidate_python; fi
-  env -i PATH="$PATH" HOME="$root" PYTHONPATH="$root/$1" MONORI_DATABASE_URL="$dsn" MONORI_DB="$root/test.db" \
+  env -i PGUSER=monori_app PATH="$PATH" HOME="$root" PYTHONPATH="$root/$1" MONORI_DATABASE_URL="$dsn" MONORI_DB="$root/test.db" \
     "$interpreter" scripts/release/probe_ledger.py "$root/$1" "$2"
 }
-probe old seed
-"$candidate_python" scripts/release/probe_schema.py "$root" "$homelab/charts/monori/files/schema_upgrade.py"
-probe new candidate
-probe old predecessor
-probe new confirm
+migrate() {
+  "$candidate_python" scripts/release/probe_schema.py "$root" "$homelab/charts/monori/files/schema_upgrade.py"
+}
+source scripts/release/rehearse-ledger.sh
+rehearse_ledger old new "$root/live.log"

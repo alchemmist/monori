@@ -437,20 +437,20 @@ def test_link_translates_unique_constraint_failure(ledger: sqlite3.Connection) -
 
 
 @pytest.mark.parametrize("leg", [101, 102])
-def test_detach_either_leg_restores_both_and_is_user_scoped(
+def test_deleting_a_leg_restores_the_surviving_leg(
     ledger: sqlite3.Connection,
     leg: int,
 ) -> None:
     pair = add_pair(ledger)
     ledger.execute("UPDATE transactions SET category_id=32 WHERE id=102")
     service.link(ledger, 1, pair)
-    assert service.detach_leg(ledger, 2, leg) is False
+    assert service.delete_transactions(ledger, 2, [leg]) == 0
     assert len(service.list_transfers(ledger, 1)) == 1
-    assert service.detach_leg(ledger, 1, leg) is True
+    assert service.delete_transactions(ledger, 1, [leg]) == 1
     assert service.rejections(ledger, 1) == set()
-    assert tx_state(ledger) == [(101, -5000, None, None), (102, 5000, 32, None)]
+    surviving = [(102, 5000, 32, None)] if leg == 101 else [(101, -5000, None, None)]
+    assert tx_state(ledger) == surviving
     assert service.list_transfers(ledger, 1) == []
-    assert service.detach_leg(ledger, 1, leg) is False
 
 
 def test_list_transfers_orders_by_newest_then_id(ledger: sqlite3.Connection) -> None:

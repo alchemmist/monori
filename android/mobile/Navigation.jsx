@@ -1,3 +1,4 @@
+import { dailyUpdate } from "./updates.js";
 import { t } from "./labels.js";
 import { native } from "./bridge.js";
 import React, { useRef, useState, useEffect } from "react";
@@ -37,6 +38,7 @@ export function Sidebar({ basePath }) {
     const [status, setStatus] = useState("");
     useEffect(() => {
         if (demo) return;
+        dailyUpdate();
         native("biometrics")
             .then((r) => setEnable(r.available && !r.saved))
             .catch(() => {});

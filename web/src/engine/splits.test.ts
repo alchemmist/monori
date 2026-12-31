@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { effectiveTransactions, splitPartTransaction } from "./splits.js";
-import { buildTxIndex, txKey } from "./budget.js";
+import { buildTxIndex, txKey } from "./budgetTestSupport.js";
 import { accountBalances, monthlySeries } from "./analytics.js";
 import { buildSnapshot, tx } from "../test/render.js";
 

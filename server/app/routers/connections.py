@@ -56,7 +56,6 @@ from monori.server.app.routers.connection_delivery import (
     _sync_accounts,
 )
 from monori.server.app.routers.connection_fns import _creds, _fns_plan, _sync_fns
-from monori.server.app.routers.connection_settings import _require_crypto
 from monori.server.app.routers.connections_models import (
     ManualQuestion,
     ManualResponse,
@@ -155,7 +154,6 @@ def resume_sync(
 ) -> ManualResponse | ManualQuestion | sync_progress.Progress:
     """Resume the frozen request from the first source without a receipt."""
     _require_manual(background=background, legacy=False)
-    _require_crypto()
     c = conn()
     try:
         row = runtime.load(c, cid, user.id)
@@ -230,7 +228,6 @@ def sync_connection(
     """Handle sync connection."""
     body = start if isinstance(start, manual_sync.ManualBody) else None
     _require_manual(background=background, legacy=body is None)
-    _require_crypto()
     uid = user.id
     with closing(conn()) as c, ExitStack() as dispatch:
         row = runtime.load(c, cid, uid)
@@ -291,7 +288,6 @@ def submit_sms(
 ) -> ManualResponse | ManualQuestion | SyncResponse | SyncStatusResponse | sync_progress.Progress:
     """Handle submit sms."""
     _require_manual(background=background, legacy=body.challenge_id is None)
-    _require_crypto()
     uid = user.id
     with closing(conn()) as c, ExitStack() as dispatch:
         row = runtime.load(c, cid, uid)

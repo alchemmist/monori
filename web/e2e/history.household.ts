@@ -5,6 +5,7 @@ test("budget opens the first ledger rows before the background page completes", 
     page,
     household,
 }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     let reads = 0;
     let pages = 0;
     page.on("request", (request) => {
@@ -32,7 +33,12 @@ test("budget opens the first ledger rows before the background page completes", 
         await expect(page.locator(".progress-ring, .page-loader")).toHaveCount(0);
         await gotoSection(page, "Transactions");
         await expect(count).toHaveText("87 transactions");
-        await expect(count.locator(".progress-ring__svg")).toBeVisible();
+        const progress = count.getByRole("status", {
+            name: /^Loading older transactions: 100 of \d+$/,
+        });
+        await expect(progress).toBeVisible();
+        await expect(progress.locator("svg")).toHaveAttribute("aria-hidden", "true");
+        await expect(progress.locator("svg")).toBeVisible();
         await expect(page.locator(".page-loader")).toHaveCount(0);
         await expect(page.locator("[data-transaction-id]").first()).toBeInViewport();
         await page.getByPlaceholder("Search description or comment").fill("Север");
@@ -131,3 +137,50 @@ test("reload restores the real ledger bottom only after the remaining history ar
     await expect(count).toContainText("816 transactions");
     await expect.poll(top).toBe(0);
 });
+
+for (const hideDate of [false, true]) {
+    test(`ledger virtualizes with Date ${hideDate ? "hidden" : "visible"}`, async ({
+        page,
+        household,
+    }) => {
+        await page.addInitScript(
+            ({ token, hidden }) => {
+                localStorage.setItem("monori_token", token);
+                localStorage.setItem(
+                    "monori.transactions.hiddenColumns.v1",
+                    JSON.stringify(hidden ? ["Date"] : []),
+                );
+            },
+            { token: household.token, hidden: hideDate },
+        );
+        await page.goto("/transactions");
+        await expect(page.locator(".tx-count")).toHaveText("816 transactions");
+        const grid = page.locator(".tx-grid");
+        const rows = grid.locator("tbody tr.cat-row");
+        const spacers = grid.locator('tbody > tr[aria-hidden="true"]');
+        const header = grid.locator("thead th").first();
+        await expect(rows.first()).toBeInViewport();
+        await expect(rows.first().locator(".tx-date")).toHaveCount(hideDate ? 0 : 1);
+        const first = await rows.first().innerText();
+        await expect(spacers).toHaveCount(1);
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
+        await expect(spacers).toHaveCount(2);
+        for (const spacer of [spacers.first(), spacers.last()]) {
+            expect(
+                await spacer.evaluate((el) => el.getBoundingClientRect().height),
+            ).toBeGreaterThan(1000);
+        }
+        await expect(header).toBeInViewport();
+        expect(
+            Math.abs(await header.evaluate((el) => el.getBoundingClientRect().top)),
+        ).toBeLessThan(2);
+        expect(await rows.count()).toBeLessThan(100);
+        await expect(rows.first()).not.toHaveText(first);
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await expect(rows.filter({ hasText: "Graduation dinner" })).toBeInViewport();
+        await expect(spacers).toHaveCount(1);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await expect(rows.first()).toHaveText(first, { useInnerText: true });
+        await expect(rows.first()).toBeInViewport();
+    });
+}

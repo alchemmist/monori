@@ -60,11 +60,6 @@ def _serialize_connection(row: ConnectionRow) -> ConnectionResponse:
     )
 
 
-def _require_crypto() -> None:
-    if not crypto.available():
-        raise HTTPException(400, "MONORI_ENCRYPTION_KEY is not set; bank connections are disabled")
-
-
 def _validate_credentials(bank: str, kind: str, credentials: JsonObject) -> None:
     try:
         cls = connectors.get_connector_class(bank, kind)
@@ -103,7 +98,6 @@ def create_connection(
     """Handle create connection."""
     if user.email == os.environ.get("MONORI_REVIEWER_EMAIL"):
         raise HTTPException(403, "External connections are disabled for the preview reviewer")
-    _require_crypto()
     uid = user.id
     c = conn()
     try:
@@ -149,7 +143,6 @@ def update_credentials(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> ConnectionResponse:
     """Handle update credentials."""
-    _require_crypto()
     uid = user.id
     c = conn()
     try:

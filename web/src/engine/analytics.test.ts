@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
     monthlySeries,
     yearTotals,
-    merchantKey,
     topMerchants,
     weekdayProfile,
     dayOfMonthProfile,
@@ -113,21 +112,30 @@ describe("yearTotals", () => {
     });
 });
 
-describe("merchantKey", () => {
-    it("strips terminal ids so the same merchant collapses to one key", () => {
-        expect(merchantKey("PYATEROCHKA 1234 MOSCOW")).toBe("PYATEROCHKA MOSCOW");
-        expect(merchantKey("OZON *TELECOM 998877")).toBe("OZON TELECOM");
-        // digits removed and only the first 3 words kept
-        expect(merchantKey("WILDBERRIES 55 A B C D")).toBe("WILDBERRIES A B");
-    });
-
-    it("replaces an embedded number with a space, not with nothing", () => {
-        // "A1B" must become two words "A B", not the single word "AB"
-        expect(merchantKey("A1B")).toBe("A B");
-    });
-});
-
 describe("topMerchants", () => {
+    function expectMerchantName(description: string, name: string) {
+        const data = buildSnapshot({
+            transactions: [{ id: 1, date: "2024-01-05", description, amount: -300, categoryId: 2 }],
+        });
+        expect(topMerchants(data, "2024")[0]?.name).toBe(name);
+    }
+
+    it("removes the store number from the merchant label", () => {
+        expectMerchantName("PYATEROCHKA 1234 MOSCOW", "PYATEROCHKA MOSCOW");
+    });
+
+    it("strips punctuation and trailing digits from the merchant label", () => {
+        expectMerchantName("OZON *TELECOM 998877", "OZON TELECOM");
+    });
+
+    it("limits the normalized merchant label to three words", () => {
+        expectMerchantName("WILDBERRIES 55 A B C D", "WILDBERRIES A B");
+    });
+
+    it("separates letters around an embedded digit", () => {
+        expectMerchantName("A1B", "A B");
+    });
+
     it("sums both Pyaterochka transactions under one merchant", () => {
         const top = topMerchants(snapshot, "2024");
         const pyat = top.find((m) => m.name.startsWith("PYATEROCHKA"));
