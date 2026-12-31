@@ -17,6 +17,7 @@ function renderSettings(page: ReactElement) {
 
 describe("SettingsPage", () => {
     afterEach(() => {
+        vi.unstubAllEnvs();
         resetStore();
         setPath("/");
     });
@@ -47,12 +48,19 @@ describe("SettingsPage", () => {
         }
     });
 
+    it("hides year column placement in the monthly budget", () => {
+        vi.stubEnv("VITE_MONTH_ONLY", "true");
+        renderSettings(<SettingsPage theme="light" onThemeChange={vi.fn()} onMigrate={vi.fn()} />);
+        expect(screen.queryByText("Budget Total and Avg columns")).not.toBeInTheDocument();
+    });
+
     it("shows account, appearance and data controls for a signed-in user", () => {
         useStore.setState({
             user: { id: 1, email: "me@example.com", createdAt: "2026-01-02", isAdmin: true },
         });
         const toggle = vi.fn();
         renderSettings(<SettingsPage theme="light" onThemeChange={toggle} onMigrate={vi.fn()} />);
+        expect(screen.getByText("Budget Total and Avg columns")).toBeInTheDocument();
         expect(screen.getByText("me@example.com")).toBeInTheDocument();
         expect(screen.getByText("Joined 02.01.2026")).toBeInTheDocument();
         expect(screen.getByText("Admin")).toBeInTheDocument();

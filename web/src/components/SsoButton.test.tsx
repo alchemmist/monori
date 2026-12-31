@@ -1,4 +1,4 @@
-import { androidReturn } from "./androidReturn.js";
+import { androidReturn, nativeState } from "./androidReturn.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import SsoButton, { SsoCallback } from "./SsoButton.jsx";
@@ -108,4 +108,23 @@ it.each([
     fireEvent.click(button);
     expect(assign).toHaveBeenCalledTimes(2);
     expect(sessionStorage.getItem("monori_oidc_transaction")).toBe("other");
+});
+
+it.each(["xmonori-app.random", "monori-debug.random!"])(
+    "rejects partial native state %s",
+    (state) => {
+        expect(nativeState(state)).toBe(false);
+    },
+);
+
+it("reports a native callback missing its authorization code", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Android" });
+    vi.stubGlobal("location", {
+        href: "https://example.org/oidc/callback?state=monori-app.random",
+        pathname: "/oidc/callback",
+    });
+    render(<SsoCallback />);
+    expect(
+        await screen.findByText("Return to Monori and try signing in again."),
+    ).toBeInTheDocument();
 });

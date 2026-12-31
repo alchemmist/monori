@@ -275,7 +275,7 @@ export default function SettingsPage({
                             onChange={(event) => setDecorations(event.currentTarget.checked)}
                         />
                     </Row>
-                    {import.meta.env["VITE_MONTH_ONLY"] !== true && (
+                    {import.meta.env["VITE_MONTH_ONLY"] !== "true" && (
                         <Row
                             label="Budget Total and Avg columns"
                             hint="Left places Total and Avg immediately after Category in the year view"

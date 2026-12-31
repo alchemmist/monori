@@ -20,7 +20,7 @@ export default {
     build: { target: "chrome120" },
     // The browser client expects synchronous storage. Never persist its bearer or drafts.
     define: {
-        "import.meta.env.VITE_MONTH_ONLY": "true",
+        "import.meta.env.VITE_MONTH_ONLY": JSON.stringify("true"),
         localStorage: "globalThis.monoriMemory",
         sessionStorage: "globalThis.monoriMemory",
     },
