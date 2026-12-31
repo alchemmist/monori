@@ -1019,6 +1019,7 @@
               "scripts/setup-*.sh",
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
+              "android/mobile/**",
               ".github/**",
               ".agents/**",
               ".claude/**",
@@ -1200,6 +1201,7 @@
               "scripts/setup-*.sh",
               "scripts/check_quality_paths.py",
               "ci/quality_graph/**",
+              "android/mobile/**",
               "ci/**",
               "scripts/maintainability.py",
               "scripts/release/**",
@@ -3484,7 +3486,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5",
+  "graphDigest": "ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
