@@ -4,6 +4,7 @@ export default {
     publicDir: `${web}/public`,
     resolve: {
         alias: {
+            "./pages/SettingsPage.jsx": resolve("Settings.jsx"),
             "./Sidebar.jsx": resolve("Navigation.jsx"),
             "./pages/AccountsPage.jsx": resolve("Accounts.jsx"),
             "@gravity-ui/icons": `${web}/node_modules/@gravity-ui/icons`,

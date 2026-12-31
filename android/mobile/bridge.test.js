@@ -46,5 +46,8 @@ test("demo cannot reach the server or change native sign-in", async () => {
     await assert.rejects(fetch(origin + "/api/snapshot"), /offline/);
     await assert.rejects(fetch(origin + "/api/transactions", { method: "POST" }), /offline/);
     await assert.rejects(native("logout"), /offline/);
+    for (const op of ["check", "daily", "download", "install", "auto"]) {
+        await assert.rejects(native("update", { op }), /offline/);
+    }
     assert.equal(sent.length, 0);
 });
