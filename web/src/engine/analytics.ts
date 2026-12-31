@@ -153,9 +153,6 @@ export function categoryTotals(
         };
     });
 }
-export function merchantKey(description: string) {
-    return utility(z.string(), { merchant: description });
-}
 export function topMerchants(snapshot: Snapshot, year: string, limit = 10, categoryId?: Id) {
     if (categoryId !== undefined && !snapshot.categories.some((c) => c.id === categoryId))
         return [];

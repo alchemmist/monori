@@ -7,8 +7,6 @@ import InlineSelect from "../ui/InlineSelect.jsx";
 import { rub } from "../format.js";
 import "./dashboard.css";
 import "./analytics.css";
-export { perRowColor } from "./SpendingCharts.jsx";
-
 export function useAnalyticsCards(props: Parameters<typeof useAnalyticsReport>[0]) {
     const report = useAnalyticsReport(props);
     const { year, setYear, years, totals, incomeMonths, discipline } = report;
@@ -96,10 +94,6 @@ export function useAnalyticsCards(props: Parameters<typeof useAnalyticsReport>[0
             ...spendingCharts(report),
         },
     };
-}
-export default function AnalyticsPage(props: Parameters<typeof useAnalyticsCards>[0]) {
-    const cards = useAnalyticsCards(props);
-    return <StaticAnalytics cards={cards} />;
 }
 export function StaticAnalytics({ cards }: { cards: ReturnType<typeof useAnalyticsCards> }) {
     const { heading, metrics, charts } = cards;
