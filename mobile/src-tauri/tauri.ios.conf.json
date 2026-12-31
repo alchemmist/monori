@@ -1,0 +1,8 @@
+{
+    "identifier": "io.monori.app.debug",
+    "build": {
+        "beforeBuildCommand": "npm run build:ios-ui",
+        "frontendDist": "../dist-ios"
+    },
+    "bundle": { "iOS": { "minimumSystemVersion": "16.0" } }
+}
