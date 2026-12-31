@@ -75,8 +75,8 @@ export default function YearGrid({
 
     // The wrap is its own scroll pane filling the viewport below the toolbar, so
     // the header and the category column pin with native position:sticky — no
-    // per-scroll JS. The only measurement is the pane's top offset (toolbar and
-    // demo banner heights vary), taken on mount and on layout changes, never on
+    // per-scroll JS. The only measurement is the pane's top offset (toolbar
+    // height varies), taken on mount and on layout changes, never on
     // scroll; CSS turns it into the pane height.
     useLayoutEffect(() => {
         const wrap = wrapRef.current;
@@ -96,9 +96,6 @@ export default function YearGrid({
         // The initial observer delivery runs after layout, before paint.
         const ro = new ResizeObserver(fit);
         ro.observe(document.body);
-        // Hiding the demo banner moves the grid without resizing the body.
-        const banner = wrap.closest(".content")?.querySelector(".demo-banner");
-        if (banner) ro.observe(banner);
         window.addEventListener("resize", fit);
         return () => {
             ro.disconnect();

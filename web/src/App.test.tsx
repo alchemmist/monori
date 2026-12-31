@@ -143,17 +143,45 @@ describe("App", () => {
         expect(useStore.getState().toast).toBeNull();
     });
 
-    it("renders the sidebar, the logo and the demo banner once the data is in", async () => {
+    it("renders the sidebar, the logo and the demo indicator once the data is in", async () => {
         const { container, user } = renderDemo();
         await waitFor(() =>
             expect(container.querySelector<HTMLElement>(".sidebar")!).toBeInTheDocument(),
         );
         expect(screen.getByRole("main")).toHaveAttribute("tabindex", "-1");
         expect(screen.getByTitle("monori")).toBeInTheDocument();
-        expect(screen.getByText("Demo")).toBeInTheDocument();
-        expect(screen.getByText(/Sample data/)).toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "hide" }));
-        expect(screen.queryByText("Demo")).not.toBeInTheDocument();
+        const demo = screen.getByRole("img", { name: /Demo mode.*read-only/ });
+        expect(demo).toHaveTextContent("Demo");
+        expect(demo.nextElementSibling).toBe(screen.getByRole("link", { name: "Docs" }));
+        await user.hover(demo);
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(/Sample data/);
+    });
+
+    it("opens the desktop demo tooltip with a touch pointer", async () => {
+        renderDemo();
+        const demo = await screen.findByRole("img", { name: /Demo mode/ });
+        act(() => {
+            demo.dispatchEvent(
+                new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }),
+            );
+            demo.dispatchEvent(new MouseEvent("mouseenter"));
+        });
+        expect(await screen.findByRole("tooltip")).toHaveTextContent("Demo mode");
+    });
+
+    it("shows the sample date on keyboard focus and omits it when unavailable", async () => {
+        renderDemo();
+        const snapshot = useStore.getState().snapshot!;
+        act(() => useStore.setState({ snapshot: { ...snapshot, demoAsOf: "2026-06-15" } }));
+        const demo = await screen.findByRole("img", { name: /Sample data as of 2026-06-15/ });
+        act(() => demo.focus());
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(
+            "Sample data as of 2026-06-15",
+        );
+        const undated = { ...snapshot };
+        delete undated.demoAsOf;
+        act(() => useStore.setState({ snapshot: undated }));
+        expect(demo).toHaveAccessibleName("Demo mode. Sample data. This demo is read-only.");
     });
 
     it("explains the lifetime of edits in a writable demo", async () => {
@@ -163,7 +191,9 @@ describe("App", () => {
             asOf: "2026-06-15",
         });
         renderDemo();
-        expect(await screen.findByText(/edits saved for this session only/)).toBeInTheDocument();
+        expect(
+            await screen.findByRole("img", { name: /Edits last only for this session/ }),
+        ).toBeInTheDocument();
     });
 
     it("shows every navigation destination and marks Budget as the landing page", async () => {
@@ -273,16 +303,32 @@ describe("App", () => {
         expect(years.at(-1)).toBe(String(CURRENT_YEAR + 1));
     });
 
-    it("closes the mobile More menu when navigating to Categories", async () => {
+    function mockMobileViewport() {
         const media = window.matchMedia.bind(window);
         vi.spyOn(window, "matchMedia").mockImplementation((query) =>
             Object.assign(media(query), { matches: query === "(max-width: 760px)" }),
         );
+    }
+
+    it("shows the session limit in More for writable demos", async () => {
+        mockMobileViewport();
+        vi.spyOn(session, "demoSession").mockReturnValue({
+            token: "demo.test",
+            writable: true,
+            asOf: "2026-06-15",
+        });
+        renderDemo();
+        expect(await screen.findByText("Demo · Session only")).toBeInTheDocument();
+    });
+
+    it("closes the mobile More menu when navigating to Categories", async () => {
+        mockMobileViewport();
         const { user } = renderDemo();
         const more = await screen.findByRole("button", { name: "More" });
         const menu = document.getElementById(more.getAttribute("popovertarget")!)!;
         expect(menu).toHaveAttribute("popover", "auto");
         await user.click(more);
+        expect(menu).toHaveTextContent("Demo · Read-only");
         const hide = vi.fn();
         Object.defineProperty(menu, "hidePopover", { value: hide });
         const categories = screen.getByText("Categories");
