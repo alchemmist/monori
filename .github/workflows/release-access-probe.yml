@@ -7,7 +7,6 @@ jobs:
         if: github.repository == 'alchemmist/monori' && github.ref == 'refs/heads/main' && github.ref_protected
         environment:
             name: dev
-            deployment: false
         runs-on: ubuntu-latest
         timeout-minutes: 3
         steps:
@@ -38,7 +37,6 @@ jobs:
         if: github.repository == 'alchemmist/monori' && github.ref == 'refs/heads/main' && github.ref_protected
         environment:
             name: dev-browser
-            deployment: false
         runs-on: ubuntu-latest
         timeout-minutes: 3
         steps:
