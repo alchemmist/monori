@@ -249,7 +249,20 @@ def test_compatible_valuation_revisions(
     path = tmp_path / "valuation.sqlite"
     monkeypatch.setenv("MONORI_CLONE_DB", str(path))
     command.upgrade(db._alembic_config(path), revision)
-    assert _run(capsys, APPLY)["scanned"] == 0
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.executescript("""
+            INSERT INTO users (id, email, email_canonical, password_hash, created_at, base_currency)
+            VALUES (1, 'a@example.com', 'a@example.com', 'unused', '2026-01-01', 'RUB');
+            INSERT INTO accounts (id, user_id, name, currency) VALUES (2, 1, 'Card', 'USD');
+            INSERT INTO exchange_rates (day, code, numerator, denominator, source)
+            VALUES ('2026-01-01', 'USD', 3, 2, 'manual');
+        """)
+        connection.execute(INSERT, (5, "2026-01-01", -10, 2, "USD", None, None))
+        connection.commit()
+        assert _run(capsys, APPLY)["outcomes"] == {"filled": 1}
+        assert _amounts(connection) == [-15]
+        assert _run(capsys, APPLY)["outcomes"] == {"matches": 1}
 
 
 def test_frozen_high_water_and_schema_guard(
