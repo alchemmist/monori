@@ -1,0 +1,191 @@
+body .layout {
+    --tab-bar-height: calc(88px + env(safe-area-inset-bottom));
+    display: block;
+}
+.layout > .content {
+    --pad-b: var(--tab-bar-height);
+    padding-bottom: var(--pad-b);
+}
+.mobile-nav > button,
+.menu-sheet :is(button, a) {
+    color: var(--m-text);
+    font: inherit;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.mobile-nav > button,
+.quick-saved {
+    position: fixed;
+    z-index: 51;
+    bottom: calc(18px + env(safe-area-inset-bottom));
+    height: 54px;
+    border-radius: 999px;
+    justify-content: center;
+    font-size: 16px;
+}
+.mobile-nav .quick-add,
+.quick-saved {
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 0 22px 0 17px;
+    gap: 7px;
+}
+.quick-add svg {
+    color: var(--m-accent);
+}
+.mobile-nav :is(.menu-toggle, .notifications-toggle) {
+    width: 54px;
+}
+.mobile-nav .notifications-toggle {
+    left: 16px;
+}
+.mobile-nav .menu-toggle {
+    right: 16px;
+}
+.mobile-nav button:active,
+.menu-sheet a:active {
+    background: var(--m-accent-soft);
+}
+.quick-saved {
+    bottom: 86px;
+    background: var(--m-text);
+    color: var(--m-surface);
+    display: flex;
+    align-items: center;
+}
+body:has(.ui-tab, .mantine-Modal-content, dialog[open]) .mobile-nav > button {
+    display: none;
+}
+.menu-sheet {
+    margin: 0 0 0 auto;
+    width: min(86vw, 354px);
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 24px 0 0 24px;
+    padding: 0;
+    color: var(--m-text);
+    overscroll-behavior: contain;
+    --glass-blur: 24px;
+}
+.menu-sheet::backdrop {
+    background: #10101552;
+}
+.menu-sheet header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 12px 12px 26px;
+    font-size: 22px;
+}
+.menu-sheet section {
+    align-content: start;
+    grid-template-columns: minmax(0, 1fr);
+    display: grid;
+    gap: 4px;
+    padding: 0 12px 24px;
+}
+.menu-sheet :is(button, a) {
+    padding: 10px 14px;
+    min-height: 50px;
+    text-decoration: none;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-radius: 14px;
+    font-size: 16px;
+    overflow-wrap: anywhere;
+}
+.menu-sheet svg {
+    width: 22px;
+    height: 22px;
+    flex: none;
+}
+.menu-sheet a[aria-current] {
+    background: var(--m-accent-soft);
+}
+.menu-sheet a[aria-current] svg {
+    color: var(--m-accent);
+}
+.menu-sheet small {
+    margin: 12px 14px 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--glass-border);
+    overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .menu-sheet[open] {
+        animation: slide-menu 200ms ease-out;
+    }
+    @keyframes slide-menu {
+        from {
+            transform: translateX(100%);
+        }
+    }
+}
+@media (max-width: 365px) {
+    .mobile-nav .quick-add {
+        padding: 0 12px;
+        font-size: 15px;
+    }
+    .mobile-nav .notifications-toggle {
+        left: 10px;
+    }
+    .mobile-nav .menu-toggle {
+        right: 10px;
+    }
+}
+.large-type .quick-add {
+    font-size: 0;
+    gap: 0;
+    padding: 0 28px;
+}
+.layout .demo-banner {
+    display: none;
+}
+.menu-toggle .demo-label {
+    position: absolute;
+    top: -5px;
+    right: -7px;
+    padding: 3px 6px;
+    border-radius: 999px;
+    background: #ff722e;
+    color: #22130c;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 12px;
+    letter-spacing: 0.35px;
+    pointer-events: none;
+}
+body:has(.inbox-dot[aria-hidden="false"]) .notifications-toggle::after {
+    content: "";
+    position: absolute;
+    top: 10px;
+    right: 11px;
+    width: 8px;
+    height: 8px;
+    background: var(--m-accent);
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--m-bg);
+}
+body:has(.inbox-track[data-open="true"]) .mobile-nav > button {
+    display: none;
+}
+
+/* Keep seasonal frost clear of the dock and financial figures. */
+body .winter-snow {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    opacity: 0.72;
+}
+body .winter-snow::before,
+body .winter-snow::after {
+    mask-size: min(28vw, 140px) auto;
+    opacity: 0.28;
+}
+@media (max-width: 600px) {
+    .winter-snow span:nth-child(n + 23) {
+        display: none;
+    }
+}

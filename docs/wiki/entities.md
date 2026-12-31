@@ -4,6 +4,8 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 
 | Entity or alias | Start here | Relevant source |
 | --- | --- | --- |
+| Tauri Mobile, Android preview, `io.monori.app.debug` | [Build and demo](../../android/mobile/README.md) | [Local entry](../../android/mobile/main.jsx), [transport](../../android/mobile/bridge.js) |
+| Android, `io.monori.app`, JNI | [Native client](../../android/README.md) | [Session](../../android/app/src/main/java/io/monori/app/core/Session.kt), [Rust boundary](../../android/native/src/lib.rs) |
 | `monori.server.app`, FastAPI, SPA fallback, lifespan | [Boundaries](runtime.md) | [main](../../server/app/main.py), [server dependencies](../../server/pyproject.toml) |
 | Mantine, Zustand, `useStore`, tabs | [Development](../development.md#tech-stack) | [Root](../../web/src/Root.tsx), [store](../../web/src/store.ts), [tab persistence](../../web/src/ui/tabPersist.ts), [packages](../../web/package.json) |
 | `SnapshotResponse`, `MFKS`, `LedgerPage`, `X-Monori-Ledger`, `ETag` | [Read paths](runtime.md#two-read-paths) | [serialization](../../server/app/deps.py), [client](../../web/src/ledgerTransport.ts) |

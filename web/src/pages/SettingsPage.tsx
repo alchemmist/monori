@@ -138,7 +138,11 @@ export default function SettingsPage({
     theme,
     onThemeChange,
     onMigrate,
+    children,
+    showAnnualBudget = true,
 }: {
+    showAnnualBudget?: boolean;
+    children?: ReactNode;
     theme: ThemePreference;
     onThemeChange: (value: ThemePreference) => void;
     onMigrate: () => void;
@@ -241,6 +245,7 @@ export default function SettingsPage({
         <div className="fade-in">
             <h1 className="page-title">Settings</h1>
             <div className="settings">
+                {children}
                 {renderProfile()}
 
                 {!isDemo() && user && <McpAccess key={user.id} />}
@@ -271,20 +276,22 @@ export default function SettingsPage({
                             onChange={(event) => setDecorations(event.currentTarget.checked)}
                         />
                     </Row>
-                    <Row
-                        label="Budget Total and Avg columns"
-                        hint="Left places Total and Avg immediately after Category in the year view"
-                    >
-                        <SegmentedControl<"left" | "right">
-                            className="seg-l"
-                            value={totalPosition}
-                            onChange={setTotalPosition}
-                            data={[
-                                { value: "left", label: "Left" },
-                                { value: "right", label: "Right" },
-                            ]}
-                        />
-                    </Row>
+                    {showAnnualBudget && (
+                        <Row
+                            label="Budget Total and Avg columns"
+                            hint="Left places Total and Avg immediately after Category in the year view"
+                        >
+                            <SegmentedControl<"left" | "right">
+                                className="seg-l"
+                                value={totalPosition}
+                                onChange={setTotalPosition}
+                                data={[
+                                    { value: "left", label: "Left" },
+                                    { value: "right", label: "Right" },
+                                ]}
+                            />
+                        </Row>
+                    )}
                 </Section>
 
                 {!isDemo() && user && (

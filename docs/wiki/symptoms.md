@@ -4,6 +4,8 @@ These are diagnostic branches from code and tests, not incident reports. Inspect
 
 | Observation | First useful check | Reference |
 | --- | --- | --- |
+| Android SSO stays in the browser or opens another Monori | Check the package handling the callback domain. Older web buttons explicitly open `io.monori.app`, not `io.monori.app.debug`, regardless of link defaults. Restart sign-in after changing link defaults. | [Browser return](../../android/mobile/README.md#browser-return-031) |
+| Android shows stale data or an unknown write outcome | Refresh once and verify the affected transaction on the server before entering it again. The app does not queue writes. | [Android recovery](../../android/README.md#connect-and-recover) |
 | `Password sign-in is disabled` / `Account creation is disabled` (403) | Distinguish SSO-only policy from a 401 bad password. Empty allowlist denies JWT sessions, not existing MCP tokens. Verify linked local IDs; do not create a replacement budget. | [SSO setup](../../README.md#optional-single-sign-on-oidc), [login](../../server/app/routers/auth_router.py) |
 | New user sees only Cash after upgrade | Registration no longer adopts old rows. Verify database selection and ownership on a copy. | [Operator mapping](../configuration.md#existing-installations-and-unowned-data), [history](decisions.md#ownership-is-not-registration-order) |
 | Bank sessions unreadable after restore, or all JWTs invalid | Check encryption key continuity for the former, signing secret and login policy for the latter. PostgreSQL does not store generated key files. | [Backup requirements](../data-model.md#backups) |
