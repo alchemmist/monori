@@ -393,3 +393,7 @@ contents are not part of this artifact. A report is not deployment evidence:
 require both successful shards and the separate fresh rollout observation.
 The ordinary remote config discovers `.spec.ts` files, not the private
 `.household.ts` suite. Do not mark the latter covered by a remote report.
+
+## Android assets
+
+After release creation, `ANDROID_RELEASE=enabled` opts into read-only builds followed by the hosted `android-production` environment. Do not bind its secrets to the generated caller. The signed manifest commits the update after anonymous asset checks. See [owner provisioning, failure handling and client contract](../android/RELEASE.md).

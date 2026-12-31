@@ -1,0 +1,95 @@
+# Copyright (c) 2026
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import contract as c
+from publish import publish
+from version import code
+
+
+class Tests(unittest.TestCase):
+    def test_codes(self):
+        versions = ["0.0.0", "0.3.15", "0.31.5", "0.999.999", "1.0.0", "99.999.999"]
+        codes = [code(v) for v in versions]
+        self.assertEqual(sorted(set(codes)), codes)
+        self.assertTrue(3004 < min(codes) < max(codes) <= 2100000000)
+        self.assertEqual(code("0.0.11"), 1000011)
+        for bad in ["0.0.1-rc.1", "00.1.1", "1.0.1000", "100.0.0", "../", "1.0.1+2"]:
+            self.assertRaises(ValueError, code, bad)
+
+    def test_contract(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(c, "inspect"):
+            folder = Path(tmp)
+            version = "0.0.11"
+            public, key = folder / "pub", folder / "key"
+            path = folder / c.MANIFEST
+            sig = folder / (c.MANIFEST + ".sig")
+            apk = folder / c.filename(version)
+            apk.write_bytes(b"fixture")
+            args = folder, version, "a" * 64, public
+            c.run("openssl", "genpkey", "-algorithm", "Ed25519", "-out", key)
+            c.run("openssl", "pkey", "-in", key, "-pubout", "-out", public)
+            c.generate(*args, key)
+            original = path.read_bytes()
+            signature = sig.read_bytes()
+            self.assertRaises(ValueError, c.verify, *args, 1000012)
+            self.assertRaises(ValueError, c.verify, folder, version, "b" * 64, public)
+            apk.write_bytes(b"corrupt")
+            self.assertRaises(ValueError, c.verify, *args)
+            apk.write_bytes(b"fixture")
+            sig.write_bytes(bytes(64))
+            self.assertRaises(subprocess.CalledProcessError, c.verify, *args)
+            sig.write_bytes(signature)
+            path.write_bytes(original + b" ")
+            self.assertRaises(subprocess.CalledProcessError, c.verify, *args)
+            for field, value in [
+                ("channel", "beta"),
+                ("applicationId", "wrong"),
+                ("schemaVersion", 2),
+                ("minSdk", None),
+                ("url", "http://evil"),
+                ("sha256", "0" * 64),
+                ("versionCode", 1),
+            ]:
+                data = json.loads(original)
+                target = data["assets"][0] if field in ("url", "sha256") else data
+                if value is None:
+                    del target[field]
+                else:
+                    target[field] = value
+                path.write_bytes(c.encode(data))
+                c.run(
+                    "openssl", "pkeyutl", "-sign", "-inkey", key, "-rawin", "-in", path, "-out", sig
+                )
+                self.assertRaises(ValueError, c.verify, *args)
+            path.write_bytes(original)
+            sig.write_bytes(signature)
+            c.run("openssl", "genpkey", "-algorithm", "Ed25519", "-out", key)
+            c.run("openssl", "pkey", "-in", key, "-pubout", "-out", public)
+            self.assertRaises(subprocess.CalledProcessError, c.verify, *args)
+            sent = []
+
+            def send(tag, file):
+                sent.append(file.name)
+
+            def fetch(url, dest):
+                shutil.copyfile(folder / url.split("/")[-1], dest)
+
+            publish(folder, version, send, fetch, set())
+            self.assertEqual(sent[-1], c.MANIFEST)
+            publish(folder, version, send, fetch, set(sent))
+            self.assertEqual(len(sent), 4)
+            self.assertRaises(
+                ValueError,
+                publish,
+                folder,
+                version,
+                send,
+                lambda url, dest: dest.write_bytes(b"bad"),
+                {apk.name},
+            )

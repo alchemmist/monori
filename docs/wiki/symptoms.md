@@ -4,6 +4,7 @@ These are diagnostic branches from code and tests, not incident reports. Inspect
 
 | Observation | First useful check | Reference |
 | --- | --- | --- |
+| Android update missing or rejected | Check the release flag and Android jobs, then the signed manifest, compatible ABI, increasing code and installed signer. A web release alone is not an update. | [Android recovery](../../android/RELEASE.md) |
 | Android SSO returns to a browser instead of the app | If the browser has no pending web transaction, use **Open Monori** on the HTTPS callback. The app must still hold the originating transaction. Restart from the app if it was closed. A 502 on the policy endpoint is a separate upstream error. | [Callback](../../web/src/components/SsoButton.tsx), [Android return](../../web/src/components/androidReturn.ts) |
 | `Password sign-in is disabled` / `Account creation is disabled` (403) | Distinguish SSO-only policy from a 401 bad password. Empty allowlist denies JWT sessions, not existing MCP tokens. Verify linked local IDs; do not create a replacement budget. | [SSO setup](../../README.md#optional-single-sign-on-oidc), [login](../../server/app/routers/auth_router.py) |
 | `Cannot open demo` or edits disappear | Check `POST /api/auth/demo` then `/api/auth/me`, tab storage, session capacity, worker restart and expiry. A 403 on a write is expected in public mode. Never share a bearer. | [Live demo](../../server/fixtures/README.md#live-demo-accounts), [configuration](../configuration.md#environment-variables) |
@@ -34,3 +35,5 @@ These are diagnostic branches from code and tests, not incident reports. Inspect
 | Wiki tests pass locally but fail under mutmut | Check for `AGENTS.md`, `docs/README.md` and `docs/wiki/` inside `mutants/`, not just the checkout. | [Two copy stages](../development.md#test), [navigation assertions](../../ci/tests/test_wiki.py) |
 | Markdown exists but `/docs` cannot open it | Compare the slug with `NAV`, not just the filesystem. | [Publication boundary](maintenance.md#repository-versus-browser) |
 | Green admission or preview URL, no required check | Compare the exact remote head to Quality Graph; preview evidence is advisory. | [Handoff](../development.md#preview-and-release-handoff), [train](../quality-graph-migration.md#production-release) |
+
+For an Android startup failure during an Activity configuration change, check the disposable emulator crash buffer for `RejectedExecutionException` from `onPostMessage`. The [native bridge](../../android/mobile/src-tauri/gen/android/app/src/main/java/io/monori/app/MainActivity.kt) must not enqueue work after session shutdown. Do not collect logs from a private installation.

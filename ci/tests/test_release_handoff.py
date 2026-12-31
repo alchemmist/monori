@@ -303,6 +303,21 @@ def test_socrat_runner_routing() -> None:
     assert "needs.soak.result == 'success'" in release["promote"]["if"]
     maintenance = release.pop("production-maintenance")
     assert maintenance["environment"] == {"name": "production", "deployment": False}
+    build = release.pop("android-build")
+    assert build["uses"] == "./.github/workflows/android.yml"
+    assert build["needs"] == "github-release"
+    assert build["permissions"] == {"contents": "read"}
+    assert "secrets" not in build
+    android = release.pop("android-publish")
+    assert android["needs"] == ["github-release", "android-build"]
+    assert android["uses"] == "./.github/workflows/android-publish.yml"
+    assert "secrets" not in android
+    android = yaml.safe_load((ROOT / "android-publish.yml").read_text())["jobs"]["sign"]
+    assert android["runs-on"] == "ubuntu-24.04"
+    assert android["environment"] == {"name": "android-production", "deployment": False}
+    assert "github.ref_protected" in android["if"]
+    assert "github.workflow_ref" in android["if"]
+    assert "sha256sum --check" in str(android["steps"])
     for key, job in release.items():
         assert job["runs-on"] == "${{ " + route + " }}"
         name = "production-auto" if key == "promote" else "socrat-main"
@@ -372,5 +387,13 @@ def test_downstream_lock_covers_all_writers_and_notes() -> None:
     assert downstream["concurrency"] == jobs["production-maintenance"]["concurrency"] == lock
     assert any(job.get("concurrency") == lock for job in hotfix.values())
     inner = yaml.safe_load((ROOT / "release-downstream.yml").read_text())
-    assert set(inner["jobs"]) == {"migrate", "prestable", "soak", "promote", "github-release"}
+    assert set(inner["jobs"]) == {
+        "migrate",
+        "prestable",
+        "soak",
+        "promote",
+        "github-release",
+        "android-build",
+        "android-publish",
+    }
     assert "concurrency" not in str(inner)
