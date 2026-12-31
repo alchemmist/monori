@@ -1,6 +1,6 @@
 # Copyright (c) 2026
 """
-Encryption for bank-connection secrets (credentials and cached sessions).
+Encryption for bank-connection secrets and APNs device tokens.
 
 Secrets are encrypted at rest with a symmetric Fernet key. The key comes from
 the ``MONORI_ENCRYPTION_KEY`` environment variable or, if unset, is generated

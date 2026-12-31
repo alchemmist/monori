@@ -41,6 +41,19 @@ that user's accounts, groups, categories, transactions, budgets, and
 connections. Foreign IDs can appear missing (`404`) or invalid (`400`) depending on the operation. The legacy
 `MONORI_API_TOKEN` instance-wide guard is retired.
 
+## Push devices
+
+Use the signed-in user's bearer, not a demo or MCP token. Persist a random UUID
+per app installation; do not put the APNs token in a URL.
+
+- `PUT /api/push/devices/{installation_id}` opts this installation in after OS permission. Send exactly `{"token":"<lowercase hex>","environment":"sandbox"}` or use `production` for a production entitlement. Send fresh APNs bytes (16–256 bytes before hex encoding) whenever the token changes. Repeating a registration refreshes it without duplicating alerts. Mismatched environments and invalid input return 422, disabled delivery returns 503, and a token registered to another user or more than ten installations returns 409. Registration cannot transfer someone else's subscription.
+- `DELETE /api/push/devices/{installation_id}` takes no body. Call before logout or account switch and on opt-out. It remains available when delivery is disabled. A missing or foreign installation is a no-op. An offline request does not revoke a subscription; confirm success before discarding the session. Both operations return 200 `{"ok":true}` on success.
+
+Generic APNs alerts carry a top-level `event` of `announcement` or
+`recurring_reminder`, never announcement text, identifiers or financial data.
+Refresh the signed-in user's inbox or reminders; delivery neither marks messages
+read nor acknowledges reminders. [Server setup and limits](configuration.md#apns-delivery).
+
 ## Conventions
 
 - Create endpoints return `{"id": <new id>}`.

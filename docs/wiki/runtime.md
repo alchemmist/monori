@@ -18,6 +18,8 @@ flowchart LR
 
 The [Swift package](../../mobile/ios/README.md) is not yet a running client. Its session actor keeps the bearer in memory and exchanges only a handle with callers. The [transport](../../mobile/ios/native/Transport.swift) disables redirects, cookies, credential storage and caching. An authenticated 401 ends the session. A lost response is not evidence that a write failed.
 
+[APNs delivery](../configuration.md#apns-delivery) is separate from snapshot invalidation and MCP. The [announcement](../../server/app/routers/announcements.py) and [recurring](../../server/app/routers/recurring.py) writers stage owner-scoped work in their transaction. A [lifespan worker](../../server/app/push.py) atomically reserves an attempt, then sends with HTTPX's HTTP/2 transport outside the database lock. The alert is only a hint to refresh authenticated state.
+
 ## Identity and storage
 
 - [Registration](../../server/app/routers/auth_router.py) creates a user and Cash account. [OIDC](../../server/app/routers/oidc.py) linking is distinct from email matching. [Authentication](../../server/app/auth.py) identifies the caller; queries must still scope every referenced ID. Check group ownership for categories and account ownership for transactions. Admin capabilities are separate; see [configuration](../configuration.md#api-authentication).
