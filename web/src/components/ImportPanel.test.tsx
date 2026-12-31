@@ -948,11 +948,7 @@ describe("ImportPanel", () => {
         const preview = vi.spyOn(api, "importPreview");
         const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
         upload(container, file);
-        await waitFor(() =>
-            expect(notify).toHaveBeenCalledWith(
-                expect.objectContaining({ content: expect.stringContaining("5 MB") }),
-            ),
-        );
+        await waitFor(() => expect(notify.mock.calls[0]?.[0].content).toContain("5 MB"));
         expect(read).not.toHaveBeenCalled();
         expect(preview).not.toHaveBeenCalled();
         expect(screen.getByRole("button", { name: "Upload bank CSV" })).toBeEnabled();
@@ -967,11 +963,7 @@ describe("ImportPanel", () => {
         const notify = vi.spyOn(useStore.getState(), "notify");
         const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
         upload(container, file);
-        await waitFor(() =>
-            expect(notify).toHaveBeenCalledWith(
-                expect.objectContaining({ content: expect.stringContaining("access denied") }),
-            ),
-        );
+        await waitFor(() => expect(notify.mock.calls[0]?.[0].content).toContain("access denied"));
         expect(preview).not.toHaveBeenCalled();
         upload(container, csv("retry.csv"));
         expect(await screen.findByText("retry.csv")).toBeVisible();
