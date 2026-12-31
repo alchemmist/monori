@@ -8,6 +8,7 @@ import os
 import runpy
 import sqlite3
 import sys
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -190,22 +191,39 @@ def test_import_identities_partition_live_counts_without_changing_replay(
                 (day, "Coffee", unknown, 3, "", "sync", None, None, 0),
             ],
         )
+        parent = tx_hash(1, day, 100, "Credit")
+        refund = tx_hash(1, day, 40, "Credit")
+        connection.execute(
+            """
+            INSERT INTO transactions (date, amount, description, hash, account_id, currency,
+                                      source, import_hash, import_account_id)
+            VALUES (?, 60, 'Credit', ?, 1, 'RUB', 'import', ?, 1),
+                   (?, 40, 'Credit', ?, 1, 'RUB', 'manual', NULL, NULL)
+            """,
+            (day, parent, parent, day, refund),
+        )
         connection.commit()
-        assert existing_hash_counts(connection, 1) == {original: 5, edited: 1}
-        assert existing_hash_counts(connection, 2) == {moved: 2}
-        assert existing_hash_counts(connection, 3) == {unknown: 1}
+        rows = connection.execute(legacy_currency_inventory.IMPORT_IDENTITIES)
+        occurrences = Counter((row[0], row[1]) for row in rows)
+        assert occurrences == {
+            (account, digest): count
+            for account in (1, 2, 3)
+            for digest, count in existing_hash_counts(connection, account).items()
+        }
+        assert occurrences[1, original] == 5
+        assert occurrences[1, parent] == occurrences[1, refund] == 1
     before = _snapshot(path)
     for _ in range(2):
         legacy_currency_inventory.main()
         output = capsys.readouterr()
         assert not output.err
         assert json.loads(output.out) == {
-            "transactions": 7,
+            "transactions": 9,
             "additional_originals": 2,
             "detached_originals": 1,
             "moved_blank_originals": 1,
-            "legacy_keys": 4,
-            "currency_keys": 5,
+            "legacy_keys": 6,
+            "currency_keys": 7,
             "mixed_keys": 1,
             "unresolved_occurrences": 2,
         }
