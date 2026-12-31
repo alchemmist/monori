@@ -674,3 +674,7 @@ android-release-dry-run: android-check
 
 android-smoke: android-check
 	bash scripts/android/build.sh smoke
+
+.PHONY: ios-test
+ios-test:
+	swift test --package-path mobile/ios
