@@ -40,3 +40,6 @@ package-lock.json
 /target/
 
 /web/mfk/
+
+# Shared frontend dependency graph for Android builds.
+!web/package-lock.json

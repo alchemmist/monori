@@ -23,3 +23,6 @@ ci/tests/fixtures/
 
 # Canonical public snapshot bytes from server/fixtures/export.py
 web/src/demo/household.json
+
+# npm generated mobile lockfile.
+android/mobile/package-lock.json

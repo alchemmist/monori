@@ -262,6 +262,14 @@ def main():
             f"# {tag}\n\n{full}\n\n## Commits\n\n<pre>\n{html.escape(history)}\n</pre>\n",
             encoding="utf-8",
         )
+        body = notes(full, revision, url, attachment=True)
+        android = os.getenv("ANDROID_RELEASE") == "enabled"
+        if android:
+            body += (
+                "\n\nAndroid: install the ARM64 APK (API 26+) only once android-latest.json "
+                "and its signature are available. Update over production installs without removing "
+                "data. Debug or development signers are incompatible."
+            )
         subprocess.run(
             [
                 "gh",
@@ -276,10 +284,14 @@ def main():
                 "--notes-file",
                 "-",
             ],
-            input=notes(full, revision, url, attachment=True),
+            input=body,
             text=True,
             check=True,
         )
+
+        if android:
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                print(f"version={tag[1:]}", file=output)
 
 
 if __name__ == "__main__":

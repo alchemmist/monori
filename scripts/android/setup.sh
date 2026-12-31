@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Disposable hosted Linux runners only. Do not change a developer's SDK.
+set -euo pipefail
+[[ ${RUNNER_KIND:-} == github-hosted ]]
+echo "JAVA_HOME=$JAVA_HOME_17_X64" >>"$GITHUB_ENV"
+echo "$JAVA_HOME_17_X64/bin" >>"$GITHUB_PATH"
+npm install -g npm@11.6.2
+rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown,aarch64-linux-android,x86_64-linux-android
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
+sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+if [[ ${ABI:-} == x86_64 ]]; then
+  sudo setfacl -m "u:$USER:rw" /dev/kvm
+  sdkmanager --install emulator 'system-images;android-36;default;x86_64'
+fi
