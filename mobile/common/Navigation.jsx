@@ -1,6 +1,6 @@
-import { dailyUpdate } from "./updates.js";
+import { dailyUpdate } from "@platform/updates.js";
 import { t } from "./labels.js";
-import { native } from "./bridge.js";
+import { native } from "@platform/bridge.js";
 import React, { useRef, useState, useEffect } from "react";
 import { NavLink } from "react-router-dom";
 import {

@@ -1,6 +1,6 @@
 import { t } from "./labels.js";
 import "./export.js";
-import { native, isolateDemo } from "./bridge.js";
+import { native, isolateDemo } from "@platform/bridge.js";
 import { useColorScheme } from "@mantine/hooks";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
