@@ -238,6 +238,36 @@ def test_failure_rolls_back_whole_batch_and_emits_no_checkpoint(
     assert _revisions(clone) == revisions
 
 
+def test_backfill_accepts_only_one_reviewed_revision(
+    clone: DatabaseConnection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clone.execute(INSERT, (1, "2026-01-01", 5, 2, "RUB", None, None))
+    clone.execute("INSERT INTO onboarding_progress VALUES (1, 2, 4, 0, 1)")
+    clone.commit()
+    assert _run(capsys)["outcomes"] == {"would_fill": 1}
+    assert _run(capsys, APPLY)["outcomes"] == {"filled": 1}
+    progress = clone.execute("SELECT * FROM onboarding_progress").fetchall()
+    assert [tuple(row) for row in progress] == [(1, 2, 4, 0, 1)]
+
+    clone.execute("DROP TABLE onboarding_progress")
+    clone.execute(INSERT, (2, "2026-01-02", 7, 2, "RUB", None, None))
+    for revisions in ((), ("0051",), ("0049", "0050")):
+        clone.execute("DELETE FROM alembic_version")
+        for revision in revisions:
+            clone.execute("INSERT INTO alembic_version VALUES (?)", (revision,))
+        clone.commit()
+        _reject(capsys)
+        _reject(capsys, APPLY)
+        assert _amounts(clone) == [5, None]
+
+    clone.execute("DELETE FROM alembic_version")
+    clone.execute("INSERT INTO alembic_version VALUES ('0049')")
+    clone.commit()
+    assert _run(capsys)["outcomes"] == {"matches": 1, "would_fill": 1}
+    assert _run(capsys, APPLY)["outcomes"] == {"matches": 1, "filled": 1}
+    assert _amounts(clone) == [5, 7]
+
+
 def test_frozen_high_water_and_schema_guard(
     clone: DatabaseConnection, capsys: pytest.CaptureFixture[str]
 ) -> None:
