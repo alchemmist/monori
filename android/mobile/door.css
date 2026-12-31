@@ -1,8 +1,8 @@
 .door {
-    --ink: #101010;
-    --muted: #595956;
-    --line: #d6d5d2;
-    --paper: #fff;
+    --ink: var(--m-text);
+    --muted: var(--m-text-dim);
+    --line: var(--m-border);
+    --paper: var(--m-surface);
     background: var(--paper);
     color: var(--ink);
     min-height: 100dvh;
@@ -62,12 +62,12 @@
     font-weight: 400;
 }
 .door input:focus {
-    outline: 2px solid #ef5a17;
+    outline: 2px solid var(--m-accent);
     outline-offset: 1px;
 }
 .door button {
-    background: #f76523;
-    color: #15110e;
+    background: var(--m-accent);
+    color: var(--m-accent-contrast);
     border: 0;
     font-weight: 700;
 }
@@ -84,19 +84,8 @@
     font-weight: 500;
 }
 .door [role="alert"] {
-    color: #b43120;
+    color: color-mix(in srgb, var(--m-expense) 65%, var(--m-text));
     font-size: 15px;
-}
-@media (prefers-color-scheme: dark) {
-    .door {
-        --ink: #f2f1f6;
-        --muted: #c7c3ca;
-        --paper: #221d22;
-        --line: #635c63;
-    }
-    .door [role="alert"] {
-        color: #ffa392;
-    }
 }
 @media (max-height: 500px) {
     .door {

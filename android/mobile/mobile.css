@@ -21,7 +21,7 @@
     overscroll-behavior: contain;
 }
 .entry::backdrop {
-    background: #17131566;
+    background: color-mix(in srgb, var(--m-accent-contrast) 40%, transparent);
 }
 .entry header,
 .entry label,
@@ -63,8 +63,8 @@
 }
 .entry header button:last-child,
 .modes [aria-pressed="true"] {
-    background: #ff722e;
-    color: #15110e;
+    background: var(--m-accent);
+    color: var(--m-accent-contrast);
     font-weight: 650;
     border-radius: 8px;
     padding: 0 16px;
@@ -97,8 +97,8 @@
         padding-bottom: 148px;
     }
     .tx-dock button[aria-label="Add transaction"] {
-        background: #ff722e;
-        color: #15110e;
+        background: var(--m-accent);
+        color: var(--m-accent-contrast);
     }
 }
 body .inbox-track .inbox-tab {
@@ -343,8 +343,8 @@ body .winter-snow,
     grid-column: 1/-1;
 }
 .discard button:last-child {
-    background: #ff722e;
-    color: #15110e;
+    background: var(--m-accent);
+    color: var(--m-accent-contrast);
     border-radius: 8px;
 }
 .entry input::placeholder,
@@ -355,7 +355,7 @@ body .winter-snow,
 .mobile-page .activity-list button:focus-visible,
 .mobile-page a:focus-visible,
 .entry button:focus-visible {
-    outline: 2px solid #ed5917;
+    outline: 2px solid var(--m-accent);
     outline-offset: -2px;
 }
 @media (min-width: 761px) {
@@ -472,7 +472,7 @@ body .winter-snow,
     --glass-blur: 18px;
 }
 .account-options::backdrop {
-    background: #15151518;
+    background: color-mix(in srgb, var(--m-accent-contrast) 9%, transparent);
 }
 .account-options button {
     width: 100%;
