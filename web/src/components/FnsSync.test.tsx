@@ -278,44 +278,47 @@ it("ignores a stale receipt error after Strict Mode restarts the load", async ()
     await expectFreshReceiptPage("failure");
 });
 
-it.each(["Link receipt", "Exclude from auto-match"])(
-    "refreshes an expanded review list only after %s succeeds",
-    async (action) => {
-        const remaining = Array.from({ length: 51 }, (_, i) => ({
-            ...receipt,
-            key: String(i),
-            seller: `Seller ${i}`,
-        }));
-        const load = vi
-            .spyOn(api, "outstandingReceipts")
-            .mockResolvedValueOnce([receipt, ...remaining])
-            .mockResolvedValueOnce(remaining);
-        vi.spyOn(api, "receiptChoices")
-            .mockResolvedValueOnce([
-                { receipt, linked: null, manual: false, transaction_uid: "uid" },
-            ])
-            .mockResolvedValueOnce([]);
-        vi.spyOn(api, "decideReceipt")
-            .mockRejectedValueOnce(new Error("Offline"))
-            .mockResolvedValueOnce(true);
-        const { user } = renderUI(<FnsReceiptList />);
-        await user.click(await screen.findByText("Show more receipts"));
-        expect(screen.getAllByRole("listitem")).toHaveLength(52);
-        const tx = { id: 8, date: "2026-03-01", amount: -7250, description: "Card" };
-        const dialog = renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
-        await user.click(await screen.findByText("Search by seller, date or amount"));
-        await user.click(await screen.findByRole("option", { name: /Market/ }));
-        await user.click(screen.getByText(action));
-        expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
-        expect(load).toHaveBeenCalledTimes(1);
-        await user.click(screen.getByText(action));
-        await screen.findByText("Unmatched receipts (51)");
-        dialog.unmount();
-        expect(screen.queryByText("Market")).toBeNull();
-        expect(screen.getAllByRole("listitem")).toHaveLength(50);
-        expect(screen.getByText("Show more receipts")).toBeVisible();
-    },
-);
+async function expectReceiptRefresh(action: "Link receipt" | "Exclude from auto-match") {
+    const remaining = Array.from({ length: 51 }, (_, i) => ({
+        ...receipt,
+        key: String(i),
+        seller: `Seller ${i}`,
+    }));
+    const load = vi
+        .spyOn(api, "outstandingReceipts")
+        .mockResolvedValueOnce([receipt, ...remaining])
+        .mockResolvedValueOnce(remaining);
+    vi.spyOn(api, "receiptChoices")
+        .mockResolvedValueOnce([{ receipt, linked: null, manual: false, transaction_uid: "uid" }])
+        .mockResolvedValueOnce([]);
+    vi.spyOn(api, "decideReceipt")
+        .mockRejectedValueOnce(new Error("Offline"))
+        .mockResolvedValueOnce(true);
+    const { user } = renderUI(<FnsReceiptList />);
+    await user.click(await screen.findByText("Show more receipts"));
+    expect(screen.getAllByRole("listitem")).toHaveLength(52);
+    const tx = { id: 8, date: "2026-03-01", amount: -7250, description: "Card" };
+    const dialog = renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
+    await user.click(await screen.findByText("Search by seller, date or amount"));
+    await user.click(await screen.findByRole("option", { name: /Market/ }));
+    await user.click(screen.getByText(action));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+    expect(load).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByText(action));
+    await screen.findByText("Unmatched receipts (51)");
+    dialog.unmount();
+    expect(screen.queryByText("Market")).toBeNull();
+    expect(screen.getAllByRole("listitem")).toHaveLength(50);
+    expect(screen.getByText("Show more receipts")).toBeVisible();
+}
+
+it("refreshes the expanded review list after a successful receipt link", async () => {
+    await expectReceiptRefresh("Link receipt");
+});
+
+it("refreshes the expanded review list after a successful receipt exclusion", async () => {
+    await expectReceiptRefresh("Exclude from auto-match");
+});
 
 it("reopens saved receipts without sync after closing, reloading or disconnecting", async () => {
     const rows = Array.from({ length: 51 }, (_, i) => ({
