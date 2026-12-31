@@ -2,6 +2,11 @@
 # Archive the exact outputs checked by mfk-runtime, without rebuilding them.
 set -euo pipefail
 out=${1:?output directory}
+# Only subsequent steps read GITHUB_ENV. The parity wheel and replay use 3.15;
+# QG's locked lupa has Linux wheels for 3.14 but only source for 3.15.
+if [[ ${QG_NODE_ID:-} == mfk-parity && -n ${GITHUB_ENV:-} ]]; then
+  echo 'UV_PYTHON=3.14' >>"$GITHUB_ENV"
+fi
 revision=$(git rev-parse HEAD)
 if [[ $revision != "${GITHUB_SHA:-$revision}" ]]; then
   echo "MFK checkout $revision does not match GITHUB_SHA $GITHUB_SHA" >&2
