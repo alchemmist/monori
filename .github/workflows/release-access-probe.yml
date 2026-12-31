@@ -1,12 +1,20 @@
 name: Validate Dev environment bindings
 "on":
     workflow_call:
+        secrets:
+            DEV_GITOPS_KEY:
+                required: false
+            DEV_ARGO_READ_TOKEN:
+                required: false
+            DEV_BROWSER_COOKIE:
+                required: false
 permissions: {}
 jobs:
     dev:
         if: github.repository == 'alchemmist/monori' && github.ref == 'refs/heads/main' && github.ref_protected
         environment:
             name: dev
+            deployment: false
         runs-on: ubuntu-latest
         timeout-minutes: 3
         steps:
@@ -37,6 +45,7 @@ jobs:
         if: github.repository == 'alchemmist/monori' && github.ref == 'refs/heads/main' && github.ref_protected
         environment:
             name: dev-browser
+            deployment: false
         runs-on: ubuntu-latest
         timeout-minutes: 3
         steps:

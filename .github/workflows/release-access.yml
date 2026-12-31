@@ -5,3 +5,7 @@ permissions: {}
 jobs:
     check:
         uses: ./.github/workflows/release-access-probe.yml
+        secrets:
+            DEV_GITOPS_KEY: ${{ secrets.DEV_GITOPS_KEY }}
+            DEV_ARGO_READ_TOKEN: ${{ secrets.DEV_ARGO_READ_TOKEN }}
+            DEV_BROWSER_COOKIE: ${{ secrets.DEV_BROWSER_COOKIE }}
