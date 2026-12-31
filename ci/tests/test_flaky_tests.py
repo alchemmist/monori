@@ -938,6 +938,8 @@ def test_manifest_logs_failed_attempt_and_progress(
             return AttemptResult(attempt, AttemptStatus.FAILED, 0.1, "offline\n::error::detail")
         return AttemptResult(attempt, AttemptStatus.PASSED, 0.1, "noisy success")
 
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     monkeypatch.setattr(PlaywrightRunner, "run", run)
     (result,) = execute_manifest(manifest)
     assert result.unstable
@@ -946,3 +948,25 @@ def test_manifest_logs_failed_attempt_and_progress(
     assert "| offline\n| ::error::detail" in log
     assert "[10/10]" in log
     assert "noisy success" not in log
+    assert "failed: 1" in summary.read_text()
+    assert "offline" not in summary.read_text()
+
+
+def test_cost_order_preserves_manifest_and_rejects_bad_attempts() -> None:
+    seen: list[CollectedTest] = []
+
+    class Recorder:
+        def run(self, test: CollectedTest, attempt: int) -> AttemptResult:
+            seen.append(test)
+            status = AttemptStatus.FAILED if attempt == 7 else AttemptStatus.PASSED
+            return AttemptResult(attempt, status, 0.1)
+
+    fast = CollectedTest(RunnerStack.PYTEST, Lane.FAST, "a.py", 1, "a", "a")
+    medium = CollectedTest(RunnerStack.PYTEST, Lane.MEDIUM, "b.py", 2, "b", "b")
+    first, second = repeat_tests((fast, medium), {RunnerStack.PYTEST: Recorder()})
+    assert seen == [medium] * 10 + [fast] * 10
+    assert first.test == fast
+    assert second.test == medium
+    assert first.unstable
+    assert type(first)(fast, first.attempts[:6]).unstable
+    assert type(first)(fast, first.attempts[:1] * 10).unstable

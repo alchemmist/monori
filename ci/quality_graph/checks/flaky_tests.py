@@ -3,7 +3,10 @@
 
 import os
 import sys
+from collections import Counter
+from html import escape
 from pathlib import Path
+from statistics import median, quantiles
 
 from monori.ci.lib.flaky_tests import (
     REPETITIONS,
@@ -19,6 +22,37 @@ from monori.ci.lib.flaky_tests import (
     read_manifest,
     repeat_tests,
 )
+
+MIN_TAIL_SAMPLE = 30
+
+
+def write_summary(results: tuple[RepetitionResult, ...], path: Path) -> None:
+    """Report subprocess elapsed seconds, not parallel wall time."""
+    groups: dict[str, list[float]] = {}
+    counts: Counter[str] = Counter()
+    attempts = []
+    with path.open("a") as out:
+        out.write("### Flaky subprocess durations\n\n")
+        for result in results:
+            test = result.test
+            key = f"{test.stack.value}/{test.lane.value}"
+            for attempt in result.attempts:
+                groups.setdefault(key, []).append(attempt.duration_seconds)
+                counts[attempt.status.value] += 1
+                attempts.append((attempt.duration_seconds, test.runner_id, attempt.number))
+        for key, times in sorted(groups.items()):
+            tail = (
+                f", p90 {quantiles(times, n=10, method='inclusive')[8]:.2f}s"
+                if len(times) >= MIN_TAIL_SAMPLE
+                else ""
+            )
+            out.write(f"- {key}: n={len(times)}, median {median(times):.2f}s{tail}\n")
+        for status, count in sorted(counts.items()):
+            out.write(f"- {status}: {count}\n")
+        out.write("\nSlowest attempts:<pre>")
+        for seconds, name, number in sorted(attempts, reverse=True)[:20]:
+            out.write(f"{seconds:.2f}s #{number} {escape(ascii(name)[:300])}\n")
+        out.write("</pre>\n")
 
 
 def execute_manifest(path: Path) -> tuple[RepetitionResult, ...]:
@@ -49,7 +83,10 @@ def execute_manifest(path: Path) -> tuple[RepetitionResult, ...]:
                     sys.stdout.write(f"| {line}\n")
             sys.stdout.flush()
 
-    return repeat_tests(tests, runners, workers=workers, progress=progress)
+    results = repeat_tests(tests, runners, workers=workers, progress=progress)
+    if summary := os.getenv("GITHUB_STEP_SUMMARY"):
+        write_summary(results, Path(summary))
+    return results
 
 
 if __name__ == "__main__":
