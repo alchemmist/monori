@@ -25,7 +25,6 @@ export function native(action, args = {}) {
     });
 }
 const values = new Map();
-values.set("monori.newYearDecorations", "false");
 globalThis.monoriMemory = {
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, String(value)),
