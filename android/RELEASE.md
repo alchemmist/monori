@@ -30,6 +30,10 @@ ABI=arm64-v8a make android-release-dry-run VERSION=0.0.11
 make android-smoke VERSION=0.0.11
 ```
 
+Hosted Linux jobs use the checksum-pinned `scripts/install-wasm-bindgen.sh`
+for the same CLI instead of compiling it. Update both architecture digests
+with the WASM lock. Each job installs only its own Android Rust target plus WASM.
+
 Use separate clean trees for different ABIs: generated JNI links are shared between variants. The wrapper, project, Kotlin bridge, resources, npm and Cargo locks are source. Never reinitialize `gen/android`. Wry sources, Tauri settings, Gradle properties for the version, compiled WASM, Vite output and native binaries are generated. Refresh `web/package-lock.json` with the web package when dependencies change. Android uses the CLI matching root Cargo.lock, not the older Linux bootstrap helper. Build scripts temporarily stamp mobile Cargo and Tauri files and restore them on exit. Never run two builds in the same tree. No byte-for-byte reproducibility claim.
 
 The printed temporary directory contains `unsigned.apk` and **test only** results in `test/` including a public PEM. Remove the directory after inspection. Private keys are discarded automatically. `make android-smoke` creates a disposable AOSP AVD on port 5578 and refuses another device. It uses two versions of the same source, an unrelated test key and a synthetic native address preference seeded via emulator root, not demo persistence. It checks startup, in-place upgrade, rejected replacement and downgrade, dashboard, accounts, entry and Back. ARM64 is the only supported distribution ABI. A universal filename for a single ABI would mislead users; x86_64 is for emulation only. The Gradle directory name `universal` is not evidence of ABI coverage.
