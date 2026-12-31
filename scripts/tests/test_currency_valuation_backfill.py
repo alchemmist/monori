@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import psycopg
 import pytest
+from alembic import command
 
 from monori.server.app import db
 from monori.server.app.account_currencies import to_base
@@ -236,6 +237,19 @@ def test_failure_rolls_back_whole_batch_and_emits_no_checkpoint(
     _reject(capsys, APPLY, "--resume", str(page["resume"]))
     assert _amounts(clone) == [1, None, None]
     assert _revisions(clone) == revisions
+
+
+@pytest.mark.parametrize("revision", ["0049", "0050", "0051"])
+def test_compatible_valuation_revisions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    revision: str,
+) -> None:
+    path = tmp_path / "valuation.sqlite"
+    monkeypatch.setenv("MONORI_CLONE_DB", str(path))
+    command.upgrade(db._alembic_config(path), revision)
+    assert _run(capsys, APPLY)["scanned"] == 0
 
 
 def test_frozen_high_water_and_schema_guard(
