@@ -55,6 +55,10 @@ func localLedger() async throws {
     let result = try await a.request(create)
     try #require(result.status == 200)
     let id = try JSONDecoder().decode(Account.self, from: result.body).id
+    // A replay of the exact request after a lost response must return the same receipt.
+    let replay = try await a.request(create)
+    #expect(replay.status == 200)
+    #expect(replay.body == result.body)
     let rows = try await read(a, handle).transactions
     #expect(rows.count == 1)
     #expect(rows.first?.amount == -10050)
