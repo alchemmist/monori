@@ -8,7 +8,7 @@ from threading import Barrier
 
 import pytest
 
-from monori.ci.lib import flaky_tests
+from monori.ci.lib import flaky_tests, vitest_attempt
 from monori.ci.lib.flaky_tests import (
     MAX_ATTEMPT_OUTPUT,
     AttemptResult,
@@ -970,3 +970,21 @@ def test_cost_order_preserves_manifest_and_rejects_bad_attempts() -> None:
     assert first.unstable
     assert type(first)(fast, first.attempts[:6]).unstable
     assert type(first)(fast, first.attempts[:1] * 10).unstable
+
+
+def test_vitest_requires_exact_evidence(tmp_path: Path) -> None:
+    report = tmp_path / "result.json"
+    source = tmp_path / "a.test.ts"
+    pattern = r"^group\ >\ 雪\ \[x\]$"
+    assert not vitest_attempt.matched(report, source, pattern)
+    report.write_text("{")
+    assert not vitest_attempt.matched(report, source, pattern)
+    case = {"ancestorTitles": ["group"], "title": "雪 [x]", "status": "passed"}
+    for count in (0, 1, 2):
+        suite = {"name": str(source), "assertionResults": [case] * count}
+        report.write_text(
+            json.dumps({"success": True, "numPassedTests": 1, "testResults": [suite]})
+        )
+        assert vitest_attempt.matched(report, source, pattern) == (count == 1)
+        assert not vitest_attempt.matched(report, source, "^wrong$")
+        assert not vitest_attempt.matched(report, report, pattern)

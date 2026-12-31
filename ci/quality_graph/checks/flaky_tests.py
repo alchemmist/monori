@@ -22,6 +22,7 @@ from monori.ci.lib.flaky_tests import (
     read_manifest,
     repeat_tests,
 )
+from monori.ci.lib.vitest_attempt import VitestAttemptExecutor
 
 MIN_TAIL_SAMPLE = 30
 
@@ -60,7 +61,7 @@ def execute_manifest(path: Path) -> tuple[RepetitionResult, ...]:
     executor = SubprocessExecutor()
     runners = {
         RunnerStack.PYTEST: PytestRunner(executor),
-        RunnerStack.VITEST: VitestRunner(executor),
+        RunnerStack.VITEST: VitestRunner(VitestAttemptExecutor()),
         RunnerStack.PLAYWRIGHT: PlaywrightRunner(executor),
     }
     workers = min(4, os.cpu_count() or 1)
