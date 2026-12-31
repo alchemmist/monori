@@ -62,6 +62,49 @@ bank posting (`actual_account_amount`) is distinct from a computed account value
 Transaction creation and patch requests reject `actualAccountAmount`,
 `accountAmount` and `baseAmount` with `422`.
 
+### Internal valuation contract (not served over HTTP)
+
+`ledger_read` yields no projection and opens no connection unless a trusted
+caller confirms **both** server readiness and client compatibility. No request,
+environment setting or stored preference selects this representation. Public
+routes, admin and sign-in responses, binary frames and caches still use the
+legacy contract.
+
+The internal read binds `user()`, `snapshot()` and `page()` to one principal
+and one read-only database snapshot. They cannot be used after the context
+closes. It checks all owned history, including hidden rows, once per context.
+A blank or unknown denomination, missing dated quote, unsafe amount or
+missing or stale `base_amount` blocks the whole projection, even for a light
+snapshot. The check never substitutes today's rate, guesses a historical
+currency from current account metadata or writes a computed value back.
+
+- Users and snapshots have `baseCurrency`. Each snapshot gets its own list of
+  immutable `rates`: the latest quotes through today, with exact decimal strings
+  for `numerator` and `denominator`, plus `code`, `day`, `source` and `stale`.
+- `openingBaseAmount` uses the opening date. Only SQL `NULL` falls back to the
+  first transaction date for the account or, if there are no transactions,
+  today. A blank or invalid date blocks the read, even for a zero opening.
+  `openingBalance` remains native.
+- Snapshot and page transactions keep their signed `amount` and `currency`.
+  `baseAmount` must match MFK conversion on the transaction date. The effective
+  `accountAmount` uses the independent signed `actualAccountAmount` when present,
+  including zero. Opposite nonzero signs block the read. Only a missing posting
+  omits the field and triggers MFK conversion of the original amount using quotes
+  available on that date. A refund has its own posting, not the negation of the
+  original debit.
+
+This check is not a per-request readiness probe. Opening a context scans the
+user's transactions and stored quote history, then keeps verified amounts in
+memory for the read. Subsequent windows reuse those amounts. Opening a new
+context for each HTTP page would repeat the full scan; keeping one open across
+requests would retain a database snapshot. Neither is a rollout strategy.
+The dormant projection needs only the existing valuation storage, conversion
+support and legacy loaders. Activation still requires writer drain, backfill,
+identity cutover, coordinated client and binary/cache migration, and a bounded
+readiness check tied to the ledger revision, historical quote changes, base
+currency and backfill or valuation freshness. A fixed number of SQL statements
+does not bound setup time or memory.
+
 ## Snapshot
 
 ### `GET /api/changes?since=<cursor>`
