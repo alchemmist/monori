@@ -7,6 +7,7 @@ import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -62,7 +63,7 @@ def _statement(*codes: str) -> list[ImportRow]:
     return rows
 
 
-def _snapshot() -> list[tuple[object, ...]]:
+def _snapshot() -> list[tuple[int | str | UUID | None, ...]]:
     with read_only_ledger(argparse.ArgumentParser(), "read failed") as connection:
         return list(connection.execute("SELECT * FROM transactions ORDER BY id"))
 
