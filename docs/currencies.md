@@ -272,7 +272,9 @@ or an override cannot bypass those checks. A bad owner reporting code blocks
 only `reporting`; an invalid override blocks only `account`.
 
 For valid inputs, zero and same-currency amounts need no quote
-(`no_quote_needed`). Otherwise `convertible` means MFK could convert using
+(`no_quote_needed`). Like `to_base`, the preflight skips quotes for zero.
+In contrast, `rates.convert` looks up both legs across currencies even for zero.
+Otherwise `convertible` means MFK could convert using
 exact quotes on or before the local transaction day, with RUB at 1/1.
 For `missing_source_rate`, `missing_target_rate` or `missing_both_rates`,
 check publication dates for the original currency and the respective target
