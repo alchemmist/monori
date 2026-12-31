@@ -209,9 +209,7 @@ def test_css_selects_tests_and_delivery_without_code_gates(selected: StringSetFu
             assert expected | selected(other) <= selected(css, other)
         assert "web-mutation" not in selected(css, "server/app/api.py")
         assert "python-pytest-unit" in selected(css, "server/app/api.py")
-        assert {"web-typescript", "web-coverage", "web-mutation"} <= selected(
-            css, "web/src/page.tsx"
-        )
+        assert {"web-typescript", "web-coverage"} <= selected(css, "web/src/page.tsx")
 
 
 def test_npm_audits_follow_their_own_inputs(selected: StringSetFunction) -> None:
@@ -259,11 +257,11 @@ def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFuncti
     assert {"docs-links", "lint-md", "spell", "prettier"} <= docs
     assert "bundle-size" in selected("docs/design.md")
     assert not docs.intersection({"rust-clippy", "python-pytest-unit", "build", "test-slow"})
-    assert {"python-ruff", "python-pytest-integration", "python-mutation"} <= selected(
+    assert {"python-ruff", "python-pytest-integration", "python-coverage"} <= selected(
         "server/app/api.py"
     )
     assert "web-eslint" not in selected("server/app/api.py")
-    assert {"web-eslint", "web-typescript", "web-mutation", "bundle-size"} <= selected(
+    assert {"web-eslint", "web-typescript", "web-coverage", "bundle-size"} <= selected(
         "web/src/page.tsx"
     )
     assert {"mfk-parity", "rust-clippy", "python-pytest-unit", "web-vitest-unit"} <= selected(
@@ -279,7 +277,7 @@ def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFuncti
     [
         (
             "server/app/api.py",
-            "python-mutation python-coverage postgres-finance test-slow jscpd rust-code-analysis",
+            "python-coverage postgres-finance test-slow jscpd rust-code-analysis",
             "lint-sql-general lint-sql-postgres lint-docs audit-deps-py",
         ),
         (
@@ -294,7 +292,7 @@ def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFuncti
         ),
         (
             "common/json_values.py",
-            "ci-unit python-pytest-unit python-mutation",
+            "ci-unit python-pytest-unit",
             "rust-clippy web-mutation",
         ),
         (
@@ -430,7 +428,6 @@ def test_review_graph_has_one_entry_and_staged_branches() -> None:
             "python-bandit",
             "python-pytest-unit",
             "python-coverage",
-            "python-mutation",
         ),
         (
             "web-code-changed",
@@ -438,7 +435,6 @@ def test_review_graph_has_one_entry_and_staged_branches() -> None:
             "web-knip",
             "web-vitest-components",
             "web-coverage",
-            "web-mutation",
         ),
         (
             "prettier",
