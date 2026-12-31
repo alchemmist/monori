@@ -1,4 +1,4 @@
-import { Textarea, TextInput } from "@mantine/core";
+import { TextInput } from "@mantine/core";
 import type { ComponentProps } from "react";
 
 import InlineSelect from "./InlineSelect.jsx";
@@ -27,14 +27,6 @@ interface AmountInputProps extends Omit<ComponentProps<typeof TextInput>, "onCha
 export function FAmountInput({ value, onChange, ...props }: AmountInputProps) {
     const amount = useAmountField(onChange);
     return <TextInput classNames={cls} value={value} {...amount} {...props} />;
-}
-
-export function FTextArea(props: ComponentProps<typeof Textarea>) {
-    return (
-        <div className="mi-input">
-            <Textarea autosize className="mi-input__field" {...props} />
-        </div>
-    );
 }
 
 /* Form-row face of the one shared select: same InlineSelect engine and the
