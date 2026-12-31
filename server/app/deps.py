@@ -40,9 +40,9 @@ from monori.server.app.pg_runtime import Connection
 from monori.server.app.transfer_service import list_transfers
 
 __all__ = [
+    "LEGACY_SNAPSHOT_TRANSACTION_QUERY",
     "LEGACY_TRANSACTION_SELECT",
     "LIGHT_SNAPSHOT_TX_LIMIT",
-    "TX_COLUMNS",
     "AccountResponse",
     "BudgetResponse",
     "CategoryResponse",
@@ -272,7 +272,7 @@ LEGACY_TRANSACTION_SELECT = (
     " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden,"
     " t.bank_operation, t.currency, t.card"
 )
-TX_COLUMNS = (
+LEGACY_SNAPSHOT_TRANSACTION_QUERY = (
     LEGACY_TRANSACTION_SELECT + " FROM transactions t JOIN accounts a ON a.id = t.account_id"
     " WHERE a.user_id=? AND t.hidden = 0"
 )
@@ -289,8 +289,13 @@ def _snapshot_transactions(
     ``date, id`` order the client keeps them in. ``None`` means all of them.
     """
     if tx_limit is None:
-        return serialize_transactions(cur, cur.execute(f"{TX_COLUMNS} ORDER BY t.date, t.id", uid))
-    rows = cur.execute(f"{TX_COLUMNS} ORDER BY t.date DESC, t.id DESC LIMIT ?", (*uid, tx_limit))
+        return serialize_transactions(
+            cur, cur.execute(f"{LEGACY_SNAPSHOT_TRANSACTION_QUERY} ORDER BY t.date, t.id", uid)
+        )
+    rows = cur.execute(
+        f"{LEGACY_SNAPSHOT_TRANSACTION_QUERY} ORDER BY t.date DESC, t.id DESC LIMIT ?",
+        (*uid, tx_limit),
+    )
     return serialize_transactions(cur, reversed(list(rows)))
 
 
