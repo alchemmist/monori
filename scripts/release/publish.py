@@ -107,7 +107,7 @@ def describe(feature, deadline):
     payload = {
         "model": MODEL,
         "response_format": {"type": "json_object"},
-        "max_tokens": 512,
+        "max_tokens": 2048,
         "chat_template_kwargs": {"enable_thinking": False},
         "messages": [
             {"role": "system", "content": prompt},

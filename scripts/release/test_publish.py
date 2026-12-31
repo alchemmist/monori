@@ -110,6 +110,7 @@ class ReleaseTest(unittest.TestCase):
         )
         sent = request.call_args.args[0]
         self.assertEqual(json.loads(sent.data)["response_format"], {"type": "json_object"})
+        self.assertEqual(json.loads(sent.data)["max_tokens"], 2048)
         self.assertNotIn("Authorization", sent.headers)
         self.assertEqual(sent.get_header("Authorization"), "Bearer test")
         with patch.dict(os.environ, LITELLM_BASE_URL="http://example.org"):
