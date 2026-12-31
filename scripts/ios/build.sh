@@ -31,6 +31,9 @@ npm run tauri icon -- src-tauri/icons/icon.png --output "$icons" --ios-color '#e
 magick mogrify -alpha off -strip "$icons"/ios/*.png
 cp "$icons"/ios/*.png "$project/Assets.xcassets/AppIcon.appiconset/"
 cp src-tauri/PrivacyInfo.xcprivacy "$project/app_iOS/"
+mkdir -p "$project/app_iOS/ru.lproj"
+cp src-tauri/ru.lproj/InfoPlist.strings "$project/app_iOS/ru.lproj/"
 (cd "$project" && xcodegen generate)
+python3 ../scripts/ios/release.py "$1" --capabilities
 npm run tauri ios build -- --ci --no-sign --archive-only --config "$config" "${args[@]}"
 python3 ../scripts/ios/release.py "$1" --verify

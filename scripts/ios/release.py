@@ -54,10 +54,17 @@ def verify_info(info, config, release):
         raise ValueError("Unexpected transport exceptions")
 
 
+def entitlements(release):
+    return {
+        "aps-environment": "production" if release else "development",
+        "com.apple.developer.associated-domains": ["webcredentials:monori.alchemmist.xyz"],
+    }
+
+
 def verify(archive, config, release):
     app = archive / "Products/Applications/Monori.app"
     verify_info(plist(app / "Info.plist"), config, release)
-    if plist(APPLE / "app_iOS/app_iOS.entitlements"):
+    if plist(APPLE / "app_iOS/app_iOS.entitlements") != entitlements(release):
         raise ValueError("Unexpected iOS entitlements")
     if plist(app / "PrivacyInfo.xcprivacy") != plist(TAURI / "PrivacyInfo.xcprivacy"):
         raise ValueError("Privacy manifest mismatch")
@@ -80,11 +87,14 @@ def verify(archive, config, release):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("variant", choices=("simulator", "release"))
+    parser.add_argument("--capabilities", action="store_true")
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
     release = args.variant == "release"
     config = settings(release, os.getenv("IOS_BUILD_NUMBER"))
-    if args.verify:
+    if args.capabilities:
+        (APPLE / "app_iOS/app_iOS.entitlements").write_bytes(plistlib.dumps(entitlements(release)))
+    elif args.verify:
         verify(ARCHIVE, config, release)
         print(f"Verified unsigned {args.variant} build: {ARCHIVE}")
     else:
