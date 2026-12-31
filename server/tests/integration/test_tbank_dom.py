@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_dom_sync(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tbank_feed, "POLL_MS", 20)
     for flag in (
         "MONORI_MANUAL_PERIODS",
         "MONORI_TBANK_RANGE_PILOT",
@@ -105,6 +106,7 @@ def test_dom_sync(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch)
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_grouped_feed_without_links_or_initial_heading(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tbank_feed, "POLL_MS", 20)
     monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
     caps = range_pilot_capabilities()
     assert caps is not None
@@ -550,6 +552,7 @@ def test_period_login_reports_failure_when_sso_never_completes(
 def test_feed_failure_reports_cancel_and_falls_back_to_a_linkless_feed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(tbank_feed, "POLL_MS", 20)
     monkeypatch.setattr(TBankPlaywrightConnector, "STEP_PAUSE_MS", 10)
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
