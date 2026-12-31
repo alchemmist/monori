@@ -25,6 +25,7 @@ def test_push_schema_rollback(tmp_path: Path) -> None:
     with closing(sqlite3.connect(path)) as db, db:
         assert _revision(db) == "0050"
         assert db.execute("SELECT registration FROM push_outbox").fetchall() == []
+        assert db.execute("SELECT registration FROM push_devices").fetchall() == []
         db.execute("DROP TRIGGER fail_stamp")
     command.downgrade(config, "0049")
     with closing(sqlite3.connect(path)) as db, db:

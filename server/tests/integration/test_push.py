@@ -12,6 +12,7 @@ from uuid import uuid4
 import httpx
 import jwt
 import pytest
+from cryptography.fernet import InvalidToken
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
@@ -95,6 +96,17 @@ def test_push_ownership_and_optout(client: TestClient, admin: dict[str, str]) ->
         assert not c.execute("SELECT registration FROM push_outbox").fetchone()
 
 
+@pytest.mark.usefixtures("sender")
+def test_push_device_limit(client: TestClient) -> None:
+    paths = [f"/api/push/devices/{uuid4()}" for _ in range(10)]
+    for index, path in enumerate(paths):
+        assert client.put(path, json={**BODY, "token": f"{index:064x}"}).is_success
+    assert client.put(DEVICE, json=BODY).status_code == 409
+    assert client.put(paths[0], json=BODY).is_success
+    with closing(conn()) as c:
+        assert len(c.execute("SELECT registration FROM push_devices").fetchall()) == 10
+
+
 def test_push_publish_once(
     client: TestClient,
     sender: apns.Provider,
@@ -165,6 +177,30 @@ def test_push_recurring_is_private(
     assert not push.deliver(sender, fake)
     with closing(conn()) as c:
         assert len(c.execute("SELECT registration FROM push_devices").fetchall()) == 2
+
+
+def test_unreadable_device_consumes_retry_budget(
+    client: TestClient,
+    sender: apns.Provider,
+    admin: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 100
+    monkeypatch.setattr(push, "time", lambda: now)
+    assert client.put(DEVICE, json=BODY).is_success
+    assert client.post(SEND, headers=admin, json=NOTICE).is_success
+    monkeypatch.setenv("MONORI_ENCRYPTION_KEY", crypto.generate_key())
+    transport = httpx.MockTransport(Mock(side_effect=AssertionError))
+    for delay in push.RETRY_DELAYS:
+        with pytest.raises(InvalidToken):
+            push.deliver(sender, transport)
+        assert not push.deliver(sender, transport)
+        now += delay
+    assert push.deliver(sender, transport)
+    assert not push.deliver(sender, transport)
+    with closing(conn()) as c:
+        assert not c.execute("SELECT 1 FROM push_outbox").fetchone()
+        assert c.execute("SELECT 1 FROM push_devices").fetchone()
 
 
 def test_push_retry_budget(
