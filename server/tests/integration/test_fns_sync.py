@@ -3,6 +3,7 @@
 
 from contextlib import closing
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -13,6 +14,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import monori.server.app.connectors.fake
+from monori.common import JsonObject, decode_json, object_value
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
     ConnectorError,
@@ -28,6 +30,7 @@ from monori.server.app.routers.connection_fns import _claim_fns
 from monori.server.app.routers.sync_runtime import load as _load
 from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest
 from monori.server.tests.conftest import Api, login_as
+from monori.server.tests.fns_responses import _EMPTY, _FISCAL, _SESSION, _responses
 from monori.server.tests.fns_sync_setup import ITEM, LOGIN, PULL, SESSION, URL, _connect, fns_runner
 from monori.server.tests.sync_worker import remote_runner
 
@@ -74,6 +77,71 @@ def test_fns_login_and_incremental_sync(client: TestClient, api: Api, runner: Mo
     client.headers.update(login_as(client, "another@example.com"))
     assert client.post(url + "/sync").status_code == 404
     assert runner.start.call_count == 2
+
+
+@pytest.mark.parametrize("expired", [False, True], ids=["reuse", "renew"])
+def test_fns_repeat_sync_through_worker(
+    client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, *, expired: bool
+) -> None:
+    """Reopen the encrypted session and cross a page boundary during the overlap."""
+    monkeypatch.setenv("MONORI_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    now = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+    monkeypatch.setattr(runtime, "now", now.isoformat)
+    worker = remote_runner()
+    monkeypatch.setattr(runtime, "get_runner", lambda: worker)
+    login = Mock(return_value=_SESSION)
+    monkeypatch.setattr(FnsConnector, "_login", login)
+    url = _connect(client, auto=True) + "/sync"
+    tx = api.tx(now.isoformat(), -1000)
+    choices = f"/api/fns-receipts/{tx}"
+    page: JsonObject = {"receipts": [{"key": str(i)} for i in range(10)], "hasMore": False}
+    records: list[JsonObject] = [
+        {**_FISCAL, "dateTime": now.isoformat(), "fiscalDocumentNumber": i, "ecashTotalSum": i}
+        for i in range(1, 11)
+    ]
+    _responses(monkeypatch, page, *records)
+    first = client.post(url)
+    assert first.status_code == 200, first.text
+    assert first.json()["inserted"] == 10
+    before = client.get(choices).json()
+    assert len(before) == 10
+    assert [row["receipt"]["key"] for row in before if row["linked"] == tx] == ["100:10:13"]
+
+    renewal: list[JsonObject | int] = [401, {"token": "fresh", "refreshToken": "rotated"}]
+    requests = _responses(
+        monkeypatch,
+        *(renewal if expired else []),
+        {**page, "hasMore": True},
+        *records,
+        {"receipts": [{"key": "new"}], "hasMore": False},
+        {**records[-1], "fiscalDocumentNumber": 11},
+    )
+    again = client.post(url)
+    assert again.status_code == 200, again.text
+    assert again.json()["inserted"] == 1
+    assert again.json()["skipped"] == 10
+    after = client.get(choices).json()
+    assert len(after) == 11
+    assert [row["receipt"]["key"] for row in after if row not in before] == ["100:11:13"]
+    assert requests[0].headers["authorization"] == "Bearer old"
+    if expired:
+        assert requests[1].url.path.endswith("/auth/token")
+        assert requests[2].content == requests[0].content
+        requests = requests[2:]
+    bearer = "Bearer fresh" if expired else "Bearer old"
+    assert all(r.headers["authorization"] == bearer for r in requests)
+    pages = [
+        object_value(decode_json(r.content), "receipt query")
+        for r in requests
+        if r.url.path.endswith("/receipt")
+    ]
+    assert [(p["limit"], p["offset"]) for p in pages] == [(10, 0), (10, 10)]
+    assert pages[0]["dateFrom"] == (now.date() - timedelta(days=7)).isoformat()
+
+    follow_up = _responses(monkeypatch, _EMPTY)
+    assert client.post(url).is_success
+    assert follow_up[0].headers["authorization"] == bearer
+    login.assert_called_once()
 
 
 def test_mixed_fiscal_operations_advance_cursor(
