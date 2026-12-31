@@ -405,3 +405,12 @@ The ordinary remote config discovers `.spec.ts` files, not the private
 ## Android assets
 
 After release creation, `ANDROID_RELEASE=enabled` opts into read-only builds followed by the hosted `android-production` environment. Do not bind its secrets to the generated caller. The signed manifest commits the update after anonymous asset checks. See [owner provisioning, failure handling and client contract](../android/RELEASE.md).
+
+### Admission diagnostics
+
+The admitted Release checks hosted tools and probes the public Dev revision
+without credentials. This checks availability, not candidate identity. Warnings
+about commissioning and pair approval reflect only variables visible outside
+protected environments. Confirm environment bindings with `release-access.yml`;
+only the downstream gate can authorize migration. No approval or candidate is
+created by these checks.

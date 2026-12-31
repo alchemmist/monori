@@ -30,6 +30,10 @@ def test_non_admitted_tick_cancels_only_its_own_run() -> None:
     admitted, idle = outcome["steps"]
     assert admitted["if"] == "needs.qg-admit.outputs.reason == 'admitted'"
     assert "env" not in admitted
+    assert "secrets." not in admitted["run"]
+    assert "vars.MONORI_STAGED" in admitted["run"]
+    assert "vars.MONORI_COMPATIBLE_PAIR" in admitted["run"]
+    assert "https://dev.monori.alchemmist.xyz/revision.txt" in admitted["run"]
     assert "cancel" not in admitted["run"]
     assert "github.event" not in admitted["run"]
     assert idle["if"] == "needs.qg-admit.outputs.reason != 'admitted'"
