@@ -21,6 +21,8 @@ it("copies December into January, including clears, but never substitutes zero f
     expect(quickBudget(snapshot, range, 2026, 1).last.cells).toEqual([]);
     range.delete(2025);
     expect(quickBudget(snapshot, range, 2026, 1).last.unavailable).toBeTruthy();
+    range.get(2026)!.byCategory.delete(3);
+    expect(quickBudget(snapshot, range, 2026, 1).cover.unavailable).toBe("Missing budget history");
 });
 
 it("averages three complete prior months, including zero and reducing spending for linked refunds", () => {
@@ -61,6 +63,7 @@ it("covers only the remaining deficit and funds targets through the selected mon
             { id: 3, groupId: 3, goalTarget: 10000 },
             { id: 4, groupId: 3, goalTarget: 15000, archived: true },
             { id: 5, groupId: 3, goalTarget: 100 },
+            { id: 6, groupId: 3 },
         ],
         budgets: [
             { categoryId: 2, month: 1, amount: 800 },
@@ -69,6 +72,7 @@ it("covers only the remaining deficit and funds targets through the selected mon
             { categoryId: 3, month: 2, amount: 1200 },
             { categoryId: 3, month: 3, amount: 7000 },
             { categoryId: 5, month: 1, amount: 200 },
+            { categoryId: 6, month: 1, amount: -100 },
         ],
         transactions: [
             { date: "2026-02-01", amount: -901, categoryId: 2 },
@@ -99,4 +103,19 @@ it("disables a fill that would take available outside safe integer kopecks", () 
     const plans = quickBudget(snapshot, computeRange(snapshot, 2026, 2026), 2026, 3);
     expect(plans.last.unavailable).toBe("Amount out of range");
     expect(plans.last.cells).toEqual([]);
+});
+
+it("rejects the entire target fill when a prior deallocation makes one assignment unsafe", () => {
+    const snapshot = buildSnapshot({
+        groups: [{ id: 3, kind: "goal" }],
+        categories: [
+            { id: 4, groupId: 3, goalTarget: 125 },
+            { id: 5, groupId: 3, goalTarget: Number.MAX_SAFE_INTEGER },
+        ],
+        budgets: [{ categoryId: 5, month: 1, amount: -1 }],
+    });
+    const plans = quickBudget(snapshot, computeRange(snapshot, 2026, 2026), 2026, 2);
+    expect(plans.target.unavailable).toBe("Amount out of range");
+    expect(plans.target.cells).toEqual([]);
+    expect(plans.underfunded.cells).toEqual([]);
 });

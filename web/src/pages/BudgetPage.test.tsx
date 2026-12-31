@@ -514,6 +514,24 @@ describe("BudgetPage", () => {
             expect(save).toHaveBeenCalledWith(2, YEAR, 3, 1801);
         });
 
+        it("previews zero available and clears a category when last month had no assignment", async () => {
+            const snapshot = seed({
+                demoAsOf: "2026-03-01",
+                accounts: [{ openingBalance: 0 }],
+                budgets: [{ categoryId: 2, month: 3, amount: 350 }],
+            });
+            const save = vi.spyOn(useStore.getState(), "setBudget").mockResolvedValue();
+            const { user } = render(computeRange(snapshot, YEAR, YEAR).get(YEAR)!);
+            await user.click(screen.getByText("Month"));
+            await user.click(screen.getByRole("button", { name: "Quick budget for Groceries" }));
+            const clear = await screen.findByRole("menuitem", {
+                name: /Budget like last month.*Clear budget · 0 ₽ available/,
+            });
+            expect(save).not.toHaveBeenCalled();
+            await user.click(clear);
+            expect(save).toHaveBeenCalledWith(2, YEAR, 3, 0);
+        });
+
         it("previews a group clear without collapsing the group and reports rejected quick budgets", async () => {
             const snapshot = seedWithGoal({
                 demoAsOf: "2026-03-01",
