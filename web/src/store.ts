@@ -408,6 +408,8 @@ export const useStore = create<StoreState>((set, get) => ({
     }),
 
     ...createTransferActions({
+        sessionStamp,
+        currentSession,
         get,
         set,
         isDemo,

@@ -36,6 +36,74 @@ make mfk-web
 - Workbook: start with [spec](../../server/app/workbook/spec.py), compare parser, [reconciliation](../../server/app/workbook/reconciliation.py), apply and export. Align [web types](../../web/src/workbookTypes.ts). Check `test_workbook_import.py` and document precision and replay limits in [migration](../migration.md). Do not use a personal workbook as a fixture.
 - Bank: follow [offline connector steps](../connector-guide.md). When adding a capability, align [worker protocol](../../server/app/sync_protocol.py), [API gate](../../server/app/routers/manual_sync.py), [client validation](../../web/src/syncSchemas.ts) and [support matrix](../sync-history.md#support-matrix). Exercise `test_history_contract.py`, `test_manual_sync.py` and `test_sync_stream.py` with offline fixtures. Include interruption after commit but before ACK; compare [receipts](../development.md#manual-delivery-receipts-revision-0025), not just inserted rows.
 
+### Rehearse exact import identities
+
+Use [ExactReplay](../../scripts/import_identity_replay.py) only on a frozen,
+access-controlled copy at schema 0045 or later. Use the [read-only inventory
+setup](../currencies.md#read-only-legacy-currency-inventory) to select exactly
+one database. This local rehearsal stages candidates in memory. It does not
+write a checkpoint, change the ledger or authorize a rehash.
+
+Run this example from the repository root. For a real comparison, read a
+complete reviewed statement from a protected file instead of pasting it into
+shell history. Use one owner and assign each row its reviewed account and
+explicit currency; do not infer destinations or remove duplicates.
+
+```sh
+uv run --locked --group runtime python - <<'PY'
+import argparse
+from monori.server.app.importer import parse_statement
+from scripts.import_identity_replay import ExactReplay
+from scripts.legacy_currency_inventory import read_only_ledger
+
+line = "03.07.2026 19:48:24;;*2947;OK;-450,00;USD;-450,00;USD;;Shop;4111;Sberbank"
+rows, errors = parse_statement("\n".join([line, line]))
+if errors or not rows:
+    raise SystemExit("Review statement parsing before replay")
+for row in rows:
+    row.account_id = 1
+replay = ExactReplay(user_id=1, rows=rows)
+with read_only_ledger(argparse.ArgumentParser(), "Cannot read frozen ledger") as ledger:
+    while replay.advance(ledger, batch_size=500):
+        pass
+old, new = replay.legacy_matches, replay.candidate_matches
+print({"legacy_only": len(old.keys() - new.keys()), "candidate_only": len(new.keys() - old.keys()),
+       "changed_row": sum(old[i] != new[i] for i in old.keys() & new.keys()),
+       "legacy": len(old), "candidate": len(new), "blockers": dict(replay.blockers),
+       "unconfirmed_originals": replay.unconfirmed_originals})
+PY
+```
+
+- The two maps associate zero-based delivery positions with transaction IDs.
+  The legacy side follows [exact reservation](../../server/app/delivery_matches.py)
+  without bank exclusions: in transaction ID order, take the earliest remaining
+  current match, otherwise the earliest original match. The candidate side
+  uses only verified current keys. Each stored row can cover only one occurrence
+  per side, even across batches. This is not CSV preview's per-key counting,
+  fuzzy matching, routing or a simulated commit.
+- The candidate wraps the lowercase hex [legacy digest](../data-model.md#dedup-hashing)
+  as SHA-256 of UTF-8 `digest|CODE` for a known, explicit, trimmed uppercase
+  transaction currency. The stored digest must match the editable fields.
+  No account, quote or posting substitutes for an explicit label.
+- `unconfirmed_originals` counts otherwise eligible rows where `import_hash`
+  differs from the current digest. [Revision 0045](../../server/postgres/0045_import_identity.sql)
+  saved no independent original currency. Even if the account did not change,
+  the current label cannot establish it. The staged row flags
+  `original_currency_unconfirmed` and the original **cannot** reserve a candidate
+  occurrence. A verified current match remains possible. An unchanged pair
+  needs no second candidate.
+- `blockers` counts the first reason per owner row. Inferred labels remain
+  `inferred_unconfirmed`; unknown or unavailable codes are `unresolved_currency`.
+  Verify `stale_current` against the original statement, including split refunds.
+  Check missing or malformed originals (`invalid_original`) and deleted or
+  foreign import accounts (`unscoped_original`). These rows retain legacy
+  replay but produce no candidates. Differences are not instructions to insert.
+  Rows without a linked owner are outside this scan; run the inventory separately.
+- A page is staged before consuming positions. Reconnect to the **same frozen
+  copy** using the same replay object to resume. After process loss, start over
+  with the full statement; `after_id` alone cannot restore reservations. Do not
+  log staged identities or match maps. See [both-engine tests](../../scripts/tests/test_import_identity_replay.py).
+
 ## Delivery and quality
 
 [Graph inputs](../../qg.yaml) select checks. Follow [renderer commands](../quality-graph-migration.md#selective-checks-issue-745), not manual changes to the generated workflows or manifest. Check [routing tests](../../ci/tests/test_public_quality_graph.py) and `python3 scripts/check_quality_paths.py`. For preview data use the [fixture contract](../../server/fixtures/README.md); inspect [beta delivery](../../.github/workflows/pr-beta.yml) separately from required CI.

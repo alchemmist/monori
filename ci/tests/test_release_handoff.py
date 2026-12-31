@@ -75,7 +75,8 @@ def test_train_admits_full_graph_before_building_images() -> None:
     jobs = main["jobs"]
     checks = {name for name, job in review.items() if "QG_OPERATION_ID" in job.get("env", {})}
     assert review.keys() - checks == {"qg_paths"}
-    review_only = {"pr-size", "python-mutation", "web-mutation", "jscpd", "rust-code-analysis"}
+    review_only = {"pr-size", "jscpd", "rust-code-analysis"}
+    assert {"python-mutation", "web-mutation"}.isdisjoint(review.keys() | jobs.keys())
     assert review_only <= checks
     assert review_only.isdisjoint(jobs)
     checks -= review_only

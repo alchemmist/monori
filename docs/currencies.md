@@ -283,3 +283,43 @@ check publication dates for the original currency and the respective target
 For example, `inferred_unconfirmed/convertible` in `reporting` is a hypothetical
 price, not authorization to rewrite a transaction. The command does not check
 opening balances, verify historical account changes or enable any workflow.
+
+## Offline reporting backfill rehearsal
+
+**Disposable, isolated 0049 clone only. Never run on a live database or promote
+this copy.** Verify the backup and [preflight](#read-only-historical-valuation-preflight)
+first. Fence all other writers for the entire run, including old servers,
+sync jobs, admin SQL and quote changes. Each applied batch takes the application
+write lock before reading; it cannot prove isolation between batches or stop
+external SQL. Discard the clone to undo the rehearsal.
+
+Unset `MONORI_DB` and `MONORI_DATABASE_URL`. Set only `MONORI_CLONE_DB` to an
+existing SQLite copy or `MONORI_CLONE_DATABASE_URL` to a protected PostgreSQL
+clone URL with explicit host and database. Use clone-only credentials with
+preflight reads, revision access, permission to update `transactions.base_amount`
+and the rights needed by ledger revision triggers. From the repository root:
+
+```sh
+uv run --locked --group runtime python -m scripts.currency_valuation_backfill --limit 100
+```
+
+This previews one batch (default 100, maximum 500). Keep the JSON private.
+After review, add `--apply-to-fenced-clone` to confirm isolation and start
+again **without** a preview checkpoint. Keep the same mode for each subsequent
+invocation, adding `--resume=VALUE` with the exact previous `resume` string
+(last scanned ID and frozen maximum, even for an entirely unresolved batch).
+Stop at `null`. Exit 2 means no usable checkpoint: check the clone, revision,
+permissions and inputs. Non-text currency labels abort the entire batch, even
+empty SQLite BLOBs. Applied batches commit atomically before reporting; after
+a lost response retry the same batch. If isolation was lost, start on a fresh copy.
+
+`outcomes` partitions `scanned`. Only explicit registry currencies qualify,
+using preflight's dated reporting valuation. `would_fill` becomes `filled`
+for NULL `base_amount` only. Real updates advance ledger revisions. Existing
+values, including zero, are checked (`matches` or `mismatch`), never overwritten.
+`unverified/` prefixes a reason when an existing value cannot be checked.
+Review all discrepancies and unpriced rows manually. Blank currencies stay
+untouched even when the linked account suggests a code (`inferred_unconfirmed`):
+current metadata is not proof of historical denomination. Neither command
+changes currency labels, bank postings, hashes or live deduplication. A complete
+scan does not authorize inference, deployment or feature activation.

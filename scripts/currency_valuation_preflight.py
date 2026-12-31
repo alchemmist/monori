@@ -20,18 +20,20 @@ from monori.server.app.rates import Rate
 from monori.server.app.value_types import validate_transaction_date
 from scripts.legacy_currency_inventory import currency_resolution, read_only_ledger, validate_labels
 
-LEDGER = """
-    SELECT t.date, t.amount, t.currency, t.base_amount, t.actual_account_amount,
-           a.id IS NULL, a.currency, u.id IS NULL, u.base_currency
+LEDGER_FIELDS = """
+    t.date, t.amount, t.currency, t.base_amount, t.actual_account_amount,
+    a.id IS NULL, a.currency, u.id IS NULL, u.base_currency
     FROM transactions AS t
     LEFT JOIN accounts AS a ON a.id = t.account_id
     LEFT JOIN users AS u ON u.id = a.user_id
-    ORDER BY t.date
 """
+LEDGER = "SELECT " + LEDGER_FIELDS + " ORDER BY t.date"
 QUOTES = "SELECT day, code, numerator, denominator FROM exchange_rates ORDER BY day"
 
 
-class _Entry(NamedTuple):
+class Entry(NamedTuple):
+    """Raw transaction, linked account and reporting inputs in ledger query order."""
+
     timestamp: str | None
     amount: int | None
     currency: str | None
@@ -57,13 +59,23 @@ def _signed(value: int | None) -> str:
     return "positive" if value > 0 else "negative"
 
 
-def _day(timestamp: str | None) -> str | None:
+def valuation_day(entry: Entry) -> str | None:
+    """Check the owner label and keep the original local calendar date."""
+    validate_labels(entry.base_currency)
+    timestamp = entry.timestamp
     if not isinstance(timestamp, str):
         return None
     try:
         return validate_transaction_date(timestamp)[:10]
     except ValueError:
         return None
+
+
+def checked_rate(numerator: int, denominator: int) -> Rate | None:
+    """Reject invalid components without exposing an older valid quote."""
+    if _signed(numerator) == _signed(denominator) == "positive":
+        return numerator, denominator
+    return None
 
 
 def _publications(
@@ -76,28 +88,34 @@ def _publications(
             raise ValueError(msg)
         previous = day
         if code in CURRENCIES and code != PIVOT_CURRENCY:
-            valid = _signed(numerator) == _signed(denominator) == "positive"
-            yield day, code, (numerator, denominator) if valid else None
+            yield day, code, checked_rate(numerator, denominator)
 
 
-def _conversion(amount: int, source: str, target: str, rates: Rates) -> str:
+class Valuation(NamedTuple):
+    """A reason code and, only on success, the signed value in target units."""
+
+    status: str
+    amount: int | None = None
+
+
+def _conversion(amount: int, source: str, target: str, rates: Rates) -> Valuation:
     if amount == 0 or source == target:
-        return "no_quote_needed"
+        return Valuation("no_quote_needed", amount)
     if source not in rates:
-        return "missing_source_rate" if target in rates else "missing_both_rates"
+        return Valuation("missing_source_rate" if target in rates else "missing_both_rates")
     if target not in rates:
-        return "missing_target_rate"
+        return Valuation("missing_target_rate")
     src, dst = rates[source], rates[target]
     if src is None or dst is None:
-        return "invalid_rate"
+        return Valuation("invalid_rate")
     try:
-        monori_mfk.convert_minor(amount, *src, *dst)
+        result = monori_mfk.convert_minor(amount, *src, *dst)
     except OverflowError:
-        return "overflow"
-    return "convertible"
+        return Valuation("overflow")
+    return Valuation("convertible", result)
 
 
-def _currency_problem(entry: _Entry, account: str, source: str) -> str | None:
+def _currency_problem(entry: Entry, account: str, source: str) -> str | None:
     if entry.missing_account:
         return "missing_account"
     if entry.missing_owner:
@@ -109,28 +127,37 @@ def _currency_problem(entry: _Entry, account: str, source: str) -> str | None:
     return None
 
 
-def _outcomes(entry: _Entry, source: str, day: str | None, rates: Rates) -> tuple[str, str]:
+def valuation(
+    entry: Entry, source: str, day: str | None, rates: Rates, *, reporting: bool
+) -> Valuation:
+    """Evaluate one target; only native account movement can use a bank posting."""
     account = normalize(entry.account_currency, "")
     problem = _currency_problem(entry, account, source)
     if problem:
-        return problem, problem
+        return Valuation(problem)
     if day is None:
-        return "invalid_date", "invalid_date"
+        return Valuation("invalid_date")
     if entry.amount is None:
-        return "missing_amount", "missing_amount"
+        return Valuation("missing_amount")
     if _signed(entry.amount) == "invalid":
-        return "invalid_amount", "invalid_amount"
-    base = normalize(entry.base_currency, "")
-    reporting = (
-        _conversion(entry.amount, source, base, rates)
-        if base in CURRENCIES
-        else ("unknown_base_currency" if base else "missing_base_currency")
-    )
-    if entry.actual_account_amount is None:
-        native = _conversion(entry.amount, source, account, rates)
-    else:
-        native = "invalid_actual" if _signed(entry.actual_account_amount) == "invalid" else "actual"
-    return reporting, native
+        return Valuation("invalid_amount")
+    if reporting:
+        return _reporting(entry.amount, source, normalize(entry.base_currency, ""), rates)
+    return _native(entry.amount, source, account, rates, entry.actual_account_amount)
+
+
+def _reporting(amount: int, source: str, base: str, rates: Rates) -> Valuation:
+    if base not in CURRENCIES:
+        return Valuation("unknown_base_currency" if base else "missing_base_currency")
+    return _conversion(amount, source, base, rates)
+
+
+def _native(amount: int, source: str, account: str, rates: Rates, actual: int | None) -> Valuation:
+    if actual is None:
+        return _conversion(amount, source, account, rates)
+    if _signed(actual) == "invalid":
+        return Valuation("invalid_actual")
+    return Valuation("actual", actual)
 
 
 def _counts(
@@ -148,9 +175,8 @@ def _counts(
     pending = next(publications, None)
     previous = ""
     for row in transactions:
-        entry = _Entry._make(row)
-        validate_labels(entry.base_currency)
-        day = _day(entry.timestamp)
+        entry = Entry._make(row)
+        day = valuation_day(entry)
         if day is not None:
             if day < previous:
                 msg = "Invalid ledger order"
@@ -165,9 +191,10 @@ def _counts(
         source = label.partition("/")[0]
         if source == "inferred":
             source = "inferred_unconfirmed"
-        base, native = _outcomes(entry, code, day, rates)
-        reporting[f"{source}/{base}"] += 1
-        account[f"{source}/{native}"] += 1
+        base = valuation(entry, code, day, rates, reporting=True)
+        native = valuation(entry, code, day, rates, reporting=False)
+        reporting[f"{source}/{base.status}"] += 1
+        account[f"{source}/{native.status}"] += 1
         stored[_signed(entry.base_amount)] += 1
         actual[_signed(entry.actual_account_amount)] += 1
     return {
