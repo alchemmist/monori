@@ -2,6 +2,7 @@
 """Synthetic device data, ephemeral signing keys and in-process mock transport only."""
 
 import json
+import logging
 import threading
 from contextlib import closing
 from dataclasses import replace
@@ -18,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
 from monori.server.app import apns, crypto, push
+from monori.server.app.db_types import DatabaseCursor
 from monori.server.app.deps import conn
 from monori.server.tests.conftest import Api, login_as
 
@@ -89,6 +91,7 @@ def test_push_ownership_and_optout(client: TestClient, admin: dict[str, str]) ->
         assert all(BODY["token"] not in field for field in rows[0])
         assert c.execute("SELECT registration FROM push_outbox").fetchone()
     client.app_state.clear()
+    assert client.post(SEND, headers=admin, json={**NOTICE, "id": str(uuid4())}).is_success
     for _ in range(2):
         assert client.delete(DEVICE).json() == {"ok": True}
     with closing(conn()) as c:
@@ -272,3 +275,77 @@ def test_push_expired_job_is_not_sent(
     assert push.deliver(sender, transport)
     assert not push.deliver(sender, transport)
     transport.handle_request.assert_not_called()
+
+
+def test_invalid_destination_and_malformed_rejection(
+    sender: apns.Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MONORI_APNS_ENVIRONMENT", "unknown")
+    assert apns.configure() is None
+    transport = httpx.MockTransport(lambda _: httpx.Response(400, content=b"not json"))
+    assert sender.send(transport, BODY["token"], "announcement") == apns.Result.REJECTED
+
+
+def test_push_lost_claim_does_not_send(
+    client: TestClient,
+    sender: apns.Provider,
+    admin: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert client.put(DEVICE, json=BODY).is_success
+    assert client.post(SEND, headers=admin, json=NOTICE).is_success
+    connection = conn()
+    proxy = Mock(wraps=connection)
+
+    def competing_claim(sql: str, values: tuple[str | int, ...]) -> DatabaseCursor:
+        if sql.startswith("UPDATE push_outbox"):
+            with closing(conn()) as other:
+                other.execute("UPDATE push_outbox SET attempts=1,available=available+60")
+                other.commit()
+        return connection.execute(sql, values)
+
+    proxy.execute.side_effect = competing_claim
+    monkeypatch.setattr(push, "conn", lambda: proxy)
+    send = Mock(side_effect=AssertionError)
+    assert push.deliver(sender, httpx.MockTransport(send))
+    send.assert_not_called()
+    with closing(conn()) as c:
+        row = c.execute("SELECT attempts FROM push_outbox").fetchone()
+        assert row is not None
+        assert row["attempts"] == 1
+
+
+def test_push_missing_token_keeps_reservation(
+    client: TestClient, sender: apns.Provider, admin: dict[str, str]
+) -> None:
+    assert client.put(DEVICE, json=BODY).is_success
+    assert client.post(SEND, headers=admin, json=NOTICE).is_success
+    with closing(conn()) as c:
+        c.execute("UPDATE push_devices SET encrypted=?", (crypto.encrypt({}).decode(),))
+        c.commit()
+    transport = httpx.MockTransport(Mock(side_effect=AssertionError))
+    assert push.deliver(sender, transport)
+    assert not push.deliver(sender, transport)
+
+
+@pytest.mark.usefixtures("sender")
+def test_push_worker_redacts_unexpected_errors(
+    client: TestClient,
+    admin: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert client.put(DEVICE, json=BODY).is_success
+    assert client.post(SEND, headers=admin, json=NOTICE).is_success
+    attempted = threading.Event()
+
+    def fail(request: httpx.Request) -> httpx.Response:
+        logging.getLogger("hpack.hpack").warning("%s", request.url)
+        attempted.set()
+        raise RuntimeError(str(request.url))
+
+    monkeypatch.setattr(httpx, "HTTPTransport", Mock(return_value=httpx.MockTransport(fail)))
+    with client:
+        assert attempted.wait(5)
+    assert "APNs worker interrupted" in caplog.text
+    assert BODY["token"] not in caplog.text
