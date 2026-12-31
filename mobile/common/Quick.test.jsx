@@ -190,7 +190,16 @@ it.each([400, 409, 422])(
     },
 );
 
-it.each([408, 503, 200, null])(
+it("rejects an incomplete transaction form without sending", async () => {
+    open();
+    change("amount", "1");
+    field("description").removeAttribute("name");
+    await submit();
+    expect(screen.getByRole("alert").textContent).toBe("Could not complete the request.");
+    expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([408, 429, 503, 200, null])(
     "does not offer a blind retry after an ambiguous response (%s)",
     async (status) => {
         if (status) fetch.mockResolvedValue(new Response("{}", { status }));

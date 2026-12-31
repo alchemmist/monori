@@ -68,12 +68,15 @@ export function prepareEntry(snapshot, data, { mode, source, target, category, e
         (category && (!selected || !categoryFits(snapshot.groups, selected, mode)))
     )
         return { error: "Select a category for this transaction type.", field: "category" };
+    const description = data.get("description");
+    if (typeof description !== "string")
+        return { error: "Could not complete the request.", field: "description" };
     const body = {
         accountId: account.id,
         amount: mode === "Income" ? amount : -amount,
         categoryId: selected?.id ?? null,
         date,
-        description: data.get("description").trim(),
+        description: description.trim(),
         comment,
     };
     if (editing) {
@@ -126,7 +129,7 @@ export async function writeEntry(state, body, { editing, transfer, demo }) {
         if (
             demo ||
             error instanceof ApiConflict ||
-            [400, 401, 403, 404, 422, 429].includes(error?.cause)
+            [400, 401, 403, 404, 422].includes(error?.cause)
         )
             return "rejected";
         // Quick owns the recovery read so the next dialog cannot race it.

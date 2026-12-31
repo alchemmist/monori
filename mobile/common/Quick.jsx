@@ -157,7 +157,12 @@ function Entry({
             return reject();
         }
         if (entry.error) return reject(entry.error, entry.field);
-        const outcome = await writeEntry(state, entry.body, { editing, transfer, demo: isDemo() });
+        let outcome;
+        try {
+            outcome = await writeEntry(state, entry.body, { editing, transfer, demo: isDemo() });
+        } catch {
+            outcome = "unconfirmed";
+        }
         if (outcome === "rejected") return reject();
         if (outcome === "saved") return close(true);
         setBusy(false);
