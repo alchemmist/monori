@@ -85,7 +85,7 @@ def features(changes):
     return groups.values()
 
 
-MODELS = ("muse-auto", "v-deepseek-uc")
+MODEL = "muse-auto"
 
 
 def describe(feature, deadline):
@@ -105,7 +105,9 @@ def describe(feature, deadline):
             "For a small fix, write a single short bullet without overstating its impact."
         )
     payload = {
-        "max_tokens": 512,
+        "model": MODEL,
+        "response_format": {"type": "json_object"},
+        "max_tokens": 2048,
         "chat_template_kwargs": {"enable_thinking": False},
         "messages": [
             {"role": "system", "content": prompt},
@@ -118,24 +120,22 @@ def describe(feature, deadline):
             },
         ],
     }
-    for model in MODELS:
-        payload["model"] = model
-        for attempt in range(3):
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return None
-            try:
-                result = request_notes(base, key, payload, min(30, remaining))
-                if result:
-                    return result
-            except urllib.error.HTTPError as error:
-                if error.code not in (408, 429) and error.code < 500:
-                    break
-            except (OSError, ValueError, KeyError, IndexError, TypeError):
-                pass
-            if attempt < 2:
-                time.sleep(2**attempt)
-        print(f"::warning::No usable release notes from {model}")
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        try:
+            result = request_notes(base, key, payload, min(30, remaining))
+            if result:
+                return result
+        except urllib.error.HTTPError as error:
+            if error.code not in (408, 429) and error.code < 500:
+                break
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            pass
+        if attempt < 2:
+            time.sleep(2**attempt)
+    print(f"::warning::No usable release notes from {MODEL}")
     print("::warning::Using fallback notes for one change")
     return None
 
@@ -150,7 +150,8 @@ def request_notes(base, key, payload, timeout):
     with urllib.request.urlopen(request, timeout=timeout) as response:
         text = json.load(response)["choices"][0]["message"]["content"]
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
-    data = json.loads(text)
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, re.DOTALL | re.IGNORECASE)
+    data = json.loads(fenced[1] if fenced else text)
     title, bullets = data["title"], data["bullets"]
     if (
         isinstance(bullets, list)
@@ -261,6 +262,14 @@ def main():
             f"# {tag}\n\n{full}\n\n## Commits\n\n<pre>\n{html.escape(history)}\n</pre>\n",
             encoding="utf-8",
         )
+        body = notes(full, revision, url, attachment=True)
+        android = os.getenv("ANDROID_RELEASE") == "enabled"
+        if android:
+            body += (
+                "\n\nAndroid: install the ARM64 APK (API 26+) only once android-latest.json "
+                "and its signature are available. Update over production installs without removing "
+                "data. Debug or development signers are incompatible."
+            )
         subprocess.run(
             [
                 "gh",
@@ -275,10 +284,14 @@ def main():
                 "--notes-file",
                 "-",
             ],
-            input=notes(full, revision, url, attachment=True),
+            input=body,
             text=True,
             check=True,
         )
+
+        if android:
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                print(f"version={tag[1:]}", file=output)
 
 
 if __name__ == "__main__":

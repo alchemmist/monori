@@ -10,8 +10,7 @@ const emptyMonths = (): BudgetMonth[] =>
 function renderGrid({
     first,
     second,
-    banner = false,
-}: { first?: Partial<BudgetMonth>; second?: Partial<BudgetMonth>; banner?: boolean } = {}) {
+}: { first?: Partial<BudgetMonth>; second?: Partial<BudgetMonth> } = {}) {
     const groceries = emptyMonths();
     const rent = emptyMonths();
     Object.assign(
@@ -62,26 +61,17 @@ function renderGrid({
         onAddCategory: vi.fn(),
     };
     const grid = <YearGrid {...props} />;
-    const ui = renderUI(
-        banner ? (
-            <div className="content">
-                <div className="demo-banner">Demo</div>
-                {grid}
-            </div>
-        ) : (
-            grid
-        ),
-    );
+    const ui = renderUI(grid);
     return { ...ui, props };
 }
 
 describe("YearGrid", () => {
-    it("observes the demo banner and sums layout offsets on resize", () => {
+    it("observes the body and sums layout offsets on resize", () => {
         const observe = vi.spyOn(ResizeObserver.prototype, "observe");
-        renderGrid({ banner: true });
+        renderGrid();
         const grid = screen.getByRole("region", { name: "Year budget grid" });
-        const content = grid.closest(".content")!;
-        expect(observe).toHaveBeenCalledWith(screen.getByText("Demo"));
+        const content = grid.parentElement!;
+        expect(observe).toHaveBeenCalledWith(document.body);
         Object.defineProperties(grid, {
             offsetTop: { value: 32 },
             offsetParent: { value: content },

@@ -81,13 +81,16 @@ def test_delete_transactions_detaches_transfer_legs_first(ledger: sqlite3.Connec
 def test_move_leg_recomputes_the_hash_for_every_field(ledger: sqlite3.Connection) -> None:
 
     add_tx(ledger, 20, amount=-5000)
-    ledger.execute("UPDATE transactions SET description='rent' WHERE id=20")
+    ledger.execute("UPDATE transactions SET description='rent',base_amount=-5000 WHERE id=20")
     record = TransactionRecord.from_row(
         ledger.execute("SELECT * FROM transactions WHERE id=20").fetchone()
     )
     _move_leg(ledger, record, 12)
 
-    stored = ledger.execute("SELECT hash, account_id FROM transactions WHERE id=20").fetchone()
+    stored = ledger.execute(
+        "SELECT hash, account_id, base_amount FROM transactions WHERE id=20"
+    ).fetchone()
+    assert stored["base_amount"] is None
     assert stored["account_id"] == 12
     assert stored["hash"] == tx_hash(12, "2026-03-10", -5000, "rent")
 

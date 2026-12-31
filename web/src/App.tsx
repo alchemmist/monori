@@ -101,7 +101,6 @@ export default function App({
         if (!rulesOnly && !demo && user && cursor != null) return watchChanges(cursor, refreshLive);
         return undefined;
     }, [demo, user, cursor, rulesOnly]);
-    const [bannerHidden, setBannerHidden] = useState(false);
     const basePath = demo ? "/demo" : "";
     // Keep cold-entry staging; warm navigation must not pay its Suspense throttle.
     const [dashboardRoute, setDashboardRoute] = useState<DashboardRoute>(() =>
@@ -412,31 +411,6 @@ export default function App({
             <NewYear />
             <Sidebar page={page} basePath={basePath} />
             <main className="content" tabIndex={-1}>
-                {demo && !bannerHidden && (
-                    <div className="demo-banner">
-                        <span className="demo-banner__badge">Demo</span>
-                        <span>
-                            Sample data
-                            {snapshot?.demoAsOf != null ? ` as of ${snapshot.demoAsOf}` : ""} —
-                            {writableDemo ? "edits saved for this session only." : "read-only."}
-                        </span>
-                        <button
-                            type="button"
-                            className="demo-banner__hide"
-                            onClick={() => setBannerHidden(true)}
-                        >
-                            hide
-                        </button>
-                        <a
-                            className="demo-banner__link"
-                            href="https://github.com/alchemmist/monori"
-                            target="_blank"
-                            rel="noreferrer"
-                        >
-                            View on GitHub →
-                        </a>
-                    </div>
-                )}
                 {renderPage()}
                 {/* Route chunks may suspend; keep open rule editors outside that boundary. */}
                 {renderRules()}

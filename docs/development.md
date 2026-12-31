@@ -218,6 +218,13 @@ rather than hide a whole domain or status code.
 On relevant changes, the `Flaky test detection` Quality Graph check finds
 test definitions added under `server/tests`, `web/src`, and `web/e2e`. Every collected runner case,
 including each expanded parameterized case, runs ten times in a fresh process with retries disabled.
+Pytest and Vitest share up to four concurrent attempts (limited by CPU count). Playwright
+runs one attempt at a time because its processes clean the same output directory.
+For a manifest containing Playwright cases, `scripts/e2e.sh --flaky` starts one isolated
+Compose stack, waits for the API, installs Chromium and tears down the stack on exit.
+The job log reports progress every ten attempts and prints each failure with its test
+location, attempt number, status, duration and the tail of the runner output.
+When neither `web/src` nor `web/e2e` changed, this job skips npm and the WASM build.
 Any failed, timed-out, or crashed attempt is a sticky blocking finding for the current head SHA.
 Repository administrators can approve individual findings, all current findings, or one file through
 the standard `/qg ignore` controls. This check is intentionally available only as a standalone
@@ -536,3 +543,7 @@ registry request ID, upload UUID, HTTP method/status and the publisher user agen
 `monori-beta/run-<run_id>.<attempt>` across registry and ingress;
 compare bytes received with the expected request length before changing timeouts.
 Never paste Authorization headers, upload state URLs or robot credentials into logs.
+
+## Android builds
+
+Use [Android release tooling](https://github.com/alchemmist/monori/blob/main/android/RELEASE.md) in a dedicated checkout. `make android-check` installs both npm locks and builds the shared WASM and frontend. `make android-release-dry-run` uses temporary keys only; `make android-smoke` requires a disposable AOSP emulator. No release dispatch is needed.

@@ -11,6 +11,7 @@ import re
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -37,7 +38,7 @@ from monori.ci.lib.flaky_discovery import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
 
 __all__ = [
@@ -304,17 +305,32 @@ class PlaywrightRunner(CommandAttemptRunner):
 def repeat_tests(
     tests: Iterable[CollectedTest],
     runners: Mapping[RunnerStack, AttemptRunner],
+    *,
+    workers: int = 1,
+    progress: Callable[[CollectedTest, AttemptResult], None] | None = None,
 ) -> tuple[RepetitionResult, ...]:
     """
-    Execute every selected case exactly ten times in deterministic order.
+    Schedule individual attempts but return results in manifest and attempt order.
+
+    Playwright cleans a shared output directory, so serialize its invocations.
     """
-    return tuple(
-        RepetitionResult(
-            test,
-            tuple(runners[test.stack].run(test, number) for number in range(1, REPETITIONS + 1)),
+    with ThreadPoolExecutor(workers) as pool, ThreadPoolExecutor(1) as browser:
+        pending = []
+        for test in tests:
+            executor = browser if test.stack is RunnerStack.PLAYWRIGHT else pool
+            attempts = [
+                executor.submit(runners[test.stack].run, test, number)
+                for number in range(1, REPETITIONS + 1)
+            ]
+            pending.append((test, attempts))
+        if progress is not None:
+            owners = {future: test for test, attempts in pending for future in attempts}
+            for future in as_completed(owners):
+                progress(owners[future], future.result())
+        return tuple(
+            RepetitionResult(test, tuple(attempt.result() for attempt in attempts))
+            for test, attempts in pending
         )
-        for test in tests
-    )
 
 
 def validated_base(value: str) -> str:
