@@ -673,7 +673,7 @@ def test_sms_start_reports_only_allowlisted_reasons(
     login_page: MagicMock,
     caplog: pytest.LogCaptureFixture,
     status: int,
-    body: dict[str, object],
+    body: JsonObject,
     expected: tuple[str, str],
 ) -> None:
     reason, message = expected

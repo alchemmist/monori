@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from monori.common import decode_json
+from monori.common import JsonValue, decode_json
 from monori.server.app.connectors.playwright import PlaywrightError, PlaywrightTimeoutError
 from monori.server.app.fns import FNS_TIMEOUT
 
@@ -42,7 +42,7 @@ def _sms_reason(response: sync_api.Response) -> str:
     return _validation_reason(body)
 
 
-def _validation_reason(body: object) -> str:
+def _validation_reason(body: JsonValue) -> str:
     match body:
         case {"code": "CAPTCHA_INVALID" | "CAPTCHA_EXPIRED"}:
             return "captcha"
