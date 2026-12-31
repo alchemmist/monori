@@ -4,6 +4,7 @@ import Txt from "../ui/Txt.jsx";
 import { useEffect, useState } from "react";
 import { api, readToken } from "../api.js";
 import { fmtDate, rubExact } from "../format.js";
+import { useStore } from "../store.js";
 import type { Transaction } from "../types.js";
 import AppDialog from "../ui/AppDialog.jsx";
 
@@ -94,6 +95,7 @@ export default function ReceiptDialog({
                 link,
                 entry.transaction_uid,
             );
+            if (session === readToken()) useStore.getState().bumpReceiptTick();
             setNotice(link ? "Receipt linked." : "Receipt excluded from automatic matching.");
             select(null);
             reload();

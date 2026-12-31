@@ -2,6 +2,7 @@ import { Button, Checkbox } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { fmtDate, rubExact } from "../format.js";
+import { useStore } from "../store.js";
 import type { SyncResult } from "../types.js";
 import { FTextInput } from "../ui/fields.jsx";
 import Txt from "../ui/Txt.jsx";
@@ -111,6 +112,11 @@ type Receipts = Awaited<ReturnType<typeof api.outstandingReceipts>>;
 const pageSize = 50;
 
 export function FnsReceiptList() {
+    const receiptTick = useStore((state) => state.receiptTick);
+    return <OutstandingReceipts key={receiptTick} />;
+}
+
+function OutstandingReceipts() {
     const [rows, setRows] = useState<Receipts | "failed" | null>(null);
     const [limit, setLimit] = useState(pageSize);
     useEffect(() => {

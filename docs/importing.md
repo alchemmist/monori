@@ -162,6 +162,8 @@ No transactions, balances, or categories change.
 Below the sync summary, **Unmatched receipts** lists saved receipts from all
 periods, newest first. It includes ambiguous and cash-only receipts and unique
 matches you haven't linked. Linked and excluded receipts stay out of the list.
+When you link or exclude a receipt in the same browser tab, the open list
+refreshes and shows the first 50 outstanding receipts again.
 After closing the tab or reloading, open **Transactions → FNS receipts → Review
 unmatched receipts**. You don't need to sync or sign in to FNS again.
 

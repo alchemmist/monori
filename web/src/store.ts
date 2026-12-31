@@ -75,12 +75,14 @@ export interface StoreState
     tabs: TabDescriptor[];
     hiddenTx: Transaction[] | null;
     adminTick: number;
+    receiptTick: number;
     setTabs: (tabs: TabDescriptor[]) => boolean;
     openSplitTabs: (ids: Id[]) => boolean;
     openTab: (kind: string, props?: Record<string, unknown>, key?: string | null) => void;
     closeTab: (id: number) => void;
     closeTabByKey: (key: string) => void;
     bumpAdminTick: () => void;
+    bumpReceiptTick: () => void;
     checkAuth: () => Promise<void>;
     login: (email: string, password: string) => Promise<void>;
     register: (email: string, password: string) => Promise<void>;
@@ -251,6 +253,10 @@ export const useStore = create<StoreState>((set, get) => ({
     adminTick: 0,
     bumpAdminTick() {
         set({ adminTick: get().adminTick + 1 });
+    },
+    receiptTick: 0,
+    bumpReceiptTick() {
+        set({ receiptTick: get().receiptTick + 1 });
     },
 
     async checkAuth() {

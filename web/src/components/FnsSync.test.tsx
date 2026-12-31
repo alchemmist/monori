@@ -7,6 +7,7 @@ import { useStore } from "../store.js";
 import { fireEvent, renderUI, resetStore, screen, seed } from "../test/render.jsx";
 import ConnectionDialog from "./ConnectionDialog.jsx";
 import { FnsReceiptList } from "./FnsSync.jsx";
+import ReceiptDialog from "./ReceiptDialog.jsx";
 import TabHost from "./TabHost.jsx";
 import { useConnectionActions } from "./useConnectionActions.js";
 import { useConnectionForm } from "./useConnectionForm.js";
@@ -276,6 +277,45 @@ it("ignores stale receipts after Strict Mode restarts the load", async () => {
 it("ignores a stale receipt error after Strict Mode restarts the load", async () => {
     await expectFreshReceiptPage("failure");
 });
+
+it.each(["Link receipt", "Exclude from auto-match"])(
+    "refreshes an expanded review list only after %s succeeds",
+    async (action) => {
+        const remaining = Array.from({ length: 51 }, (_, i) => ({
+            ...receipt,
+            key: String(i),
+            seller: `Seller ${i}`,
+        }));
+        const load = vi
+            .spyOn(api, "outstandingReceipts")
+            .mockResolvedValueOnce([receipt, ...remaining])
+            .mockResolvedValueOnce(remaining);
+        vi.spyOn(api, "receiptChoices")
+            .mockResolvedValueOnce([
+                { receipt, linked: null, manual: false, transaction_uid: "uid" },
+            ])
+            .mockResolvedValueOnce([]);
+        vi.spyOn(api, "decideReceipt")
+            .mockRejectedValueOnce(new Error("Offline"))
+            .mockResolvedValueOnce(true);
+        const { user } = renderUI(<FnsReceiptList />);
+        await user.click(await screen.findByText("Show more receipts"));
+        expect(screen.getAllByRole("listitem")).toHaveLength(52);
+        const tx = { id: 8, date: "2026-03-01", amount: -7250, description: "Card" };
+        const dialog = renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
+        await user.click(await screen.findByText("Search by seller, date or amount"));
+        await user.click(await screen.findByRole("option", { name: /Market/ }));
+        await user.click(screen.getByText(action));
+        expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+        expect(load).toHaveBeenCalledTimes(1);
+        await user.click(screen.getByText(action));
+        await screen.findByText("Unmatched receipts (51)");
+        dialog.unmount();
+        expect(screen.queryByText("Market")).toBeNull();
+        expect(screen.getAllByRole("listitem")).toHaveLength(50);
+        expect(screen.getByText("Show more receipts")).toBeVisible();
+    },
+);
 
 it("reopens saved receipts without sync after closing, reloading or disconnecting", async () => {
     const rows = Array.from({ length: 51 }, (_, i) => ({
