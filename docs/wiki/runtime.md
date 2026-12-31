@@ -66,4 +66,4 @@ For bank sync start at [connections](../../server/app/routers/connections.py). [
 
 ## Android boundary
 
-The [Tauri client](../../android/mobile/README.md) embeds the Vite workspace and MFK WASM. Only the local HTTPS main frame may call the Kotlin bridge. Session handles stay distinct from native bearer credentials. Mobile demo startup uses the bundled fixture in memory, unlike the server-backed browser demo. The [distribution contract](../../android/RELEASE.md) is independent of account authentication. The [staged updater](../../android/mobile/README.md#in-app-updates-staged) is unconfigured by default; demo checks simulate installation offline.
+The [Tauri client](../../android/mobile/README.md) embeds the Vite workspace and MFK WASM. Only the local HTTPS main frame may call the Kotlin bridge. Session handles stay distinct from native bearer credentials. Mobile demo startup uses the bundled fixture in memory, unlike the server-backed browser demo. The [distribution contract](../../android/RELEASE.md) is independent of account authentication.
