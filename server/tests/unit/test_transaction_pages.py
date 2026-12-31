@@ -3,15 +3,18 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
+from dataclasses import fields
 from unittest.mock import MagicMock, Mock, call
 
 import pytest
 
 from monori.server.app import load_trace
 from monori.server.app.auth import AuthenticatedUser
-from monori.server.app.db_records import RowTypeError
-from monori.server.app.deps import LEGACY_TRANSACTION_SELECT
+from monori.server.app.db_records import RowTypeError, TransactionRecord
+from monori.server.app.deps import serialize_transactions
+from monori.server.app.ledger_models import TransactionResponse
 from monori.server.app.pg_runtime import Connection as PostgresConnection
+from monori.server.app.routers import transaction_pages
 from monori.server.app.routers.transaction_pages import _next_window, _read_page, _Window
 from monori.server.app.routers.transactions_models import TransactionListFilters
 from monori.server.app.sqlite_schema import schema_sql
@@ -21,8 +24,15 @@ USER = AuthenticatedUser(
 )
 
 
+def _serialize_legacy_rows(cur: sqlite3.Cursor, rows: sqlite3.Cursor) -> list[TransactionResponse]:
+    columns = sorted(column[0] for column in rows.description)
+    assert columns == sorted(field.name for field in fields(TransactionRecord))
+    return serialize_transactions(cur, rows)
+
+
 @pytest.fixture
-def ledger() -> Iterator[sqlite3.Connection]:
+def ledger(monkeypatch: pytest.MonkeyPatch) -> Iterator[sqlite3.Connection]:
+    monkeypatch.setattr(transaction_pages, "serialize_transactions", _serialize_legacy_rows)
     with closing(sqlite3.connect(":memory:")) as c:
         c.row_factory = sqlite3.Row
         c.executescript(schema_sql())
@@ -41,14 +51,6 @@ def ledger() -> Iterator[sqlite3.Connection]:
                        (8,'2026-01-04',-800,'Market',10,0,'h');
         """)
         yield c
-
-
-def _assert_legacy_projection(sql: str) -> None:
-    projection = re.split(r"\bfrom\b", sql, maxsplit=1, flags=re.IGNORECASE)[0]
-    assert "*" not in projection
-    assert re.findall(r"\w+", projection.lower()) == re.findall(
-        r"\w+", LEGACY_TRANSACTION_SELECT.lower()
-    )
 
 
 def test_read_page_counts_and_hydrates_the_same_filtered_window(
@@ -75,7 +77,6 @@ def test_read_page_counts_and_hydrates_the_same_filtered_window(
     assert params["q"] == "%shop%"
     assert params["uncat"] == params["hidden"] == 0
     assert params["limit"] == params["offset"] == 2
-    _assert_legacy_projection(page_sql)
     id_window = re.compile(
         r"\bIN\s*\(\s*SELECT\s+(?:t\s*\.\s*)?id\s+FROM\s+transactions\b", re.IGNORECASE
     )
@@ -85,7 +86,6 @@ def test_read_page_counts_and_hydrates_the_same_filtered_window(
     assert hidden.total == 1
     assert [row.id for row in hidden.rows] == [4]
     query, params = c.execute.call_args.args
-    _assert_legacy_projection(query)
     assert not id_window.search(query)
     assert params["uncat"] == params["hidden"] == 1
 
@@ -106,7 +106,6 @@ def test_next_window_seeks_below_tied_date_without_recounting(
     c.execute.assert_called_once()
     sql, bindings = c.execute.call_args.args
     assert bindings == (previous.date, previous.last_id, USER.id, 2)
-    _assert_legacy_projection(sql)
     index_hint = re.search(r"\bINDEXED\s+BY\s+idx_tx_date\b", sql, re.IGNORECASE)
     assert bool(index_hint) == (connection_type is sqlite3.Connection)
     assert stage.call_args_list == [call("db.transactions.page"), call("transactions.hydrate")]
