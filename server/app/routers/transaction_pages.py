@@ -12,11 +12,7 @@ from fastapi import Depends, Request, Response
 from monori.server.app import db as dbmod
 from monori.server.app import load_trace
 from monori.server.app.auth import AuthenticatedUser, current_user
-from monori.server.app.db_records import (
-    db_int,
-)
 from monori.server.app.deps import (
-    LEGACY_TRANSACTION_SELECT,
     begin_ledger_read,
     conn,
     serialize_transactions,
@@ -25,6 +21,7 @@ from monori.server.app.routers.transactions_models import (
     TransactionListFilters,
     TransactionListResponse,
 )
+from monori.server.app.transaction_queries import NEWEST_FIRST, TRANSACTION_ROWS, read_page
 
 LEDGER_MEDIA = "application/vnd.monori.ledger"
 
@@ -97,7 +94,7 @@ def list_transactions(
         if previous is not None and filters.offset < previous.total:
             page = _next_window(c, user.id, filters.limit, previous)
         else:
-            page = _read_page(c, user, filters)
+            page = read_page(c, user, filters)
     finally:
         c.close()
     headers = {"Vary": "Accept", "Cache-Control": "private, no-store"}
@@ -112,15 +109,13 @@ def list_transactions(
     return page
 
 
-_TRANSACTION_ROWS = LEGACY_TRANSACTION_SELECT + " FROM transactions t"
-_NEWEST_FIRST = " ORDER BY date DESC, id DESC"
 _SEEK_FILTER = (
     " WHERE (date,id) < (?,?) AND hidden=0"
     " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)"
 )
-_SEEK_WINDOW = _SEEK_FILTER + _NEWEST_FIRST + " LIMIT ?"
-_SEEK_QUERY = _TRANSACTION_ROWS + _SEEK_WINDOW
-_SQLITE_SEEK_QUERY = _TRANSACTION_ROWS + " INDEXED BY idx_tx_date" + _SEEK_WINDOW
+_SEEK_WINDOW = _SEEK_FILTER + NEWEST_FIRST + " LIMIT ?"
+_SEEK_QUERY = TRANSACTION_ROWS + _SEEK_WINDOW
+_SQLITE_SEEK_QUERY = TRANSACTION_ROWS + " INDEXED BY idx_tx_date" + _SEEK_WINDOW
 
 
 def _next_window(
@@ -134,63 +129,6 @@ def _next_window(
             return TransactionListResponse(
                 total=previous.total, rows=serialize_transactions(c.cursor(), rows)
             )
-
-
-_FILTERED_TRANSACTIONS = """
-    FROM transactions t
-    WHERE account_id IN (SELECT id FROM accounts WHERE user_id=:uid)
-      AND hidden = :hidden
-      AND (:from IS NULL OR date(date) >= date(:from))
-      AND (:to IS NULL OR date(date) <= date(:to))
-      AND (:uncat = 0 OR (category_id IS NULL AND NOT EXISTS (
-            SELECT 1 FROM splits s WHERE s.transaction_id=t.id
-          )))
-      AND (:uncat = 1 OR :cat IS NULL OR category_id = :cat OR EXISTS (
-            SELECT 1 FROM splits s
-            WHERE s.transaction_id=t.id AND s.category_id=:cat
-          ))
-      AND (:acct IS NULL OR account_id = :acct)
-      AND (:q IS NULL OR LOWER(description) LIKE :q)
-"""
-_COUNT_QUERY = "SELECT COUNT(*)" + _FILTERED_TRANSACTIONS
-_PAGE_WINDOW = _FILTERED_TRANSACTIONS + _NEWEST_FIRST + " LIMIT :limit OFFSET :offset"
-_PAGE_QUERY = LEGACY_TRANSACTION_SELECT + _PAGE_WINDOW
-_SQLITE_OFFSET_QUERY = (
-    _TRANSACTION_ROWS + " WHERE id IN (SELECT id" + _PAGE_WINDOW + ")" + _NEWEST_FIRST
-)
-
-
-def _read_page(
-    c: dbmod.DatabaseConnection, user: AuthenticatedUser, filters: TransactionListFilters
-) -> TransactionListResponse:
-    uid = user.id
-    params = {
-        "uid": uid,
-        "from": filters.from_,
-        "to": filters.to,
-        "uncat": 1 if filters.uncategorized else 0,
-        "hidden": 1 if filters.hidden else 0,
-        "cat": filters.category_id,
-        "acct": filters.account_id,
-        "q": f"%{filters.q.lower()}%" if filters.q else None,
-        "limit": filters.limit,
-        "offset": filters.offset,
-    }
-    with load_trace.stage("db.transactions.count"):
-        count_row = c.execute(_COUNT_QUERY, params).fetchone()
-    if count_row is None:
-        msg = "transaction count query returned no row"
-        raise RuntimeError(msg)
-    total = db_int(count_row[0], "transaction count")
-    if isinstance(c, sqlite3.Connection) and filters.offset >= filters.limit:
-        query = _SQLITE_OFFSET_QUERY
-    else:
-        query = _PAGE_QUERY
-    with load_trace.stage("db.transactions.page"):
-        rows = c.execute(query, params)
-        cursor = c.cursor()
-        with load_trace.stage("transactions.hydrate"):
-            return TransactionListResponse(total=total, rows=serialize_transactions(cursor, rows))
 
 
 def _not_modified(request: Request, known: _Window | None, revision: str) -> Response | None:
