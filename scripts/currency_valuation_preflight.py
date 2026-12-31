@@ -18,7 +18,7 @@ import psycopg
 from monori.server.app.currencies import CURRENCIES, PIVOT_CURRENCY, normalize
 from monori.server.app.rates import Rate
 from monori.server.app.value_types import validate_transaction_date
-from scripts.legacy_currency_inventory import currency_resolution, read_only_ledger
+from scripts.legacy_currency_inventory import currency_resolution, read_only_ledger, validate_labels
 
 LEDGER = """
     SELECT t.date, t.amount, t.currency, t.base_amount, t.actual_account_amount,
@@ -149,10 +149,7 @@ def _counts(
     previous = ""
     for row in transactions:
         entry = _Entry._make(row)
-        labels = (entry.currency, entry.account_currency, entry.base_currency)
-        if any(code is not None and not isinstance(code, str) for code in labels):
-            msg = "Expected text currency labels"
-            raise ValueError(msg)
+        validate_labels(entry.base_currency)
         day = _day(entry.timestamp)
         if day is not None:
             if day < previous:

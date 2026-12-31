@@ -86,8 +86,16 @@ def _label(code: str | None) -> str:
     return "noncanonical" if is_known(code) else "unknown"
 
 
+def validate_labels(*labels: str | None) -> None:
+    """Reject non-text storage before a zero-length BLOB can look like a blank label."""
+    if any(code is not None and not isinstance(code, str) for code in labels):
+        msg = "Expected text currency labels"
+        raise ValueError(msg)
+
+
 def currency_resolution(transaction: str | None, account: str | None) -> tuple[str, str]:
     """Return the inventory label and candidate code without defaulting to RUB."""
+    validate_labels(transaction, account)
     if explicit := normalize(transaction, ""):
         return f"explicit/{_label(transaction)}", explicit
     inferred = normalize(account, "")
@@ -103,11 +111,11 @@ def _counts(
     conflicts: Counter[str] = Counter()
     resolution: Counter[str] = Counter()
     for transaction, account, orphan, count in rows:
+        label, _ = currency_resolution(transaction, account)
         transaction_label = _label(transaction)
         account_label = "no_account" if orphan else _label(account)
         pair = f"{transaction_label}/{account_label}"
         pairs[pair] += count
-        label, _ = currency_resolution(transaction, account)
         resolution[label] += count
         if transaction != account and (transaction or "").strip() and (account or "").strip():
             conflicts[pair] += count

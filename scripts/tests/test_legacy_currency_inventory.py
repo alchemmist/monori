@@ -368,3 +368,41 @@ def test_postgres_streams_an_empty_ledger_in_read_only_mode(
         "pairs": {},
         "conflicts": {},
     }
+
+
+@pytest.mark.parametrize("args", [[], ["--import-identities"]])
+@pytest.mark.parametrize(
+    "labels", [(b"", "USD"), (b"private-label", "USD"), ("USD", b""), ("USD", b"private-label")]
+)
+def test_corrupt_currency_storage_aborts_inventory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    args: list[str],
+    labels: tuple[str | bytes, str | bytes],
+) -> None:
+    path = tmp_path / "private.sqlite"
+    monkeypatch.setenv("MONORI_DB", str(path))
+    monkeypatch.setattr(sys, "argv", ["legacy_currency_inventory", *args])
+    transaction, account = labels
+    with closing(sqlite3.connect(path)) as connection:
+        connection.executescript("""
+            CREATE TABLE accounts (id INTEGER PRIMARY KEY, currency TEXT);
+            CREATE TABLE transactions (account_id INTEGER, hash TEXT, currency TEXT,
+                                       import_account_id INTEGER, import_hash TEXT);
+            INSERT INTO accounts VALUES (1, 'RUB');
+            INSERT INTO transactions VALUES (1, 'valid', 'RUB', NULL, NULL);
+        """)
+        connection.execute("INSERT INTO accounts VALUES (2, ?)", (account,))
+        connection.execute(
+            "INSERT INTO transactions VALUES (2, 'private-hash', ?, NULL, NULL)",
+            (transaction,),
+        )
+        connection.commit()
+    with pytest.raises(SystemExit) as error:
+        legacy_currency_inventory.main()
+    assert error.value.code == 2
+    output = capsys.readouterr()
+    assert not output.out
+    assert "Cannot read currency evidence" in output.err
+    assert "private" not in output.err
