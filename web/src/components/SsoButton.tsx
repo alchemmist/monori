@@ -110,6 +110,7 @@ async function finishWeb(saved: string, query: URLSearchParams) {
     const result = z.object({ access_token: z.string() }).parse(await r.json());
     localStorage.setItem("monori_token", result.access_token);
     window.location.replace(link ? "/settings" : "/budget");
+    return { target: undefined, automatic: false } as const;
 }
 
 export function SsoCallback() {
@@ -121,7 +122,6 @@ export function SsoCallback() {
         completion.current ??= finish();
         void completion.current.then(
             (result) => {
-                if (!result) return;
                 setTarget(result.target);
                 if (!result.automatic || attempted.current) return;
                 attempted.current = true;
