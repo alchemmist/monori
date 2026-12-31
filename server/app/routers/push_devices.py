@@ -24,7 +24,7 @@ class DeviceRoute(APIRoute):
     """Never return the original token-bearing JSON in a validation error."""
 
     @override
-    def get_route_handler(self) -> Callable[[Request], Coroutine[object, object, Response]]:
+    def get_route_handler(self) -> Callable[[Request], Coroutine[None, None, Response]]:
         handle = super().get_route_handler()
 
         async def validated(request: Request) -> Response:

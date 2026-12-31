@@ -46,7 +46,6 @@ def sender(client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     monkeypatch.setenv("MONORI_APNS_KEY_FILE", str(path))
     configured = apns.configure()
     assert configured is not None
-    # Exercise real endpoints but drain the queue synchronously, without a network worker.
     client.app_state["apns"] = configured
     return configured
 

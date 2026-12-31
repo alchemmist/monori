@@ -64,6 +64,10 @@ def _read_only(method: str, operation: JsonObject) -> bool:
     return method == "get" or operation.get("x-mcp-read-only") is True
 
 
+def _parameter_names(params: list[dict[str, str]], location: str) -> tuple[str, ...]:
+    return tuple(p["name"] for p in params if p["in"] == location)
+
+
 @cache
 def catalogue() -> dict[str, Operation]:
     """Derive tool contracts from the same API schemas as the web app."""
@@ -93,8 +97,8 @@ def catalogue() -> dict[str, Operation]:
             tool,
             method,
             path,
-            tuple(p["name"] for p in params if p["in"] == "path"),
-            tuple(p["name"] for p in params if p["in"] == "query"),
+            _parameter_names(params, "path"),
+            _parameter_names(params, "query"),
             read_only,
         )
 

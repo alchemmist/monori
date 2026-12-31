@@ -85,7 +85,16 @@ def deliver(sender: apns.Provider, transport: httpx.BaseTransport) -> bool:
         c.commit()
     if not claimed:
         return True
-    encrypted = row_str(job, "encrypted")
+    return _send_claimed(sender, transport, key, attempts, row_str(job, "encrypted"))
+
+
+def _send_claimed(
+    sender: apns.Provider,
+    transport: httpx.BaseTransport,
+    key: tuple[str, ...],
+    attempts: int,
+    encrypted: str,
+) -> bool:
     value = crypto.decrypt(encrypted.encode())
     token = value and value.get("token")
     if not isinstance(token, str):
@@ -106,7 +115,6 @@ def deliver(sender: apns.Provider, transport: httpx.BaseTransport) -> bool:
 
 
 def _loop(sender: apns.Provider, stop: threading.Event) -> None:
-    # HPACK debug output can include raw HTTP/2 headers, including the authorization JWT.
     worker_id = threading.get_ident()
 
     def other_thread(record: logging.LogRecord) -> bool:
