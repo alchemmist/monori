@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { computeRange, budgetYears, readBudgetTable } from "./budget.js";
 import {
     txKey,
     monthKey,
     buildTxIndex,
     buildBudgetIndex,
     buildOpeningIndex,
-    computeRange,
-    budgetYears,
-    groupTotals,
-    readBudgetTable,
-} from "./budget.js";
+} from "./budgetTestSupport.js";
 import type { BudgetCell } from "../types.js";
 import { buildSnapshot } from "../test/render.js";
 
@@ -345,7 +342,7 @@ describe("opening balances in computeRange", () => {
     });
 });
 
-describe("groupTotals", () => {
+describe("projected group totals", () => {
     const g = [
         { id: 1, name: "Income", kind: "income" },
         { id: 2, name: "Expense", kind: "expense" },
@@ -373,26 +370,16 @@ describe("groupTotals", () => {
         2024,
     ).get(2024)!;
 
-    it("sums budgeted and outflows and only positive balances across the group", () => {
-        const months = groupTotals(res, cats, 2);
+    it("returns kernel-computed group totals for the months", () => {
+        const months = res.groups!.get(2)!;
         // Jan: budgeted 1000+100, outflows -300+-900, balance only the positive 700
         expect(months[0]).toEqual({ budgeted: 1100, outflows: -1200, balance: 700 });
         // Feb: cat20 carries 700 (+), cat21 resets to 0 (not > 0) → balance 700
         expect(months[1]).toEqual({ budgeted: 0, outflows: 0, balance: 700 });
     });
 
-    it("ignores categories from other groups", () => {
-        const months = groupTotals(res, cats, 2);
-        // the income category (group 1) contributes nothing to group 2
-        const janBudgetOnlyExpenses = 1100;
-        expect(months[0]!.budgeted).toBe(janBudgetOnlyExpenses);
-    });
-
-    it("skips categories with no computed rows", () => {
-        const ghost = [...cats, { id: 99, groupId: 2, name: "Never computed" }];
-        const months = groupTotals(res, ghost, 2);
-        // the ghost category has no byCategory entry and must not throw or change totals
-        expect(months[0]!.budgeted).toBe(1100);
+    it("omits unmapped groups", () => {
+        expect(res.groups!.has(999)).toBe(false);
     });
 });
 
@@ -528,9 +515,7 @@ it("exposes the kernel group totals by positive id for every budget month", () =
         transactions: [{ id: 1, date: "2026-01-02", amount: -200, categoryId: 2 }],
     });
     const year = computeRange(ledger, 2026, 2026).get(2026)!;
-    const rows = groupTotals(year, ledger.categories, 2);
+    const rows = year.groups!.get(2)!;
     expect(rows).toHaveLength(12);
     expect(rows[0]).toEqual({ budgeted: 900, outflows: -200, balance: 700 });
-    delete year.groups;
-    expect(groupTotals(year, ledger.categories, 2)).toEqual([]);
 });

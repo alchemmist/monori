@@ -235,3 +235,70 @@ def test_refund_upgrade(pg_target, pg_source):
     activity = {row[0].value: row[2].value for row in workbook["2026"].iter_rows()}
     assert activity["Food"] == 7
     assert activity["Books"] == 1
+
+
+def _catalog(db):
+    queries = [
+        "SELECT * FROM transactions ORDER BY id",
+        "SELECT * FROM alembic_version",
+        "SELECT * FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name, ordinal_position",
+        "SELECT * FROM pg_class WHERE relnamespace='public'::regnamespace ORDER BY oid",
+        "SELECT * FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY oid",
+        "SELECT * FROM pg_indexes WHERE schemaname='public' ORDER BY indexname",
+        "SELECT * FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename",
+        "SELECT * FROM pg_trigger WHERE tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace='public'::regnamespace) ORDER BY oid",
+        "SELECT * FROM pg_policies WHERE schemaname='public' ORDER BY tablename, policyname",
+    ]
+    return [db.exec_driver_sql(query).all() for query in queries]
+
+
+def test_refund_upgrade_alembic(pg_target):
+    from sqlalchemy import create_engine, event
+    from sqlalchemy.exc import DBAPIError
+
+    from monori.server.postgres.graph.runner import rehearse
+
+    engine = create_engine(pg_target.replace("postgresql:", "postgresql+psycopg:"))
+    migration = Path("server/postgres/0049_transaction_amounts.sql").read_text()
+    with closing(engine.connect()) as db:
+        version = db.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one()
+        if version < "0048":
+            with pytest.raises(ValueError, match="Unsupported"):
+                rehearse(db)
+            return
+        if version == "0049":
+            assert rehearse(db) == "no-op"
+            return
+        db.exec_driver_sql(migration)
+        expected = _catalog(db)
+        db.rollback()
+        for statement in (
+            "ALTER TABLE alembic_version ALTER COLUMN version_num TYPE text",
+            "DELETE FROM alembic_version",
+            "INSERT INTO alembic_version VALUES ('0049')",
+            "UPDATE alembic_version SET version_num='0050'",
+            "ALTER TABLE transactions ADD COLUMN base_amount TEXT",
+        ):
+            db.exec_driver_sql(statement)
+            with pytest.raises(ValueError):
+                rehearse(db)
+            db.rollback()
+        with engine.begin() as blocker:
+            blocker.exec_driver_sql("LOCK TABLE alembic_version IN EXCLUSIVE MODE")
+            with pytest.raises(DBAPIError, match="lock timeout"), db.begin():
+                rehearse(db)
+        def fail_second_ddl(connection, cursor, statement, params, context, many):
+            if statement.startswith("ALTER TABLE transactions ADD COLUMN actual_account_amount"):
+                cursor.execute("SELECT 1 / 0")
+
+        event.listen(db, "before_cursor_execute", fail_second_ddl)
+        with pytest.raises(DBAPIError, match="division by zero"), db.begin():
+            rehearse(db)
+        event.remove(db, "before_cursor_execute", fail_second_ddl)
+        with db.begin():
+            assert rehearse(db) == "applied"
+            assert _catalog(db) == expected
+        with db.begin():
+            assert rehearse(db) == "no-op"
+            assert _catalog(db) == expected
+    engine.dispose()
