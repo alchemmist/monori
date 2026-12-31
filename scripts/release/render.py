@@ -74,7 +74,7 @@ fi
         )
         + script[last:]
     )
-    job["outputs"]["deployed"] = "${{ steps.resolve.outputs.deployed }}"
+    job.setdefault("outputs", {})["deployed"] = "${{ steps.resolve.outputs.deployed }}"
     resolve["run"] += """
 deployed=$(jq -er '.deployed | select(test("^[0-9a-f]{40}$") and length == 40)' state.json)
 echo "deployed=$deployed" >> "$GITHUB_OUTPUT"
