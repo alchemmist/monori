@@ -1,29 +1,27 @@
 import XCTest
+
+@MainActor
 final class Review: XCTestCase {
-    @MainActor func testDemo() throws {
+    private func tap(_ element: XCUIElement) {
+        let ready = NSPredicate(format: "exists == true AND enabled == true AND hittable == true")
+        wait(for: [expectation(for: ready, evaluatedWith: element)], timeout: 12)
+        element.tap()
+    }
+
+    func testDemo() {
+        continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "io.monori.app.debug")
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let open = app.buttons["Open demo"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: 12))
-        open.tap()
-        let add = app.buttons["Add transaction"].firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout: 12))
+        tap(app.buttons["Open demo"])
         XCTAssertTrue(app.staticTexts["Dashboard"].firstMatch.waitForExistence(timeout: 10))
-        add.tap()
-        let amount = app.textFields.firstMatch
-        XCTAssertTrue(amount.waitForExistence(timeout: 5))
-        amount.tap()
+        tap(app.buttons["Add transaction"])
+        let amount = app.textFields["Amount"]
+        tap(amount)
         amount.typeText("100,50")
-        sleep(2)
-        app.buttons["Save"].firstMatch.tap()
-        sleep(2)
-        // iPhone 17 portrait: the demo menu is not exposed as a button in WKWebView.
-        let dockY = add.frame.midY / app.frame.height
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: dockY)).tap()
-        let transactions = app.links["Transactions"].firstMatch
-        XCTAssertTrue(transactions.waitForExistence(timeout: 5))
-        transactions.tap()
+        tap(app.buttons["Save"])
+        tap(app.buttons["Menu · DEMO"])
+        tap(app.links["Transactions"])
         let expense = app.buttons.matching(NSPredicate(format: "label CONTAINS '100.50'")).firstMatch
         XCTAssertTrue(expense.waitForExistence(timeout: 10))
     }

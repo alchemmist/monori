@@ -56,7 +56,7 @@ export function Sidebar({ basePath }) {
                 aria-haspopup="dialog"
                 onClick={() => notifications()?.click()}
             >
-                <Bell width={23} height={23} />
+                <Bell aria-hidden="true" width={23} height={23} />
             </button>
             {canAdd && (
                 <button
@@ -64,20 +64,30 @@ export function Sidebar({ basePath }) {
                     aria-label={t("Add transaction")}
                     onClick={() => window.dispatchEvent(new CustomEvent("quick"))}
                 >
-                    <Plus width={23} height={23} />
+                    <Plus aria-hidden="true" width={23} height={23} />
                     {t("Transaction")}
                 </button>
             )}
             <button
+                type="button"
                 className="glass menu-toggle"
                 aria-label={demo ? `${t("Menu")} · DEMO` : t("Menu")}
-                aria-haspopup="dialog"
-                onClick={() => menu.current.showModal()}
+                aria-controls="mobile-menu"
+                onClick={(event) => {
+                    // Safari doesn't focus tapped buttons. Give showModal a return target.
+                    event.currentTarget.focus({ preventScroll: true });
+                    menu.current.showModal();
+                }}
             >
-                <Ellipsis width={26} height={26} />
-                {demo && <span className="demo-label">DEMO</span>}
+                <Ellipsis aria-hidden="true" width={26} height={26} />
+                {demo && (
+                    <span className="demo-label" aria-hidden="true">
+                        DEMO
+                    </span>
+                )}
             </button>
             <dialog
+                id="mobile-menu"
                 ref={menu}
                 className="glass menu-sheet"
                 aria-label={t("Menu")}
@@ -92,7 +102,7 @@ export function Sidebar({ basePath }) {
                 <header>
                     <strong>Monori</strong>
                     <button onClick={close} aria-label={t("Close")}>
-                        <Xmark width={22} height={22} />
+                        <Xmark aria-hidden="true" width={22} height={22} />
                     </button>
                 </header>
                 <section>
@@ -108,7 +118,7 @@ export function Sidebar({ basePath }) {
                                         window.scrollTo({ top: 0, behavior: "instant" });
                                     }}
                                 >
-                                    <Icon width={22} height={22} />
+                                    <Icon aria-hidden="true" width={22} height={22} />
                                     {t(label)}
                                 </NavLink>
                             ),
@@ -125,7 +135,7 @@ export function Sidebar({ basePath }) {
                                 )
                             }
                         >
-                            <Lock />
+                            <Lock aria-hidden="true" />
                             {t("Enable biometric sign-in")}
                         </button>
                     )}
@@ -133,14 +143,14 @@ export function Sidebar({ basePath }) {
                     {demo && <small>{t("Demo changes are not saved.")}</small>}
                     {demo ? (
                         <button onClick={() => location.replace("/")}>
-                            <ArrowRightFromSquare />
+                            <ArrowRightFromSquare aria-hidden="true" />
                             {t("Exit demo")}
                         </button>
                     ) : (
                         <>
                             <small>{user?.email}</small>
                             <NavLink to="/logout" onClick={close}>
-                                <ArrowRightFromSquare />
+                                <ArrowRightFromSquare aria-hidden="true" />
                                 {t("Sign out")}
                             </NavLink>
                         </>
