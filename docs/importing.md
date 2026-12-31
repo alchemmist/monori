@@ -141,6 +141,11 @@ logs, `fns_sms_start` identifies the request for a code and `fns_sms` the
 verification step. HTTP 422 during verification does not by itself establish
 that the code was mistyped or that FNS was offline.
 
+If FNS returns HTTP 422 for an individual receipt’s fiscal details, Monori
+skips that receipt and continues through later pages. If every detail request
+is rejected, sync fails. To retry skipped receipts, sync the same period again.
+A 422 when listing receipts or signing in still stops the sync.
+
 The first sync requests the last 30 calendar days. Sync again to fetch newer
 receipts. Monori also checks the previous seven days for late arrivals. If
 scheduled sync is enabled on your server, you can opt in after a successful
