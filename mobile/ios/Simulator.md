@@ -15,3 +15,9 @@ cp -R ios/review/. "$review/"
 ```
 
 Verified locally with Xcode 27.3 and iOS 27.3: launch, Open demo, Dashboard, enter `100,50`, save and find the expense in Transactions. The keyboard previously left the next heading beneath the status bar. Restore the scroll offset when the form unmounts and reset it for explicit menu navigation. The smoke test activates Menu by name and attaches screenshots. The server consent test cancels before any request to the reserved example.invalid host. Simulator results do not cover device signing, production sessions or physical performance.
+
+## Authenticated HTTPS regression
+
+After `make ios-simulator`, run `uv sync --locked --group test` and `scripts/ios/https-review.sh` from the checkout root with OpenSSL 3+ on PATH. Reserve loopback TCP port 49241. The script creates its own simulator, adds a temporary localhost test authority **only there**, verifies the FastAPI listener with that authority and runs `Ledger` against a fresh SQLite database. It removes its own simulator and temporary key material on exit. Never use an existing device or host keychain for the test certificate. Keep the printed results directory private: XCUITest logs and video may include synthetic inputs. No APNs keys, Apple signing or staging server required.
+
+Set `REVIEW_DEVICE=com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro-Max` and `REVIEW_THEME=dark` for a larger dark run. Override `REVIEW_RUNTIME` with an installed simulator runtime identifier. The test visits registration, income and expense creation, the mobile menu pages, edit and delete, search, background lock, invalid password, cold login and persisted rows, logout, a second account and isolated Demo. It does not assert categorized balances, biometric unlock or remote notification receipt. Unsigned Simulator builds cannot persist biometric secrets without a keychain access group; only missing entitlement during cleanup is tolerated on Simulator.
