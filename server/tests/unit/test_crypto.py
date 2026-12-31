@@ -58,3 +58,25 @@ def test_env_key_takes_precedence(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("MONORI_ENCRYPTION_KEY", Fernet.generate_key().decode())
     crypto.encrypt({"a": 1})
     assert not (tmp_path / ".encryption_key").exists()
+
+
+def test_invalid_env_key_does_not_replace_persisted_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _use_tmp_db(tmp_path, monkeypatch)
+    blob = crypto.encrypt({"session": "saved"})
+    monkeypatch.setenv("MONORI_ENCRYPTION_KEY", "invalid")
+    with pytest.raises(ValueError, match="Fernet key"):
+        crypto.decrypt(blob)
+    monkeypatch.delenv("MONORI_ENCRYPTION_KEY")
+    crypto.clear_key_cache()
+    assert crypto.decrypt(memoryview(blob)) == {"session": "saved"}
+
+
+def test_absent_credentials_do_not_provision_a_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_tmp_db(tmp_path, monkeypatch)
+    assert crypto.decrypt(None) is None
+    assert not (tmp_path / ".encryption_key").exists()

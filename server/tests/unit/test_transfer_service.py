@@ -444,7 +444,6 @@ def test_deleting_a_leg_restores_the_surviving_leg(
     pair = add_pair(ledger)
     ledger.execute("UPDATE transactions SET category_id=32 WHERE id=102")
     service.link(ledger, 1, pair)
-    # Another user cannot delete the leg, and the transfer stays intact.
     assert service.delete_transactions(ledger, 2, [leg]) == 0
     assert len(service.list_transfers(ledger, 1)) == 1
     assert service.delete_transactions(ledger, 1, [leg]) == 1

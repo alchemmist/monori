@@ -69,3 +69,22 @@ def test_import_row_preserves_typed_sync_fields() -> None:
         card="*1234",
     )
     assert omitted.to_sync_dict().category_id is None
+
+
+def test_sync_row_keeps_account_and_statement_currency() -> None:
+    row = ImportRow("2026-04-03", 125, "Income", "", "", "*9876", account_id=12, currency="GEL")
+    sync = row.to_sync_dict()
+    assert sync.account_id == 12
+    assert sync.card == "*9876"
+    assert sync.currency == "GEL"
+    assert sync.amount == 125
+
+
+def test_sync_row_snapshots_duplicate_identity_before_preview_edits() -> None:
+    row = ImportRow("2026-04-03", -125, "Shop", "", "", "", duplicate=True, hash="original")
+    sync = row.to_sync_dict()
+    row.duplicate = False
+    row.hash = "edited"
+    assert sync.duplicate is True
+    assert sync.hash == "original"
+    assert sync.account_id is None
