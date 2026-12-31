@@ -5803,6 +5803,10 @@ jobs:
       - publish
     if: success() && needs.publish.result == 'success'
     uses: ./.github/workflows/release-dev.yml
+    secrets:
+      DEV_GITOPS_KEY: ${{ secrets.DEV_GITOPS_KEY }}
+      DEV_ARGO_READ_TOKEN: ${{ secrets.DEV_ARGO_READ_TOKEN }}
+      DEV_BROWSER_COOKIE: ${{ secrets.DEV_BROWSER_COOKIE }}
     permissions:
       contents: read
       actions: read
@@ -5824,6 +5828,9 @@ jobs:
       queue: max
     uses: ./.github/workflows/release-downstream.yml
     secrets:
+      PRESTABLE_GITOPS_KEY: ${{ secrets.PRESTABLE_GITOPS_KEY }}
+      PRESTABLE_ARGO_READ_TOKEN: ${{ secrets.PRESTABLE_ARGO_READ_TOKEN }}
+      ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
       HOMELAB_DEPLOY_KEY: ${{ secrets.HOMELAB_DEPLOY_KEY }}
       RELEASE_LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
     permissions:
