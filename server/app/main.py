@@ -55,6 +55,7 @@ from monori.server.app.routers import (
     imports,
     mcp_access,
     oidc,
+    onboarding,
     recurring,
     rules,
     transaction_links,
@@ -96,6 +97,7 @@ app.add_api_route("/api/demo-data", append, methods=["POST"], dependencies=[Depe
 app.add_api_route("/api/auth/demo", demo.start, methods=["POST"])
 app.include_router(auth_router.router)
 app.include_router(dashboard.router)
+app.include_router(onboarding.router)
 app.include_router(oidc.router)
 
 

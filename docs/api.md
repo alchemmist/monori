@@ -62,6 +62,29 @@ bank posting (`actual_account_amount`) is distinct from a computed account value
 Transaction creation and patch requests reject `actualAccountAmount`,
 `accountAmount` and `baseAmount` with `422`.
 
+## Onboarding progress
+
+`GET /api/onboarding?owner_id=42` requires a personal login and the matching
+user ID from `/api/auth/me`. A different owner returns `403`. Unless the API
+has `MONORI_ONBOARDING=1`, both reads and writes return `409` for authenticated
+requests. This flag enables storage only, not a first-run screen.
+
+The first read returns `{"revision":0,"step":0,"completed":false,"skipped":false}`
+without inserting a row. This is also the default for existing users. Do not
+use it to decide who should see a wizard. Reads use `Cache-Control: no-store`.
+
+`PUT /api/onboarding?owner_id=42` replaces the four fields. For example,
+`{"revision":0,"step":2,"completed":false,"skipped":true}` pauses at categories.
+Steps 0–5 are welcome, account, categories, transaction, goal and summary.
+Use `skipped: false` to resume or revisit. Only step 6 sets `completed: true`;
+it cannot be skipped. Inconsistent states and extra fields return `422`.
+
+The response contains the saved state with its revision incremented. On `409`
+for stale progress, read again rather than overwriting another tab's changes.
+The maximum revision (`9007199254740991`) remains readable but cannot advance.
+Progress does not save form contents, create financial records or change the
+snapshot. It is not available in the demo or through MCP.
+
 ## Snapshot
 
 ### `GET /api/changes?since=<cursor>`

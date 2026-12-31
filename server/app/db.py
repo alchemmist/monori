@@ -78,11 +78,13 @@ def _schema_signature(
 
 def _current_schema_signature(*, existing: set[str], before_amounts: bool) -> SchemaSignature:
     """
-    Match unstamped fresh schemas from 0046 through 0049 before replaying migrations.
+    Match unstamped fresh schemas from 0046 through 0050 before replaying migrations.
     """
     memory = sqlite3.connect(MEMORY_DATABASE)
     try:
         memory.executescript(schema_sql())
+        if "onboarding_progress" not in existing:
+            memory.execute("DROP TABLE onboarding_progress")
         if before_amounts:
             memory.execute("ALTER TABLE transactions DROP COLUMN actual_account_amount")
             memory.execute("ALTER TABLE transactions DROP COLUMN base_amount")

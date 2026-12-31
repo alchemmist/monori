@@ -24,7 +24,7 @@ QUOTES = [
 ]
 
 
-@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046", "0047", "0048", "0049"])
+@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046", "0047", "0048", "0049", "0050"])
 def pg_source(tmp_path, request):
     path = tmp_path / "history.sqlite"
     target = seed_refund_history(path)
@@ -51,7 +51,9 @@ def pg_source(tmp_path, request):
             if request.param >= "0048":
                 db.execute("UPDATE users SET time_zone='Europe/Paris' WHERE id=1")
                 db.execute("UPDATE transactions SET hash='edited',currency='USD' WHERE id=1")
-            if request.param == "0049":
+            if request.param == "0050":
+                db.execute("INSERT INTO onboarding_progress VALUES (1, 2, 4, 0, 1)")
+            if request.param >= "0049":
                 db.execute(
                     "UPDATE transactions SET base_amount=?,actual_account_amount=? WHERE id=1",
                     (-(2**63), -(2**63)),
@@ -198,10 +200,22 @@ def test_refund_upgrade(pg_target, pg_source):
         zone = "Europe/Paris" if version >= "0048" else "UTC"
         assert db.execute("SELECT time_zone FROM users WHERE id=1").fetchone() == (zone,)
         _transaction_amounts(db, migrations, version)
+        onboarding = (migrations / "0050_onboarding_progress.sql").read_text()
+        if version < "0050":
+            db.execute(onboarding)
+            assert db.execute("SELECT * FROM onboarding_progress").fetchall() == []
+        else:
+            assert db.execute("SELECT * FROM onboarding_progress").fetchall() == [(1, 2, 4, 0, 1)]
+        with pytest.raises(psycopg.errors.RaiseException, match="requires revision 0049"), db.transaction():
+            db.execute(onboarding)
+        db.execute((migrations / "grants/0050.sql").read_text())
         db.execute((migrations / "grants/0048.sql").read_text())
         db.execute((migrations / "grants/0044.sql").read_text())
         db.execute((migrations / "grants/0047.sql").read_text())
         for privilege in ("SELECT", "INSERT", "UPDATE"):
+            assert db.execute(
+                "SELECT has_table_privilege('monori_app', 'public.onboarding_progress', %s)", (privilege,)
+            ).fetchone() == (True,)
             assert db.execute(
                 "SELECT has_table_privilege('monori_app', 'public.fns_receipts', %s)", (privilege,)
             ).fetchone() == (True,)
@@ -214,7 +228,7 @@ def test_refund_upgrade(pg_target, pg_source):
         db.commit()
         if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0049",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0050",)
         metadata = db.execute("SELECT currency,card FROM transactions WHERE id=3").fetchone()
         assert metadata == (("RUB", "1234") if version >= "0038" else ("", ""))
         assert db.execute(

@@ -352,6 +352,13 @@ erDiagram
         INTEGER reminder_pending "required"
         TEXT reminder_snapshot
     }
+    onboarding_progress {
+        INTEGER user_id PK, FK "-> users.id"
+        INTEGER revision "required"
+        INTEGER step "required"
+        INTEGER completed "required"
+        INTEGER skipped "required"
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -419,6 +426,7 @@ erDiagram
     users ||--o{ recurring_transactions : "user_id"
     transactions |o--o{ recurring_occurrences : "transaction_id"
     recurring_transactions ||--o{ recurring_occurrences : "recurring_id"
+    users ||--o| onboarding_progress : "user_id"
 ```
 
 <!-- schema-diagram:end -->
@@ -432,6 +440,17 @@ the display edge. This is what lets budget totals reconcile exactly with the
 ledger.
 
 ## Tables
+
+### `onboarding_progress`
+
+Revision 0050 adds at most one [progress record](api.md#onboarding-progress)
+per user. Deleting the user deletes the row. The table starts empty; registration
+and upgrades do not infer progress from ledger contents. A positive `revision`
+protects concurrent edits independently of the ledger. `step` is an integer from
+0 through 6. The `completed` and `skipped` flags are 0 or 1 and mutually exclusive;
+only step 6 is complete. SQLite refuses a downgrade to 0049 while any rows remain.
+Archive and verify them before removal or leave the feature disabled without
+downgrading. No financial data is stored here.
 
 ### `exchange_rates`
 
