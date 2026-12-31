@@ -1,20 +1,70 @@
 # Copyright (c) 2026
 """Restrict FNS failure diagnostics to known fields and browser categories."""
 
+from __future__ import annotations
+
 import logging
 from http import HTTPStatus
+from typing import TYPE_CHECKING
 
 import httpx
 
 from monori.common import decode_json
-from monori.server.app.connectors.diagnostics import Journey
 from monori.server.app.connectors.playwright import PlaywrightError, PlaywrightTimeoutError
 from monori.server.app.fns import FNS_TIMEOUT
 
+if TYPE_CHECKING:
+    from playwright import sync_api
+
+    from monori.server.app.connectors.diagnostics import Journey
+
+_SMS_MESSAGES = {
+    "captcha": "FNS rejected the CAPTCHA. Restart sign-in and complete a new CAPTCHA.",
+    "phone": "FNS rejected the phone number. Check the number and sign in again.",
+    "rate_limit": "Too many SMS requests. Wait before trying to sign in again.",
+    "unknown": "FNS could not start SMS verification. Wait a few minutes and sign in again.",
+}
 _FIELDS = ("limit", "offset", "dateFrom", "dateTo", "orderBy", "inn", "kktOwner")
 
 
 _logger = logging.getLogger(__name__)
+
+
+def _sms_reason(response: sync_api.Response) -> str:
+    if response.status == HTTPStatus.TOO_MANY_REQUESTS:
+        return "rate_limit"
+    if response.status != HTTPStatus.UNPROCESSABLE_ENTITY:
+        return "unknown"
+    try:
+        body = response.json()
+    except (PlaywrightError, ValueError, RecursionError):
+        return "unknown"
+    return _validation_reason(body)
+
+
+def _validation_reason(body: object) -> str:
+    match body:
+        case {"code": "CAPTCHA_INVALID" | "CAPTCHA_EXPIRED"}:
+            return "captcha"
+        case {"code": "TOO_MANY_REQUESTS"}:
+            return "rate_limit"
+        case {"detail": [{"loc": ["body", "captcha" | "captchaToken" | "captcha_token"]}]}:
+            return "captcha"
+        case {"detail": [{"loc": ["body", "phone" | "phoneNumber" | "phone_number"]}]}:
+            return "phone"
+    return "unknown"
+
+
+def sms_start_failure(response: sync_api.Response, journey: Journey) -> str:
+    """Use only fixed categories for both logs and public sign-in guidance."""
+    reason = _sms_reason(response)
+    _logger.warning(
+        "bank_sync trace_id=%s bank=fns stage=fns_sms_start status=%s reason=%s",
+        journey.identity,
+        response.status,
+        reason,
+    )
+    return _SMS_MESSAGES[reason]
 
 
 def skip_detail(error: httpx.HTTPStatusError, journey: Journey, index: int) -> bool:

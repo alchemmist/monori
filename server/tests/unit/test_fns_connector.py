@@ -659,9 +659,42 @@ def test_fns_refresh_does_not_reissue_a_stale_image(
     login_page.locator(_SUBMIT).click.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (422, {"detail": [{"loc": ["body", "captchaToken"]}]}, ("captcha", "CAPTCHA")),
+        (422, {"detail": [{"loc": ["body", "phone"]}]}, ("phone", "phone number")),
+        (422, {"code": "CAPTCHA_INVALID"}, ("captcha", "CAPTCHA")),
+        (422, {"code": "private-value"}, ("unknown", "could not start SMS")),
+        (429, {}, ("rate_limit", "Too many")),
+    ],
+)
+def test_sms_start_reports_only_allowlisted_reasons(
+    login_page: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+    body: dict[str, object],
+    expected: tuple[str, str],
+) -> None:
+    reason, message = expected
+    login_page.locator(_SUBMIT).is_enabled.return_value = True
+    response = Mock(status=status, ok=False)
+    response.json.return_value = {**body, "message": "private-value"}
+    login_page.expect_response(_START).__enter__.return_value.value = response
+    login_page.expect_response.reset_mock()
+    with pytest.raises(PublicConnectorError, match=message) as error:
+        FnsConnector(_CREDENTIALS).sync()
+    assert f"stage=fns_sms_start status={status} reason={reason}" in caplog.text
+    assert "private-value" not in caplog.text + str(error.value)
+    login_page.expect_response.assert_called_once_with(_START)
+    login_page.locator(_DIGIT).nth.assert_not_called()
+
+
 def test_declined_sms_start_never_prompts_for_a_code(login_page: MagicMock) -> None:
     login_page.locator(_SUBMIT).is_enabled.return_value = True
-    login_page.expect_response(_START).__enter__.return_value.value = Mock(status=422, ok=False)
+    response = Mock(status=422, ok=False)
+    response.json.side_effect = ValueError("private malformed response")
+    login_page.expect_response(_START).__enter__.return_value.value = response
     login_page.expect_response.reset_mock()
     with pytest.raises(PublicConnectorError, match="could not start SMS verification"):
         FnsConnector(_CREDENTIALS).sync()

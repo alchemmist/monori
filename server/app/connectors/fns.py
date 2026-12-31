@@ -65,7 +65,6 @@ _LOGIN = _ORIGIN + "/login"
 _API = _ORIGIN + "/api/v1/"
 _UNAUTHORIZED = {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}
 _REJECTED = _UNAUTHORIZED | {HTTPStatus.BAD_REQUEST}
-_SMS_START_FAILED = "FNS could not start SMS verification. Wait a few minutes and sign in again."
 _SMS_VERIFY_FAILED = "FNS could not verify the SMS code. Restart sign-in to request a new code."
 _RENEW_FAILED = "FNS returned an invalid session response. Try syncing again later."
 _LOGIN_FAILED = "FNS sign-in failed. Please check the phone number and try again."
@@ -258,7 +257,8 @@ class FnsConnector(PlaywrightConnector):
         with page.expect_response(_ORIGIN + "/api/v2/auth/challenge/phone/start") as started:
             page.locator(_SUBMIT).click()
         if not started.value.ok:
-            raise _FnsResponseError(started.value.status, _SMS_START_FAILED)
+            message = fns_validation.sms_start_failure(started.value, self.journey)
+            raise _FnsResponseError(started.value.status, message)
         self.journey.mark("fns_sms")
         digits = page.locator(_DIGIT)
         digits.nth(_SMS_LENGTH - 1).wait_for(state="visible")
