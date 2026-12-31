@@ -108,13 +108,25 @@ body .card.budget-month-card {
     width: 44px;
     height: 44px;
 }
-.budget-month-card .cat-row__menu { opacity: 1; }
-.budget-month-card .ledger-grid td:nth-child(4) { text-align: right; }
-.budget-month-card .ledger-grid td:nth-child(3) { text-align: center; }
-.budget-month-card td:nth-child(2)::before { content: 'Budgeted'; }
-.budget-month-card td:nth-child(3)::before { content: 'Activity'; }
-.budget-month-card td:nth-child(4)::before { content: 'Balance'; }
-.budget-month-card td:nth-child(n+2)::before {
+.budget-month-card .cat-row__menu {
+    opacity: 1;
+}
+.budget-month-card .ledger-grid td:nth-child(4) {
+    text-align: right;
+}
+.budget-month-card .ledger-grid td:nth-child(3) {
+    text-align: center;
+}
+.budget-month-card td:nth-child(2)::before {
+    content: "Budgeted";
+}
+.budget-month-card td:nth-child(3)::before {
+    content: "Activity";
+}
+.budget-month-card td:nth-child(4)::before {
+    content: "Balance";
+}
+.budget-month-card td:nth-child(n + 2)::before {
     display: block;
     color: var(--m-text-dim);
     font-size: 12px;
@@ -129,10 +141,12 @@ body .card.budget-month-card {
     text-decoration: underline dotted var(--m-text-faint);
     text-underline-offset: 4px;
 }
-.budget-month-card .cat-row__name { display: block; }
+.budget-month-card .cat-row__name {
+    display: block;
+}
 .budget-month-card .cat-progress,
 .budget-month-card .goal-category-cell .cat-row__name::after {
-    content: '';
+    content: "";
     display: block;
     margin: 6px 0 0;
     height: 3px;
@@ -151,7 +165,7 @@ body .card.budget-month-card {
     position: relative;
 }
 .budget-month-card .budget-cell::after {
-    content: '';
+    content: "";
     position: absolute;
     inset: -4px 0;
 }
