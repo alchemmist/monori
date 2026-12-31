@@ -81,9 +81,13 @@ function Entry({ editing, account, accounts, categories, close }) {
     const [category, setCategory] = useState(editing?.categoryId ? String(editing.categoryId) : "");
     useEffect(() => {
         const el = dialog.current;
+        const top = window.scrollY;
         el.showModal();
-        el.querySelector("input").focus();
-        return () => el.close();
+        el.querySelector("input").focus({ preventScroll: true });
+        return () => {
+            el.close();
+            window.scrollTo({ top, behavior: "instant" });
+        };
     }, []);
     function cancel(event) {
         event.preventDefault();

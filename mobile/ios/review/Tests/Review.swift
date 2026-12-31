@@ -1,0 +1,26 @@
+import XCTest
+final class Review: XCTestCase {
+    @MainActor func testDemo() throws {
+        let app = XCUIApplication(bundleIdentifier: "io.monori.app.debug")
+        app.launch()
+        let open = app.buttons["Open demo"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 12))
+        open.tap()
+        let add = app.buttons["Add transaction"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Dashboard"].firstMatch.waitForExistence(timeout: 10))
+        add.tap()
+        let amount = app.textFields.firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        amount.tap()
+        amount.typeText("100,50")
+        sleep(2)
+        app.buttons["Save"].firstMatch.tap()
+        sleep(2)
+        // iPhone 17 portrait: the demo menu is not exposed as a button in WKWebView.
+        app.coordinate(withNormalizedOffset:CGVector(dx: 0.89, dy: 0.91)).tap()
+                                  app.links["Transactions"].firstMatch.tap()
+        sleep(2)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '100.50'")).firstMatch.exists)
+    }
+}

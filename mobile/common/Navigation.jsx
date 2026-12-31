@@ -100,7 +100,14 @@ export function Sidebar({ basePath }) {
                         ([id, label, Icon]) =>
                             (id !== "admin" || user?.isAdmin) &&
                             (!demo || id !== "rules") && (
-                                <NavLink key={id} to={basePath + PAGE_PATHS[id]} onClick={close}>
+                                <NavLink
+                                    key={id}
+                                    to={basePath + PAGE_PATHS[id]}
+                                    onClick={() => {
+                                        close();
+                                        window.scrollTo({ top: 0, behavior: "instant" });
+                                    }}
+                                >
                                     <Icon width={22} height={22} />
                                     {t(label)}
                                 </NavLink>
