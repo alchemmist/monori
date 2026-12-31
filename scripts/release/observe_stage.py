@@ -124,7 +124,7 @@ def collect(stage, release, values):
             ARGO + namespace + suffix,
             headers={"Authorization": "Bearer " + os.environ["STAGE_ARGO_TOKEN"]},
         )
-        with client.open(request, timeout=12) as result:
+        with client.open(request, timeout=45 if "refresh=normal" in suffix else 12) as result:
             return json.load(result)
 
     sample = time.time_ns() // 1_000_000
