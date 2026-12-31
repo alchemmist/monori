@@ -139,7 +139,9 @@ export default function SettingsPage({
     theme,
     onThemeChange,
     onMigrate,
+    children,
 }: {
+    children?: ReactNode;
     theme: ThemePreference;
     onThemeChange: (value: ThemePreference) => void;
     onMigrate: () => void;
@@ -242,6 +244,7 @@ export default function SettingsPage({
         <div className="fade-in">
             <h1 className="page-title">Settings</h1>
             <div className="settings">
+                {children}
                 {renderProfile()}
 
                 {!demoRoute() && user && <McpAccess key={user.id} />}
