@@ -113,6 +113,17 @@ statement** are all kept. If a statement legitimately lists two identical operat
 imported — the importer does not collapse them, since a bank statement can and
 does contain true duplicates.
 
+## Statement batches
+
+Each account that receives new rows in a commit gets its own batch. In the
+coffee example above, the new batch records two inserted rows and one skip.
+The earlier purchase keeps its original batch. A replay that adds nothing
+creates no batch. Statements imported before batch tracking are not backfilled.
+
+These records do not advance bank sync or prove that a period is complete.
+An import history page, rollback, coverage gaps and per-batch rule re-runs
+are still planned in issue #22.
+
 ## The preview → commit flow
 
 1. Open **Import** on Transactions and choose a CSV file (nonempty, up to
@@ -198,5 +209,3 @@ Review the statement if descriptions or account mappings have changed.
 resume a run or enable a schedule. Scheduling is off by default. See
 [Configuration → Bank sync connectors](configuration.md#bank-sync-connectors)
 for setup and security precautions.
-
-Per-batch import logging with rollback and rule re-runs is planned in issue #22.

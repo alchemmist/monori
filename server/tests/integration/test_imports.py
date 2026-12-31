@@ -2,6 +2,7 @@
 import sqlite3
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from threading import Barrier
 
 import pytest
@@ -131,6 +132,51 @@ def test_preview_routes_each_card_and_commit_accepts_mixed_accounts(
         "Second": second,
         "Unknown": first,
     }
+    with closing(conn()) as c:
+        batches = c.execute(
+            "SELECT b.account_id, b.inserted, b.skipped, b.source, b.connection_id, COUNT(t.id)"
+            " FROM import_batches b LEFT JOIN transactions t"
+            " ON t.batch_id=b.id AND t.account_id=b.account_id"
+            " GROUP BY b.id ORDER BY b.account_id"
+        )
+        assert [tuple(row) for row in batches] == [
+            (first, 2, 0, "import", None, 2),
+            (second, 1, 0, "import", None, 1),
+        ]
+
+
+def test_statement_batches_track_only_new_occurrences(api: Api, client: TestClient) -> None:
+    row = api.preview(api.statement)[0]
+    assert commit(client, api, [row]) == {"inserted": 1, "skipped": 0}
+    original = api.snapshot().transactions[0].id
+    assert commit(client, api, [row] * 3) == {"inserted": 2, "skipped": 1}
+    assert commit(client, api, [row] * 3) == {"inserted": 0, "skipped": 3}
+    with closing(conn()) as c:
+        batches = c.execute(
+            "SELECT b.inserted, b.skipped, COUNT(t.id), MIN(t.id) FROM import_batches b"
+            " LEFT JOIN transactions t ON t.batch_id=b.id GROUP BY b.id ORDER BY b.id"
+        ).fetchall()
+        assert len(batches) == 2
+        assert tuple(batches[0]) == (1, 0, 1, original)
+        assert tuple(batches[1])[:3] == (2, 1, 2)
+
+
+def test_failed_statement_rolls_back_batches(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_detection(c: DatabaseConnection, _uid: int) -> None:
+        batch = c.execute("SELECT inserted FROM import_batches").fetchone()
+        assert batch is not None
+        assert batch[0] == 2
+        message = "detection failed"
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(imports, "detect", fail_detection)
+    with pytest.raises(RuntimeError, match="detection failed"):
+        commit(client, api, api.preview(api.statement))
+    with closing(conn()) as c:
+        assert c.execute("SELECT id FROM import_batches").fetchall() == []
+        assert c.execute("SELECT id FROM transactions").fetchall() == []
 
 
 def test_duplicate_check_uses_the_account_selected_for_each_row(
