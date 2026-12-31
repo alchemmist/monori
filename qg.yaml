@@ -890,6 +890,7 @@ operations:
         run: |
             pg_bin=$(pg_config --bindir)
             export PATH="$pg_bin:$PATH"
+            bash scripts/pgtests/contract.sh
             bash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace'
     web-mutation:
         title: Web mutation

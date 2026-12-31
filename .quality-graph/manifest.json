@@ -3486,7 +3486,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924",
+  "graphDigest": "d291d2bf400c1e0bbe6a044e7733baeed173555d3340cd7e575a0ac96efcd2c0",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -4360,7 +4360,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "run": "pg_bin=$(pg_config --bindir)\nexport PATH=\"$pg_bin:$PATH\"\nbash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace'\n"
+        "run": "pg_bin=$(pg_config --bindir)\nexport PATH=\"$pg_bin:$PATH\"\nbash scripts/pgtests/contract.sh\nbash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace'\n"
       },
       "title": "Postgres finance"
     },

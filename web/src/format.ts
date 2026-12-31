@@ -42,15 +42,6 @@ export function money(kop: number): string {
     return `${rub(kop)} ₽`;
 }
 
-/** compact: 1234500 kop -> "12.3k", for chart axes */
-export function moneyCompact(kop: number): string {
-    const r = normalizeKop(kop) / 100;
-    const abs = Math.abs(r);
-    if (abs >= 1_000_000) return `${(r / 1_000_000).toFixed(1)}M`;
-    if (abs >= 1_000) return `${(r / 1_000).toFixed(0)}k`;
-    return `${Math.round(r)}`;
-}
-
 /** typed text -> "12 345,5", grouped as you type: keeps a trailing separator
  * and an empty fraction so the field never fights the person filling it in */
 export function groupAmount(input: string | number | null | undefined): string {

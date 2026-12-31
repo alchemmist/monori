@@ -1,5 +1,37 @@
+commissioning:
+    needs: [qg-admit]
+    if: >-
+        needs.qg-admit.outputs.reason == 'admitted' && github.ref_protected &&
+        github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment:
+        name: ${{ inputs.operation == 'dev' && 'qg-admission' || 'production-auto' }}
+        deployment: false
+    permissions: {}
+    steps:
+        - name: Stop after Dev acceptance
+          if: github.event_name == 'workflow_dispatch' && inputs.operation == 'dev'
+          run: echo 'Dev only. No shared database writes or production release.' >> "$GITHUB_STEP_SUMMARY"
+        - name: Check shared database prerequisites before publication
+          if: github.event_name != 'workflow_dispatch' || inputs.operation != 'dev'
+          env:
+              STAGED: ${{ vars.MONORI_STAGED }}
+              PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
+              BASE: ${{ needs.qg-admit.outputs.base }}
+          run: |
+              set -euo pipefail
+              trap 'echo "Commissioning preflight: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"' EXIT
+              if [[ "$STAGED" != enabled ]]; then
+                echo '::error::Shared database not commissioned. Review docs/release-environments.md before enabling MONORI_STAGED.'
+                exit 1
+              fi
+              if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ || "$PAIR" != "$BASE:$GITHUB_SHA" ]]; then
+                echo '::error::Missing current MONORI_COMPATIBLE_PAIR. Do not publish without compatibility review.'
+                exit 1
+              fi
 candidate:
-    needs: [qg-verified, qg-admission-result]
+    needs: [qg-verified, qg-admission-result, commissioning]
     if: >-
         success() && github.ref_protected && github.ref == 'refs/heads/main' &&
         github.run_attempt == 1 && needs.qg-verified.result == 'success' &&
@@ -160,6 +192,7 @@ downstream:
     needs: [candidate, publish, dev]
     if: >-
         !cancelled() && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'repository_dispatch' || inputs.operation == 'release') &&
         github.run_attempt == needs.publish.outputs.attempt && needs.candidate.result == 'success' &&
         needs.publish.result == 'success' && needs.dev.result == 'success'
     concurrency:
