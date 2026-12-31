@@ -78,7 +78,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -104,7 +104,7 @@ jobs:
       QG_OPERATION_ID: workflow-graph
       QG_NODE_ID: workflow-graph
       QG_NODE_TITLE: Workflow graph validation
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -164,7 +164,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -193,7 +193,7 @@ jobs:
       QG_OPERATION_ID: fixture-contract
       QG_NODE_ID: fixture-contract
       QG_NODE_TITLE: Fixture Contract
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -241,7 +241,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -271,7 +271,7 @@ jobs:
       QG_OPERATION_ID: test-count
       QG_NODE_ID: test-count
       QG_NODE_TITLE: Test declaration count
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -315,7 +315,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -345,7 +345,7 @@ jobs:
       QG_OPERATION_ID: test-disabled
       QG_NODE_ID: test-disabled
       QG_NODE_TITLE: Disabled tests
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -389,7 +389,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -419,7 +419,7 @@ jobs:
       QG_OPERATION_ID: assertion-count
       QG_NODE_ID: assertion-count
       QG_NODE_TITLE: Assertion statement count
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -463,7 +463,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -493,7 +493,7 @@ jobs:
       QG_OPERATION_ID: assertion-stubs
       QG_NODE_ID: assertion-stubs
       QG_NODE_TITLE: Constant assertion stubs
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -537,7 +537,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -567,7 +567,7 @@ jobs:
       QG_OPERATION_ID: lint-disabled
       QG_NODE_ID: lint-disabled
       QG_NODE_TITLE: Disabled web lint rules
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -611,7 +611,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -641,7 +641,7 @@ jobs:
       QG_OPERATION_ID: quality-floors
       QG_NODE_ID: quality-floors
       QG_NODE_TITLE: Coverage and mutation floors
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -687,7 +687,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -716,7 +716,7 @@ jobs:
       QG_OPERATION_ID: file-size
       QG_NODE_ID: file-size
       QG_NODE_TITLE: Source file line limit
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -753,7 +753,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -782,7 +782,7 @@ jobs:
       QG_OPERATION_ID: audit-secrets
       QG_NODE_ID: audit-secrets
       QG_NODE_TITLE: Gitleaks
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -820,7 +820,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -849,7 +849,7 @@ jobs:
       QG_OPERATION_ID: prettier
       QG_NODE_ID: prettier
       QG_NODE_TITLE: Prettier
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -887,7 +887,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -916,7 +916,7 @@ jobs:
       QG_OPERATION_ID: lint-md
       QG_NODE_ID: lint-md
       QG_NODE_TITLE: Markdownlint
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -949,7 +949,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -978,7 +978,7 @@ jobs:
       QG_OPERATION_ID: docs-links
       QG_NODE_ID: docs-links
       QG_NODE_TITLE: Documentation links
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1028,7 +1028,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1057,7 +1057,7 @@ jobs:
       QG_OPERATION_ID: ci-unit
       QG_NODE_ID: ci-unit
       QG_NODE_TITLE: Python pytest - workflows and quality gates (with coverage)
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1094,7 +1094,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1123,7 +1123,7 @@ jobs:
       QG_OPERATION_ID: lint-yaml
       QG_NODE_ID: lint-yaml
       QG_NODE_TITLE: Yamllint
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1159,7 +1159,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1188,7 +1188,7 @@ jobs:
       QG_OPERATION_ID: lint-actions
       QG_NODE_ID: lint-actions
       QG_NODE_TITLE: Actionlint
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1224,7 +1224,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1253,7 +1253,7 @@ jobs:
       QG_OPERATION_ID: shellcheck
       QG_NODE_ID: shellcheck
       QG_NODE_TITLE: Shellcheck
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1289,7 +1289,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1318,7 +1318,7 @@ jobs:
       QG_OPERATION_ID: shfmt
       QG_NODE_ID: shfmt
       QG_NODE_TITLE: Shfmt
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1354,7 +1354,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1383,7 +1383,7 @@ jobs:
       QG_OPERATION_ID: lint-docker
       QG_NODE_ID: lint-docker
       QG_NODE_TITLE: Hadolint
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1422,7 +1422,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1452,7 +1452,7 @@ jobs:
       QG_OPERATION_ID: suppressions
       QG_NODE_ID: suppressions
       QG_NODE_TITLE: Lint suppression gate
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1489,7 +1489,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1518,7 +1518,7 @@ jobs:
       QG_OPERATION_ID: python-ruff-format
       QG_NODE_ID: python-ruff-format
       QG_NODE_TITLE: Python Ruff format
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1557,7 +1557,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1587,7 +1587,7 @@ jobs:
       QG_OPERATION_ID: triple-quotes
       QG_NODE_ID: triple-quotes
       QG_NODE_TITLE: Triple-quoted string style
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1626,7 +1626,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1656,7 +1656,7 @@ jobs:
       QG_OPERATION_ID: object-annotations
       QG_NODE_ID: object-annotations
       QG_NODE_TITLE: Python object annotation gate
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1693,7 +1693,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1722,7 +1722,7 @@ jobs:
       QG_OPERATION_ID: python-ruff
       QG_NODE_ID: python-ruff
       QG_NODE_TITLE: Python Ruff
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1759,7 +1759,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1788,7 +1788,7 @@ jobs:
       QG_OPERATION_ID: python-lint-no-comments
       QG_NODE_ID: python-lint-no-comments
       QG_NODE_TITLE: Python lint no comments
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1825,7 +1825,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1854,7 +1854,7 @@ jobs:
       QG_OPERATION_ID: python-bandit
       QG_NODE_ID: python-bandit
       QG_NODE_TITLE: Python Bandit
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1891,7 +1891,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1920,7 +1920,7 @@ jobs:
       QG_OPERATION_ID: python-vulture
       QG_NODE_ID: python-vulture
       QG_NODE_TITLE: Vulture
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1957,7 +1957,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1986,7 +1986,7 @@ jobs:
       QG_OPERATION_ID: type-casts
       QG_NODE_ID: type-casts
       QG_NODE_TITLE: Unsafe type cast gate
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2025,7 +2025,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2055,7 +2055,7 @@ jobs:
       QG_OPERATION_ID: time-bombs
       QG_NODE_ID: time-bombs
       QG_NODE_TITLE: Time bomb guardrail
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2096,7 +2096,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2125,7 +2125,7 @@ jobs:
       QG_OPERATION_ID: rust-fmt
       QG_NODE_ID: rust-fmt
       QG_NODE_TITLE: Rustfmt
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2166,7 +2166,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2195,7 +2195,7 @@ jobs:
       QG_OPERATION_ID: rust-clippy
       QG_NODE_ID: rust-clippy
       QG_NODE_TITLE: Rust Clippy
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2236,7 +2236,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2265,7 +2265,7 @@ jobs:
       QG_OPERATION_ID: rust-cargo-test
       QG_NODE_ID: rust-cargo-test
       QG_NODE_TITLE: Rust cargo test
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2302,7 +2302,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2331,7 +2331,7 @@ jobs:
       QG_OPERATION_ID: mfk-proofs
       QG_NODE_ID: mfk-proofs
       QG_NODE_TITLE: Mfk proofs
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2372,7 +2372,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2401,7 +2401,7 @@ jobs:
       QG_OPERATION_ID: rust-cargo-replay
       QG_NODE_ID: rust-cargo-replay
       QG_NODE_TITLE: Rust cargo replay
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2461,7 +2461,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2490,7 +2490,7 @@ jobs:
       QG_OPERATION_ID: mfk-parity
       QG_NODE_ID: mfk-parity
       QG_NODE_TITLE: Mfk parity
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2527,7 +2527,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2556,7 +2556,7 @@ jobs:
       QG_OPERATION_ID: lint-sql-general
       QG_NODE_ID: lint-sql-general
       QG_NODE_TITLE: SQLFluff
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2588,7 +2588,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2617,7 +2617,7 @@ jobs:
       QG_OPERATION_ID: lint-docs
       QG_NODE_ID: lint-docs
       QG_NODE_TITLE: Schema diagram
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2654,7 +2654,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2683,7 +2683,7 @@ jobs:
       QG_OPERATION_ID: lint-sql-postgres
       QG_NODE_ID: lint-sql-postgres
       QG_NODE_TITLE: SQLFluff (PostgreSQL)
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2735,7 +2735,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2764,7 +2764,7 @@ jobs:
       QG_OPERATION_ID: postgres-finance
       QG_NODE_ID: postgres-finance
       QG_NODE_TITLE: Postgres finance
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2810,7 +2810,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2839,7 +2839,7 @@ jobs:
       QG_OPERATION_ID: python-mypy
       QG_NODE_ID: python-mypy
       QG_NODE_TITLE: Mypy
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2885,7 +2885,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2914,7 +2914,7 @@ jobs:
       QG_OPERATION_ID: audit-deps-py
       QG_NODE_ID: audit-deps-py
       QG_NODE_TITLE: pip-audit
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2957,7 +2957,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2986,7 +2986,7 @@ jobs:
       QG_OPERATION_ID: web-htmlhint
       QG_NODE_ID: web-htmlhint
       QG_NODE_TITLE: HTMLHint
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3033,7 +3033,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3062,7 +3062,7 @@ jobs:
       QG_OPERATION_ID: shared-select
       QG_NODE_ID: shared-select
       QG_NODE_TITLE: Shared select gate
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3109,7 +3109,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3138,7 +3138,7 @@ jobs:
       QG_OPERATION_ID: shared-calendar
       QG_NODE_ID: shared-calendar
       QG_NODE_TITLE: Shared calendar gate
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3181,7 +3181,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3210,7 +3210,7 @@ jobs:
       QG_OPERATION_ID: web-oxlint
       QG_NODE_ID: web-oxlint
       QG_NODE_TITLE: Oxlint
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3253,7 +3253,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3282,7 +3282,7 @@ jobs:
       QG_OPERATION_ID: web-stylelint
       QG_NODE_ID: web-stylelint
       QG_NODE_TITLE: Stylelint
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3331,7 +3331,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3361,7 +3361,7 @@ jobs:
       QG_OPERATION_ID: rounded-left-accent
       QG_NODE_ID: rounded-left-accent
       QG_NODE_TITLE: Rounded left accent gate
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3402,7 +3402,7 @@ jobs:
           adapter: native
           report-path: reports/hardcoded-colors.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3434,7 +3434,7 @@ jobs:
       QG_OPERATION_ID: hardcoded-colors
       QG_NODE_ID: hardcoded-colors
       QG_NODE_TITLE: Hardcoded color gate
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
@@ -3468,7 +3468,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3497,7 +3497,7 @@ jobs:
       QG_OPERATION_ID: wasm-build
       QG_NODE_ID: wasm-build
       QG_NODE_TITLE: Compile MFK for WebAssembly
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3544,7 +3544,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3573,7 +3573,7 @@ jobs:
       QG_OPERATION_ID: web-eslint
       QG_NODE_ID: web-eslint
       QG_NODE_TITLE: ESLint
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3616,7 +3616,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3645,7 +3645,7 @@ jobs:
       QG_OPERATION_ID: mfk-compare
       QG_NODE_ID: mfk-compare
       QG_NODE_TITLE: Mfk compare
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3692,7 +3692,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3721,7 +3721,7 @@ jobs:
       QG_OPERATION_ID: web-typescript
       QG_NODE_ID: web-typescript
       QG_NODE_TITLE: TypeScript
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3768,7 +3768,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3797,7 +3797,7 @@ jobs:
       QG_OPERATION_ID: web-oxlint-types
       QG_NODE_ID: web-oxlint-types
       QG_NODE_TITLE: Oxlint (type-aware)
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3835,7 +3835,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3864,7 +3864,7 @@ jobs:
       QG_OPERATION_ID: semgrep
       QG_NODE_ID: semgrep
       QG_NODE_TITLE: Semgrep
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3907,7 +3907,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3936,7 +3936,7 @@ jobs:
       QG_OPERATION_ID: web-knip
       QG_NODE_ID: web-knip
       QG_NODE_TITLE: Knip
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3973,7 +3973,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4002,7 +4002,7 @@ jobs:
       QG_OPERATION_ID: spell
       QG_NODE_ID: spell
       QG_NODE_TITLE: Codespell
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4058,7 +4058,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4087,7 +4087,7 @@ jobs:
       QG_OPERATION_ID: python-pytest-unit
       QG_NODE_ID: python-pytest-unit
       QG_NODE_TITLE: Python pytest unit
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4141,7 +4141,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4170,7 +4170,7 @@ jobs:
       QG_OPERATION_ID: python-pytest-integration
       QG_NODE_ID: python-pytest-integration
       QG_NODE_TITLE: Python pytest integration
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4223,7 +4223,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4254,7 +4254,7 @@ jobs:
       QG_OPERATION_ID: python-coverage
       QG_NODE_ID: python-coverage
       QG_NODE_TITLE: Python coverage
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4305,7 +4305,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4334,7 +4334,7 @@ jobs:
       QG_OPERATION_ID: web-vitest-unit
       QG_NODE_ID: web-vitest-unit
       QG_NODE_TITLE: Web Vitest unit
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4385,7 +4385,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4414,7 +4414,7 @@ jobs:
       QG_OPERATION_ID: web-vitest-components
       QG_NODE_ID: web-vitest-components
       QG_NODE_TITLE: Web Vitest components
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4478,7 +4478,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4509,7 +4509,7 @@ jobs:
       QG_OPERATION_ID: web-coverage
       QG_NODE_ID: web-coverage
       QG_NODE_TITLE: Web coverage
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4558,7 +4558,7 @@ jobs:
           adapter: junit
           report-path: web/test-results/visual.xml
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4587,7 +4587,7 @@ jobs:
       QG_OPERATION_ID: visual-regression
       QG_NODE_ID: visual-regression
       QG_NODE_TITLE: Visual regression (advisory)
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4632,7 +4632,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4661,7 +4661,7 @@ jobs:
       QG_OPERATION_ID: test-slow
       QG_NODE_ID: test-slow
       QG_NODE_TITLE: Playwright end-to-end tests
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4711,7 +4711,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4740,7 +4740,7 @@ jobs:
       QG_OPERATION_ID: build
       QG_NODE_ID: build
       QG_NODE_TITLE: Build frontend
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4795,7 +4795,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4827,7 +4827,7 @@ jobs:
       QG_OPERATION_ID: bundle-size
       QG_NODE_ID: bundle-size
       QG_NODE_TITLE: Frontend bundle size
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4880,7 +4880,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4910,7 +4910,7 @@ jobs:
       QG_OPERATION_ID: frontend-performance
       QG_NODE_ID: frontend-performance
       QG_NODE_TITLE: Frontend performance regression
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4961,7 +4961,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4991,7 +4991,7 @@ jobs:
       QG_OPERATION_ID: flaky-tests
       QG_NODE_ID: flaky-tests
       QG_NODE_TITLE: Flaky test detection
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -5039,7 +5039,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -5068,7 +5068,7 @@ jobs:
       QG_OPERATION_ID: audit-web
       QG_NODE_ID: audit-web
       QG_NODE_TITLE: npm audit (web)
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -5115,7 +5115,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -5144,7 +5144,7 @@ jobs:
       QG_OPERATION_ID: audit-perf
       QG_NODE_ID: audit-perf
       QG_NODE_TITLE: npm audit (perf)
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -5185,7 +5185,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -5214,7 +5214,7 @@ jobs:
       QG_OPERATION_ID: frontend-budgets
       QG_NODE_ID: frontend-budgets
       QG_NODE_TITLE: Frontend absolute budgets (advisory)
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -5261,7 +5261,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -5291,7 +5291,7 @@ jobs:
       QG_OPERATION_ID: coverage-full
       QG_NODE_ID: coverage-full
       QG_NODE_TITLE: Save coverage baseline
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -5344,7 +5344,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -5442,7 +5442,7 @@ jobs:
       QG_OPERATION_ID: release-accept
       QG_NODE_ID: accept
       QG_NODE_TITLE: Release Accept (accept)
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -5477,7 +5477,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          graph-digest: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -5506,7 +5506,7 @@ jobs:
       QG_OPERATION_ID: release-build
       QG_NODE_ID: image
       QG_NODE_TITLE: Release Build (image)
-      QG_GRAPH_DIGEST: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+      QG_GRAPH_DIGEST: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -5532,7 +5532,7 @@ jobs:
           ^[a-z-]+$\")) and (.base_sha | type == \"string\" and test(\"^[0-9a-f]{40}$\") and length == 40)' state.json request.json >/dev/null\nbase=$(jq -r .base_sha state.json)\nreason=$(jq -er '.reason | select(contains(\"\\n\") | not)' state.json)\ncase \"$reason\" in\n  admitted)\n    export BASE_SHA=\"$base\"\n    gh api \"repos/$GITHUB_REPOSITORY/compare/$base...$GITHUB_SHA\" |\n      jq -e '.status == \"ahead\" and .base_commit.sha == env.BASE_SHA and\n        .merge_base_commit.sha == env.BASE_SHA' >/dev/null ;;\n  unchanged) test \"$base\" = \"$GITHUB_SHA\" ;;\n  quality-failed|retry-exhausted) test \"$base\" != \"$GITHUB_SHA\" ;;\n  busy) ;;\n  *) exit 1 ;;\nesac\njq '. + (input | {reason,base_sha})' request.json state.json > admission.json\nprintf 'reason=%s\\nbase=%s\\n' \"$reason\" \"$base\" >> \"$GITHUB_OUTPUT\"\nprintf 'Release train: **%s** %s \u2192 %s\\n' \"$reason\" \"$base\" \"$GITHUB_SHA\" >> \"$GITHUB_STEP_SUMMARY\"\n"
         env:
           FLOW: release
-          GRAPH: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          GRAPH: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v7
         with:
@@ -5560,14 +5560,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
-    timeout-minutes: 180
+    timeout-minutes: 5
     steps:
       - if: needs.qg-admit.outputs.reason == 'admitted'
-        name: Stop Release on first failed check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: "#!/usr/bin/env bash\n# Embedded at generation time. This job never checks out or executes candidate code.\nset -euo pipefail\nrun=\"repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"\nwhile :; do\n  if ! jobs=$(gh api --paginate --slurp \"$run/jobs?per_page=100\" | jq -ce '[.[].jobs[]]'); then\n    echo '::warning::Job status unavailable; retrying without assuming failure'\n    sleep 15\n    continue\n  fi\n  failed=$(jq -r '[.[] | select(.conclusion == \"failure\" or .conclusion == \"timed_out\" or .conclusion == \"startup_failure\" or .conclusion == \"action_required\" or .conclusion == \"stale\")] | .[].id' <<<\"$jobs\")\n  if [[ -n $failed ]]; then\n    echo \"Stopping Release $GITHUB_RUN_ID after failed jobs: $failed\" | tee -a \"$GITHUB_STEP_SUMMARY\"\n    gh api -X POST \"$run/cancel\" --silent || {\n      sleep 10\n      continue\n    }\n    sleep 45\n    gh api -X POST \"$run/force-cancel\" --silent\n    exit 1\n  fi\n  if jq -e 'any(.[]; .name == \"qg-verified\"\
-          \ and .status == \"completed\")' <<<\"$jobs\" >/dev/null; then\n    jq -e 'any(.[]; .name == \"qg-verified\" and .conclusion == \"success\")' <<<\"$jobs\" >/dev/null\n    exit 0\n  fi\n  sleep 15\ndone\n"
+        name: Report admission
+        run: echo "Release admitted" >> "$GITHUB_STEP_SUMMARY"
       - if: needs.qg-admit.outputs.reason != 'admitted'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -5668,7 +5665,7 @@ jobs:
         run: "set -euo pipefail\njq -n '{repository:env.GITHUB_REPOSITORY, flow:env.FLOW, trigger:env.GITHUB_EVENT_NAME,\n  base_ref:env.GITHUB_REF, head_sha:env.GITHUB_SHA, graph_digest:env.GRAPH,\n  run_id:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT}' > request.json\napi=\"repos/$GITHUB_REPOSITORY/actions/runs\"\ngh api --method GET \"$api/$GITHUB_RUN_ID/artifacts\" -f name=\"$ARTIFACT\" > artifacts.json\njq -e '.total_count == 1 and (.artifacts[0] | .name == env.ARTIFACT and .expired == false and (.id > 0) and (.digest | test(\"^sha256:[0-9a-f]{64}$\")))' artifacts.json >/dev/null\njq '. + {base_sha:env.BASE, artifact:(input.artifacts[0] | {name,id,digest})}' request.json artifacts.json > candidate.json\n"
         env:
           FLOW: release
-          GRAPH: c96bbfd9c3e7511cfb22f1e8ba1b100921f763f0897967e5de319b675a6c82d5
+          GRAPH: ecec5eeeb64b30fd5826b9762bc00ab6b9ba5acc4e7ea122327d28dedec2b924
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ needs.qg-admit.outputs.base }}
           ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -5702,12 +5699,15 @@ jobs:
   publish:
     needs: candidate
     concurrency:
-      group: monori-registry-${{ needs.candidate.outputs.revision }}
+      group: monori-registry-${{ github.sha }}
       queue: max
     outputs:
       manifest: ${{ steps.manifest.outputs.artifact-id }}
       attempt: ${{ steps.seal.outputs.attempt }}
-    if: needs.candidate.outputs.ready == 'true'
+      base: ${{ steps.source.outputs.base }}
+      artifact: ${{ steps.source.outputs.artifact }}
+      digest: ${{ steps.source.outputs.digest }}
+    if: success() && github.ref_protected && github.ref == 'refs/heads/main' && needs.candidate.result == 'success' && github.run_attempt <= 3
     environment:
       name: socrat-main
       deployment: false
@@ -5715,17 +5715,29 @@ jobs:
     permissions:
       actions: read
       contents: read
+      deployments: read
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: 'false'
+      - name: Revalidate the original verified candidate and current lease
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: 'set -euo pipefail
+
+          cd "$(mktemp -d)"
+
+          python3 -I "$GITHUB_WORKSPACE/scripts/release/train.py" publish
+
+          '
       - name: Verify the exact candidate archive before registry login
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ needs.candidate.outputs.artifact }}
-          DIGEST: ${{ needs.candidate.outputs.digest }}
+          ARTIFACT: ${{ steps.source.outputs.artifact }}
+          DIGEST: ${{ steps.source.outputs.digest }}
         run: "set -euo pipefail\ncd \"$RUNNER_TEMP\"\ncurl --proto '=https' --proto-redir '=https' -fsSL --retry 2 \\\n  -H \"Authorization: Bearer $GH_TOKEN\" \\\n  \"https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip\" -o images.zip\necho \"${DIGEST#sha256:}  images.zip\" | sha256sum -c -\npython3 -m zipfile -e images.zip images\nrm images.zip\n"
       - run: scripts/setup-socrat.sh publish
         if: runner.environment == 'self-hosted'
@@ -5735,7 +5747,7 @@ jobs:
         env:
           USERNAME: ${{ secrets.HARBOR_USERNAME }}
           PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-          SHA: ${{ needs.candidate.outputs.revision }}
+          SHA: ${{ steps.source.outputs.revision }}
         run: 'set -euo pipefail
 
           cd "$RUNNER_TEMP/images"
@@ -5760,36 +5772,16 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
           HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-          SOURCE_SHA: ${{ needs.candidate.outputs.revision }}
-        run: 'set -euo pipefail
-
-          auth_dir=$(mktemp -d)
-
-          trap ''rm -rf "$auth_dir"'' EXIT
-
-          export REGISTRY_AUTH_FILE="$auth_dir/auth.json"
-
-          printf ''%s'' "$GHCR_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
-
-          printf ''%s'' "$HARBOR_PASSWORD" | skopeo login --username "$HARBOR_USERNAME" --password-stdin harbor.socrat.alchemmist.xyz
-
-          unset GHCR_TOKEN HARBOR_PASSWORD
-
-          flags=()
-
-          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then flags+=(--immutable-only); fi
-
-          GITHUB_SHA="$SOURCE_SHA" scripts/release/publish-images.sh "$RUNNER_TEMP/images" "${flags[@]}"
-
-          '
+          SOURCE_SHA: ${{ steps.source.outputs.revision }}
+        run: "set -euo pipefail\nauth_dir=$(mktemp -d)\ntrap 'rm -rf \"$auth_dir\"' EXIT\nexport REGISTRY_AUTH_FILE=\"$auth_dir/auth.json\"\nlogin() {\n  local delay\n  for delay in 0 5 15; do\n    sleep \"$delay\"\n    if printf '%s' \"$1\" | skopeo login --username \"$2\" --password-stdin \"$3\"; then return 0; fi\n  done\n  return 1\n}\nlogin \"$GHCR_TOKEN\" \"$GITHUB_ACTOR\" ghcr.io\nlogin \"$HARBOR_PASSWORD\" \"$HARBOR_USERNAME\" harbor.socrat.alchemmist.xyz\nunset GHCR_TOKEN HARBOR_PASSWORD\nflags=()\nif [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then flags+=(--immutable-only); fi\nGITHUB_SHA=\"$SOURCE_SHA\" scripts/release/publish-images.sh \"$RUNNER_TEMP/images\" \"${flags[@]}\"\n"
       - name: Seal release provenance before leaving the publisher
         id: seal
         env:
-          SOURCE_SHA: ${{ needs.candidate.outputs.revision }}
-          BASE_SHA: ${{ needs.candidate.outputs.base }}
-          TRAIN_ID: ${{ needs.candidate.outputs.train }}
-          ARCHIVE_ID: ${{ needs.candidate.outputs.artifact }}
-          ARCHIVE_DIGEST: ${{ needs.candidate.outputs.digest }}
+          SOURCE_SHA: ${{ steps.source.outputs.revision }}
+          BASE_SHA: ${{ steps.source.outputs.base }}
+          TRAIN_ID: ${{ steps.source.outputs.train }}
+          ARCHIVE_ID: ${{ steps.source.outputs.artifact }}
+          ARCHIVE_DIGEST: ${{ steps.source.outputs.digest }}
         run: 'python3 scripts/release/candidate.py seal "$RUNNER_TEMP/images"
 
           echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
@@ -5798,7 +5790,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: manifest
         with:
-          name: release-manifest-${{ needs.candidate.outputs.revision }}-${{ github.run_attempt }}
+          name: release-manifest-${{ steps.source.outputs.revision }}-${{ github.run_attempt }}
           path: '${{ runner.temp }}/images/images.json
 
             ${{ runner.temp }}/images/release.json
@@ -5811,6 +5803,10 @@ jobs:
       - publish
     if: success() && needs.publish.result == 'success'
     uses: ./.github/workflows/release-dev.yml
+    secrets:
+      DEV_GITOPS_KEY: ${{ secrets.DEV_GITOPS_KEY }}
+      DEV_ARGO_READ_TOKEN: ${{ secrets.DEV_ARGO_READ_TOKEN }}
+      DEV_BROWSER_COOKIE: ${{ secrets.DEV_BROWSER_COOKIE }}
     permissions:
       contents: read
       actions: read
@@ -5818,20 +5814,23 @@ jobs:
     with:
       manifest: ${{ needs.publish.outputs.manifest }}
       attempt: ${{ needs.publish.outputs.attempt }}
-      base: ${{ needs.candidate.outputs.base }}
-      archive: ${{ needs.candidate.outputs.artifact }}
-      digest: ${{ needs.candidate.outputs.digest }}
+      base: ${{ needs.publish.outputs.base }}
+      archive: ${{ needs.publish.outputs.artifact }}
+      digest: ${{ needs.publish.outputs.digest }}
   downstream:
     needs:
       - candidate
       - publish
       - dev
-    if: '!cancelled() && github.ref == ''refs/heads/main'' && github.ref_protected && github.run_attempt == 1 && needs.candidate.result == ''success'' && needs.publish.result == ''success'' && needs.dev.result == ''success'''
+    if: '!cancelled() && github.ref == ''refs/heads/main'' && github.ref_protected && github.run_attempt == needs.publish.outputs.attempt && needs.candidate.result == ''success'' && needs.publish.result == ''success'' && needs.dev.result == ''success'''
     concurrency:
       group: monori-production-write
       queue: max
     uses: ./.github/workflows/release-downstream.yml
     secrets:
+      PRESTABLE_GITOPS_KEY: ${{ secrets.PRESTABLE_GITOPS_KEY }}
+      PRESTABLE_ARGO_READ_TOKEN: ${{ secrets.PRESTABLE_ARGO_READ_TOKEN }}
+      ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
       HOMELAB_DEPLOY_KEY: ${{ secrets.HOMELAB_DEPLOY_KEY }}
       RELEASE_LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
     permissions:
@@ -5843,9 +5842,9 @@ jobs:
     with:
       manifest: ${{ needs.publish.outputs.manifest }}
       attempt: ${{ needs.publish.outputs.attempt }}
-      base: ${{ needs.candidate.outputs.base }}
-      archive: ${{ needs.candidate.outputs.artifact }}
-      digest: ${{ needs.candidate.outputs.digest }}
+      base: ${{ needs.publish.outputs.base }}
+      archive: ${{ needs.publish.outputs.artifact }}
+      digest: ${{ needs.publish.outputs.digest }}
       bump: ${{ inputs.bump || 'patch' }}
   production-maintenance:
     concurrency:

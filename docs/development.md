@@ -543,3 +543,7 @@ registry request ID, upload UUID, HTTP method/status and the publisher user agen
 `monori-beta/run-<run_id>.<attempt>` across registry and ingress;
 compare bytes received with the expected request length before changing timeouts.
 Never paste Authorization headers, upload state URLs or robot credentials into logs.
+
+## Android builds
+
+Use [Android release tooling](https://github.com/alchemmist/monori/blob/main/android/RELEASE.md) in a dedicated checkout. `make android-check` installs both npm locks and builds the shared WASM and frontend. `make android-release-dry-run` uses temporary keys only; `make android-smoke` requires a disposable AOSP emulator. No release dispatch is needed.

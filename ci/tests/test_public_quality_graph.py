@@ -126,6 +126,7 @@ def _routing_repository(
         "ci/tests/test_public_quality_graph.py",
         "scripts/pgtests/run.sh",
         "scripts/frontend-perf.sh",
+        "android/mobile/src-tauri/gen/android/app/build.gradle.kts",
         ".github/workflows/check.yml",
         "web/src/theme.css",
         "web/src/pages/budget.css",
@@ -377,6 +378,7 @@ def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFuncti
             "test-slow",
             "frontend-performance web-vitest-unit",
         ),
+        ("android/mobile/src-tauri/gen/android/app/build.gradle.kts", "ci-unit", "test-slow"),
         (".github/workflows/check.yml", "lint-yaml lint-actions ci-unit", "test-slow lint-docker"),
     ],
 )
