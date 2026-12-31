@@ -348,8 +348,8 @@ deployments and reconciliation records never advance the notes baseline. A
 conflicting next tag stops publication for inspection; never move it to unblock
 a run. The upper bound is the checked-out promoted commit, not a later main tip.
 The summary uses first-parent PR and direct changes; the attached `CHANGELOG.md`
-includes every reachable commit in the range. The summary tries `muse-auto`,
-then `v-deepseek-uc`, then deterministic titles if inference is unavailable.
+includes every reachable commit in the range. The summary uses only `muse-turbo`
+and falls back to deterministic titles if inference is unavailable.
 
 ## Isolated backend image pair
 

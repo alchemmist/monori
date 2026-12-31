@@ -85,7 +85,7 @@ def features(changes):
     return groups.values()
 
 
-MODELS = ("muse-auto", "v-deepseek-uc")
+MODEL = "muse-turbo"
 
 
 def describe(feature, deadline):
@@ -105,6 +105,7 @@ def describe(feature, deadline):
             "For a small fix, write a single short bullet without overstating its impact."
         )
     payload = {
+        "model": MODEL,
         "max_tokens": 512,
         "chat_template_kwargs": {"enable_thinking": False},
         "messages": [
@@ -118,24 +119,22 @@ def describe(feature, deadline):
             },
         ],
     }
-    for model in MODELS:
-        payload["model"] = model
-        for attempt in range(3):
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return None
-            try:
-                result = request_notes(base, key, payload, min(30, remaining))
-                if result:
-                    return result
-            except urllib.error.HTTPError as error:
-                if error.code not in (408, 429) and error.code < 500:
-                    break
-            except (OSError, ValueError, KeyError, IndexError, TypeError):
-                pass
-            if attempt < 2:
-                time.sleep(2**attempt)
-        print(f"::warning::No usable release notes from {model}")
+    for attempt in range(3):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        try:
+            result = request_notes(base, key, payload, min(30, remaining))
+            if result:
+                return result
+        except urllib.error.HTTPError as error:
+            if error.code not in (408, 429) and error.code < 500:
+                break
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            pass
+        if attempt < 2:
+            time.sleep(2**attempt)
+    print(f"::warning::No usable release notes from {MODEL}")
     print("::warning::Using fallback notes for one change")
     return None
 
