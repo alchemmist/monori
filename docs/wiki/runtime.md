@@ -68,6 +68,10 @@ For bank sync start at [connections](../../server/app/routers/connections.py). [
 
 [Scheduled refresh](../../server/app/sync_schedule.py) is a separately gated API lifespan thread. [Recurring payments](../api.md#recurring-payments) instead advance on explicit processing; they do not depend on a bank session.
 
+## iOS Simulator review
+
+The [offline iOS target](../../mobile/ios/Simulator.md) serves the same demo and MFK through `tauri://localhost`. Its adapter has no account access. The Android HTTPS origin remains specific to Android.
+
 ## Android boundary
 
 Android shows the monthly budget only (year selection remains), repeats amount labels per category and honors seasonal decoration settings. Marked Android OIDC callbacks attempt a package-specific return once and keep a manual button; unmarked browser transactions still finish on the web.

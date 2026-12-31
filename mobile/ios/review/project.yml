@@ -1,0 +1,19 @@
+name: Review
+targets:
+    ReviewUI:
+        type: bundle.ui-testing
+        platform: iOS
+        deploymentTarget: "16.0"
+        sources: [Tests]
+        settings:
+            base:
+                GENERATE_INFOPLIST_FILE: YES
+                PRODUCT_BUNDLE_IDENTIFIER: io.monori.review.tests
+                SWIFT_VERSION: 5.0
+schemes:
+    ReviewUI:
+        build:
+            targets:
+                ReviewUI: [test]
+        test:
+            targets: [ReviewUI]

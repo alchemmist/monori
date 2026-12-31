@@ -1,4 +1,5 @@
 // Only a fresh document may reconnect to a real account after opening the demo.
+export const capabilities = { accounts: true };
 let demo = false;
 export function isolateDemo() {
     demo = true;

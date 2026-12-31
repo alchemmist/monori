@@ -1,10 +1,12 @@
 # Monori Mobile
 
-`common/` holds the shared mobile screens and styles. Vite selects the native bridge and update integration from `android/platform/`. The Tauri project stays under `src-tauri/`, including its Gradle project. The web store and MFK remain outside this workspace.
+`common/` holds the shared mobile screens and styles. Vite selects the native bridge and update integration from `ios/platform/` in `ios` mode and `android/platform/` otherwise. The Tauri project stays under `src-tauri/`, including its Gradle project. The web store and MFK remain outside this workspace.
+
+For the offline iPhone demo, follow the [iOS Simulator guide](ios/Simulator.md) to generate the local target and run the smoke test.
 
 ## Tauri 2 Android preview
 
-This replaces the direction of the Compose iteration, **not an upgrade for private installations yet**. Debug installs as `io.monori.app.debug`. The unsigned release targets `io.monori.app`, the same ID as Compose: do not uninstall or replace a real session to try this. Only ARM64 has been built and exercised. No iOS target has been generated.
+This replaces the direction of the Compose iteration, **not an upgrade for private installations yet**. Debug installs as `io.monori.app.debug`. The unsigned release targets `io.monori.app`, the same ID as Compose: do not uninstall or replace a real session to try this. Only ARM64 has been built and exercised.
 
 ## Bundled demo
 

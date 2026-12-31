@@ -3,6 +3,7 @@
     "private": true,
     "scripts": {
         "tauri": "tauri",
+        "build:ios-ui": "../web/node_modules/.bin/vite build --mode ios",
         "build": "../web/node_modules/.bin/vite build",
         "test": "node --test android/platform/bridge.test.js"
     },

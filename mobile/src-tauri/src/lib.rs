@@ -3,9 +3,16 @@ pub fn run() {
     // Only the packaged workspace may own the privileged main window.
     let local = tauri::plugin::Builder::<tauri::Wry>::new("local-only")
         .on_navigation(|_, url| {
-            url.scheme() == "https"
-                && url.host_str() == Some("tauri.localhost")
+            let (scheme, host) = if cfg!(target_os = "ios") {
+                ("tauri", "localhost")
+            } else {
+                ("https", "tauri.localhost")
+            };
+            url.scheme() == scheme
+                && url.host_str() == Some(host)
                 && url.port().is_none()
+                && url.username().is_empty()
+                && url.password().is_none()
         })
         .build();
     tauri::Builder::default()
