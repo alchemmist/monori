@@ -52,6 +52,6 @@ body .inbox header {
 }
 
 /* Reserve room above the iOS keyboard accessory bar for the mode selector. */
-body .entry:has(input[name="amount"]:focus) {
+body .entry:has(input[name="amount"]) {
     min-height: min(78dvh, 680px);
 }
