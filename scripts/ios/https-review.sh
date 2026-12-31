@@ -28,17 +28,33 @@ openssl x509 -req -in "$work/tls.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -
 rm "$work/ca.key"
 "${REVIEW_PYTHON:-.venv/bin/python}" scripts/ios/https_review.py "$work" &
 server=$!
+endpoint=https://127.0.0.1:49241/api/auth/oidc/status
+for _ in {1..100}; do
+  kill -0 "$server"
+  if curl --fail --silent --max-time 1 --noproxy '*' --cacert "$work/ca.pem" "$endpoint" >/dev/null; then break; fi
+  sleep 0.1
+done
+kill -0 "$server"
+curl --fail --silent --show-error --max-time 3 --noproxy '*' --cacert "$work/ca.pem" "$endpoint" >/dev/null
 sim=$(xcrun simctl create 'Monori HTTPS review' "${REVIEW_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-17e}" "${REVIEW_RUNTIME:-com.apple.CoreSimulator.SimRuntime.iOS-27-3}")
 xcrun simctl bootstatus "$sim" -b
-kill -0 "$server"
-curl --fail --silent --show-error --noproxy '*' --cacert "$work/ca.pem" https://127.0.0.1:49241/api/auth/oidc/status >/dev/null
 xcrun simctl keychain "$sim" add-root-cert "$work/ca.pem"
 xcrun simctl install "$sim" "$app"
 xcrun simctl ui "$sim" appearance "${REVIEW_THEME:-light}"
+xcrun simctl bootstatus "$sim" -b
+kill -0 "$server"
 cp -R mobile/ios/review "$work/review"
 cp mobile/ios/https-review/Ledger.swift "$work/review/Tests/"
 cd "$work/review"
 xcodegen generate
+status=0
 xcodebuild test -scheme ReviewUI -destination "id=$sim" -parallel-testing-enabled NO \
-  -only-testing:ReviewUI/Ledger -resultBundlePath "$evidence/Ledger.xcresult"
-xcrun xcresulttool export attachments --path "$evidence/Ledger.xcresult" --output-path "$evidence/screens"
+  -only-testing:ReviewUI/Ledger -resultBundlePath "$evidence/Ledger.xcresult" || status=$?
+if [[ -d $evidence/Ledger.xcresult ]]; then
+  xcrun xcresulttool export attachments --path "$evidence/Ledger.xcresult" --output-path "$evidence/screens" || {
+    if [[ $status == 0 ]]; then status=1; fi
+  }
+fi
+trap - EXIT
+cleanup
+exit "$status"

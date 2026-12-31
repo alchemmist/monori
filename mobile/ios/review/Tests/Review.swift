@@ -78,9 +78,10 @@ final class Review: XCTestCase {
         tap(app.buttons["Wallet · RUB"])
         tap(app.otherElements["Date"])
         capture("Date")
-        let day = app.datePickers.buttons.matching(NSPredicate(format: "label ENDSWITH ' 15' OR label BEGINSWITH 'Today,'")).firstMatch
+        let day = app.datePickers.buttons.matching(NSPredicate(format: "label ENDSWITH ' 15'")).firstMatch
         tap(day)
         if app.buttons["Done"].exists { tap(app.buttons["Done"]) }
+        XCTAssertTrue(app.datePickers.firstMatch.waitForNonExistence(timeout: 5))
         tap(app.buttons["Save"])
         XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 8))
         tap(app.buttons["Add transaction"])
@@ -98,6 +99,7 @@ final class Review: XCTestCase {
         XCTAssertTrue(expense.waitForExistence(timeout: 8))
         let legs = app.buttons.matching(NSPredicate(format: "label CONTAINS '51.25' AND label CONTAINS 'Transfer'"))
         XCTAssertEqual(legs.count, 2)
+        XCTAssertEqual(legs.matching(NSPredicate(format: "label CONTAINS 'Wallet'")).count, 1)
         capture("Transfer ledger")
     }
 }
