@@ -1,15 +1,16 @@
 import { resolve } from "node:path";
-const web = resolve("../../web");
+const web = resolve("../web");
 export default {
     publicDir: `${web}/public`,
     resolve: {
         alias: {
-            "./pages/SettingsPage.jsx": resolve("Settings.jsx"),
-            "./Sidebar.jsx": resolve("Navigation.jsx"),
-            "./pages/AccountsPage.jsx": resolve("Accounts.jsx"),
+            "@platform": resolve("android/platform"),
+            "./pages/SettingsPage.jsx": resolve("android/platform/Settings.jsx"),
+            "./Sidebar.jsx": resolve("common/Navigation.jsx"),
+            "./pages/AccountsPage.jsx": resolve("common/Accounts.jsx"),
             "@gravity-ui/icons": `${web}/node_modules/@gravity-ui/icons`,
-            "./pages/TransactionsPage.jsx": resolve("Ledger.jsx"),
-            "./useBudgetEditor.js": resolve("budget.js"),
+            "./pages/TransactionsPage.jsx": resolve("common/Ledger.jsx"),
+            "./useBudgetEditor.js": resolve("common/budget.js"),
             "react-router-dom": `${web}/node_modules/react-router-dom`,
             "@web": `${web}/src`,
             react: `${web}/node_modules/react`,

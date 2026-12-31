@@ -1,4 +1,8 @@
-# Monori Mobile — Tauri 2 Android preview
+# Monori Mobile
+
+`common/` holds the shared mobile screens and styles. Vite selects the native bridge and update integration from `android/platform/`. The Tauri project stays under `src-tauri/`, including its Gradle project. The web store and MFK remain outside this workspace.
+
+## Tauri 2 Android preview
 
 This replaces the direction of the Compose iteration, **not an upgrade for private installations yet**. Debug installs as `io.monori.app.debug`. The unsigned release targets `io.monori.app`, the same ID as Compose: do not uninstall or replace a real session to try this. Only ARM64 has been built and exercised. No iOS target has been generated.
 
@@ -15,7 +19,7 @@ export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
 rustup target add aarch64-linux-android wasm32-unknown-unknown
 npm ci --prefix web
 make mfk-web
-cd android/mobile
+cd mobile
 npm ci
 npm test
 npm run tauri android build -- --debug --apk --target aarch64
@@ -30,7 +34,7 @@ Run `npm run tauri android build -- --apk --target aarch64` separately for the *
 
 ## Automated verification
 
-Run `make android-smoke` on an isolated emulator host. See the [release runbook](../RELEASE.md) for pinned tooling, temporary signing, CI, key recovery and metadata verification. Never install a test APK over a private installation.
+Run `make android-smoke` on an isolated emulator host. See the [release runbook](android/RELEASE.md) for pinned tooling, temporary signing, CI, key recovery and metadata verification. Never install a test APK over a private installation.
 
 ## Boundaries
 
@@ -38,7 +42,7 @@ Run `make android-smoke` on an isolated emulator host. See the [release runbook]
 - Tauri serves local assets under `https://tauri.localhost`. The main-frame-only AndroidX message listener and OkHttp carry API calls to the selected HTTPS origin and prefix. Redirects are off. Only debug accepts the loopback fixture. Debug enables WebView inspection; never use it for private data. No new server CORS policy or browser cookie is required.
 - The web store sees an opaque session handle, not the native bearer. App storage references are redirected to RAM. A remembered address is not proof of identity. With no biometric opt-in, a cold launch needs authentication. Strong biometric enrollment under ⋯ uses Keystore AES-GCM with endpoint binding, no-backup storage, and a prompt on unlock. Signing out or connecting anew discards enrollment. There is no durable offline queue or guaranteed draft restoration after process death. Changes pending confirmation must be checked in the ledger before retrying.
 - OIDC is for the compiled callback host (`ORG_GRADLE_PROJECT_monoriCallbackHost`, default `monori.alchemmist.xyz`), HTTPS `/oidc/callback`, external browser, in-memory state + transaction and one-shot finish. Configure verified Android App Links with the actual application ID and signing fingerprint. This is separate from the Compose return path. No public deployment or live identity-provider verification has been performed. Do not send real credentials through a test endpoint.
-- Debug captures use the WebView inspector on synthetic data. `FLAG_SECURE` remains on. Android file export handles attached XLSX download links through CreateDocument, up to 24 MiB. Test imports and downloads with the intended document provider before relying on them. See [progress](../PROGRESS.md) for limitations.
+- Debug captures use the WebView inspector on synthetic data. `FLAG_SECURE` remains on. Android file export handles attached XLSX download links through CreateDocument, up to 24 MiB. Test imports and downloads with the intended document provider before relying on them. See [progress](android/PROGRESS.md) for limitations.
 
 ## Browser return (0.3.1+)
 
@@ -52,4 +56,4 @@ On disposable test systems only, for compatibility with a callback that hardcode
 
 Settings shows the installed version. Demo simulates checks, download and installation offline. Real checks require a build-time `ORG_GRADLE_PROJECT_monoriUpdateKey` (base64 of the raw 32-byte Ed25519 public key); without it, discovery fails before network access. Never put signing keys in the build. Daily checks are opt-in. Installation requires user action and Android confirmation.
 
-Keep production checks unconfigured until [protocol v1](../RELEASE.md) discovery, strict schema validation and a signed two-build upgrade have been verified. This draft reads the first page only; pagination, caching and rate-limit handling are outstanding.
+Keep production checks unconfigured until [protocol v1](android/RELEASE.md) discovery, strict schema validation and a signed two-build upgrade have been verified. This draft reads the first page only; pagination, caching and rate-limit handling are outstanding.

@@ -3,7 +3,7 @@ import { Button, Switch } from "@mantine/core";
 import SettingsPage from "@web/pages/SettingsPage.tsx";
 import { isDemo } from "@web/store.ts";
 import { current, subscribe, loadVersion, run } from "./updates.js";
-import { t } from "./labels.js";
+import { t } from "../../common/labels.js";
 import "./updates.css";
 
 const errors = {

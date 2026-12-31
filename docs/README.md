@@ -4,7 +4,7 @@ Choose the narrowest route that answers the question. Nothing is required readin
 
 | Starting point | Open |
 | --- | --- |
-| Android CI, signing and APK distribution | [Release runbook](../android/RELEASE.md) |
+| Android CI, signing and APK distribution | [Release runbook](../mobile/android/RELEASE.md) |
 | A symbol, package, table or flag | [Entity lookup](wiki/entities.md) |
 | An error, stale view or unexpected amount | [Symptom lookup](wiki/symptoms.md) |
 | How the system fits together | [Runtime boundaries](wiki/runtime.md) · [Budget versus ledger loading](wiki/runtime.md#two-read-paths) · [Write and refresh](wiki/runtime.md#writes-and-invalidation) |

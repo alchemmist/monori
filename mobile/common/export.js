@@ -1,4 +1,4 @@
-import { native } from "./bridge.js";
+import { native } from "@platform/bridge.js";
 // The web workbook exporter uses an object URL. Android needs a system document picker.
 document.addEventListener(
     "click",
