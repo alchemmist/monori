@@ -1,0 +1,15 @@
+# 02 — One finance kernel
+
+The existing workspace `kernel/` crate `mfk` is the calculator, not a reference for a Kotlin rewrite. Inspect kernel/src/lib.rs, api.rs, mfk/bindings/{python,wasm}, mfk/tests and web/src/engine adapters. Identify the actual public API, input normalization, context, version, ordering, output and errors used for each screen. Record a table of operation → source adapter → Android call → parity fixture. Server remains authoritative for persisted writes and server-computed results.
+
+## Native integration
+
+1. Prefer a small Android-only Rust `cdylib` beneath android/ with path dependency on `mfk`. A nested workspace can isolate Android tooling and lockfile from root builds. Preserve root release overflow checking. Never copy kernel sources or alter financial behavior to satisfy a binding.
+2. Use a narrow JNI boundary with maintained Rust JNI helpers, or UniFFI if it reduces risk. Pick one and document it. Exchange versioned batches, not field-by-field JNI calls. For JSON prefer explicit UTF-8 byte arrays; distinguish public kernel requests from HTTP snapshot DTOs. Respect strict kernel fields, string encodings of amounts/IDs where required and partial-state restrictions. Do not send raw snapshots blindly.
+3. Prove a minimal real projection on device early. Translate malformed input, unsupported versions, diagnostics and native failures into typed errors; no panic crossing FFI, invalid handles, financial payloads in logs or silent zeros. Prefer stateless calls initially. If `Session` improves measured workloads, serialize access, define ownership/disposal on logout and test concurrent cancellation. Never publish late responses from a prior revision.
+4. Reproducibly build arm64-v8a and x86_64 with pinned NDK and Rust targets (cargo-ndk or equivalent). Wire build variants to Gradle inputs/outputs, track changes to the kernel, package matching libraries in generated jniLibs. Do not check in .so files. Verify ABI contents, modern 16 KB page compatibility and release shrinking/native symbol lookup. Debug emulator must exercise Rust, not just a JVM fake.
+5. Test identity of canonical financial outputs against existing fixtures or direct native `mfk` calls. Include positive carry, deficit, historical refund, split, hidden row, transfer, opening date, year boundary, unsupported mixed currency, Unicode and extreme valid amounts. Compare values, not JSON object order. Test one invalid request followed by a valid one.
+
+## Money and dates
+
+No Float/Double for money or rates. Use checked integer minor units within contract bounds and exact decimal parsing for input. Reject excess precision rather than silently round unless the contract specifies rounding. Currency-specific scale follows Monori, not assumptions from device locale. Distinguish zero, absent, loading, stale and calculation unavailable. Convert to chart coordinates only after financial results are final. Respect ledger civil dates; do not shift midnight to another month via UTC. Test Russian and English decimal separators, pasted grouped amounts, sign changes and overflow.

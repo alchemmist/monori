@@ -1,0 +1,15 @@
+[workspace]
+[package]
+name = "monori_android"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+mfk = { path = "../../kernel" }
+jni = "0.21.1"
+serde_json = { version = "1", features = ["raw_value"] }
+serde = { version = "1", features = ["derive"] }
+[profile.release]
+overflow-checks = true
