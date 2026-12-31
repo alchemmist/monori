@@ -100,8 +100,18 @@ def trusted(run):
 
 
 def leases():
-    page = api(f"{API}/artifacts?name=monori-train-lease-v1&per_page=30")
-    for item in sorted(page["artifacts"], key=lambda x: x["id"], reverse=True):
+    """GitHub artifact IDs are not chronological across storage shards."""
+    path = f"{API}/artifacts?name=monori-train-lease-v1&per_page=100"
+    first = api(path)
+    total = first["total_count"]
+    items = list(first["artifacts"])
+    for number in range(2, (total + 99) // 100 + 1):
+        page = api(f"{path}&page={number}")
+        require(page["total_count"] == total, "Release history changed during pagination")
+        items.extend(page["artifacts"])
+    require(len(items) == len({row["id"] for row in items}) == total, "Incomplete lease history")
+    previous = previous_run = None
+    for item in sorted(items, key=lambda x: x["created_at"], reverse=True):
         source = item["workflow_run"]
         if (
             source["head_branch"] != "main"
@@ -110,8 +120,12 @@ def leases():
             continue
         run = api(f"{API}/runs/{source['id']}")
         if trusted(run):
-            yield run
-    require(page["total_count"] <= 30, "Cannot establish recent train history")
+            if previous is not None:
+                require(previous["created_at"] != item["created_at"], "Ambiguous lease order")
+                yield previous_run
+            previous, previous_run = item, run
+    if previous is not None:
+        yield previous_run
 
 
 def reason(request, base, history, reviewed_lease=None):

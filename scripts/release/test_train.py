@@ -21,6 +21,38 @@ class TrainTest(unittest.TestCase):
             "run_attempt": 1,
         }
 
+    def test_newest_lease_is_not_largest_artifact_id(self):
+        def lease(artifact, run_id, timestamp):
+            return {
+                "id": artifact,
+                "created_at": timestamp,
+                "workflow_run": {
+                    "id": run_id,
+                    "head_branch": "main",
+                    "repository_id": 1,
+                    "head_repository_id": 1,
+                },
+            }
+
+        old = lease(18317649010, 52936611516, "2026-12-31T09:06:34Z")
+        new = lease(18317119173, 52936884114, "2026-12-31T09:08:32Z")
+        page = {"artifacts": [old, new], "total_count": 2}
+        newest = dict(self.run, id=52936884114)
+        with patch.object(train, "api", side_effect=[page, newest, self.run]):
+            self.assertEqual(next(train.leases()), newest)
+        old["created_at"] = new["created_at"]
+        with (
+            patch.object(train, "api", side_effect=[page, self.run, newest]),
+            self.assertRaises(SystemExit),
+        ):
+            next(train.leases())
+
+    def test_missing_lease_history_fails_closed(self):
+        page = {"artifacts": [], "total_count": 101}
+        with patch.object(train, "api", return_value=page) as api, self.assertRaises(SystemExit):
+            next(train.leases())
+        self.assertTrue(api.call_args.args[0].endswith("&page=2"))
+
     def test_hotfix_starting_after_dispatch_defers_admission(self):
         request = dict(self.request, trigger="workflow_dispatch")
         with (
