@@ -12,13 +12,13 @@ x86_64) target=x86_64 ;;
 esac
 out=$(mktemp -d)
 echo "Isolated Android build: $out"
-cd android/mobile
+cd mobile
 project=src-tauri/gen/android
 apks=$project/app/build/outputs/apk/universal
 cp src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json} "$out/"
 trap 'cp "$out"/{Cargo.toml,Cargo.lock,tauri.conf.json} src-tauri/' EXIT
 build() {
-  python3 ../../scripts/android/version.py "$1"
+  python3 ../scripts/android/version.py "$1"
   npm run tauri android build -- --apk --target "$target"
   test -s dist/index.html
   test -s dist/assets/mfk_wasm_bg-*.wasm
@@ -40,7 +40,7 @@ if [[ ${1:-} == smoke ]]; then
 fi
 build "$version" unsigned
 (
-  cd ../..
+  cd ..
   bash scripts/android/sign.sh test "$version" "$out/unsigned.apk" "$out/test" ${extra[@]+"${extra[@]}"}
   if [[ $ABI == arm64-v8a ]]; then
     python3 scripts/android/rehearse.py "$out/test" "$version"

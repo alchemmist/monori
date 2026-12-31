@@ -433,7 +433,7 @@ The ordinary remote config discovers `.spec.ts` files, not the private
 
 ## Android assets
 
-After release creation, `ANDROID_RELEASE=enabled` opts into read-only builds followed by the hosted `android-production` environment. Do not bind its secrets to the generated caller. The signed manifest commits the update after anonymous asset checks. See [owner provisioning, failure handling and client contract](../android/RELEASE.md).
+After release creation, `ANDROID_RELEASE=enabled` opts into read-only builds followed by the hosted `android-production` environment. Do not bind its secrets to the generated caller. The signed manifest commits the update after anonymous asset checks. See [owner provisioning, failure handling and client contract](../mobile/android/RELEASE.md).
 
 ### Admission diagnostics
 

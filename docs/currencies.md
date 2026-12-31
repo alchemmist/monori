@@ -183,8 +183,103 @@ The `resolution` counts show which currency source applies to legacy rows:
 To verify the command without a ledger copy, see the
 [operator tests and disposable PostgreSQL runner](development.md#test).
 On failure, check the target, read permissions and schema before retrying.
+Both inventory modes and the valuation preflight reject non-text labels
+other than NULL. Even an empty SQLite BLOB aborts the scan with exit 2 and
+no partial report.
 Keep the counts private and review discrepancies separately. Inference uses
 current account metadata. If an account changed currency, an older transaction
 with a blank label may have used a different currency. Inferred counts alone
 do not authorize automatic backfill. This report does not rewrite, price or
 migrate rows, and a successful run is not an activation check.
+
+### Exact statement identity inventory
+
+On a copy at schema 0045 or later, use the same connection setup to check
+whether a [statement key](importing.md#deduplication) covers more than one
+currency. This option replaces the label report. It sorts occurrences by
+account and stored fingerprint on the database and prints only counts.
+Allow database space for the sort. The command keeps only the known codes
+for one key at a time.
+
+```sh
+uv run --locked --group runtime python scripts/legacy_currency_inventory.py --import-identities
+```
+
+- `transactions` counts one current occurrence per row, regardless of source.
+  `additional_originals` counts a second occurrence under `import_account_id`
+  when that account ID is present and `import_hash` differs from `hash`.
+  Equal fingerprints count once. `detached_originals` counts retained import
+  fingerprints without an import account ID; they add no statement occurrence.
+- `legacy_keys` counts distinct account and fingerprint pairs. `currency_keys`
+  counts distinct triples of account, fingerprint and recognized currency
+  after trimming and uppercasing the code.
+  `mixed_keys` counts legacy keys with at least two such codes. For example,
+  two USD occurrences and one CHF occurrence under one key give three
+  occurrences, one legacy key, two currency keys and one mixed key. This is
+  not evidence that any of the three purchases should be removed.
+- Both occurrences use the transaction label, or **only if blank or NULL**,
+  the current account label. `unresolved_occurrences` counts occurrences
+  with no recognized code, including explicit unknowns. These still contribute
+  to `legacy_keys` but not `currency_keys`. `moved_blank_originals` counts
+  additional originals with a different account ID and no transaction label.
+  Check their statements: 0045 retained the identity available at upgrade,
+  not earlier moves or a separate original currency. Inferred labels are
+  unconfirmed for both current and original occurrences.
+
+This checks stored exact keys, not whether each digest still matches the
+editable fields. For example, splitting off a refund can reduce the remaining
+amount without changing its stored hash. The inventory does not simulate bank
+matching or workbook reservations, and it does not change live replay. A zero
+mixed count cannot rule out a previously skipped import.
+
+## Read-only historical valuation preflight
+
+Use the [inventory setup](#read-only-legacy-currency-inventory) on a protected
+copy at schema **0049** with read access to `transactions`, `accounts`, `users`
+and `exchange_rates`. Set exactly one of `MONORI_DB` and `MONORI_DATABASE_URL`.
+Run from the repository root:
+
+```sh
+uv run --locked --group runtime python -m scripts.currency_valuation_preflight
+```
+
+The command streams transactions and stored quotes in date order in one
+read-only snapshot (SQLite `mode=ro` or PostgreSQL repeatable read with two
+server-side cursors). It checks every transaction, including hidden rows,
+without fetching rates, changing data or running migrations. Keep the aggregate
+JSON private. Exit 2 with no report means the scan failed: check target,
+permissions, schema and data integrity. Exit 0 means the scan completed,
+**not** that the ledger is ready for backfill or activation.
+
+Each map sums to `transactions`; omitted counts are zero:
+
+- `resolution` matches the inventory. `reporting` and `account` group the
+  first outcome per transaction by `explicit`, `inferred_unconfirmed` or
+  `unresolved`. Recognized codes are trimmed and uppercased for the check only.
+  Unknown explicit codes never fall back to the account. A current account
+  currency cannot prove a blank row's original denomination: verify inferred
+  rows against historical evidence even if they look convertible.
+- `base_amount` and `actual_account_amount` count stored `null`, `negative`,
+  `zero`, `positive` and `invalid` values. A stored reporting amount is not
+  evidence of correct pricing. The check always recomputes from the original
+  signed amount. A valid non-NULL bank posting, including zero, yields
+  `account` outcome `actual` instead of requiring native conversion. It never
+  supplies a reporting price. With NULL, check the account conversion instead.
+
+Investigate missing accounts, owners, missing or unknown currencies, invalid
+transaction dates and missing or invalid signed amounts first. Even a zero
+or an override cannot bypass those checks. A bad owner reporting code blocks
+only `reporting`; an invalid override blocks only `account`.
+
+For valid inputs, zero and same-currency amounts need no quote
+(`no_quote_needed`). Like `to_base`, the preflight skips quotes for zero.
+In contrast, `rates.convert` looks up both legs across currencies even for zero.
+Otherwise `convertible` means MFK could convert using
+exact quotes on or before the local transaction day, with RUB at 1/1.
+For `missing_source_rate`, `missing_target_rate` or `missing_both_rates`,
+check publication dates for the original currency and the respective target
+(owner's reporting or linked account currency). Review `invalid_rate` and
+`overflow` separately; never substitute a later quote or assume parity.
+For example, `inferred_unconfirmed/convertible` in `reporting` is a hypothetical
+price, not authorization to rewrite a transaction. The command does not check
+opening balances, verify historical account changes or enable any workflow.
