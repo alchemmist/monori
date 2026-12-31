@@ -83,3 +83,29 @@ it("offers a manual Android return without exchanging or retaining the query in 
     );
     expect(request).not.toHaveBeenCalled();
 });
+
+it.each([
+    ["debug", "io.monori.app.debug"],
+    ["app", "io.monori.app"],
+])("routes %s once and keeps manual retry when blocked", async (variant, pkg) => {
+    const state = `monori-${variant}.random`;
+    const assign = vi.fn(() => {
+        if (assign.mock.calls.length === 1) throw new Error("blocked");
+    });
+    vi.stubGlobal("navigator", { userAgent: "Android" });
+    vi.stubGlobal("location", {
+        href: `https://example.org/oidc/callback?state=${state}&code=ok&access_token=no`,
+        pathname: "/oidc/callback",
+        assign,
+    });
+    sessionStorage.setItem("monori_oidc_transaction", "other");
+    render(<SsoCallback />, { reactStrictMode: true });
+    const button = await screen.findByRole("button", { name: "Open Monori" });
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(
+        `intent://example.org/oidc/callback?state=${state}&code=ok#Intent;scheme=https;package=${pkg};end`,
+    );
+    fireEvent.click(button);
+    expect(assign).toHaveBeenCalledTimes(2);
+    expect(sessionStorage.getItem("monori_oidc_transaction")).toBe("other");
+});

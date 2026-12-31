@@ -272,20 +272,22 @@ export default function SettingsPage({
                             onChange={(event) => setDecorations(event.currentTarget.checked)}
                         />
                     </Row>
-                    <Row
-                        label="Budget Total and Avg columns"
-                        hint="Left places Total and Avg immediately after Category in the year view"
-                    >
-                        <SegmentedControl<"left" | "right">
-                            className="seg-l"
-                            value={totalPosition}
-                            onChange={setTotalPosition}
-                            data={[
-                                { value: "left", label: "Left" },
-                                { value: "right", label: "Right" },
-                            ]}
-                        />
-                    </Row>
+                    {!import.meta.env["VITE_MONTH_ONLY"] && (
+                        <Row
+                            label="Budget Total and Avg columns"
+                            hint="Left places Total and Avg immediately after Category in the year view"
+                        >
+                            <SegmentedControl<"left" | "right">
+                                className="seg-l"
+                                value={totalPosition}
+                                onChange={setTotalPosition}
+                                data={[
+                                    { value: "left", label: "Left" },
+                                    { value: "right", label: "Right" },
+                                ]}
+                            />
+                        </Row>
+                    )}
                 </Section>
 
                 {!demoRoute() && user && (
