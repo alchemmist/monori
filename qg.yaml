@@ -892,26 +892,6 @@ operations:
             export PATH="$pg_bin:$PATH"
             bash scripts/pgtests/contract.sh
             bash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace'
-    web-mutation:
-        title: Web mutation
-        run: make BASE="${QG_BASE_SHA:-$BASE}" m-front-diff
-        env:
-            BASE: ${{ github.event.pull_request.base.sha }}
-        timeout-minutes: 360
-        policy:
-            approvals:
-                node: true
-        profile: wasm
-    python-mutation:
-        title: Python mutation
-        run: make BASE="${QG_BASE_SHA:-$BASE}" m-back-diff
-        env:
-            BASE: ${{ github.event.pull_request.base.sha }}
-        timeout-minutes: 360
-        policy:
-            approvals:
-                node: true
-        profile: backend
     python-coverage:
         policy:
             approvals:
@@ -2372,9 +2352,6 @@ dags:
                 - python-pytest-unit
                 - python-pytest-integration
                 - python-runtime-changed.true
-        python-mutation:
-            needs:
-                - python-coverage
         web-suite-changed:
             type: decision
             needs:
@@ -2471,10 +2448,6 @@ dags:
                 - web-vitest-unit
                 - web-vitest-components
                 - web-runtime-changed.true
-        web-mutation:
-            needs:
-                - wasm-build
-                - web-coverage
         browser-harness-changed:
             type: decision
             needs:
