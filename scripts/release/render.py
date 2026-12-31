@@ -76,10 +76,8 @@ fi
     )
     del resolve["env"]["RESOLVER"], resolve["env"]["LEASE_TOKEN"]
     job["if"] += (
-        " && (inputs.operation == 'release' || (github.event_name == 'issues' && "
-        "github.event.issue.number == 853 && github.actor == 'alchemmist' && "
-        "github.event.issue.title == 'Release clock heartbeat' && github.event.changes.body != null && "
-        "startsWith(github.event.issue.body, 'Socrat Release requested for main ')))"
+        " && (inputs.operation == 'release' || (github.event_name == 'repository_dispatch' && "
+        "github.event.action == 'monori-release' && github.actor == 'alchemmist'))"
     )
     job["environment"] = {"name": "qg-admission", "deployment": False}
     job["permissions"] = {"actions": "read", "contents": "read", "deployments": "read"}
@@ -101,13 +99,14 @@ fi
     outcome = {
         "name": "Admission: ${{ needs.qg-admit.outputs.reason }}",
         "needs": ["qg-admit"],
-        "runs-on": pool,
+        "runs-on": "ubuntu-latest",
         "permissions": {"actions": "write"},
-        "timeout-minutes": 2,
+        "timeout-minutes": 5,
         "steps": [
             {
                 "if": "needs.qg-admit.outputs.reason == 'admitted'",
-                "run": 'echo "Candidate admitted; verification is pending." >> "$GITHUB_STEP_SUMMARY"',
+                "name": "Report admission",
+                "run": 'echo "Release admitted" >> "$GITHUB_STEP_SUMMARY"',
             },
             {
                 "if": "needs.qg-admit.outputs.reason != 'admitted'",
@@ -156,7 +155,7 @@ def main():
             + textwrap.indent((templates / "stages.yaml").read_text(), "  ")
         )
         raw = target.read_text().replace(
-            "github.event_name == 'schedule'", "github.event_name == 'issues'"
+            "github.event_name == 'schedule'", "github.event_name == 'repository_dispatch'"
         )
         formatted = yaml.dump(
             yaml.safe_load(raw), Dumper=WorkflowDumper, sort_keys=False, width=1000

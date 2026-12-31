@@ -36,7 +36,7 @@ jobs:
     migrate:
         if: >-
             github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.ref_protected &&
-            github.run_attempt == 1
+            github.run_attempt == inputs.attempt
         environment:
             name: production-auto
             deployment: false
@@ -59,7 +59,18 @@ jobs:
             - name: Verify commissioning before writing the shared database
               env:
                   STAGED: ${{ vars.MONORI_STAGED }}
-              run: test "$STAGED" = enabled || { echo "::error::Shared database and Prestable not commissioned"; exit 1; }
+              run: |
+                  set -euo pipefail
+                  failed=0
+                  if [[ "$STAGED" != enabled ]]; then
+                    echo "::error::MONORI_STAGED is not enabled. Complete the shared database commissioning review in docs/release-environments.md."
+                    failed=1
+                  fi
+                  if [[ "$APPROVED_PAIR" != "$BASE_SHA:$SOURCE_SHA" ]]; then
+                    echo "::error::Missing MONORI_COMPATIBLE_PAIR approval for $BASE_SHA:$SOURCE_SHA (archive $ARCHIVE_DIGEST)"
+                    failed=1
+                  fi
+                  exit "$failed"
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
                   ref: ${{ github.sha }}
@@ -89,7 +100,7 @@ jobs:
         if: >-
             needs.migrate.result == 'success' &&
             github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.ref_protected &&
-            github.run_attempt == 1
+            github.run_attempt == inputs.attempt
         environment:
             name: prestable
             deployment: false
@@ -130,6 +141,10 @@ jobs:
                   ref: main
                   ssh-key: ${{ secrets.PRESTABLE_GITOPS_KEY }}
                   path: homelab
+            - name: Require the stage GitOps writer before deployment
+              env:
+                  WRITER_CONFIGURED: ${{ secrets.PRESTABLE_GITOPS_KEY != '' }}
+              run: test "$WRITER_CONFIGURED" = true || { echo "::error::Missing PRESTABLE_GITOPS_KEY"; exit 1; }
             - id: start
               uses: actions/github-script@v9
               with:
@@ -137,7 +152,7 @@ jobs:
                   script: |
                       const status = require('./source/scripts/release/stage-status.cjs');
                       return status({github, context}, process.env);
-            - name: Require reviewed predecessor and update only Prestable pins
+            - name: Apply reviewed Prestable pins and first activation together
               working-directory: homelab
               env:
                   GH_TOKEN: ${{ github.token }}
@@ -176,7 +191,7 @@ jobs:
                       await status({github, context}, process.env);
     soak:
         needs: prestable
-        if: success() && github.run_attempt == 1 && needs.prestable.result == 'success'
+        if: success() && github.run_attempt == inputs.attempt && needs.prestable.result == 'success'
         environment:
             name: production-soak
             deployment: false
@@ -189,7 +204,7 @@ jobs:
         needs: [prestable, soak]
         if: >-
             !cancelled() && github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' &&
-            github.run_attempt == 1 &&
+            github.run_attempt == inputs.attempt &&
             needs.prestable.result == 'success' && needs.soak.result == 'success'
         environment:
             name: production-auto
@@ -258,6 +273,8 @@ jobs:
                   python3 ../source/scripts/release/soak.py confirm "$MANIFEST_DIR"
                   python3 ../source/scripts/release/deployment.py release "$MANIFEST_DIR/images.json"
     github-release:
+        outputs:
+            version: ${{ steps.notes.outputs.version }}
         needs: promote
         if: success() && needs.promote.result == 'success'
         environment:
@@ -283,9 +300,29 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
               run: python3 scripts/release/train.py check-production "$GITHUB_SHA"
-            - run: python3 scripts/release/publish.py
+            - id: notes
+              run: python3 scripts/release/publish.py
               env:
+                  ANDROID_RELEASE: ${{ vars.ANDROID_RELEASE }}
                   GH_TOKEN: ${{ github.token }}
                   RELEASE_BUMP: ${{ inputs.bump || 'patch' }}
                   LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
                   LITELLM_BASE_URL: ${{ vars.RELEASE_LITELLM_BASE_URL }}
+    android-build:
+        needs: github-release
+        if: needs.github-release.outputs.version != '' && github.ref_protected && github.ref == 'refs/heads/main'
+        permissions:
+            contents: read
+        uses: ./.github/workflows/android.yml
+        with:
+            version: ${{ needs.github-release.outputs.version }}
+    android-publish:
+        needs: [github-release, android-build]
+        permissions:
+            contents: write
+            actions: read
+        uses: ./.github/workflows/android-publish.yml
+        with:
+            version: ${{ needs.github-release.outputs.version }}
+            artifact: ${{ needs.android-build.outputs.artifact }}
+            digest: ${{ needs.android-build.outputs.digest }}

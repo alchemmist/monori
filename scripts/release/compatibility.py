@@ -42,4 +42,6 @@ def check_compatibility(release):
         EVIDENCE.is_file() and not EVIDENCE.is_symlink(),
         "No compatibility evidence for pg-common",
     )
-    validate(json.loads(EVIDENCE.read_bytes()), release, datetime.now(UTC))
+    record = json.loads(EVIDENCE.read_bytes())
+    validate(record, release, datetime.now(UTC))
+    return record

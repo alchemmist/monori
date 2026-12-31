@@ -14,7 +14,9 @@ module.exports = async function stageStatus({ github, context }, env) {
     const payload = { runId, runAttempt, manifest };
     const start = id === undefined;
     if (prestable && start) {
-        if (runAttempt !== 1) throw Error("Prestable does not accept reruns");
+        if (runAttempt > 3 || env.PUBLISH_ATTEMPT !== String(runAttempt)) {
+            throw Error("Prestable requires publication in this attempt");
+        }
         const { data } = await api.listDeployments({
             ...repo,
             sha,

@@ -127,6 +127,16 @@ runs in the sync worker's browser. The server stores the phone number and
 session encrypted. No external exporter or file upload is needed. This is
 one connection across your accounts, not a replacement for a bank login.
 
+If a CAPTCHA refresh click times out, Monori retries the click once only if
+it can still see the same puzzle. If the click fails again or no new image
+appears, restart sign-in. A refresh never submits a text answer.
+
+If FNS declines to start SMS verification, wait a few minutes before signing
+in again. A visible code form does not guarantee a new challenge. In sync
+logs, `fns_sms_start` identifies the request for a code and `fns_sms` the
+verification step. HTTP 422 during verification does not by itself establish
+that the code was mistyped or that FNS was offline.
+
 The first sync requests the last 30 calendar days. Sync again to fetch newer
 receipts. Monori also checks the previous seven days for late arrivals. If
 scheduled sync is enabled on your server, you can opt in after a successful

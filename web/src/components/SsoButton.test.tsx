@@ -1,3 +1,4 @@
+import { androidReturn } from "./androidReturn.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import SsoButton, { SsoCallback } from "./SsoButton.jsx";
@@ -38,5 +39,47 @@ it("does not exchange an unsolicited callback and scrubs the URL", async () => {
         "/login",
     );
     expect(window.location.search).toBe("");
+    expect(request).not.toHaveBeenCalled();
+});
+
+it("finishes a pending browser transaction on Android instead of offering an app return", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Android" });
+    vi.stubGlobal("location", new URL("https://example.org/oidc/callback?state=test&code=ok"));
+    sessionStorage.setItem(
+        "monori_oidc_transaction",
+        JSON.stringify({ transaction: "pending", link: false }),
+    );
+    const request = vi.fn().mockResolvedValue(new Response(null, { status: 403 }));
+    vi.stubGlobal("fetch", request);
+    render(<SsoCallback />);
+    expect(await screen.findByText(/does not have access/)).toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith("/api/auth/oidc/finish", expect.anything());
+    expect(screen.queryByRole("button", { name: "Open Monori" })).toBeNull();
+});
+
+it("offers a manual Android return without exchanging or retaining the query in history", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Android" });
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    window.history.replaceState(null, "", "/oidc/callback?state=test&code=ok");
+    const url = new URL("https://example.org/oidc/callback?state=test&code=ok&access_token=secret");
+    expect(androidReturn(url, "Android")).toBe(
+        "intent://example.org/oidc/callback?state=test&code=ok#Intent;scheme=https;package=io.monori.app;end",
+    );
+    url.searchParams.append("state", "dup");
+    expect(androidReturn(url, "Android")).toBeUndefined();
+    const assign = vi.fn();
+    vi.stubGlobal("location", {
+        href: "https://example.org/oidc/callback?state=test&code=ok",
+        pathname: "/oidc/callback",
+        assign,
+    });
+    render(<SsoCallback />);
+    const open = await screen.findByRole("button", { name: "Open Monori" });
+    expect(assign).not.toHaveBeenCalled();
+    fireEvent.click(open);
+    expect(assign).toHaveBeenCalledWith(
+        "intent://example.org/oidc/callback?state=test&code=ok#Intent;scheme=https;package=io.monori.app;end",
+    );
     expect(request).not.toHaveBeenCalled();
 });
