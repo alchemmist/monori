@@ -9,6 +9,7 @@ import sys
 from collections import Counter
 from contextlib import closing
 from pathlib import Path
+from typing import TypedDict
 
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
@@ -34,6 +35,15 @@ MAX_BATCH = 500
 MIN_ID = -(2**63)
 MAX_ID = 2**63 - 1
 BATCH = "SELECT t.id, " + LEDGER_FIELDS + " WHERE t.id BETWEEN ? AND ? ORDER BY t.id LIMIT ?"
+
+
+class BatchReport(TypedDict):
+    """One scanned page and its checkpoint on the frozen clone."""
+
+    applied: bool
+    scanned: int
+    outcomes: dict[str, int]
+    resume: str | None
 
 
 def _clone(*, apply: bool) -> DatabaseConnection:
@@ -129,7 +139,7 @@ def _bounds(connection: DatabaseConnection, resume: str | None) -> tuple[int, in
 
 def _batch(
     connection: DatabaseConnection, resume: str | None, limit: int, *, apply: bool
-) -> dict[str, object]:
+) -> BatchReport:
     _begin(connection, apply=apply)
     low, high = _bounds(connection, resume)
     rows = connection.execute(BATCH, (low, high, limit + 1)).fetchall()

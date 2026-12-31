@@ -10,11 +10,13 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+import psycopg
 import pytest
 
 from monori.server.app import db
 from monori.server.app.account_currencies import to_base
-from monori.server.app.db_types import DatabaseConnection
+from monori.server.app.db_records import db_int, db_optional_int
+from monori.server.app.db_types import DatabaseConnection, DatabaseRow
 from monori.server.app.pg_runtime import Connection as PostgresConnection
 from monori.server.app.rates import stored_rate
 from scripts import currency_valuation_backfill as backfill
@@ -70,13 +72,13 @@ def clone(
         yield connection
 
 
-def _run(capsys: pytest.CaptureFixture[str], *args: str) -> dict[str, object]:
+def _run(capsys: pytest.CaptureFixture[str], *args: str) -> backfill.BatchReport:
     with patch.object(sys, "argv", ["backfill", *args]):
         backfill.main()
     output = capsys.readouterr()
     assert not output.err
     assert "private" not in output.out
-    result: dict[str, object] = json.loads(output.out)
+    result: backfill.BatchReport = json.loads(output.out)
     return result
 
 
@@ -89,24 +91,27 @@ def _reject(capsys: pytest.CaptureFixture[str], *args: str) -> None:
     assert "private" not in output.err
 
 
-def _snapshot(connection: DatabaseConnection) -> list[tuple[object, ...]]:
-    return [
-        tuple(row)
-        for row in connection.execute("""
+def _snapshot(connection: DatabaseConnection) -> list[DatabaseRow]:
+    return list(
+        connection.execute("""
             SELECT id, date, amount, account_id, currency, actual_account_amount, hash,
                    import_account_id, import_hash, source, hidden, uid, description
             FROM transactions ORDER BY id
         """)
+    )
+
+
+def _revisions(connection: DatabaseConnection) -> list[int]:
+    return [
+        db_int(row[0])
+        for row in connection.execute("SELECT ledger_revision FROM users ORDER BY id")
     ]
 
 
-def _revisions(connection: DatabaseConnection) -> list[object]:
-    return [row[0] for row in connection.execute("SELECT ledger_revision FROM users ORDER BY id")]
-
-
-def _amounts(connection: DatabaseConnection) -> list[object]:
+def _amounts(connection: DatabaseConnection) -> list[int | None]:
     return [
-        row[0] for row in connection.execute("SELECT base_amount FROM transactions ORDER BY id")
+        db_optional_int(row[0])
+        for row in connection.execute("SELECT base_amount FROM transactions ORDER BY id")
     ]
 
 
@@ -297,21 +302,23 @@ def test_writer_lock_held_during_quote_selection_but_not_preview(
     clone.commit()
     observed: list[bool] = []
 
-    def observe(connection: DatabaseConnection, code: str, day: str) -> object:
+    def observe(connection: DatabaseConnection, code: str, day: str) -> DatabaseRow | None:
         if isinstance(clone, sqlite3.Connection):
             clone.execute("PRAGMA busy_timeout=0")
-            try:
-                clone.execute("BEGIN IMMEDIATE")
-            except sqlite3.OperationalError as error:
-                if error.sqlite_errorcode != sqlite3.SQLITE_BUSY:
-                    raise
-                observed.append(True)
-            else:
-                observed.append(False)
         else:
-            (row,) = clone.execute("SELECT pg_try_advisory_xact_lock(1297043023)").fetchall()
-            observed.append(not row[0])
-        clone.rollback()
+            clone.execute("SET LOCAL lock_timeout='100ms'")
+        try:
+            db.begin_write(clone)
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                raise
+            observed.append(True)
+        except psycopg.errors.LockNotAvailable:
+            observed.append(True)
+        else:
+            observed.append(False)
+        finally:
+            clone.rollback()
         return stored_rate(connection, code, day)
 
     with patch.object(backfill, "stored_rate", observe):
