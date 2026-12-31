@@ -12,6 +12,10 @@ function average(history: (BudgetMonth | undefined)[], field: "budgeted" | "outf
     return field === "outflows" ? Math.max(0, -mean) : mean;
 }
 
+function unavailablePlan(unavailable: string) {
+    return { cells: [], available: null, unavailable };
+}
+
 export function quickBudget(
     snapshot: Snapshot,
     range: Map<number, BudgetYearResult>,
@@ -48,30 +52,22 @@ export function quickBudget(
             history: [at(month - 2), at(month - 3), at(month - 4)],
         };
     });
+    const availableNow = range.get(year)?.available[month - 1];
+    const limit = BigInt(Number.MAX_SAFE_INTEGER);
     function plan(value: (row: (typeof rows)[number]) => number | undefined) {
+        if (availableNow == null) return unavailablePlan("Missing budget history");
         const cells: BudgetCell[] = [];
-        let available = BigInt(range.get(year)!.available[month - 1]!);
-        let unavailable = "";
+        let available = BigInt(availableNow);
         for (const row of rows) {
             const amount = value(row);
-            if (amount == null || !row.current) {
-                unavailable = "Missing budget history";
-                break;
-            }
-            if (!Number.isSafeInteger(amount)) {
-                unavailable = "Amount out of range";
-                break;
-            }
+            if (amount == null || !row.current) return unavailablePlan("Missing budget history");
+            if (!Number.isSafeInteger(amount)) return unavailablePlan("Amount out of range");
             if (amount === row.current.budgeted) continue;
             available += BigInt(row.current.budgeted) - BigInt(amount);
             cells.push({ categoryId: row.category.id, year, month, amount });
         }
-        if (!Number.isSafeInteger(Number(available))) unavailable = "Amount out of range";
-        return {
-            cells: unavailable === "" ? cells : [],
-            available: Number(available),
-            unavailable,
-        };
+        if (available > limit || available < -limit) return unavailablePlan("Amount out of range");
+        return { cells, available: Number(available), unavailable: "" };
     }
     return {
         last: plan((row) => row.history[0]?.budgeted),
