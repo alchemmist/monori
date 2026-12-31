@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const origin = "tauri://localhost";
@@ -109,6 +110,19 @@ test("concurrent requests preserve bytes, opaque handles, query, HTTP conflicts 
     assert.equal((await write).status, 409);
     assert.equal((await write).url, url);
     assert.deepEqual(new Uint8Array(await (await write).arrayBuffer()), bytes);
+});
+
+test("write capacity errors propagate before HTTP decoding and have a translation", async (t) => {
+    const { fetch, calls } = await documentBridge(t);
+    const result = fetch(origin + "/api/transactions", { method: "POST" });
+    await new Promise(setImmediate);
+    const message = "Write limit reached. Sign in again.";
+    calls[0].reply({ error: message });
+    await assert.rejects(result, { message });
+    const labels = JSON.parse(
+        readFileSync(new URL("../../common/ru.json", import.meta.url), "utf8"),
+    );
+    assert.ok(labels[message]);
 });
 
 test("only sanitized native errors reach the UI; writes are not replayed", async (t) => {
