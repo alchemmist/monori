@@ -130,6 +130,10 @@ jobs:
                   ref: main
                   ssh-key: ${{ secrets.PRESTABLE_GITOPS_KEY }}
                   path: homelab
+            - name: Require the stage GitOps writer before deployment
+              env:
+                  WRITER_CONFIGURED: ${{ secrets.PRESTABLE_GITOPS_KEY != '' }}
+              run: test "$WRITER_CONFIGURED" = true || { echo "::error::Missing PRESTABLE_GITOPS_KEY"; exit 1; }
             - id: start
               uses: actions/github-script@v9
               with:

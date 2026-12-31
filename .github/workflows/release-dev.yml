@@ -61,6 +61,10 @@ jobs:
                   merge-multiple: true
                   path: ${{ runner.temp }}/candidate
             - run: python3 source/scripts/release/candidate.py verify "$RUNNER_TEMP/candidate"
+            - name: Require the stage GitOps writer before deployment
+              env:
+                  WRITER_CONFIGURED: ${{ secrets.DEV_GITOPS_KEY != '' }}
+              run: test "$WRITER_CONFIGURED" = true || { echo "::error::Missing DEV_GITOPS_KEY"; exit 1; }
             - id: start
               uses: actions/github-script@v9
               with:
@@ -164,7 +168,6 @@ jobs:
               with:
                   repository: alchemmist/homelab
                   ref: main
-                  ssh-key: ${{ secrets.DEV_GITOPS_KEY }}
                   persist-credentials: false
                   path: homelab
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
