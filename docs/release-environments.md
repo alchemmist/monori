@@ -224,6 +224,25 @@ a second account or weakening authentication. Do not run browser E2E on shared d
 
 ## Staged promotion runbook (not activated)
 
+Full Release checks commissioning immediately after admission and before the
+quality graph. The `commissioning` job runs without checkout or token permissions;
+it checks `MONORI_STAGED` and the existing pair against the admitted production
+base and candidate, not an archive that does not exist yet. A red preflight is
+not a SQL failure. The later write job must independently recheck the pair,
+archive evidence and lease. Do not retry an old workflow to pick up new guards.
+
+To qualify an image without commissioning pg-common, dispatch **Release** on
+protected `main` with `operation=dev` (`gh workflow run github-release.yml
+--ref main -f operation=dev`). This still claims the train, runs the checks,
+publishes immutable images and runs browser acceptance only on the TLS Dev
+host. It cannot enter downstream or production maintenance. A successful Dev
+run is not a production recovery source. Admission checks its completed job
+results before looking at earlier leases. If those results are ambiguous, stop
+and inspect Actions rather than deleting the lease. A later full release must
+repeat verification and Dev: there is no cross-run authorization to resume.
+Revert the preflight change only after all Dev-only leases are accounted for;
+older coordinators interpret successful runs as production promotions.
+
 The `production-soak` environment is a secret-free timer restricted to the
 `main` branch, with a 60-minute wait and administrator bypass. It does not
 replace the `production` maintenance approval. The stage must not be enabled

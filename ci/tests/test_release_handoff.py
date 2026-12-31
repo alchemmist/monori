@@ -82,9 +82,18 @@ def test_train_admits_full_graph_before_building_images() -> None:
         "contents": "read",
         "deployments": "read",
     }
-    for key in ("candidate", "publish", "dev", "downstream", "production-maintenance"):
+    for key in (
+        "commissioning",
+        "candidate",
+        "publish",
+        "dev",
+        "downstream",
+        "production-maintenance",
+    ):
         del jobs[key]
     del jobs["qg-admission-result"]
+    assert jobs["workflow-graph"]["needs"] == ["qg-admit", "commissioning"]
+    jobs["workflow-graph"]["needs"].remove("commissioning")
     assert set(jobs["qg-verified"]["needs"]) == jobs.keys() - {"qg-verified"}
     for key in jobs.keys() - {"qg-admit"}:
         assert "qg-admit" in jobs[key]["needs"]
@@ -141,7 +150,7 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     jobs = release["jobs"]
     publish = jobs["publish"]
     candidate = jobs["candidate"]
-    assert candidate["needs"] == ["qg-verified", "qg-admission-result"]
+    assert candidate["needs"] == ["qg-verified", "qg-admission-result", "commissioning"]
     assert "needs.qg-verified.result == 'success'" in candidate["if"]
     assert "github.run_attempt == 1" in candidate["if"]
     assert "github.repository == 'alchemmist/monori'" in jobs["qg-admit"]["if"]
@@ -234,7 +243,14 @@ def test_shared_schema_migration_precedes_prestable() -> None:
 
 def split_jobs[T](jobs: dict[str, T]) -> tuple[dict[str, T], dict[str, T]]:
     """Partition the generated graph and privileged consumers without filtering unknown jobs."""
-    stages = {"candidate", "publish", "dev", "downstream", "production-maintenance"}
+    stages = {
+        "commissioning",
+        "candidate",
+        "publish",
+        "dev",
+        "downstream",
+        "production-maintenance",
+    }
     return {k: v for k, v in jobs.items() if k not in stages}, {k: jobs[k] for k in stages}
 
 
@@ -278,7 +294,9 @@ def test_socrat_runner_routing() -> None:
 def test_release_runner_routing() -> None:
     push = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     _, release = split_jobs(push)
-    assert release.pop("candidate")["runs-on"] == "ubuntu-latest"
+    assert [release.pop(key)["runs-on"] for key in ("commissioning", "candidate")] == [
+        "ubuntu-latest"
+    ] * 2
     dev = release.pop("dev")
     assert dev["uses"] == "./.github/workflows/release-dev.yml"
     assert dev["needs"] == ["candidate", "publish"]
@@ -402,3 +420,41 @@ def test_downstream_lock_covers_all_writers_and_notes() -> None:
         "android-publish",
     }
     assert "concurrency" not in str(inner)
+
+
+def test_commissioning_fails_before_publication(tmp_path: Path) -> None:
+
+    jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
+    job = jobs["commissioning"]
+    assert job["needs"] == ["qg-admit"]
+    assert job["permissions"] == {}
+    assert job["environment"]["deployment"] is False
+    assert "'qg-admission' || 'production-auto'" in job["environment"]["name"]
+    assert (
+        "github.event_name == 'repository_dispatch' || inputs.operation == 'release'"
+        in jobs["downstream"]["if"]
+    )
+    assert "secrets." not in str(job)
+    dev, step = job["steps"]
+    assert "inputs.operation == 'dev'" in dev["if"]
+    assert "inputs.operation != 'dev'" in step["if"]
+    base, head = "a" * 40, "b" * 40
+    pair = f"{base}:{head}"
+    for flag, approval, expected in [("", pair, 1), ("enabled", "", 1), ("enabled", pair, 0)]:
+        result = SubprocessExecutor().run(
+            (
+                "env",
+                "-i",
+                f"STAGED={flag}",
+                f"BASE={base}",
+                f"PAIR={approval}",
+                f"GITHUB_SHA={head}",
+                "GITHUB_STEP_SUMMARY=summary",
+                "bash",
+                "-c",
+                step["run"],
+            ),
+            str(tmp_path),
+            10,
+        )
+        assert result.returncode == expected

@@ -76,7 +76,7 @@ fi
     )
     del resolve["env"]["RESOLVER"], resolve["env"]["LEASE_TOKEN"]
     job["if"] += (
-        " && (inputs.operation == 'release' || (github.event_name == 'repository_dispatch' && "
+        " && (inputs.operation == 'release' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'dev') || (github.event_name == 'repository_dispatch' && "
         "github.event.action == 'monori-release' && github.actor == 'alchemmist'))"
     )
     job["environment"] = {"name": "qg-admission", "deployment": False}
@@ -157,9 +157,9 @@ def main():
         raw = target.read_text().replace(
             "github.event_name == 'schedule'", "github.event_name == 'repository_dispatch'"
         )
-        formatted = yaml.dump(
-            yaml.safe_load(raw), Dumper=WorkflowDumper, sort_keys=False, width=1000
-        )
+        workflow = yaml.safe_load(raw)
+        workflow["jobs"]["workflow-graph"]["needs"].append("commissioning")
+        formatted = yaml.dump(workflow, Dumper=WorkflowDumper, sort_keys=False, width=1000)
         target.write_text(raw.splitlines()[0] + "\n" + formatted)
         train.unlink()
         ignore = root / ".prettierignore"
