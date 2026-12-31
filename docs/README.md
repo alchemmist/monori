@@ -22,6 +22,7 @@ Choose the narrowest route that answers the question. Nothing is required readin
 
 ## Evidence, not deployment instructions
 
+- [Fractional amounts in the UI](wiki/fractional-amounts.md): input, rounding, totals and confirmed failures from issue #308.
 - [Performance suite](perf/README.md): [baseline](perf/baseline.md), [projection updates](perf/projection-updates.md), [report session reuse](perf/session-reuse.md), [retention and storage](perf/report-retention.md). Measurements are workload-specific.
 - [Original bank sync design](bank-sync.md) predates the period API.
 - [Release inventory and proposals](release-environments.md) and [issue 824 handoff](handoff-824.md) include historical assumptions. Check [current workflow definitions](wiki/changes.md#delivery-and-quality) and live issue status. A handoff does not confer authority.
