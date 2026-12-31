@@ -6,7 +6,9 @@ from contextlib import closing
 from dataclasses import fields
 from unittest.mock import MagicMock, Mock, call
 
+import monori_mfk
 import pytest
+from fastapi import Request, Response
 
 from monori.server.app import load_trace, transaction_queries
 from monori.server.app.auth import AuthenticatedUser
@@ -120,3 +122,19 @@ def test_read_page_rejects_missing_or_malformed_count() -> None:
         read_page(c, USER, TransactionListFilters())
     with pytest.raises(RowTypeError, match="SQL column 'transaction count' must be an int"):
         read_page(c, USER, TransactionListFilters())
+
+
+def test_binary_page_cache(ledger: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(transaction_pages, "conn", lambda: ledger)
+    tags: dict[tuple[int, str, int, int], _Window] = {}
+    monkeypatch.setattr(transaction_pages, "_PAGE_TAGS", tags)
+    monkeypatch.setattr(transaction_pages, "_BASES", {})
+    filters = TransactionListFilters(limit=2, offset=1)
+    page = read_page(ledger, USER, filters)
+    headers = [(b"accept", transaction_pages.LEDGER_MEDIA.encode())]
+    request = Request({"type": "http", "headers": headers, "query_string": b"limit=2&offset=1"})
+    result = transaction_pages.list_transactions(request, Response(), USER, filters)
+    assert isinstance(result, Response)
+    assert result.body == monori_mfk.ledger_page(page.total, page.rows)
+    key = USER.id, result.headers["X-Monori-Ledger"], filters.limit, filters.offset
+    assert tags == {key: _Window(result.headers["etag"], 6, "2026-01-03", 6)}
