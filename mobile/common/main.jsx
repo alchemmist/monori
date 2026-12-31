@@ -90,6 +90,8 @@ function Connect() {
     function submit(event) {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
+        const password = event.currentTarget.elements.namedItem("password");
+        if (password instanceof HTMLInputElement) password.value = "";
         void run(async () => {
             if (!policy) {
                 const next = await native("connect", { address });

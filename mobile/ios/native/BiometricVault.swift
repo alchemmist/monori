@@ -71,6 +71,10 @@ private struct DeviceKeychain: VaultKeychain {
 
     func clear() throws {
         let status = SecItemDelete(query() as CFDictionary)
+        #if targetEnvironment(simulator)
+        // Unsigned Simulator archives have no access group and cannot persist an item.
+        if status == errSecMissingEntitlement { return }
+        #endif
         guard status == errSecSuccess || status == errSecItemNotFound else { throw TransportError.invalidSession }
     }
 }

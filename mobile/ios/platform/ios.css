@@ -55,3 +55,7 @@ body .inbox header {
 body .entry:has(input[name="amount"]) {
     min-height: min(78dvh, 680px);
 }
+
+body .entry:has(.discard) {
+    min-height: 0;
+}

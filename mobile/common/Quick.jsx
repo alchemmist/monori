@@ -71,7 +71,8 @@ export default function Quick() {
                     recovery={recovery}
                     refresh={refresh}
                     onWriteIssue={(outcome) => {
-                        if (outcome === "unconfirmed") void refresh(outcome);
+                        if (["unconfirmed", "deleteUnknown"].includes(outcome))
+                            void refresh(outcome);
                         else setRecovery({ outcome });
                     }}
                 />
@@ -100,6 +101,7 @@ function Entry({
     const dirty = useRef(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
+    const [removing, setRemoving] = useState(false);
     const [discard, setDiscard] = useState(false);
     const [mode, setMode] = useState(editing?.amount > 0 ? "Income" : "Expense");
     const [source, setSource] = useState(() =>
@@ -131,13 +133,41 @@ function Entry({
         event.preventDefault();
         if (recovery) return close(false);
         if (locked.current) return;
-        if (discard) setDiscard(false);
+        if (removing) setRemoving(false);
+        else if (discard) setDiscard(false);
         else if (dirty.current) setDiscard(true);
         else close(false);
     }
+    async function remove() {
+        if (!removing || locked.current || recovery) return;
+        const state = useStore.getState();
+        const latest = state.snapshot?.transactions.find((tx) => tx.id === editing.id);
+        setRemoving(false);
+        if (
+            !latest ||
+            latest.source !== "manual" ||
+            latest.transferId ||
+            latest.splits?.length ||
+            latest.refundOfId ||
+            latest.refundIds?.length ||
+            JSON.stringify(latest) !== JSON.stringify(editing)
+        ) {
+            setError({ message: "This transaction changed. Reopen it before editing." });
+            return;
+        }
+        locked.current = true;
+        setBusy(true);
+        try {
+            if (await state.deleteTransaction(editing.id)) return close(false);
+        } catch {
+            // A missing acknowledgement must never trigger a second DELETE.
+        }
+        setBusy(false);
+        onWriteIssue("deleteUnknown");
+    }
     async function save(e) {
         e.preventDefault();
-        if (locked.current || discard || recovery) return;
+        if (locked.current || discard || removing || recovery) return;
         locked.current = true;
         setBusy(true);
         setError(null);
@@ -184,7 +214,18 @@ function Entry({
                     <button onClick={() => close(false)}>{t("Discard")}</button>
                 </div>
             )}
-            <form hidden={discard} onSubmit={save} onChange={() => (dirty.current = true)}>
+            {removing && (
+                <div className="discard" role="alertdialog" aria-label={t("Delete transaction?")}>
+                    <strong>{t("Delete transaction?")}</strong>
+                    <button onClick={() => setRemoving(false)}>{t("Cancel")}</button>
+                    <button onClick={remove}>{t("Delete")}</button>
+                </div>
+            )}
+            <form
+                hidden={discard || removing}
+                onSubmit={save}
+                onChange={() => (dirty.current = true)}
+            >
                 <header>
                     <button type="button" disabled={busy} onClick={cancel}>
                         {t(recovery ? "Close" : "Cancel")}
@@ -196,9 +237,11 @@ function Entry({
                 {recovery && (
                     <div role="alert" id="quick-recovery">
                         {t(
-                            recovery.outcome === "stale"
-                                ? "Transaction saved. Refresh Transactions before editing again."
-                                : "Save not confirmed. Check Transactions before entering it again.",
+                            recovery.outcome === "deleteUnknown"
+                                ? "Deletion not confirmed. Check Transactions."
+                                : recovery.outcome === "stale"
+                                  ? "Transaction saved. Refresh Transactions before editing again."
+                                  : "Save not confirmed. Check Transactions before entering it again.",
                         )}
                         {recovery.refreshed === false && ` ${t("Refresh failed. Try again.")}`}
                     </div>
@@ -333,6 +376,15 @@ function Entry({
                         name="comment"
                         defaultValue={editing?.comment}
                     />
+                    {editing && !frozen && (
+                        <button
+                            className="delete-entry"
+                            type="button"
+                            onClick={() => setRemoving(true)}
+                        >
+                            {t("Delete transaction")}
+                        </button>
+                    )}
                 </section>
             </form>
         </dialog>

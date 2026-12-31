@@ -127,5 +127,9 @@
     "Select an active account.": "Выберите активный счёт.",
     "Select a category for this transaction type.": "Выберите категорию для этого типа операции.",
     "This transaction changed. Reopen it before editing.": "Операция изменилась. Откройте её заново перед редактированием.",
-    "Transaction saved. Refresh Transactions before editing again.": "Операция сохранена. Обновите журнал перед повторным редактированием."
+    "Transaction saved. Refresh Transactions before editing again.": "Операция сохранена. Обновите журнал перед повторным редактированием.",
+    "Delete transaction": "Удалить операцию",
+    "Delete transaction?": "Удалить операцию?",
+    "Delete": "Удалить",
+    "Deletion not confirmed. Check Transactions.": "Удаление не подтверждено. Проверьте журнал."
 }

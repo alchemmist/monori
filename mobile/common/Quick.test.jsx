@@ -363,3 +363,43 @@ it("uses only local actions for demo edits and transfers", async () => {
     ).toEqual([-1, 1]);
     expect(fetch).not.toHaveBeenCalled();
 });
+
+it("requires confirmation and sends a single DELETE", async () => {
+    fetch.mockResolvedValue(Response.json({ ok: true }));
+    open({ edit: tx });
+    click("Delete transaction");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(fetch).not.toHaveBeenCalled();
+    click("Delete transaction");
+    await act(async () => {
+        click("Delete");
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][1].method).toBe("DELETE");
+    expect(snapshot().transactions).toHaveLength(0);
+});
+
+it("does not delete a transaction changed after confirmation opened", async () => {
+    open({ edit: tx });
+    click("Delete transaction");
+    act(() =>
+        useStore.setState({ snapshot: { ...snapshot(), transactions: [{ ...tx, amount: -55 }] } }),
+    );
+    await act(async () => {
+        click("Delete");
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain("transaction changed");
+});
+
+it("reconciles an unacknowledged DELETE without submitting again", async () => {
+    fetch.mockRejectedValue(new Error("offline"));
+    open({ edit: tx });
+    click("Delete transaction");
+    await act(async () => {
+        click("Delete");
+    });
+    expect(screen.getByRole("alert").textContent).toContain("Deletion not confirmed");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(useStore.getState().load).toHaveBeenCalledTimes(1);
+});
