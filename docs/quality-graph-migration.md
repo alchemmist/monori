@@ -83,6 +83,8 @@ Artifact consumers require every producer to succeed. A change to `Makefile`,
 `qg.yaml`, shared setup scripts or the workspace Python configuration selects the
 full graph. A README change does not compile Rust. Top-level Markdown files
 under `docs/` do affect the frontend: Vite embeds them via `web/src/content.ts`.
+Changes under `android/mobile/` select `ci-unit` through `infra-changed` and
+`ci-changed` to check the release handoff alongside the Android verification workflow.
 The workflow validation job rejects tracked files without any matching route.
 
 The hybrid publisher refreshes the same PR comment on workflow completion,
