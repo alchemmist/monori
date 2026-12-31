@@ -23,8 +23,12 @@ export async function dailyUpdate() {
 }
 export async function loadVersion() {
     try {
+        const before = state;
         const { version, auto, last } = await request("status");
-        patch(isDemo() ? { version } : { version, auto, last });
+        patch({ version });
+        if (isDemo()) return;
+        if (before.auto === state.auto) patch({ auto });
+        if (before.last === state.last) patch({ last });
     } catch {
         patch({ issue: "unavailable" });
     }
@@ -49,6 +53,7 @@ async function preview(op) {
 export async function run(op) {
     if (state.busy) return;
     const demo = isDemo();
+    const enabled = !state.auto;
     patch({ busy: op, issue: null, progress: 0 });
     let timer;
     try {
@@ -60,12 +65,12 @@ export async function run(op) {
             }, 350);
         const result = demo
             ? await preview(op)
-            : await request(op, { version: state.available, enabled: !state.auto });
+            : await request(op, { version: state.available, enabled });
         if (result.issue) {
             if (op !== "daily") patch({ issue: result.issue, phase: "idle" });
             return;
         }
-        if (op === "auto") patch({ auto: !state.auto });
+        if (op === "auto") patch({ auto: enabled });
         else if (op === "download") patch({ phase: "ready" });
         else if (op === "install")
             patch({ phase: demo ? "done" : result.permission ? "permission" : "ready" });
@@ -77,6 +82,7 @@ export async function run(op) {
                     content: t("Open Settings to download the update."),
                 });
         } else if (op === "check") patch({ phase: "current", last: result.last });
+        else if (op === "daily") patch({ last: result.last });
     } catch {
         if (op !== "daily") patch({ issue: "unavailable" });
     } finally {

@@ -102,10 +102,24 @@ internal class Updates(private val activity: MainActivity) {
     private fun discover(): Offer? {
         if (BuildConfig.UPDATE_KEY.isEmpty()) throw Problem("unconfigured")
         val releases = JSONArray(String(bytes("https://api.github.com/repos/$REPO/releases?per_page=100", 4000000), Charsets.UTF_8))
-        val release = releases.objects().firstOrNull { r ->
+        val candidates = releases.objects().filter { r ->
             !r.getBoolean("draft") && !r.getBoolean("prerelease") &&
                 r.getJSONArray("assets").objects().map { it.getString("name") }.containsAll(listOf(MANIFEST, "$MANIFEST.sig"))
-        } ?: throw Problem("unavailable")
+        }
+        if (candidates.isEmpty()) throw Problem("unavailable")
+        var incompatible = false
+        val best = candidates.mapNotNull { release ->
+            try { candidate(release) } catch (e: Problem) {
+                if (e.reason != "incompatible") throw e
+                incompatible = true
+                null
+            }
+        }.maxByOrNull { it.code }
+        if (best == null && incompatible) throw Problem("incompatible")
+        return best
+    }
+
+    private fun candidate(release: JSONObject): Offer? {
         val tag = release.getString("tag_name")
         require(tag.matches(Regex("[A-Za-z0-9_-][A-Za-z0-9._+-]*")))
         val base = "$DOWNLOAD$tag/"
@@ -175,8 +189,7 @@ internal class Updates(private val activity: MainActivity) {
                 "auto" -> prefs.edit().putBoolean("auto", input.getBoolean("enabled")).apply()
                 "check", "daily" -> {
                     val now = System.currentTimeMillis()
-                    if (op == "daily" && (!out.getBoolean("auto") || now - prefs.getLong("attempt",0) < DAY)) return out
-                    prefs.edit().putLong("attempt",now).apply()
+                    if (op == "daily" && (!out.getBoolean("auto") || now - prefs.getLong("last",0) < DAY)) return out
                     offer = null
                     val next = discover()
                     prefs.edit().putLong("last",now).apply()
