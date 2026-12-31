@@ -4,6 +4,7 @@ name: Android verification
         paths:
             - "android/mobile/**"
             - "scripts/android/**"
+            - "scripts/install-wasm-bindgen.sh"
             - "scripts/release/publish.py"
             - "web/**"
             - "kernel/**"

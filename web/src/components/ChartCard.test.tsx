@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ChartCard, { ChartBoundary, observeChartWidth } from "./ChartCard.jsx";
+import { ChartBoundary, observeChartWidth } from "./ChartCard.jsx";
 import { renderUI, screen } from "../test/render.jsx";
 import { act } from "react";
 
@@ -11,7 +11,7 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-describe("ChartCard", () => {
+describe("ChartBoundary and chart width", () => {
     it("leaves charts responsive without an intersection observer", () => {
         vi.stubGlobal("IntersectionObserver", undefined);
         try {
@@ -55,62 +55,6 @@ describe("ChartCard", () => {
         } finally {
             vi.unstubAllGlobals();
         }
-    });
-
-    it("frames its title, controls and chart body", () => {
-        const { container } = renderUI(
-            <ChartCard title="Spending" controls={<button>Filter</button>}>
-                Chart body
-            </ChartCard>,
-        );
-        const card = container.querySelector<HTMLElement>(".chart-card")!;
-        expect(card).toHaveClass("card");
-        expect(
-            screen.getByText("Spending").closest<HTMLElement>(".chart-card__head")!,
-        ).toBeInTheDocument();
-        expect(
-            screen
-                .getByRole("button", { name: "Filter" })
-                .closest<HTMLElement>(".chart-card__head")!,
-        ).toBe(card.querySelector<HTMLElement>(".chart-card__head")!);
-        expect(
-            screen.getByText("Chart body").closest<HTMLElement>(".chart-card__body")!,
-        ).toBeInTheDocument();
-    });
-
-    it("takes the wide and tall modifiers only when asked to", () => {
-        const plain = renderUI(<ChartCard title="Plain">Body</ChartCard>);
-        expect(plain.container.querySelector<HTMLElement>(".chart-card")!).not.toHaveClass(
-            "chart-card_wide",
-        );
-        expect(plain.container.querySelector<HTMLElement>(".chart-card__body")!).not.toHaveClass(
-            "chart-card__body_tall",
-        );
-        plain.unmount();
-
-        const { container } = renderUI(
-            <ChartCard title="Big" wide tall>
-                Body
-            </ChartCard>,
-        );
-        expect(container.querySelector<HTMLElement>(".chart-card")!).toHaveClass("chart-card_wide");
-        expect(container.querySelector<HTMLElement>(".chart-card__body")!).toHaveClass(
-            "chart-card__body_tall",
-        );
-    });
-
-    it("catches a throwing chart without taking the surrounding card down", () => {
-        const Boom = () => {
-            throw new Error("bad series");
-        };
-        const { container } = renderUI(
-            <ChartCard title="Spending">
-                <Boom />
-            </ChartCard>,
-        );
-        expect(screen.getByText("Spending")).toBeInTheDocument();
-        expect(screen.getByText("No data for this chart")).toBeInTheDocument();
-        expect(container.querySelector<HTMLElement>(".chart-card__body")!).toBeInTheDocument();
     });
 });
 

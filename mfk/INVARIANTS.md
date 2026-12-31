@@ -14,7 +14,7 @@ MFK computes `amount × src_num × dst_den / (src_den × dst_num)` with 256-bit 
 
 ### Legacy transaction index
 
-The standalone `activity` utility (`buildTxIndex` on the web) indexes the supplied transactions, not budget activity. It sums signed category amounts or split parts regardless of account participation, skips rows with a transfer ID, and puts later-month refunds in the refund bucket. It does not infer a budget boundary from transaction rows. For example, an excluded-account expense of 20 and a budget-to-excluded transfer of 50 in one category produce −20 in this index, zero budget spending and a −50 change to available funds. Use a full snapshot projection for budget totals and `activity: true` on the projection context for economic rows.
+The standalone `activity` utility ([`buildTxIndex` in web contract tests](../web/src/engine/budgetTestSupport.ts)) indexes the supplied transactions, not budget activity. It sums signed category amounts or split parts regardless of account participation, skips rows with a transfer ID, and puts later-month refunds in the refund bucket. It does not infer a budget boundary from transaction rows. For example, an excluded-account expense of 20 and a budget-to-excluded transfer of 50 in one category produce −20 in this index, zero budget spending and a −50 change to available funds. Use a full snapshot projection for budget totals and `activity: true` on the projection context for economic rows.
 
 ## Boundary and construction
 

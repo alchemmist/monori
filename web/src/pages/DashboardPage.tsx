@@ -475,10 +475,6 @@ export function useDashboardCards({
         },
     };
 }
-export default function DashboardPage(props: Parameters<typeof useDashboardCards>[0]) {
-    const cards = useDashboardCards(props);
-    return <StaticDashboard cards={cards} />;
-}
 export function StaticDashboard({ cards }: { cards: ReturnType<typeof useDashboardCards> }) {
     const { filter, balances, metrics, charts } = cards;
     return (

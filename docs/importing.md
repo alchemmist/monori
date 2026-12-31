@@ -1,7 +1,11 @@
 # Importing statements
 
 Upload a CSV statement to review proposed destinations, categories and
-duplicate flags before committing. The API receives decoded text.
+duplicate flags before committing. The API receives decoded text. Import is
+CSV-only: rows are routed by the card tails configured on each account, or
+assigned to an account per row in the review tab. There is no paste entry, no
+remembered last account, and no prompt to bind a new card tail during an
+import — configure card tails on the account instead.
 
 ## The statement format
 
@@ -96,15 +100,15 @@ happens at two levels:
 The rule is count-based, not "collapse everything identical". For each hash, the
 server knows how many copies the database already holds; on commit it skips that
 many occurrences from the batch and inserts the rest. So if the database has one
-`COFFEE −450` on a date and your paste has three, the first is skipped as a
+`COFFEE −450` on a date and your statement has three, the first is skipped as a
 duplicate and the other two are inserted.
 
 The important consequence is that **re-importing an overlapping statement is safe
-and idempotent** — committing the same paste twice inserts nothing the second
+and idempotent** — committing the same statement twice inserts nothing the second
 time, because by then the database already holds every one of those rows.
 
 Note the flip side: genuinely repeated transactions **within a single fresh
-paste** are all kept. If a statement legitimately lists two identical operations
+statement** are all kept. If a statement legitimately lists two identical operations
 (same date, amount, and description) and neither is in the database yet, both are
 imported — the importer does not collapse them, since a bank statement can and
 does contain true duplicates.
@@ -185,7 +189,7 @@ neither comparison nor the foreign-key check returns rows; otherwise roll back.
 ## Automatic sync
 
 Instead of pasting, an account can be connected to a **bank connector** and
-synced on demand from the Accounts page. Unlike paste preview, sync can write
+synced on demand from the Accounts page. Unlike statement preview, sync can write
 rows immediately, including from partial results. A fresh period request checks
 for matching occurrences after account routing, then categorizes new rows.
 Review the statement if descriptions or account mappings have changed.

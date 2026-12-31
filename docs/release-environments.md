@@ -224,6 +224,25 @@ a second account or weakening authentication. Do not run browser E2E on shared d
 
 ## Staged promotion runbook (not activated)
 
+Full Release checks commissioning immediately after admission and before the
+quality graph. The `commissioning` job runs without checkout or token permissions;
+it checks `MONORI_STAGED` and the existing pair against the admitted production
+base and candidate, not an archive that does not exist yet. A red preflight is
+not a SQL failure. The later write job must independently recheck the pair,
+archive evidence and lease. Do not retry an old workflow to pick up new guards.
+
+To qualify an image without commissioning pg-common, dispatch **Release** on
+protected `main` with `operation=dev` (`gh workflow run github-release.yml
+--ref main -f operation=dev`). This still claims the train, runs the checks,
+publishes immutable images and runs browser acceptance only on the TLS Dev
+host. It cannot enter downstream or production maintenance. A successful Dev
+run is not a production recovery source. Admission checks its completed job
+results before looking at earlier leases. If those results are ambiguous, stop
+and inspect Actions rather than deleting the lease. A later full release must
+repeat verification and Dev: there is no cross-run authorization to resume.
+Revert the preflight change only after all Dev-only leases are accounted for;
+older coordinators interpret successful runs as production promotions.
+
 The `production-soak` environment is a secret-free timer restricted to the
 `main` branch, with a 60-minute wait and administrator bypass. It does not
 replace the `production` maintenance approval. The stage must not be enabled
@@ -247,7 +266,11 @@ The job commits only `charts/monori/files/release-schema.json` to Homelab. Argo
 runs `monori-schema` as a production PreSync Job with the verified candidate
 backend digest; the database credential stays in Kubernetes. The job waits for
 that exact commit and hook image, then verifies predecessor images and health
-before Prestable can start. Promotion removes the request. The normal PreSync
+before Prestable can start. Promotion removes the request. A new migration will not overwrite a
+pending request, even with another approved pair. Reconcile the original hook
+and catalog first; leave the compatible migrator pinned during soak. Shared
+write checks require the latest lease to belong to the same full release and
+attempt, not a Dev-only dispatch. The normal PreSync
 revision check does not replay applied SQL. A cancellation after Git push does
 not undo a schema change. Inspect Argo, the request and actual database revision
 before recovery. Never downgrade the schema or reset the version marker.
@@ -262,8 +285,14 @@ older incompatible MCP API. PostgreSQL tools must be on PATH.
 The harness starts a temporary Unix-socket-only cluster. It exercises a real
 lock timeout, runs the pinned PreSync upgrader twice in separate transactions,
 checks transactional DDL rollback on an intentionally invalid synthetic next
-migration and requires downgrade refusal. Alternating predecessor and candidate
-API sessions check prior transactions and budget/snapshot cursor agreement.
+migration and requires downgrade refusal. The predecessor stays running across the upgrade with a live runtime
+connection. The candidate edits a historical row and the predecessor edits
+candidate metadata while both API sessions are active. Synthetic SQL fixtures
+exercise zero and nonzero storage (not a production conversion writer). The
+probe checks preservation, rollback, a second user, budget/snapshot cursor
+agreement and a restarted predecessor writing on the expanded schema. Keep
+conversion writes disabled while older processes can change amounts without
+invalidating cached conversions. Both harnesses use the same overlap checks.
 This source-level rehearsal does not prove container identity, sync ownership,
 production restore readiness or authorization to write compatibility evidence.
 
@@ -405,3 +434,12 @@ The ordinary remote config discovers `.spec.ts` files, not the private
 ## Android assets
 
 After release creation, `ANDROID_RELEASE=enabled` opts into read-only builds followed by the hosted `android-production` environment. Do not bind its secrets to the generated caller. The signed manifest commits the update after anonymous asset checks. See [owner provisioning, failure handling and client contract](../android/RELEASE.md).
+
+### Admission diagnostics
+
+The admitted Release checks hosted tools and probes the public Dev revision
+without credentials. This checks availability, not candidate identity. Warnings
+about commissioning and pair approval reflect only variables visible outside
+protected environments. Confirm environment bindings with `release-access.yml`;
+only the downstream gate can authorize migration. No approval or candidate is
+created by these checks.
