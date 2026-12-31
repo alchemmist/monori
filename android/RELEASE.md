@@ -39,25 +39,25 @@ The printed temporary directory contains `unsigned.apk` and **test only** result
 1. Review the workflow, source and dependencies. Run **Android verification** on main manually without secrets. Confirm KVM, SDK, signing and both jobs pass. Verify the app ID, icon, HTTPS callback host and App Links association. No change to a user's phone is required.
 2. With explicit owner approval, on a trusted offline machine **outside any checkout**, use an encrypted volume, `umask 077`, a random password from a password manager and interactive prompts. Use one PKCS12 password for key and store. Do not use these commands for routine builds:
 
-   ```sh
-   keytool -genkeypair -storetype PKCS12 -keystore monori.p12 -alias monori -keyalg RSA -keysize 4096 -validity 15000
-   keytool -exportcert -keystore monori.p12 -alias monori -file certificate.der
-   openssl dgst -sha256 certificate.der
-   openssl genpkey -algorithm Ed25519 -out update-private.pem
-   openssl pkey -in update-private.pem -pubout -out update-public.pem
-   ```
+    ```sh
+    keytool -genkeypair -storetype PKCS12 -keystore monori.p12 -alias monori -keyalg RSA -keysize 4096 -validity 15000
+    keytool -exportcert -keystore monori.p12 -alias monori -file certificate.der
+    openssl dgst -sha256 certificate.der
+    openssl genpkey -algorithm Ed25519 -out update-private.pem
+    openssl pkey -in update-private.pem -pubout -out update-public.pem
+    ```
 
 3. Record the certificate fingerprint and independently authenticate the metadata public key. Back up the store and both key pairs encrypted in two independent offline locations under controlled access. Store the password separately. Test restore on a clean offline machine, re-export the public material and compare against trusted copies. Never put keys in project files, runner caches, issue reports or logs.
 4. Protect main, release tags and changes to workflows/scripts. Create `android-production` restricted to main; require independent review, prevent self-review and bypass where supported. A mandatory reviewer pauses signing until approved. Only this environment receives the following, **not** repository secrets or workflow call inputs. From a secure provisioning terminal with the authenticated GitHub CLI, transfer the secrets without echoing them:
 
-   ```sh
-   export GH_REPO=alchemmist/monori
-   openssl base64 -A -in monori.p12 | gh secret set ANDROID_KEYSTORE_BASE64 --env android-production
-   gh secret set ANDROID_STORE_PASSWORD --env android-production
-   gh secret set ANDROID_UPDATE_KEY --env android-production < update-private.pem
-   ```
+    ```sh
+    export GH_REPO=alchemmist/monori
+    openssl base64 -A -in monori.p12 | gh secret set ANDROID_KEYSTORE_BASE64 --env android-production
+    gh secret set ANDROID_STORE_PASSWORD --env android-production
+    gh secret set ANDROID_UPDATE_KEY --env android-production < update-private.pem
+    ```
 
-   Set environment variables `ANDROID_CERT_SHA256` (64 lowercase hexadecimal digits, no separators) and `ANDROID_UPDATE_PUBLIC` (complete Ed25519 SPKI PEM). Verify the public pin separately before embedding it in the updater. No private material belongs in the client. Keep release assets mutable for append, downloads public, and allow Actions contents write only for publishing jobs.
+    Set environment variables `ANDROID_CERT_SHA256` (64 lowercase hexadecimal digits, no separators) and `ANDROID_UPDATE_PUBLIC` (complete Ed25519 SPKI PEM). Verify the public pin separately before embedding it in the updater. No private material belongs in the client. Keep release assets mutable for append, downloads public, and allow Actions contents write only for publishing jobs.
 
 5. Only after the rehearsal and protections, set repository variable `ANDROID_RELEASE=enabled`. Use the next authorized **normal** Monori release. Approve the exact signing revision if required. Verify anonymous downloads, the signed report, installation and later a same-key upgrade on dedicated devices. Never upload local test artifacts.
 
