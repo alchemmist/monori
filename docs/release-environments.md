@@ -314,6 +314,11 @@ soak, production verification and release publication. Manual notes use the
 same slot. The train coordinator still defers admission during an active
 release: separate locks alone do not prove concurrent candidate eligibility.
 A changed predecessor still blocks promotion rather than reusing old evidence.
+At the final pre-push check the local Homelab commit already contains the
+candidate. Compare those pins with the verified manifest, but check predecessor
+health against the still-published Homelab `main`. A failure before push can
+leave a failed GitHub deployment without changing the serving revision. Confirm
+GitOps and Argo before reconciling; do not retry an already consumed slot.
 
 1. Inspect the Release run summary, published SHA and `monori-prestable`
    deployment. **Prestable edits are real.** The soak begins after health,

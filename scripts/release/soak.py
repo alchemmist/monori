@@ -22,6 +22,7 @@ from train import (
     gitops,
     leases,
     production,
+    raw,
     require,
 )
 
@@ -80,6 +81,7 @@ def check_run(release, *, committing=False):
     check_timer()
     record = current_deployment()
     require(record is not None, "Missing production observer")
+    local = gitops(Path(VALUES).read_text())
     if committing:
         require(str(record["id"]) == os.environ["PRODUCTION_ID"], "Lost production slot")
         require(
@@ -87,9 +89,14 @@ def check_run(release, *, committing=False):
             and record["sha"] == release["revision"],
             "Production run mismatch",
         )
+        require(
+            local == (release["revision"], release["images"]),
+            "Prepared GitOps pins differ from the verified candidate",
+        )
+        sha, images = gitops(raw("alchemmist/homelab", VALUES, "main"))
     else:
         require(production() == release["base"], "Predecessor changed")
-    sha, images = gitops(Path(VALUES).read_text())
+        sha, images = local
     require(
         sha == release["base"] and healthy(images),
         "Production is not healthy at the reviewed revision",
