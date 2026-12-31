@@ -1,5 +1,10 @@
+body {
+    --dock-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    --dock-height: 54px;
+    --dock-top: calc(var(--dock-bottom) + var(--dock-height));
+}
 body .layout {
-    --tab-bar-height: calc(88px + env(safe-area-inset-bottom));
+    --tab-bar-height: calc(var(--dock-top) + 16px);
     display: block;
 }
 .layout > .content {
@@ -19,8 +24,8 @@ body .layout {
 .quick-saved {
     position: fixed;
     z-index: 51;
-    bottom: calc(18px + env(safe-area-inset-bottom));
-    height: 54px;
+    bottom: var(--dock-bottom);
+    height: var(--dock-height);
     border-radius: 999px;
     justify-content: center;
     font-size: 16px;
@@ -49,7 +54,7 @@ body .layout {
     background: var(--m-accent-soft);
 }
 .quick-saved {
-    bottom: 86px;
+    bottom: calc(var(--dock-top) + 14px);
     background: var(--m-text);
     color: var(--m-surface);
     display: flex;
@@ -176,7 +181,7 @@ body:has(.inbox-track[data-open="true"]) .mobile-nav > button {
 
 /* Keep seasonal frost clear of the dock and financial figures. */
 body .winter-snow {
-    bottom: calc(76px + env(safe-area-inset-bottom));
+    bottom: calc(var(--dock-top) + 4px);
     opacity: 0.72;
 }
 body .winter-snow::before,
