@@ -13,7 +13,7 @@ from monori.server.app.importer import tx_hash
 from monori.server.app.pg_runtime import Record, record_factory
 from monori.server.app.routers import recurring
 from monori.server.app.routers.recurring import _now
-from monori.server.tests.conftest import Api, login_as
+from monori.server.tests.conftest import AccountOptions, Api, login_as
 
 PATH = "/api/recurring"
 PROCESS = f"{PATH}/process"
@@ -231,6 +231,36 @@ def test_zero_amount_rejected_on_create_and_edit(
     rid = client.post(PATH, json=body).json()["id"]
     assert client.put(f"{PATH}/{rid}", json=zero).status_code == 422
     assert [row["amount"] for row in client.get(PATH).json()["rows"]] == [body["amount"]]
+
+
+def test_schedule_edit_preserves_posted_shadow_until_transaction_edit(
+    api: Api, client: TestClient
+) -> None:
+    account = api.account("Rent", AccountOptions(currency="USD"))
+    body = {**rent_schedule(api), "accountId": account}
+    rid = client.post(PATH, json=body).json()["id"]
+    (tx_id,) = client.post(PROCESS).json()["createdTransactionIds"]
+    posted = f"{TODAY}T12:00:00"
+    lookup = (
+        "SELECT t.amount,t.currency,t.hash,t.base_amount,t.actual_account_amount"
+        " FROM transactions t JOIN recurring_occurrences o ON o.transaction_id=t.id"
+        " WHERE t.id=? AND o.recurring_id=? AND t.source='recurring'"
+    )
+    original = (-100_000, "USD", tx_hash(account, posted, -100_000, "Landlord"))
+    with closing(db.connect()) as c:
+        (row,) = c.execute(lookup, (tx_id, rid)).fetchall()
+        assert tuple(row) == (*original, None, None)
+        c.execute("UPDATE transactions SET base_amount=-9000000 WHERE id=?", (tx_id,))
+        c.commit()
+    client.put(f"{PATH}/{rid}", json={**body, "amount": -700}).raise_for_status()
+    assert client.post(PROCESS).json()["createdTransactionIds"] == []
+    with closing(db.connect()) as c:
+        (row,) = c.execute(lookup, (tx_id, rid)).fetchall()
+        assert tuple(row) == (*original, -9_000_000, None)
+    client.patch(f"/api/transactions/{tx_id}", json={"amount": -800}).raise_for_status()
+    with closing(db.connect()) as c:
+        (row,) = c.execute(lookup, (tx_id, rid)).fetchall()
+        assert tuple(row) == (-800, "USD", tx_hash(account, posted, -800, "Landlord"), None, None)
 
 
 def test_edit_preserves_history_and_reschedules_payments(api: Api, client: TestClient) -> None:

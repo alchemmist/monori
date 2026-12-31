@@ -23,6 +23,7 @@ from monori.server.app.routers.accounts_models import (
     Reorder,
 )
 from monori.server.app.rules import load_engine
+from monori.server.app.transfer_service import MOVE_TRANSACTION_SQL
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
 
@@ -347,7 +348,7 @@ def delete_account(
                 (account_id,),
             ).fetchall()
             c.executemany(
-                "UPDATE transactions SET account_id=?, hash=? WHERE id=?",
+                MOVE_TRANSACTION_SQL,
                 [
                     (
                         reassign_to,
