@@ -1,6 +1,6 @@
 import { native } from "./bridge.js";
 import { isDemo, useStore } from "@web/store.ts";
-import { t } from "./labels.js";
+import { t } from "../../common/labels.js";
 
 let state = { phase: "idle" };
 const listeners = new Set();

@@ -25,4 +25,4 @@ ci/tests/fixtures/
 web/src/demo/household.json
 
 # npm generated mobile lockfile.
-android/mobile/package-lock.json
+mobile/package-lock.json

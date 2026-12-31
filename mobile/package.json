@@ -3,8 +3,8 @@
     "private": true,
     "scripts": {
         "tauri": "tauri",
-        "build": "../../web/node_modules/.bin/vite build",
-        "test": "node --test bridge.test.js"
+        "build": "../web/node_modules/.bin/vite build",
+        "test": "node --test android/platform/bridge.test.js"
     },
     "devDependencies": {
         "@tauri-apps/cli": "2.13.1"
