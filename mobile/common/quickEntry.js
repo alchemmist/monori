@@ -94,7 +94,7 @@ export function prepareEntry(snapshot, data, { mode, source, target, category, e
     return { body };
 }
 
-async function refresh(state) {
+export async function refreshLedger(state) {
     try {
         // A pre-write budget prefetch is not evidence about the attempted write.
         invalidateWarmedLedger();
@@ -129,9 +129,9 @@ export async function writeEntry(state, body, { editing, transfer, demo }) {
             [400, 401, 403, 404, 422, 429].includes(error?.cause)
         )
             return "rejected";
-        void refresh(state);
+        // Quick owns the recovery read so the next dialog cannot race it.
         return "unconfirmed";
     }
-    if (!demo && (editing || transfer) && !(await refresh(state))) return "stale";
+    if (!demo && (editing || transfer) && !(await refreshLedger(state))) return "stale";
     return "saved";
 }

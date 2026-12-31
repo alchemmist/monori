@@ -104,14 +104,17 @@ it("does not silently substitute an archived source, category or transfer target
     update({ categories: [] });
     await submit();
     expect(screen.getByRole("alert").textContent).toContain("category");
+    expect(document.activeElement).toBe(field("category"));
     click("Transfer");
     change("to", "2");
     update({ accounts: before.accounts.map((a) => ({ ...a, archived: a.id === 2 })) });
     await submit();
     expect(screen.getByRole("alert").textContent).toContain("same currency");
+    expect(document.activeElement).toBe(field("to"));
     update({ accounts: before.accounts.slice(1) });
     await submit();
     expect(screen.getByRole("alert").textContent).toContain("active account");
+    expect(document.activeElement).toBe(field("account"));
     expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -129,6 +132,14 @@ it("refuses a cross-currency transfer even when the target changes during submit
     });
     expect(fetch).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toContain("same currency");
+});
+
+it("announces the correct dialog name for creation and editing", () => {
+    open();
+    expect(screen.getByRole("dialog", { name: "Add transaction" })).toBeTruthy();
+    click("Cancel");
+    open({ edit: tx });
+    expect(screen.getByRole("dialog", { name: "Edit transaction" })).toBeTruthy();
 });
 
 it("checks the latest ledger after yielding to kernel initialization", async () => {
@@ -226,6 +237,82 @@ it("does not turn a failed refresh into a failed patch or resend the original ti
     expect(screen.getByRole("alert").textContent).toContain("Transaction saved.");
     await submit();
     expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("blocks a stale comment edit across close and reopen, then requires a fresh draft", async () => {
+    const load = useStore.getState().load;
+    load.mockImplementationOnce(useStore.getInitialState().load).mockResolvedValueOnce("offline");
+    fetch
+        .mockResolvedValueOnce(Response.json({ ok: true }))
+        .mockRejectedValueOnce(new Error("offline"));
+    open({ edit: tx });
+    change("amount", "2.50");
+    await submit();
+    expect(body().amount).toBe(-250);
+    expect(fetch.mock.calls[0][1].method).toBe("PATCH");
+    expect(fetch.mock.calls[1][0]).toBe("/api/snapshot?light=1");
+    click("Close");
+    open({ edit: tx });
+    expect(screen.getByText("Save").disabled).toBe(true);
+    change("comment", "note");
+    await submit();
+    await act(async () => click("Refresh"));
+    expect(screen.getByRole("alert").textContent).toContain("Refresh failed");
+    await submit();
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    const latest = { ...tx, amount: -250 };
+    load.mockImplementationOnce(async () => {
+        useStore.setState({ snapshot: { ...snapshot(), transactions: [latest] } });
+        return null;
+    });
+    await act(async () => click("Refresh"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    open({ edit: latest });
+    change("comment", "note");
+    fetch.mockResolvedValueOnce(Response.json({ ok: true }));
+    await submit();
+    expect(JSON.parse(fetch.mock.calls[2][1].body)).toMatchObject({
+        amount: -250,
+        comment: "note",
+    });
+});
+
+it("keeps an ambiguous transfer locked across delayed and failed reads without replay", async () => {
+    const first = Promise.withResolvers();
+    const retry = Promise.withResolvers();
+    const load = useStore.getState().load;
+    load.mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+    fetch.mockRejectedValueOnce(new Error("lost response"));
+    open();
+    change("amount", "1");
+    click("Transfer");
+    change("to", "2");
+    await submit();
+    click("Close");
+    open();
+    expect(screen.getByText("Refreshing…").disabled).toBe(true);
+    expect(screen.getByText("Transfer").disabled).toBe(true);
+    await submit();
+    await act(async () => first.resolve("offline"));
+    click("Close");
+    open();
+    expect(screen.getByRole("alert").textContent).toContain("Save not confirmed");
+    click("Refresh");
+    click("Close");
+    open();
+    await submit();
+    expect(screen.getByText("Save").disabled).toBe(true);
+    await act(async () => retry.resolve(null));
+    expect(screen.getByRole("alert").textContent).toContain("Check Transactions");
+    await submit();
+    click("Close");
+    expect(screen.queryByRole("status")).toBeNull();
+    open();
+    expect(screen.getByText("Transfer").disabled).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(2);
 });
 
 it("keeps a confirmed transfer locked when load returns an error string", async () => {

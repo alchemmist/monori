@@ -1,7 +1,7 @@
 import { t } from "./labels.js";
 import React, { useRef, useState, useEffect } from "react";
 import { useStore, isDemo } from "@web/store.ts";
-import { categoryFits, prepareEntry, writeEntry } from "./quickEntry.js";
+import { categoryFits, prepareEntry, refreshLedger, writeEntry } from "./quickEntry.js";
 import { exactAmountInput } from "@web/format.ts";
 import { ensureKernelReady } from "@web/engine/kernel.ts";
 
@@ -17,6 +17,25 @@ export default function Quick() {
     const snapshot = useStore((s) => s.snapshot);
     const [draft, setDraft] = useState(null);
     const [saved, setSaved] = useState(false);
+    // The ledger, not the lifetime of a particular form, determines when writes are safe.
+    const [recovery, setRecovery] = useState(null);
+    function close(success) {
+        setDraft(null);
+        setSaved(success);
+        if (recovery?.refreshed) setRecovery(null);
+    }
+    async function refresh(outcome) {
+        setRecovery({ outcome, refreshing: true });
+        const refreshed = await refreshLedger(useStore.getState());
+        if (refreshed && outcome === "stale") {
+            setRecovery(null);
+            close(true);
+        } else {
+            // Even a fresh ledger cannot confirm an ambiguous write. Keep the warning
+            // until dismissed, and never enable the old draft for resubmission.
+            setRecovery({ outcome, refreshed });
+        }
+    }
     useEffect(() => {
         const show = (e) => {
             if (!useStore.getState().snapshot?.accounts.some((a) => !a.archived)) return;
@@ -48,9 +67,12 @@ export default function Quick() {
                     groups={snapshot.groups}
                     accounts={accounts}
                     categories={snapshot.categories.filter((c) => !c.archived)}
-                    close={(success) => {
-                        setDraft(null);
-                        setSaved(success);
+                    close={close}
+                    recovery={recovery}
+                    refresh={refresh}
+                    onWriteIssue={(outcome) => {
+                        if (outcome === "unconfirmed") void refresh(outcome);
+                        else setRecovery({ outcome });
                     }}
                 />
             )}
@@ -62,14 +84,23 @@ export default function Quick() {
         </>
     );
 }
-function Entry({ editing, account, accounts, categories, groups, close }) {
+function Entry({
+    editing,
+    account,
+    accounts,
+    categories,
+    groups,
+    close,
+    recovery,
+    refresh,
+    onWriteIssue,
+}) {
     const dialog = useRef(null);
     const locked = useRef(false);
     const dirty = useRef(false);
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
+    const [error, setError] = useState(null);
     const [discard, setDiscard] = useState(false);
-    const [finished, setFinished] = useState(false);
     const [mode, setMode] = useState(editing?.amount > 0 ? "Income" : "Expense");
     const [source, setSource] = useState(() =>
         account == null || account === ""
@@ -85,15 +116,20 @@ function Entry({ editing, account, accounts, categories, groups, close }) {
         const el = dialog.current;
         const top = window.scrollY;
         el.showModal();
-        el.querySelector("input").focus({ preventScroll: true });
+        el.querySelector("input:not([readonly])")?.focus({ preventScroll: true });
         return () => {
             el.close();
             window.scrollTo({ top, behavior: "instant" });
         };
     }, []);
+    useEffect(() => {
+        // Validation may have disabled this field until React committed the rejection.
+        if (error?.field)
+            dialog.current.querySelector("form").elements.namedItem(error.field)?.focus();
+    }, [error]);
     function cancel(event) {
         event.preventDefault();
-        if (finished) return close(false);
+        if (recovery) return close(false);
         if (locked.current) return;
         if (discard) setDiscard(false);
         else if (dirty.current) setDiscard(true);
@@ -101,16 +137,15 @@ function Entry({ editing, account, accounts, categories, groups, close }) {
     }
     async function save(e) {
         e.preventDefault();
-        if (locked.current || discard) return;
+        if (locked.current || discard || recovery) return;
         locked.current = true;
         setBusy(true);
-        setError("");
+        setError(null);
         const form = e.currentTarget;
         function reject(message = "Could not save. Check the amount, account and date.", field) {
             locked.current = false;
             setBusy(false);
-            setError(message);
-            if (field) form.elements.namedItem(field)?.focus();
+            setError({ message, field });
         }
         let entry, state;
         try {
@@ -126,16 +161,17 @@ function Entry({ editing, account, accounts, categories, groups, close }) {
         if (outcome === "rejected") return reject();
         if (outcome === "saved") return close(true);
         setBusy(false);
-        setFinished(true);
-        setError(
-            outcome === "stale"
-                ? "Transaction saved. Refresh Transactions before editing again."
-                : "Save not confirmed. Check Transactions before entering it again.",
-        );
+        onWriteIssue(outcome);
     }
-    const frozen = busy || finished;
+    const frozen = busy || !!recovery;
     return (
-        <dialog ref={dialog} className="entry" onCancel={cancel} aria-label={t("Add transaction")}>
+        <dialog
+            ref={dialog}
+            className="entry"
+            onCancel={cancel}
+            aria-label={t(editing ? "Edit transaction" : "Add transaction")}
+            aria-describedby={recovery ? "quick-recovery" : undefined}
+        >
             {discard && (
                 <div className="discard">
                     <strong>{t("Discard changes?")}</strong>
@@ -146,13 +182,32 @@ function Entry({ editing, account, accounts, categories, groups, close }) {
             <form hidden={discard} onSubmit={save} onChange={() => (dirty.current = true)}>
                 <header>
                     <button type="button" disabled={busy} onClick={cancel}>
-                        {t(finished ? "Close" : "Cancel")}
+                        {t(recovery ? "Close" : "Cancel")}
                     </button>
                     <strong>{t(editing ? "Edit transaction" : "New transaction")}</strong>
                     <button disabled={frozen}>{t("Save")}</button>
                 </header>
-                {error && <div role="alert">{t(error)}</div>}
+                {error && <div role="alert">{t(error.message)}</div>}
+                {recovery && (
+                    <div role="alert" id="quick-recovery">
+                        {t(
+                            recovery.outcome === "stale"
+                                ? "Transaction saved. Refresh Transactions before editing again."
+                                : "Save not confirmed. Check Transactions before entering it again.",
+                        )}
+                        {recovery.refreshed === false && ` ${t("Refresh failed. Try again.")}`}
+                    </div>
+                )}
                 <section>
+                    {recovery && !recovery.refreshed && (
+                        <button
+                            type="button"
+                            disabled={recovery.refreshing}
+                            onClick={() => refresh(recovery.outcome)}
+                        >
+                            {t(recovery.refreshing ? "Refreshing…" : "Refresh")}
+                        </button>
+                    )}
                     <input
                         readOnly={frozen}
                         name="amount"
