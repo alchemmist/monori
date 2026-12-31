@@ -1,4 +1,5 @@
 # Copyright (c) 2026
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
@@ -10,6 +11,7 @@ from monori.server.app import load_trace
 from monori.server.app.auth import AuthenticatedUser
 from monori.server.app.db_records import RowTypeError
 from monori.server.app.deps import LEGACY_TRANSACTION_SELECT
+from monori.server.app.pg_runtime import Connection as PostgresConnection
 from monori.server.app.routers.transaction_pages import _next_window, _read_page, _Window
 from monori.server.app.routers.transactions_models import TransactionListFilters
 from monori.server.app.sqlite_schema import schema_sql
@@ -33,9 +35,20 @@ def ledger() -> Iterator[sqlite3.Connection]:
                        (2,'2026-01-02',-200,'Shop',10,0,'b'),
                        (3,'2026-01-02',-300,'Shop',10,0,'c'),
                        (4,'2026-01-01',-400,'Shop',10,1,'d'),
-                       (5,'2026-01-01',-500,'Shop',11,0,'e');
+                       (5,'2026-01-01',-500,'Shop',11,0,'e'),
+                       (6,'2026-01-03',-600,'Shop',10,0,'f'),
+                       (7,'2026-01-03',-700,'Shop',10,0,'g'),
+                       (8,'2026-01-04',-800,'Market',10,0,'h');
         """)
         yield c
+
+
+def _assert_legacy_projection(sql: str) -> None:
+    projection = re.split(r"\bfrom\b", sql, maxsplit=1, flags=re.IGNORECASE)[0]
+    assert "*" not in projection
+    assert re.findall(r"\w+", projection.lower()) == re.findall(
+        r"\w+", LEGACY_TRANSACTION_SELECT.lower()
+    )
 
 
 def test_read_page_counts_and_hydrates_the_same_filtered_window(
@@ -44,58 +57,58 @@ def test_read_page_counts_and_hydrates_the_same_filtered_window(
     stage = MagicMock()
     monkeypatch.setattr(load_trace, "stage", stage)
     c = Mock(spec=sqlite3.Connection, wraps=ledger)
-    filters = TransactionListFilters(limit=1, offset=1, account_id=10, q="SHOP")
+    filters = TransactionListFilters(limit=2, offset=2, account_id=10, q="SHOP")
     page = _read_page(c, USER, filters)
-    assert page.total == 3
-    assert [(row.id, row.amount) for row in page.rows] == [(2, -200)]
+    assert page.total == 5
+    assert [(row.id, row.amount) for row in page.rows] == [(3, -300), (2, -200)]
     assert stage.call_args_list == [
         call("db.transactions.count"),
         call("db.transactions.page"),
         call("transactions.hydrate"),
     ]
     count, data = c.execute.call_args_list
-    count_sql, params = count.args
+    _, params = count.args
     page_sql, bindings = data.args
     assert params == bindings
+    assert params["uid"] == USER.id
+    assert params["acct"] == 10
     assert params["q"] == "%shop%"
     assert params["uncat"] == params["hidden"] == 0
-    assert count_sql.startswith("SELECT COUNT(*)")
-    assert page_sql.startswith(
-        LEGACY_TRANSACTION_SELECT + " FROM transactions t WHERE id IN (SELECT id"
+    assert params["limit"] == params["offset"] == 2
+    _assert_legacy_projection(page_sql)
+    id_window = re.compile(
+        r"\bIN\s*\(\s*SELECT\s+(?:t\s*\.\s*)?id\s+FROM\s+transactions\b", re.IGNORECASE
     )
-    assert count_sql.removeprefix("SELECT COUNT(*)") in page_sql
-    order = " ORDER BY date DESC, id DESC"
-    assert page_sql.endswith(order + " LIMIT :limit OFFSET :offset)" + order)
+    assert id_window.search(page_sql)
 
     hidden = _read_page(c, USER, TransactionListFilters(hidden=True, uncategorized=True))
     assert hidden.total == 1
     assert [row.id for row in hidden.rows] == [4]
     query, params = c.execute.call_args.args
-    assert query.startswith(LEGACY_TRANSACTION_SELECT)
-    assert "WHERE id IN (SELECT id" not in query
+    _assert_legacy_projection(query)
+    assert not id_window.search(query)
     assert params["uncat"] == params["hidden"] == 1
 
 
+@pytest.mark.parametrize("connection_type", [sqlite3.Connection, PostgresConnection])
 def test_next_window_seeks_below_tied_date_without_recounting(
-    ledger: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+    ledger: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    connection_type: type[sqlite3.Connection | PostgresConnection],
 ) -> None:
     stage = MagicMock()
     monkeypatch.setattr(load_trace, "stage", stage)
-    c = Mock(spec=sqlite3.Connection, wraps=ledger)
-    previous = _Window('W/"first"', 3, "2026-01-02", 3)
+    c = Mock(spec=connection_type, wraps=ledger)
+    previous = _Window('W/"first"', 6, "2026-01-02", 3)
     page = _next_window(c, USER.id, 2, previous)
-    assert page.total == 3
+    assert page.total == 6
     assert [row.id for row in page.rows] == [2, 1]
     c.execute.assert_called_once()
     sql, bindings = c.execute.call_args.args
     assert bindings == (previous.date, previous.last_id, USER.id, 2)
-    assert sql.startswith(LEGACY_TRANSACTION_SELECT)
-    assert sql.removeprefix(LEGACY_TRANSACTION_SELECT) == (
-        " FROM transactions t INDEXED BY idx_tx_date"
-        " WHERE (date,id) < (?,?) AND hidden=0"
-        " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)"
-        " ORDER BY date DESC,id DESC LIMIT ?"
-    )
+    _assert_legacy_projection(sql)
+    index_hint = re.search(r"\bINDEXED\s+BY\s+idx_tx_date\b", sql, re.IGNORECASE)
+    assert bool(index_hint) == (connection_type is sqlite3.Connection)
     assert stage.call_args_list == [call("db.transactions.page"), call("transactions.hydrate")]
 
 

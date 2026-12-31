@@ -112,25 +112,52 @@ def list_transactions(
     return page
 
 
+_TRANSACTION_ROWS = LEGACY_TRANSACTION_SELECT + " FROM transactions t"
+_NEWEST_FIRST = " ORDER BY date DESC, id DESC"
+_SEEK_FILTER = (
+    " WHERE (date,id) < (?,?) AND hidden=0"
+    " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)"
+)
+_SEEK_WINDOW = _SEEK_FILTER + _NEWEST_FIRST + " LIMIT ?"
+_SEEK_QUERY = _TRANSACTION_ROWS + _SEEK_WINDOW
+_SQLITE_SEEK_QUERY = _TRANSACTION_ROWS + " INDEXED BY idx_tx_date" + _SEEK_WINDOW
+
+
 def _next_window(
     c: dbmod.DatabaseConnection, user_id: int, limit: int, previous: _Window
 ) -> TransactionListResponse:
     """Seek below a verified predecessor instead of sorting the entire prefix again."""
     with load_trace.stage("db.transactions.page"):
-        source = " FROM transactions t"
-        if isinstance(c, sqlite3.Connection):
-            source += " INDEXED BY idx_tx_date"
-        window = (
-            " WHERE (date,id) < (?,?) AND hidden=0 "
-            "AND account_id IN (SELECT id FROM accounts WHERE user_id=?) "
-            "ORDER BY date DESC,id DESC LIMIT ?"
-        )
-        query = LEGACY_TRANSACTION_SELECT + source + window
+        query = _SQLITE_SEEK_QUERY if isinstance(c, sqlite3.Connection) else _SEEK_QUERY
         rows = c.execute(query, (previous.date, previous.last_id, user_id, limit))
         with load_trace.stage("transactions.hydrate"):
             return TransactionListResponse(
                 total=previous.total, rows=serialize_transactions(c.cursor(), rows)
             )
+
+
+_FILTERED_TRANSACTIONS = """
+    FROM transactions t
+    WHERE account_id IN (SELECT id FROM accounts WHERE user_id=:uid)
+      AND hidden = :hidden
+      AND (:from IS NULL OR date(date) >= date(:from))
+      AND (:to IS NULL OR date(date) <= date(:to))
+      AND (:uncat = 0 OR (category_id IS NULL AND NOT EXISTS (
+            SELECT 1 FROM splits s WHERE s.transaction_id=t.id
+          )))
+      AND (:uncat = 1 OR :cat IS NULL OR category_id = :cat OR EXISTS (
+            SELECT 1 FROM splits s
+            WHERE s.transaction_id=t.id AND s.category_id=:cat
+          ))
+      AND (:acct IS NULL OR account_id = :acct)
+      AND (:q IS NULL OR LOWER(description) LIKE :q)
+"""
+_COUNT_QUERY = "SELECT COUNT(*)" + _FILTERED_TRANSACTIONS
+_PAGE_WINDOW = _FILTERED_TRANSACTIONS + _NEWEST_FIRST + " LIMIT :limit OFFSET :offset"
+_PAGE_QUERY = LEGACY_TRANSACTION_SELECT + _PAGE_WINDOW
+_SQLITE_OFFSET_QUERY = (
+    _TRANSACTION_ROWS + " WHERE id IN (SELECT id" + _PAGE_WINDOW + ")" + _NEWEST_FIRST
+)
 
 
 def _read_page(
@@ -149,35 +176,16 @@ def _read_page(
         "limit": filters.limit,
         "offset": filters.offset,
     }
-    where = """
-        FROM transactions t
-        WHERE account_id IN (SELECT id FROM accounts WHERE user_id=:uid)
-          AND hidden = :hidden
-          AND (:from IS NULL OR date(date) >= date(:from))
-          AND (:to IS NULL OR date(date) <= date(:to))
-          AND (:uncat = 0 OR (category_id IS NULL AND NOT EXISTS (
-                SELECT 1 FROM splits s WHERE s.transaction_id=t.id
-              )))
-          AND (:uncat = 1 OR :cat IS NULL OR category_id = :cat OR EXISTS (
-                SELECT 1 FROM splits s
-                WHERE s.transaction_id=t.id AND s.category_id=:cat
-              ))
-          AND (:acct IS NULL OR account_id = :acct)
-          AND (:q IS NULL OR LOWER(description) LIKE :q)
-    """
     with load_trace.stage("db.transactions.count"):
-        count_row = c.execute("SELECT COUNT(*)" + where, params).fetchone()
+        count_row = c.execute(_COUNT_QUERY, params).fetchone()
     if count_row is None:
         msg = "transaction count query returned no row"
         raise RuntimeError(msg)
     total = db_int(count_row[0], "transaction count")
-    order = " ORDER BY date DESC, id DESC"
-    page = where + order + " LIMIT :limit OFFSET :offset"
     if isinstance(c, sqlite3.Connection) and filters.offset >= filters.limit:
-        prefix = LEGACY_TRANSACTION_SELECT + " FROM transactions t WHERE id IN (SELECT id"
-        query = prefix + page + ")" + order
+        query = _SQLITE_OFFSET_QUERY
     else:
-        query = LEGACY_TRANSACTION_SELECT + page
+        query = _PAGE_QUERY
     with load_trace.stage("db.transactions.page"):
         rows = c.execute(query, params)
         cursor = c.cursor()
