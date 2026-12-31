@@ -1,11 +1,12 @@
 # Copyright (c) 2026
+import json
 import unittest
 from copy import deepcopy
 
 from deployment import REGISTRY
 from unittest.mock import patch
 
-from observe_stage import ROLES, observation, verify_replicas, verify_source
+from observe_stage import ROLES, collect, observation, verify_replicas, verify_source
 
 
 class StageObservationTest(unittest.TestCase):
@@ -108,6 +109,16 @@ class StageObservationTest(unittest.TestCase):
         back["metadata"]["generation"] = 2
         with self.assertRaisesRegex(SystemExit, "monori-back"):
             verify_replicas("monori-dev", deployments, self.pods)
+
+    @patch.dict("os.environ", {"STAGE_ARGO_TOKEN": "test"})
+    def test_progressing_app_does_not_fetch_resources(self):
+        self.app["status"]["health"]["status"] = "Progressing"
+        with patch("observe_stage.urllib.request.build_opener") as opener:
+            request = opener.return_value.open
+            request.return_value.__enter__.return_value.read.return_value = json.dumps(self.app)
+            with self.assertRaisesRegex(SystemExit, "not healthy"):
+                collect("dev", {}, self.values)
+            self.assertEqual(request.call_count, 1)
 
     def test_source_pins_at_exact_argo_revision(self):
         source = {
