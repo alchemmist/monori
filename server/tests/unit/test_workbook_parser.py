@@ -39,6 +39,7 @@ from monori.server.app.workbook.year_grid import (
     _sheet_sections,
     _summary_value,
 )
+from monori.server.tests.unit.workbook_factories import workbook_datetime as _workbook_datetime
 
 if TYPE_CHECKING:
     from monori.server.app.workbook.models import WorkbookParseError as WorkbookParseErrorRow
@@ -47,19 +48,6 @@ TX_HEADER: list[str] = [
     TX_ALIASES[f][0]
     for f in ("date", "card", "status", "amount", "currency", "bank_category", "mcc", "description")
 ]
-
-
-def _workbook_datetime(*parts: int) -> dt.datetime:
-    values = list(parts) + [0] * (6 - len(parts))
-    return dt.datetime(
-        values[0],
-        values[1],
-        values[2],
-        values[3],
-        values[4],
-        values[5],
-        tzinfo=dt.UTC,
-    ).replace(tzinfo=None)
 
 
 def _active(wb: Workbook) -> Worksheet:

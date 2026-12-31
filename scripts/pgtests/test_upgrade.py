@@ -253,10 +253,14 @@ def _catalog(db):
 
 
 def test_refund_upgrade_alembic(pg_target):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from pglast import ast, parse_sql
     from sqlalchemy import create_engine, event
     from sqlalchemy.exc import DBAPIError
 
-    from monori.server.postgres.graph.runner import rehearse
+    from monori.server.postgres.graph.runner import plan, rehearse
 
     engine = create_engine(pg_target.replace("postgresql:", "postgresql+psycopg:"))
     migration = Path("server/postgres/0049_transaction_amounts.sql").read_text()
@@ -287,6 +291,11 @@ def test_refund_upgrade_alembic(pg_target):
             blocker.exec_driver_sql("LOCK TABLE alembic_version IN EXCLUSIVE MODE")
             with pytest.raises(DBAPIError, match="lock timeout"), db.begin():
                 rehearse(db)
+
+        with pytest.raises(DBAPIError, match="permission denied"), db.begin():
+            db.exec_driver_sql("SET LOCAL ROLE monori_app")
+            rehearse(db)
+
         def fail_second_ddl(connection, cursor, statement, params, context, many):
             if statement.startswith("ALTER TABLE transactions ADD COLUMN actual_account_amount"):
                 cursor.execute("SELECT 1 / 0")
@@ -295,10 +304,27 @@ def test_refund_upgrade_alembic(pg_target):
         with pytest.raises(DBAPIError, match="division by zero"), db.begin():
             rehearse(db)
         event.remove(db, "before_cursor_execute", fail_second_ddl)
-        with db.begin():
-            assert rehearse(db) == "applied"
-            assert _catalog(db) == expected
-        with db.begin():
-            assert rehearse(db) == "no-op"
-            assert _catalog(db) == expected
+        barrier = Barrier(2, timeout=10)
+        actual = []
+
+        def capture(conn, cursor, statement, params, context, many):
+            if context.isddl:
+                actual.extend(item.stmt for item in parse_sql(statement))
+
+        def contender():
+            with engine.begin() as writer:
+                barrier.wait()
+                return rehearse(writer)
+
+        event.listen(engine, "before_cursor_execute", capture)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            writers = [pool.submit(contender) for _ in range(2)]
+            assert sorted(writer.result() for writer in writers) == ["applied", "no-op"]
+        assert actual == [
+            item.stmt for item in parse_sql(plan()) if isinstance(item.stmt, ast.AlterTableStmt)
+        ]
+        assert _catalog(db) == expected
     engine.dispose()
+    with engine.begin() as fresh:
+        assert rehearse(fresh) == "no-op"
+        assert _catalog(fresh) == expected

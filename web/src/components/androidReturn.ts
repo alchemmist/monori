@@ -1,5 +1,9 @@
 // A browser may follow the IdP redirect itself instead of dispatching the App Link.
-// Only a user gesture can launch the explicit Android intent. Never forward extras.
+// Only native launches mark the random OIDC state. Never accept a package from the URL.
+export function nativeState(state: string | null): boolean {
+    return /^monori-(debug|app)\.[A-Za-z0-9_-]+$/.test(state ?? "");
+}
+
 export function androidReturn(page: URL, userAgent: string): string | undefined {
     const query = page.searchParams;
     if (
@@ -24,5 +28,12 @@ export function androidReturn(page: URL, userAgent: string): string | undefined 
             return;
         safe.set(key, value);
     }
-    return `intent://${page.hostname}/oidc/callback?${safe.toString()}#Intent;scheme=https;package=io.monori.app;end`;
+    const app = androidPackage(safe.get("state") ?? "");
+    return `intent://${page.hostname}/oidc/callback?${safe.toString()}#Intent;scheme=https;package=${app};end`;
+}
+
+function androidPackage(state: string) {
+    return nativeState(state) && state.startsWith("monori-debug.")
+        ? "io.monori.app.debug"
+        : "io.monori.app";
 }

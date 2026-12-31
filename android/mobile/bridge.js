@@ -16,7 +16,8 @@ if (bridge)
         else call.resolve(response);
     };
 export function native(action, args = {}) {
-    if (demo && action !== "export") return Promise.reject(new Error("Demo is offline."));
+    if (demo && action !== "export" && !(action === "update" && args.op === "status"))
+        return Promise.reject(new Error("Demo is offline."));
     return new Promise((resolve, reject) => {
         if (!bridge) return reject(new Error("Update Android System WebView and restart Monori."));
         const id = ++next;
@@ -25,7 +26,6 @@ export function native(action, args = {}) {
     });
 }
 const values = new Map();
-values.set("monori.newYearDecorations", "false");
 globalThis.monoriMemory = {
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, String(value)),

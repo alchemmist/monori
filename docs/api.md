@@ -48,6 +48,20 @@ connections. Foreign IDs can appear missing (`404`) or invalid (`400`) depending
 - Validation failures from the schema return `422`; semantic conflicts return
   `400`, `404`, or `409` with a `detail` message.
 
+## Currency compatibility
+
+This API does not advertise multi-currency valuation. Treat a missing capability
+as disabled, even when the currency catalog is available or quotes are stored.
+User responses omit `baseCurrency`. Snapshots omit `baseCurrency` and `rates`;
+accounts retain `currency` and `openingBalance` without `openingBaseAmount`.
+
+Snapshots and transaction pages return the original signed `amount`. JSON omits
+transaction `currency` when the stored label is empty. Neither JSON nor binary
+ledger reads use the [reserved amounts](data-model.md#transactions). A signed
+bank posting (`actual_account_amount`) is distinct from a computed account value.
+Transaction creation and patch requests reject `actualAccountAmount`,
+`accountAmount` and `baseAmount` with `422`.
+
 ## Snapshot
 
 ### `GET /api/changes?since=<cursor>`

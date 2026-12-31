@@ -113,16 +113,27 @@ describe("yearTotals", () => {
 });
 
 describe("topMerchants", () => {
-    it.each([
-        ["PYATEROCHKA 1234 MOSCOW", "PYATEROCHKA MOSCOW"],
-        ["OZON *TELECOM 998877", "OZON TELECOM"],
-        ["WILDBERRIES 55 A B C D", "WILDBERRIES A B"],
-        ["A1B", "A B"],
-    ])("groups %s by its normalized report label", (description, name) => {
+    function expectMerchantName(description: string, name: string) {
         const data = buildSnapshot({
             transactions: [{ id: 1, date: "2024-01-05", description, amount: -300, categoryId: 2 }],
         });
         expect(topMerchants(data, "2024")[0]?.name).toBe(name);
+    }
+
+    it("removes the store number from the merchant label", () => {
+        expectMerchantName("PYATEROCHKA 1234 MOSCOW", "PYATEROCHKA MOSCOW");
+    });
+
+    it("strips punctuation and trailing digits from the merchant label", () => {
+        expectMerchantName("OZON *TELECOM 998877", "OZON TELECOM");
+    });
+
+    it("limits the normalized merchant label to three words", () => {
+        expectMerchantName("WILDBERRIES 55 A B C D", "WILDBERRIES A B");
+    });
+
+    it("separates letters around an embedded digit", () => {
+        expectMerchantName("A1B", "A B");
     });
 
     it("sums both Pyaterochka transactions under one merchant", () => {

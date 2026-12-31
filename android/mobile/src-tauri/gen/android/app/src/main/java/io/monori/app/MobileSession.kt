@@ -86,6 +86,7 @@ private class Pending(val connection: Connection, val state: String, val browser
 }
 
 internal class MobileSession(private val activity: MainActivity) {
+    private val updates = Updates(activity)
     private val unlock = Unlock(activity)
     @Volatile private var generation = 0L
     private val workers = Executors.newFixedThreadPool(6)
@@ -99,7 +100,7 @@ internal class MobileSession(private val activity: MainActivity) {
         previous?.client?.dispatcher?.cancelAll()
         cancel()
     }
-    @Synchronized fun close() { reset(); workers.shutdownNow() }
+    @Synchronized fun close() { updates.close(); reset(); workers.shutdownNow() }
     private fun cancel() {
         val flow = pending
         pending = null
@@ -128,6 +129,7 @@ internal class MobileSession(private val activity: MainActivity) {
         work(reply) {
             when (action) {
                 "cancel" -> JSONObject()
+                "update" -> updates.handle(input)
                 "linkSettings" -> {
                     val actionName = if (android.os.Build.VERSION.SDK_INT >= 31)
                         android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS

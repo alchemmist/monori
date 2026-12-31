@@ -97,7 +97,10 @@ bash scripts/pgtests/run.sh -k test_refund_upgrade
 The first command prints SQL only. The second verifies frozen history and the
 exact reviewed offline SQL and runs checksum-pinned Squawk. The last compares
 online catalogs and transaction rows against the historical path on a private
-cluster. Use the [two-backend rehearsal](release-environments.md#staged-promotion-runbook-not-activated)
+cluster. Two contenders must produce one application and one no-op. The test
+compares parsed online DDL to the offline plan, denies the runtime role, injects
+a failure on the second column, then reconnects to verify the committed result.
+Use the [two-backend rehearsal](release-environments.md#staged-promotion-runbook-not-activated)
 separately. Never run these tests against user data.
 
 The frozen range is deliberately REVIEW, even for this Expand. A mismatch,

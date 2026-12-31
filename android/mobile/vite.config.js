@@ -4,6 +4,7 @@ export default {
     publicDir: `${web}/public`,
     resolve: {
         alias: {
+            "./pages/SettingsPage.jsx": resolve("Settings.jsx"),
             "./Sidebar.jsx": resolve("Navigation.jsx"),
             "./pages/AccountsPage.jsx": resolve("Accounts.jsx"),
             "@gravity-ui/icons": `${web}/node_modules/@gravity-ui/icons`,
@@ -18,5 +19,9 @@ export default {
     },
     build: { target: "chrome120" },
     // The browser client expects synchronous storage. Never persist its bearer or drafts.
-    define: { localStorage: "globalThis.monoriMemory", sessionStorage: "globalThis.monoriMemory" },
+    define: {
+        "import.meta.env.VITE_MONTH_ONLY": JSON.stringify("true"),
+        localStorage: "globalThis.monoriMemory",
+        sessionStorage: "globalThis.monoriMemory",
+    },
 };
