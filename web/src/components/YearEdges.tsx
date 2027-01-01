@@ -137,5 +137,6 @@ function addSnapshot(strip: HTMLElement, pane: HTMLElement, position: number) {
     copy.style.width = `${pane.offsetWidth}px`;
     page.append(copy);
     strip.append(page);
-    copy.scrollTo(pane.scrollLeft, pane.scrollTop);
+    copy.scrollLeft = pane.scrollLeft;
+    copy.scrollTop = pane.scrollTop;
 }
