@@ -37,7 +37,7 @@ jobs:
                   xcrun simctl list runtimes available
                   brew install xcodegen libimobiledevice
                   pod --version
-                  rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown,aarch64-apple-ios-sim
+                  rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown,aarch64-apple-ios-sim,aarch64-apple-ios
                   cargo install wasm-bindgen-cli --version 0.2.131 --locked
             - run: make ios-test
             - run: npm ci --prefix web && make mfk-web
@@ -48,3 +48,11 @@ jobs:
                   npm run tauri ios init -- --ci --skip-targets-install
                   npm run tauri ios build -- --debug --target aarch64-sim --no-sign
             - run: bash mobile/ios/smoke.sh
+            - name: Check unsigned device archive (not for distribution)
+              working-directory: mobile
+              run: |
+                  npm run tauri ios build -- --target aarch64 --no-sign
+                  app=src-tauri/gen/apple/build/app_iOS.xcarchive/Products/Applications/Monori.app
+                  test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
+                  test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = io.monori.app.debug
+                  lipo -verify_arch arm64 "$app/Monori"

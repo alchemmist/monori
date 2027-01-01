@@ -18,6 +18,8 @@ Run `bash ios/smoke.sh` from `mobile/` after the build. The script checks the de
 
 [iOS simulator verification](../../.github/workflows/ios.yml) runs the Swift tests and this unsigned build and smoke on relevant pull requests or manual dispatch. It does not publish or validate an authenticated client. Do not provision signing secrets for this workflow.
 
+The last CI step also compiles an unsigned device archive. To reproduce it after the simulator smoke, install `rustup target add aarch64-apple-ios` and run `npm run tauri ios build -- --target aarch64 --no-sign` from `mobile/`. The command replaces the local Xcode archive. The resulting ARM64 `iphoneos` binary still uses `io.monori.app.debug`; the unsigned `Monori.ipa` is not installable on a standard iPhone and must not be published.
+
 Initialize only in a clean checkout. Use `xcrun simctl list runtimes available` before building. Create a disposable device, install the simulator `.app` with `xcrun simctl install <udid> <app>` and launch with `xcrun simctl launch <udid> io.monori.app.debug`. Do not target an arbitrary booted device.
 
 ## Smoke test
