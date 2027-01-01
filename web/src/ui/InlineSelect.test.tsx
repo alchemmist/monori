@@ -380,3 +380,22 @@ it("distinguishes income and expense sections from neutral choices", async () =>
     );
     expect(new Set(colors).size).toBe(3);
 });
+
+it("removes both identically named sections when the search moves to another group", async () => {
+    const { user } = renderUI(
+        <InlineSelect
+            value={null}
+            data={[
+                { id: 1, group: "Home", kind: "income", options: ["Rent received"] },
+                { id: 2, group: "Home", kind: "expense", options: ["Rent paid"] },
+                { id: 3, group: "Travel", options: ["Taxi"] },
+            ]}
+            onChange={vi.fn()}
+        />,
+    );
+    await user.click(screen.getByRole("button"));
+    expect(screen.getAllByRole("option")).toHaveLength(3);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Taxi" } });
+    expect(screen.getByRole("option")).toHaveTextContent("Taxi");
+    expect(screen.queryByText("Home")).toBeNull();
+});
