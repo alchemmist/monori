@@ -20,7 +20,10 @@ final class Ledger: XCTestCase {
         let entered = NSPredicate(format: "value == %@", value)
         wait(for: [expectation(for: entered, evaluatedWith: field)], timeout: 15)
         let done = app.buttons["Done"]
-        if app.keyboards.firstMatch.exists && done.waitForExistence(timeout: 3) {
+        // WebKit can expose a disabled toolbar item even while Connect is hittable.
+        // Never block the primary action on an unavailable keyboard accessory.
+        if app.keyboards.firstMatch.exists && done.waitForExistence(timeout: 3)
+            && done.isEnabled && done.isHittable {
             tap(done)
             XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: responseDeadline))
         }
@@ -37,15 +40,19 @@ final class Ledger: XCTestCase {
     private func connect() {
         let address = app.textFields.firstMatch
         XCTAssertTrue(address.waitForExistence(timeout: responseDeadline))
-        if !(address.value as? String ?? "").contains("49241") {
+        let host = "localhost:49241"
+        let origin = "https://" + host
+        // The lock screen restores the normalized HTTPS origin, not the typed host.
+        let restored = address.value as? String == origin
+        if !restored && address.value as? String != host {
             tap(address)
-            address.typeText("localhost:49241")
+            address.typeText(host)
         }
-        finishInput(address, value: "localhost:49241")
+        finishInput(address, value: restored ? origin : host)
         tap(app.buttons["Connect"].firstMatch)
         let alert = app.alerts["Trust this server?"]
         XCTAssertTrue(alert.waitForExistence(timeout: responseDeadline))
-        XCTAssertTrue(alert.staticTexts["https://localhost:49241"].waitForExistence(timeout: 15))
+        XCTAssertTrue(alert.staticTexts[origin].waitForExistence(timeout: 15))
         tap(alert.buttons["Connect"])
         XCTAssertTrue(alert.waitForNonExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Register"].waitForExistence(timeout: responseDeadline))

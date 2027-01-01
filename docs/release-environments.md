@@ -459,7 +459,9 @@ The ordinary remote config discovers `.spec.ts` files, not the private
 
 ## Android assets
 
-After release creation, `ANDROID_RELEASE=enabled` opts into read-only builds followed by the hosted `android-production` environment. Do not bind its secrets to the generated caller. The signed manifest commits the update after anonymous asset checks. See [owner provisioning, failure handling and client contract](../mobile/android/RELEASE.md).
+Under the existing production writer lock, `mobile-plan` uses the publication tag policy and caller SHA after Dev acceptance. For enabled platforms it selects a stable version before migration. No candidate means no mobile build. The publication step recalculates the tag and rejects a different or missing candidate after mobile verification. Do not edit release variables during a train.
+
+`ANDROID_RELEASE=enabled` requires read-only compilation, emulator confirmation and the unsigned APK ID and SHA-256 before migration. The hosted `android-production` environment is used only after production promotion and release creation. Do not bind its secrets to the generated caller. The signed manifest commits the update after anonymous asset checks. See [owner provisioning, failure handling and client contract](../mobile/android/RELEASE.md).
 
 ### Admission diagnostics
 
@@ -469,3 +471,7 @@ about commissioning and pair approval reflect only variables visible outside
 protected environments. Confirm environment bindings with `release-access.yml`;
 only the downstream gate can authorize migration. No approval or candidate is
 created by these checks.
+
+## iOS release verification
+
+`IOS_VERIFY_RELEASE=enabled` is an optional repository variable, not a TestFlight switch. It requires the [authenticated simulator test](../mobile/ios/Simulator.md) and an [unsigned ARM64 archive](../mobile/ios/RELEASE.md) for the candidate version before migration. The two platform workflows can run concurrently without deployment or signing secrets. A missing build confirmation blocks migration. Leave the gate unset until the hosted Mac has passed the full rehearsal. No App Store credentials are required or consumed.
