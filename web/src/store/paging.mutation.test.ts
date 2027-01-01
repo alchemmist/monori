@@ -113,12 +113,13 @@ it("does not persist native rows outside SQLite or reuse a consumed packet", asy
     expect(state().toast).toBeNull();
 });
 
-function persisted() {
+function persisted(delay?: Promise<void>) {
     localStorage.setItem("monori_ledger_storage", "sqlite");
     start();
     vi.spyOn(local, "restoreTable").mockImplementation(
-        async (token, revision, owner, chunk, hydrate) =>
-            new local.LocalTable(
+        async (token, revision, owner, chunk, hydrate) => {
+            await delay;
+            return new local.LocalTable(
                 { total: 101, bounds: [], summary: {}, facets: {} },
                 new BigInt64Array(),
                 new Uint32Array(),
@@ -127,7 +128,8 @@ function persisted() {
                 owner.transactions,
                 chunk,
                 hydrate,
-            ),
+            );
+        },
     );
     vi.spyOn(local, "saveTable").mockResolvedValue();
 }
@@ -174,6 +176,25 @@ it.each(["generation", "snapshot"])(
         expect(snapshot().transactions[0]?.id).toBe(2);
     },
 );
+
+it("keeps the newer staged start when the same seed is reopened during restore", async () => {
+    let release!: () => void;
+    persisted(
+        new Promise<void>((resolve) => {
+            release = resolve;
+        }),
+    );
+    vi.spyOn(api, "snapshot").mockResolvedValue(snapshot());
+    const first = state().fillTransactions(undefined, undefined, "staged");
+    await state().load({ ledgerEntry: true });
+    release();
+    await first;
+    expect(state().txProgress).toMatchObject({
+        loaded: 100,
+        total: 101,
+        start: expect.any(Function),
+    });
+});
 
 it("drops a pending restore after reset instead of continuing the previous fill", async () => {
     persisted();

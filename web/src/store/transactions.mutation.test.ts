@@ -53,6 +53,9 @@ it("allows edits within tracking accounts but leaves real account moves to the s
     await state().updateTransaction(9, { accountId: 3 });
     expect(rows()[1]).toMatchObject({ comment: "checked", accountId: 3 });
     expect(state().toast).toBeNull();
+    await state().updateTransaction(9, { accountId: 1 });
+    expect(rows()[1]?.accountId).toBe(3);
+    expect(state().toast?.title).toBe("Refunds cannot cross the budget boundary");
     setPath("/transactions");
     const patch = vi.spyOn(api, "patchTx").mockRejectedValue(new Error("boundary"));
     const moving = state().updateTransaction(9, { accountId: 1 });
@@ -61,6 +64,14 @@ it("allows edits within tracking accounts but leaves real account moves to the s
     expect(patch).toHaveBeenCalledWith(9, { accountId: 1 });
     expect(rows()[1]?.accountId).toBe(3);
     expect(state().toast?.content).toBe("Error: boundary");
+});
+
+it("silently ignores an edit to a row no longer present in a complete ledger", async () => {
+    const patch = vi.spyOn(api, "patchTx").mockResolvedValue({});
+    await state().updateTransaction(8, { amount: -300 });
+    expect(rows()).toEqual([tx(7), tx(9)]);
+    expect(state().toast).toBeNull();
+    expect(patch).not.toHaveBeenCalled();
 });
 
 it("restores the original order and refund categories after a rejected purchase edit", async () => {
