@@ -54,10 +54,92 @@ jobs:
                   test "$PRODUCTION_READ" = true || { echo '::error::Missing prestable ARGOCD_MONORI_TOKEN'; exit 1; }
                   test "$STAGE_READ" = true || { echo '::error::Missing prestable PRESTABLE_ARGO_READ_TOKEN'; exit 1; }
                   test "$STAGE_WRITE" = true || { echo '::error::Missing prestable PRESTABLE_GITOPS_KEY'; exit 1; }
-    migrate:
+    mobile-plan:
         needs: prestable-access
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+        outputs:
+            version: ${{ steps.plan.outputs.version }}
+            android: ${{ steps.plan.outputs.android }}
+            ios: ${{ steps.plan.outputs.ios }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              if: vars.ANDROID_RELEASE == 'enabled' || vars.IOS_VERIFY_RELEASE == 'enabled'
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 0
+                  persist-credentials: false
+            - id: plan
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ANDROID_RELEASE: ${{ vars.ANDROID_RELEASE }}
+                  IOS_VERIFY_RELEASE: ${{ vars.IOS_VERIFY_RELEASE }}
+                  RELEASE_BUMP: ${{ inputs.bump || 'patch' }}
+              run: |
+                  if [[ $ANDROID_RELEASE == enabled || $IOS_VERIFY_RELEASE == enabled ]]; then
+                      python3 scripts/release/mobile.py >> "$GITHUB_OUTPUT"
+                  fi
+    android-build:
+        needs: mobile-plan
+        if: needs.mobile-plan.outputs.android == 'enabled' && github.ref_protected && github.ref == 'refs/heads/main'
+        permissions:
+            contents: read
+        uses: ./.github/workflows/android.yml
+        with:
+            version: ${{ needs.mobile-plan.outputs.version }}
+    ios-verify:
+        needs: mobile-plan
+        if: needs.mobile-plan.outputs.ios == 'enabled' && github.ref_protected && github.ref == 'refs/heads/main'
+        permissions:
+            contents: read
+        uses: ./.github/workflows/ios.yml
+        with:
+            version: ${{ needs.mobile-plan.outputs.version }}
+    mobile-gate:
+        needs: [mobile-plan, android-build, ios-verify]
+        if: ${{ !cancelled() }}
+        permissions: {}
+        runs-on: ubuntu-latest
+        timeout-minutes: 3
+        steps:
+            - name: Require each requested platform before migration
+              env:
+                  PLAN: ${{ needs.mobile-plan.result }}
+                  REQUEST_ANDROID: ${{ vars.ANDROID_RELEASE }}
+                  REQUEST_IOS: ${{ vars.IOS_VERIFY_RELEASE }}
+                  VERSION: ${{ needs.mobile-plan.outputs.version }}
+                  ANDROID: ${{ needs.mobile-plan.outputs.android }}
+                  IOS: ${{ needs.mobile-plan.outputs.ios }}
+                  APK: ${{ needs.android-build.result }}
+                  EMULATOR: ${{ needs.android-build.outputs.emulator }}
+                  ARTIFACT: ${{ needs.android-build.outputs.artifact }}
+                  DIGEST: ${{ needs.android-build.outputs.digest }}
+                  ARCHIVE: ${{ needs.ios-verify.result }}
+                  VERIFIED: ${{ needs.ios-verify.outputs.verified }}
+              run: |
+                  set -eu
+                  test "$PLAN" = success
+                  if [[ $VERSION != noop ]]; then
+                      if [[ $REQUEST_ANDROID == enabled ]]; then test "$ANDROID" = enabled; fi
+                      if [[ $REQUEST_IOS == enabled ]]; then test "$IOS" = enabled; fi
+                  fi
+                  if [[ $ANDROID == enabled ]]; then
+                      test "$EMULATOR" = "$VERSION" || { echo "::error::Missing Android smoke confirmation"; exit 1; }
+                      [[ -n $VERSION && $APK == success && $ARTIFACT =~ ^[1-9][0-9]*$ && $DIGEST =~ ^[a-f0-9]{64}$ ]] || { echo "::error::Missing verified Android artifact"; exit 1; }
+                  else
+                      test "$APK" = skipped
+                  fi
+                  if [[ $IOS == enabled ]]; then
+                      [[ -n $VERSION && $ARCHIVE == success && $VERIFIED == "$VERSION" ]] || { echo "::error::Missing verified iOS archive"; exit 1; }
+                  else
+                      test "$ARCHIVE" = skipped
+                  fi
+    migrate:
+        needs: [prestable-access, mobile-gate]
         if: >-
-            needs.prestable-access.result == 'success' &&
+            !cancelled() && needs.mobile-gate.result == 'success' && needs.prestable-access.result == 'success' &&
             github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.ref_protected &&
             github.run_attempt == inputs.attempt
         environment:
@@ -298,7 +380,7 @@ jobs:
     github-release:
         outputs:
             version: ${{ steps.notes.outputs.version }}
-        needs: promote
+        needs: [promote, mobile-plan]
         if: success() && needs.promote.result == 'success'
         environment:
             name: socrat-main
@@ -326,20 +408,14 @@ jobs:
             - id: notes
               run: python3 scripts/release/publish.py
               env:
-                  ANDROID_RELEASE: ${{ vars.ANDROID_RELEASE }}
+                  ANDROID_RELEASE: ${{ needs.mobile-plan.outputs.android }}
+                  MOBILE_VERSION: ${{ needs.mobile-plan.outputs.version }}
                   GH_TOKEN: ${{ github.token }}
                   RELEASE_BUMP: ${{ inputs.bump || 'patch' }}
                   LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
                   LITELLM_BASE_URL: ${{ vars.RELEASE_LITELLM_BASE_URL }}
-    android-build:
-        needs: github-release
-        if: needs.github-release.outputs.version != '' && github.ref_protected && github.ref == 'refs/heads/main'
-        permissions:
-            contents: read
-        uses: ./.github/workflows/android.yml
-        with:
-            version: ${{ needs.github-release.outputs.version }}
     android-publish:
+        if: needs.github-release.outputs.version != '' && needs.android-build.result == 'success'
         needs: [github-release, android-build]
         permissions:
             contents: write

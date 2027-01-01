@@ -16,6 +16,13 @@ name: iOS verification
             - "Cargo.*"
             - "Makefile"
     workflow_call:
+        inputs:
+            version:
+                required: true
+                type: string
+        outputs:
+            verified:
+                value: ${{ jobs.application.outputs.verified }}
     workflow_dispatch:
 permissions:
     contents: read
@@ -34,7 +41,7 @@ jobs:
             - run: node --test mobile/ios/platform/bridge.test.js
             - run: python3 -m unittest discover -s scripts/ios
     native:
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.version == ''
         runs-on: macos-15
         timeout-minutes: 15
         steps:
@@ -44,6 +51,8 @@ jobs:
             - run: make ios-test
             - run: swift build --package-path mobile/ios --triple arm64-apple-ios16.0-simulator --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
     application:
+        outputs:
+            verified: ${{ steps.device.outputs.verified }}
         runs-on: macos-26
         timeout-minutes: 60
         env:
@@ -72,6 +81,14 @@ jobs:
                   cargo install wasm-bindgen-cli --version 0.2.131 --locked
                   uv sync --locked --group test --python 3.14
                   echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+            - name: Stamp the verified train version in both projects
+              if: inputs.version != ''
+              working-directory: mobile
+              env:
+                  VERSION: ${{ inputs.version }}
+              run: |
+                  python3 ../scripts/android/version.py "$VERSION"
+                  echo "IOS_BUILD_NUMBER=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
             - run: make ios-simulator
             - name: Exercise authenticated synthetic ledger over loopback HTTPS
               timeout-minutes: 25
@@ -82,6 +99,14 @@ jobs:
                   print(max(ios, key=lambda r: tuple(map(int, r["version"].split("."))))["identifier"])')
                   REVIEW_RUNTIME="$runtime" REVIEW_DEVICE=com.apple.CoreSimulator.SimDeviceType.iPhone-17 scripts/ios/https-review.sh
             - name: Verify the unsigned device archive without publishing
+              id: device
+              env:
+                  VERSION: ${{ inputs.version }}
               run: |
                   mv mobile/src-tauri/gen/apple "$RUNNER_TEMP/simulator-project"
                   bash scripts/ios/build.sh release
+                  if [[ -n $VERSION ]]; then
+                      app=mobile/src-tauri/gen/apple/build/app_iOS.xcarchive/Products/Applications/Monori.app
+                      test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$VERSION"
+                      echo "verified=$VERSION" >> "$GITHUB_OUTPUT"
+                  fi
