@@ -42,6 +42,12 @@ The printed temporary directory contains `unsigned.apk` and **test only** result
 
 If the emulator times out while looking for Dashboard, distinguish a missing label from a hung `uiautomator dump`. The disposable emulator requests reduced motion. The smoke harness uses compressed accessibility trees, limits each snapshot process on the device and retries only incomplete reads, at most three times. It must observe a complete current hierarchy before tapping. Exhaustion fails verification; it is not evidence that the dashboard opened. The upgrade test uses `adb install -r`, not the live in-app network and system installer flow.
 
+## App Links and recovery
+
+The production [Digital Asset Links statement](../../web/public/.well-known/assetlinks.json) grants HTTPS link handling only to `io.monori.app` with its public release certificate. Before advertising browser login, verify an anonymous HTTPS 200 response at `/.well-known/assetlinks.json` with JSON content, no redirect, and the same SHA-256 as `ANDROID_CERT_SHA256` after removing colons and lowercasing. HTML means SPA fallback, not verification. On Android 12+ run `adb shell pm verify-app-links --re-verify io.monori.app` followed by `adb shell pm get-app-links io.monori.app` on a test device. Never add a debug signer to production.
+
+Keep encrypted backups on independent media with the recovery password separately protected. Restore into an isolated encrypted volume with restrictive permissions. Verify the PKCS#12 alias `monori` using Java keytool, compare the DER certificate SHA-256 to a trusted installed release, and verify an Ed25519 test signature with the existing public key. Restore only matched keys to the protected environment. Keep the archive and password outside Git, build artifacts and logs. A second directory on the same disk is not disaster recovery.
+
 ## First production release: owner only
 
 1. Review the workflow, source and dependencies. Run **Android verification** on main manually without secrets. Confirm KVM, SDK, signing and both jobs pass. Verify the app ID, icon, HTTPS callback host and App Links association. No change to a user's phone is required.

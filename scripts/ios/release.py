@@ -54,17 +54,21 @@ def verify_info(info, config, release):
         raise ValueError("Unexpected transport exceptions")
 
 
-def entitlements(release):
+def entitlements(release, personal=False):
+    if personal:
+        if not release:
+            raise ValueError("Personal builds require an iPhone archive")
+        return {}
     return {
         "aps-environment": "production" if release else "development",
         "com.apple.developer.associated-domains": ["webcredentials:monori.alchemmist.xyz"],
     }
 
 
-def verify(archive, config, release):
+def verify(archive, config, release, personal=False):
     app = archive / "Products/Applications/Monori.app"
     verify_info(plist(app / "Info.plist"), config, release)
-    if plist(APPLE / "app_iOS/app_iOS.entitlements") != entitlements(release):
+    if plist(APPLE / "app_iOS/app_iOS.entitlements") != entitlements(release, personal):
         raise ValueError("Unexpected iOS entitlements")
     if plist(app / "PrivacyInfo.xcprivacy") != plist(TAURI / "PrivacyInfo.xcprivacy"):
         raise ValueError("Privacy manifest mismatch")
@@ -86,16 +90,19 @@ def verify(archive, config, release):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("variant", choices=("simulator", "release"))
+    parser.add_argument("variant", choices=("simulator", "release", "personal"))
     parser.add_argument("--capabilities", action="store_true")
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
-    release = args.variant == "release"
+    release = args.variant != "simulator"
+    personal = args.variant == "personal"
     config = settings(release, os.getenv("IOS_BUILD_NUMBER"))
     if args.capabilities:
-        (APPLE / "app_iOS/app_iOS.entitlements").write_bytes(plistlib.dumps(entitlements(release)))
+        (APPLE / "app_iOS/app_iOS.entitlements").write_bytes(
+            plistlib.dumps(entitlements(release, personal))
+        )
     elif args.verify:
-        verify(ARCHIVE, config, release)
+        verify(ARCHIVE, config, release, personal)
         print(f"Verified unsigned {args.variant} build: {ARCHIVE}")
     else:
         print(json.dumps(config))

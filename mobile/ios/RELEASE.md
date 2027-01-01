@@ -1,6 +1,6 @@
 # iOS release rehearsal and TestFlight handoff
 
-The repository builds **unsigned** archives only. No signing identity, Apple account, device, provisioning profile or upload is needed. A successful dry run is not evidence of device behavior, Apple validation or approval. Do not distribute these artifacts.
+The repository builds **unsigned** archives only. No signing identity, Apple account, device, provisioning profile or upload is needed. A successful dry run is not evidence of device behavior, Apple validation or approval. Do not distribute these store rehearsal artifacts. For standalone Safari and the distinct, unsigned personal-team variant see [Free iPhone installation](PERSONAL.md).
 
 ## Reproduce an archive
 
