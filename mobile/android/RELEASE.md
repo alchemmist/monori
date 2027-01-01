@@ -40,6 +40,8 @@ Use separate clean trees for different ABIs: generated JNI links are shared betw
 
 The printed temporary directory contains `unsigned.apk` and **test only** results in `test/` including a public PEM. Remove the directory after inspection. Private keys are discarded automatically. `make android-smoke` creates a disposable AOSP AVD on port 5578 and refuses another device. It uses two versions of the same source, an unrelated test key and a synthetic native address preference seeded via emulator root, not demo persistence. It checks startup, in-place upgrade, rejected replacement and downgrade, dashboard, accounts, entry and Back. ARM64 is the only supported distribution ABI. A universal filename for a single ABI would mislead users; x86_64 is for emulation only. The Gradle directory name `universal` is not evidence of ABI coverage.
 
+If the emulator times out while looking for Dashboard, distinguish a missing label from a hung `uiautomator dump`. The smoke harness limits each snapshot process on the device and retries only incomplete reads, at most three times. It must observe a complete current hierarchy before tapping. Exhaustion fails verification; it is not evidence that the dashboard opened. The upgrade test uses `adb install -r`, not the live in-app network and system installer flow.
+
 ## First production release: owner only
 
 1. Review the workflow, source and dependencies. Run **Android verification** on main manually without secrets. Confirm KVM, SDK, signing and both jobs pass. Verify the app ID, icon, HTTPS callback host and App Links association. No change to a user's phone is required.

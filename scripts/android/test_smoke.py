@@ -1,0 +1,24 @@
+# Copyright (c) 2026
+import unittest
+from unittest.mock import patch
+
+import smoke
+
+
+class AccessibilityReads(unittest.TestCase):
+    @patch("smoke.time.sleep")
+    @patch("smoke.adb", return_value="")
+    @patch("smoke.shell")
+    def test_partial_read_cannot_replay_tap(self, shell, adb, sleep):
+        node = '<node text="Open demo" bounds="[2,4][6,8]"/>'
+        shell.side_effect = ["<hierarchy>" + node, f"<hierarchy>{node}</hierarchy>", ""]
+        smoke.ui("Open demo", tap=True)
+        self.assertEqual(shell.call_count, 3)
+        self.assertIn("timeout -k 2 15 uiautomator", shell.call_args_list[0].args[0])
+        shell.assert_called_with("input", "tap", "4", "6")
+
+    @patch("smoke.time.sleep")
+    @patch("smoke.shell", return_value="")
+    def test_missing_hierarchy_fails_closed(self, shell, sleep):
+        self.assertRaises(RuntimeError, smoke.hierarchy)
+        self.assertEqual(shell.call_count, 3)
