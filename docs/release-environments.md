@@ -407,7 +407,7 @@ a run. The upper bound is the checked-out promoted commit, not a later main tip.
 The summary uses first-parent PR and direct changes; the attached `CHANGELOG.md`
 includes every reachable commit in the range. The summary uses only `muse-auto`
 and falls back to deterministic titles if inference is unavailable. Run
-`release-notes-probe.yml` on protected main to verify JSON responses for both
+`gh workflow run release-access.yml -f probe=notes` on protected main to verify JSON responses for both
 direct commits and PRs with the release key, without publishing or accepting fallback.
 
 ## Isolated backend image pair

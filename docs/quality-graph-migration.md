@@ -112,7 +112,7 @@ python3 scripts/check_quality_paths.py
 Define shared operations once. `review` uses
 `dags.quality` with selective routing. `release` uses `dags.production` with full
 selection. Neither graph runs Python or web mutation tests.
-`mutation-full.yaml` runs both full suites nightly at 23:00 UTC and on manual dispatch.
+Run both full suites locally with `make mutation`.
 After graph validation, main checks wait only for artifact producers.
 For example, `build` needs WebAssembly but does not wait for Playwright. The
 release handoff tests enforce this exception and the remaining dependencies. Full selection
