@@ -71,6 +71,18 @@ it("releases SQLite handles before returning a hit, miss, write or error", async
             await vi.waitFor(() => expect(postMessage).toHaveBeenCalledTimes(count + 1));
             return postMessage.mock.calls[count]![0];
         }
+        stored.set(5, bytes);
+        exec.mockImplementation((statement: string | { sql: string; bind: [string, number?] }) => {
+            if (
+                typeof statement === "string" ||
+                statement.bind[0] !== "a" ||
+                !statement.sql.startsWith("DELETE")
+            )
+                return;
+            const slot = statement.bind[1];
+            if (slot === undefined) stored.clear();
+            else stored.delete(slot);
+        });
         for (const [i, request] of [
             data,
             { ...data, bytes: initial },
@@ -83,6 +95,7 @@ it("releases SQLite handles before returning a hit, miss, write or error", async
             expect(pauseVfs).toHaveBeenCalledTimes(i + 1);
         }
         expect(finalize).toHaveBeenCalledTimes(2);
+        expect(stored.has(5)).toBe(false);
         expect(exec).toHaveBeenCalledWith({
             sql: "DELETE FROM records WHERE address=? AND slot=?",
             bind: ["a", 2],
@@ -96,6 +109,15 @@ it("releases SQLite handles before returning a hit, miss, write or error", async
             { data: bytes.buffer, revision: "9007199254740993" },
             null,
         ]);
+        // An update to the revision alone must keep the original encrypted rows.
+        const original = stored.get(0);
+        await send({ ...data, bytes, update: true, revision: "2" });
+        expect(stored.get(0)).toBe(original);
+        selectArrays
+            .mockReturnValueOnce([["0", stored.get(0)]])
+            .mockReturnValueOnce([[0, "bad blob"]]);
+        expect(await send(data)).toBeNull();
+        expect(await send(data)).toBeNull();
         await send({ ...data, bytes: initial });
         const window = { ...data, window: [1] };
         expect(await send(window)).toMatchObject({ revision: data.revision });
