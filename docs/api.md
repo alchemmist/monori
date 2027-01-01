@@ -72,7 +72,10 @@ Registration, `GET` and `PATCH /api/auth/me`, admin user creation and detail
 use the same legacy user fields. `PATCH /api/auth/me` rejects `baseCurrency`.
 Password and OIDC sessions read the local user's reporting preference with
 their identity. It is not a token claim, an identity-provider setting or a
-capability. A stored preference alone never requests valuation.
+capability. A stored preference alone never requests valuation. A non-text
+preference in SQLite is unavailable for valuation but does not prevent sign-in
+or profile reads. Identity fields still require valid values, including a
+`0` or `1` admin flag.
 
 Snapshots and transaction pages return the original signed `amount`. JSON omits
 transaction `currency` when the stored label is empty. Neither JSON nor binary

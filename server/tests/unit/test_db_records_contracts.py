@@ -403,9 +403,21 @@ def test_credentials_presence_is_not_truthiness(
     assert actual.last_error is None
 
 
-@pytest.mark.parametrize("preference", [{}, {"base_currency": None}, {"base_currency": ""}])
+@pytest.mark.parametrize(
+    ("preference", "expected"),
+    [
+        ({}, None),
+        ({"base_currency": None}, None),
+        ({"base_currency": ""}, ""),
+        ({"base_currency": b""}, None),
+        ({"base_currency": b"RUB"}, None),
+        ({"base_currency": 1}, None),
+    ],
+)
 def test_user_record_never_assumes_a_currency(
-    make_row: Callable[[dict[str, Cell]], DatabaseRow], preference: dict[str, Cell]
+    make_row: Callable[[dict[str, Cell]], DatabaseRow],
+    preference: dict[str, Cell],
+    expected: str | None,
 ) -> None:
     values: dict[str, Cell] = {
         "id": 7,
@@ -415,6 +427,4 @@ def test_user_record_never_assumes_a_currency(
         "last_login": None,
         "default_account_id": None,
     }
-    assert UserRecord.from_row(make_row(values | preference)).base_currency == preference.get(
-        "base_currency"
-    )
+    assert UserRecord.from_row(make_row(values | preference)).base_currency == expected

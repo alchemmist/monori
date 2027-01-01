@@ -10,6 +10,7 @@ from fastapi import HTTPException
 import monori.server.app.db as dbmod
 from monori.server.app import auth
 from monori.server.app.auth import AuthenticatedUser, current_user
+from monori.server.app.db_records import RowValueError
 from monori.server.app.security import create_access_token
 
 EMAIL = "a@example.com"
@@ -97,3 +98,11 @@ def test_current_user_reads_preference_with_identity_in_one_query(
     assert "base_currency" not in vars(user.to_api_dict())
     assert len(statements) == 1
     assert "password_hash" not in statements[0]
+
+
+def test_user_by_id_rejects_invalid_admin_flags(db: dbmod.DatabaseConnection) -> None:
+    assert isinstance(auth.user_by_id(1), AuthenticatedUser)
+    db.execute("UPDATE users SET is_admin=2 WHERE id=1")
+    db.commit()
+    with pytest.raises(RowValueError, match="'is_admin' must be 0 or 1"):
+        auth.user_by_id(1)

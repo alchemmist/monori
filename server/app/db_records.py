@@ -3,6 +3,7 @@
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Self
 
 from monori.server.app.db_types import DatabaseRow
 from monori.server.app.domain_types import (
@@ -325,9 +326,10 @@ class UserRecord:
     base_currency: str | None = None
 
     @classmethod
-    def from_row(cls, row: DatabaseRow) -> "UserRecord":
-        """Preserve an unselected or missing preference without choosing a currency."""
+    def from_row(cls, row: DatabaseRow) -> Self:
+        """Require valid identity fields even when the reporting preference is unavailable."""
         keys = row.keys()
+        preference = _row_value(row, "base_currency") if "base_currency" in keys else None
         return cls(
             id=row_int(row, "id"),
             email=row_str(row, "email"),
@@ -335,9 +337,7 @@ class UserRecord:
             is_admin=row_bool(row, "is_admin"),
             last_login=row_optional_str(row, "last_login"),
             default_account_id=row_optional_int(row, "default_account_id"),
-            base_currency=row_optional_str(row, "base_currency")
-            if "base_currency" in keys
-            else None,
+            base_currency=preference if isinstance(preference, str) else None,
         )
 
 

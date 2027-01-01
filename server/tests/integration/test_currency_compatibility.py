@@ -1,4 +1,5 @@
 # Copyright (c) 2026
+import sqlite3
 from collections.abc import Iterable
 from contextlib import closing
 
@@ -100,24 +101,27 @@ def test_oidc_reloads_local_preference_without_changing_tokens_or_me(
         }
 
 
-@pytest.mark.parametrize("code", ["", " ", "XXX", "eur"])
-def test_only_the_guarded_projection_rejects_an_unconfirmed_preference(
-    client: TestClient, code: str
-) -> None:
+def test_only_the_guarded_projection_rejects_an_unconfirmed_preference(client: TestClient) -> None:
     legacy = client.get("/api/auth/me").json()
     principal = user_by_id(legacy["id"])
     with closing(db.connect()) as c:
-        c.execute("UPDATE users SET base_currency=? WHERE id=?", (code, principal.id))
-        c.commit()
-    assert client.get("/api/auth/me").json() == legacy
-    assert user_by_id(principal.id).base_currency == code
-    with ledger_read(principal) as inactive:
-        assert inactive is None
-    with (
-        pytest.raises(UnpricedLedgerError, match="missing or unconfirmed currency"),
-        ledger_read(principal, server_ready=True, compatible_client=True),
-    ):
-        pytest.fail("a stale principal cannot substitute for the pinned preference")
+        codes: list[str | bytes] = ["", " ", "XXX", "eur"]
+        if isinstance(c, sqlite3.Connection):
+            codes.extend((b"", b"EUR"))
+        for code in codes:
+            c.execute("UPDATE users SET base_currency=? WHERE id=?", (code, principal.id))
+            c.commit()
+            assert client.get("/api/auth/me").json() == legacy
+            assert client.patch("/api/auth/me", json={"defaultAccountId": None}).json() == legacy
+            expected = code if isinstance(code, str) else None
+            assert user_by_id(principal.id).base_currency == expected
+            with ledger_read(principal) as inactive:
+                assert inactive is None
+            with (
+                pytest.raises(UnpricedLedgerError, match="missing or unconfirmed currency"),
+                ledger_read(principal, server_ready=True, compatible_client=True),
+            ):
+                pytest.fail("a stale principal cannot substitute for the pinned preference")
 
 
 def test_legacy_ledger_ignores_staged_amounts(

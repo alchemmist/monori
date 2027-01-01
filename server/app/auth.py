@@ -9,14 +9,7 @@ from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
 
 from monori.server.app.db import demo_scope
-from monori.server.app.db_records import (
-    UserRecord,
-    db_int,
-    db_optional_int,
-    db_optional_str,
-    db_str,
-)
-from monori.server.app.db_types import DatabaseRow
+from monori.server.app.db_records import UserRecord
 from monori.server.app.deps import SELECT_USER_SQL, UserResponse, conn, serialize_user
 from monori.server.app.security import decode_access_token
 
@@ -30,18 +23,6 @@ class AuthenticatedUser(UserRecord):
     def to_api_dict(self) -> UserResponse:
         """Return the same public fields as registration and admin detail."""
         return serialize_user(self)
-
-
-def _user_from_row(row: DatabaseRow) -> AuthenticatedUser:
-    return AuthenticatedUser(
-        id=db_int(row["id"], "id"),
-        email=db_str(row["email"], "email"),
-        created_at=db_str(row["created_at"], "created_at"),
-        is_admin=bool(db_int(row["is_admin"], "is_admin")),
-        last_login=db_optional_str(row["last_login"], "last_login"),
-        default_account_id=db_optional_int(row["default_account_id"], "default_account_id"),
-        base_currency=db_optional_str(row["base_currency"], "base_currency"),
-    )
 
 
 def current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> AuthenticatedUser:
@@ -68,4 +49,4 @@ def user_by_id(user_id: int) -> AuthenticatedUser:
         c.close()
     if row is None:
         raise HTTPException(401, "unknown user")
-    return _user_from_row(row)
+    return AuthenticatedUser.from_row(row)
