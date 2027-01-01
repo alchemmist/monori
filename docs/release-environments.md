@@ -272,6 +272,16 @@ revision check does not replay applied SQL. A cancellation after Git push does
 not undo a schema change. Inspect Argo, the request and actual database revision
 before recovery. Never downgrade the schema or reset the version marker.
 
+A successful database rehearsal does not exercise the production pod's
+`require-monori-ledger` init container. After an expansion the predecessor
+must pass that check on a cold start, not just keep an existing connection.
+For an interrupted expansion, verify the production image digest, immutable
+schema request and actual catalog revision together. Check the init container
+against the exact expanded revision and confirm a ready `back` EndpointSlice.
+Do not accept arbitrary newer schemas or move the version marker backwards.
+If Argo ran PreSync again, record the latest successful hook revision, not
+the superseded receipt. A failed promotion consumes its Prestable slot.
+
 Run `scripts/release/rehearse-schema.sh <full-predecessor-sha> <homelab-checkout>`
 from an isolated checkout of the exact candidate. Prepare separate locked Python
 environments in both checkouts. Set `PREDECESSOR_PYTHON` and `CANDIDATE_PYTHON`

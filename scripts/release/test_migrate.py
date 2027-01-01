@@ -70,6 +70,16 @@ class MigrationTest(unittest.TestCase):
             ):
                 self.receipt()
 
+    def test_restarted_predecessor_requires_healthy_backend_and_current_hook(self):
+        with patch.dict(self.operation["syncResult"], revision="restart"):
+            self.assertFalse(self.receipt())
+            args = (self.app, "restart", self.digest, self.serving)
+            with patch.dict(self.status, health={"status": "Degraded"}):
+                self.assertFalse(migrate.confirmed(*args))
+            with patch.dict(self.status, resources=self.status["resources"][::2]):
+                self.assertFalse(migrate.confirmed(*args))
+            self.assertTrue(migrate.confirmed(*args))
+
     def test_no_write_before_approval_and_reconciliation(self):
         with (
             patch.object(migrate, "verify_manifest") as verify,
