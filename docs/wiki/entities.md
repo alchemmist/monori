@@ -8,6 +8,10 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 | `monori.server.app`, FastAPI, SPA fallback, lifespan | [Boundaries](runtime.md) | [main](../../server/app/main.py), [server dependencies](../../server/pyproject.toml) |
 | Mantine, Zustand, `useStore`, tabs | [Development](../development.md#tech-stack) | [Root](../../web/src/Root.tsx), [store](../../web/src/store.ts), [tab persistence](../../web/src/ui/tabPersist.ts), [packages](../../web/package.json) |
 | `SnapshotResponse`, `MFKS`, `LedgerPage`, `X-Monori-Ledger`, `ETag` | [Read paths](runtime.md#two-read-paths) | [serialization](../../server/app/deps.py), [client](../../web/src/ledgerTransport.ts) |
+| `@platform`, `monoriMemory`, `VITE_MONTH_ONLY` | [Workspace map](runtime.md#mobile-workspace) | [Vite aliases](../../mobile/vite.config.js) |
+| `Quick`, `prepareEntry`, `FinancialCreate`, `financial_create_receipts` | [Mobile write path](runtime.md#follow-a-mobile-write) | [Write tests](../../server/tests/integration/test_financial_create.py) |
+| `ios_call`, `MonoriBridge`, `BiometricVault`, `BrowserFlow` | [Session lifecycle](runtime.md#ios-transport) | [Gateway tests](../../mobile/ios/tests/GatewayTests.swift) |
+| `REVIEW_DEVICE`, `REVIEW_RUNTIME`, `Ledger.xcresult` | [Simulator diagnosis](symptoms.md#mobile-verification) | [HTTPS harness](../../scripts/ios/https-review.sh) |
 | iOS `IOSGateway`, `MobileSession`, URLSession, Keychain, Face ID | [iOS transport](runtime.md#ios-transport) | [Swift session](../../mobile/ios/native/MobileSession.swift) |
 | `live`, `X-Monori-Tab`, `/api/changes` | [Refresh](runtime.md#writes-and-invalidation) | [poll](../../server/app/live.py) |
 | MFK, `monori_mfk`, `mfk_wasm`, `BudgetBasis`, `MFKB`, `MBV2` | [Wire contracts](../../mfk/README.md) | [workspace](../../Cargo.toml), [kernel](../../kernel/src/lib.rs), [bindings](../../mfk/bindings/) |

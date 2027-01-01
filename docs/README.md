@@ -4,6 +4,7 @@ Choose the narrowest route that answers the question. Nothing is required readin
 
 | Starting point | Open |
 | --- | --- |
+| Shared mobile UI, native bridges and financial writes | [Workspace map](wiki/runtime.md#mobile-workspace) · [Change and test both clients](wiki/changes.md#change-a-mobile-workflow) · [Mobile failures](wiki/symptoms.md#mobile-verification) |
 | iOS account access, Simulator and TestFlight | [Session contract](../mobile/ios/README.md) · [Unsigned builds](../mobile/ios/RELEASE.md) |
 | Android CI, signing and APK distribution | [Release runbook](../mobile/android/RELEASE.md) |
 | A symbol, package, table or flag | [Entity lookup](wiki/entities.md) |
