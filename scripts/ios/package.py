@@ -1,4 +1,6 @@
-"""Package only the unsigned personal-team device variant, never a store archive."""
+"""
+Package only the unsigned personal-team device variant, never a store archive.
+"""
 
 import argparse
 import hashlib
