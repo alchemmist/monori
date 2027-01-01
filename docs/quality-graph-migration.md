@@ -140,7 +140,8 @@ The new Monori Release Clock sends a GitHub `workflow_dispatch` request to
 {"ref":"main","inputs":{"operation":"release","bump":"patch","main_sha":"<40 lowercase hex digits>"}}
 ```
 
-The observed SHA is a precondition, not a checkout override. Admission rejects a
+The run title `Release <main_sha>` records the requested SHA even if `main`
+advances during dispatch. This is a precondition, not a checkout override. Admission rejects a
 mismatch with `github.sha` before reserving a lease. A later fast-forward must
 retain that protected ancestor. A pinned request cannot restart a failed SHA or
 enter Dev-only or maintenance mode. `expected_sha` is the separate GitOps
@@ -173,8 +174,13 @@ admission. The Argo CD observer verifies convergence at promotion time, not cont
 Busy or unchanged ticks skip verification. A failed SHA waits for a new commit or fresh
 manual dispatch; only the legacy clock retries explicit infrastructure conclusions (`timed_out`, `startup_failure`, `stale`)
 at most twice. Unknown failures are treated as quality failures.
-Only attempt one can verify and claim a candidate. If only `publish` fails before Dev,
-the clock requests a rerun of that job and its dependents, at most twice. The publisher
+Only attempt one can verify and claim a candidate. The new clock can retry
+`publish` by job ID at most twice (attempts 2 and 3) before Dev. It requires a
+failed `Transient registry failure` step on a pinned dispatch. The marker is
+limited to exhausted registry transfers with an unambiguous 502/503/504,
+connection reset, I/O or TLS handshake timeout. Authentication, digest,
+verification, mixed and unknown errors do not qualify. Each pinned retry checks
+all previous markers and that protected main has not moved. The publisher
 revalidates the original successful graph, unexpired archive digest, current lease and
 production base. Dev and promotion use the new publication attempt, not an earlier
 manifest. Cancellation, migration, soak and promotion failures are never retried by

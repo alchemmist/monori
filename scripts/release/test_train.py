@@ -1,4 +1,5 @@
 # Copyright (c) 2026
+import os
 import unittest
 from unittest.mock import patch
 
@@ -155,9 +156,46 @@ class TrainTest(unittest.TestCase):
         train.require_failed_publish(jobs)
         for title in train.ADVISORY:
             train.require_failed_publish([*jobs, {"name": title, "conclusion": "failure"}])
-        for name, result in (("dev", "success"), ("lint", "failure"), ("candidate", "skipped")):
+        for name, result in (
+            ("dev", "success"),
+            ("dev / deploy", "success"),
+            ("downstream / migrate", "success"),
+            ("lint", "failure"),
+            ("candidate", "skipped"),
+        ):
             with self.subTest(name=name), self.assertRaises(SystemExit):
                 train.require_failed_publish([*jobs, {"name": name, "conclusion": result}])
+
+    def test_pinned_publication_retry_requires_a_failed_marker(self):
+        transfer = dict(name="Transient registry failure", conclusion="failure")
+        publish = dict(name="publish", conclusion="failure", steps=[transfer])
+        train.require_failed_publish([publish], clock=True)
+        for steps in ([], [dict(transfer, conclusion="skipped")], [dict(transfer, name="login")]):
+            with self.subTest(steps=steps), self.assertRaises(SystemExit):
+                train.require_failed_publish([dict(publish, steps=steps)], clock=True)
+
+    def test_pinned_publication_retry_rechecks_current_main(self):
+        run = dict(self.run, event="workflow_dispatch", run_attempt=2)
+        env = dict(
+            GITHUB_RUN_ID="71",
+            GITHUB_RUN_ATTEMPT="2",
+            GITHUB_SHA=run["head_sha"],
+            MAIN_SHA=run["head_sha"],
+        )
+        marker = dict(name="Transient registry failure", conclusion="failure")
+        jobs = [
+            dict(name="qg-verified", conclusion="success"),
+            dict(name="publish", conclusion="failure", steps=[marker]),
+        ]
+        with (
+            patch.dict(os.environ, env),
+            patch.object(train, "attempt_jobs", return_value=jobs),
+            patch.object(
+                train, "api", return_value=dict(protected=True, commit=dict(sha="d" * 40))
+            ),
+            self.assertRaisesRegex(SystemExit, "Protected main moved"),
+        ):
+            train.claim({"workflow_run": run}, publishing=True)
 
     def test_green_skip_never_claims_an_artifact(self):
         evidence = {"total_count": 1, "jobs": [{"name": "qg-verified", "conclusion": "skipped"}]}

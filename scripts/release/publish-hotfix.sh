@@ -6,6 +6,7 @@ registry=harbor.socrat.alchemmist.xyz
 repo=$registry/monori/monori
 roles=(front back sync)
 mode=${1:-hotfix}
+transfer=$(dirname "$0")/registry-transfer.sh
 [[ $mode == hotfix || $mode == --release ]]
 for role in "${roles[@]}"; do
   if [[ ! -s $role.tar ]]; then
@@ -25,7 +26,7 @@ printf '%s' "$PASSWORD" | regctl registry login "$registry" --user "$USERNAME" -
 unset PASSWORD USERNAME
 
 publish() {
-  local role=$1 digest tag delay actual
+  local role=$1 digest tag delay actual failure=75
   digest=$(cat "$role.digest")
   tag="$repo:hotfix-$role-$GITHUB_RUN_ID-${digest#sha256:}"
   if [[ $mode == --release ]]; then tag="$repo:$role-$SHA"; fi
@@ -36,8 +37,12 @@ publish() {
     fi
     # A previous attempt may have completed the manifest before losing its response.
     if [[ $(regctl image digest "$tag" 2>/dev/null || true) != "$digest" ]]; then
-      regctl image import "$tag" "$role.tar" || continue
+      bash "$transfer" regctl image import "$tag" "$role.tar" || {
+        if [[ $? != 75 ]]; then failure=1; fi
+        continue
+      }
     fi
+    failure=1
     actual=$(regctl image digest "$tag") || continue
     if [[ $actual != "$digest" ]]; then
       echo "::error::Manifest digest mismatch for $role" >&2
@@ -50,7 +55,7 @@ publish() {
     fi
   done
   echo "::error::Could not publish and verify $role" >&2
-  return 1
+  return "$failure"
 }
 
 # Start the largest image first. Never emit pins if any worker fails.
@@ -61,8 +66,13 @@ for role in sync back front; do
 done
 failed=0
 for pid in "${pids[@]}"; do
-  wait "$pid" || failed=1
+  wait "$pid" || {
+    if [[ $? == 75 && $failed != 1 ]]; then failed=75; else failed=1; fi
+  }
 done
+if [[ $mode == --release && $failed == 75 && -n ${GITHUB_OUTPUT:-} ]]; then
+  echo 'transient=true' >>"$GITHUB_OUTPUT"
+fi
 if ((failed)); then exit 1; fi
 output=images.json
 if [[ $mode == --release ]]; then output=harbor.json; fi

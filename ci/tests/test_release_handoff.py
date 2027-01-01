@@ -187,6 +187,8 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     main = yaml.safe_load((ROOT / "github-release.yml").read_text())
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())
     assert main["name"] == "Release"
+    assert main["run-name"].endswith("|| 'Release' }} ${{ inputs.main_sha || github.sha }}")
+    assert main["on"]["workflow_dispatch"]["inputs"]["main_sha"]["type"] == "string"
     assert set(release["on"]) == {"repository_dispatch", "workflow_dispatch"}
     assert not (ROOT / "quality-graph-train.yml").exists()
     assert not (ROOT / "release-watch.yml").exists()
@@ -568,3 +570,17 @@ def test_failed_mandatory_checks_block_release_but_not_advisory_evidence() -> No
     for gate in ("accept", "image", "qg-verified"):
         assert jobs[gate]["if"].startswith("success() && ")
         assert "||" not in jobs[gate]["if"]
+
+
+def test_retry_marker_requires_a_failed_transfer_on_a_pinned_dispatch() -> None:
+    jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
+    steps = jobs["publish"]["steps"]
+    [marker] = [step for step in steps if step.get("name") == "Transient registry failure"]
+    assert marker["run"] == "exit 1"
+    assert marker["if"].startswith("failure() && !cancelled() && inputs.main_sha != '' &&")
+    for name in ("harbor", "mirror"):
+        assert f"steps.{name}.outcome == 'failure'" in marker["if"]
+        assert f"steps.{name}.outputs.transient == 'true'" in marker["if"]
+    assert not any(step.get("continue-on-error") for step in steps)
+    [source] = [step for step in steps if step.get("id") == "source"]
+    assert source["env"]["MAIN_SHA"] == "${{ inputs.main_sha }}"

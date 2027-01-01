@@ -267,10 +267,22 @@ def attempt_jobs(path, attempt):
     return jobs
 
 
-def require_failed_publish(jobs):
+def require_failed_publish(jobs, *, clock=False):
     [publish] = [job for job in jobs if job["name"] == "publish"]
     require(publish["conclusion"] in ("failure", "timed_out"), "No failed publication")
+    if clock:
+        require(
+            publish["conclusion"] == "failure"
+            and any(
+                step["name"] == "Transient registry failure" and step["conclusion"] == "failure"
+                for step in publish.get("steps", [])
+            ),
+            "No confirmed transient registry failure",
+        )
     for job in jobs:
+        require(
+            not job["name"].startswith(("dev / ", "downstream / ")), "Deployment already started"
+        )
         if job["name"] in {"dev", "downstream", "production-maintenance"}:
             require(job["conclusion"] == "skipped", "Deployment already started")
         elif job["name"] != "publish" and job["name"] not in ADVISORY:
@@ -292,9 +304,16 @@ def claim(event, *, publishing=False):
         "Wrong Release",
     )
     if attempt > 1:
-        require_failed_publish(jobs)
+        clock = bool(os.environ.get("MAIN_SHA"))
+        require_failed_publish(jobs, clock=clock)
         for previous in range(2, attempt):
-            require_failed_publish(attempt_jobs(path, previous))
+            require_failed_publish(attempt_jobs(path, previous), clock=clock)
+        if clock:
+            main = api(f"repos/{REPO}/branches/main")
+            require(
+                main["protected"] is True and main["commit"]["sha"] == run["head_sha"],
+                "Protected main moved before the publication retry",
+            )
     else:
         require(
             all(
