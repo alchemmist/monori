@@ -5577,7 +5577,7 @@ jobs:
     steps:
       - if: needs.qg-admit.outputs.reason == 'admitted'
         name: Report admission
-        run: "set -euo pipefail\necho \"Release admitted\" >> \"$GITHUB_STEP_SUMMARY\"\nfor tool in curl jq ssh-keygen; do command -v \"$tool\" >/dev/null; done\nif [[ '${{ vars.MONORI_STAGED == 'enabled' }}' != true ]]; then\n  echo '::warning::Commissioning not confirmed at repository scope. Check production-auto MONORI_STAGED before migration.'\nfi\nif [[ '${{ vars.MONORI_COMPATIBLE_PAIR == format('{0}:{1}', needs.qg-admit.outputs.deployed, github.sha) }}' != true ]]; then\n  echo '::warning::Compatibility approval not visible at admission. Operator review may still be pending.'\nfi\nif ! curl --silent --fail --max-time 8 --max-filesize 128 --proto '=https' https://dev.monori.alchemmist.xyz/revision.txt | grep -Ex '[0-9a-f]{40}' >/dev/null; then\n  echo '::warning::Public Dev revision unavailable. Check release-access before deployment.'\nfi"
+        run: "set -euo pipefail\necho \"Release admitted\" >> \"$GITHUB_STEP_SUMMARY\"\nfor tool in curl jq ssh-keygen; do command -v \"$tool\" >/dev/null; done\nif [[ '${{ vars.MONORI_STAGED == 'enabled' }}' != true ]]; then\n  echo '::warning::Commissioning not confirmed at repository scope. Check production-auto MONORI_STAGED before migration.'\nfi\nif ! curl --silent --fail --max-time 8 --max-filesize 128 --proto '=https' https://dev.monori.alchemmist.xyz/revision.txt | grep -Ex '[0-9a-f]{40}' >/dev/null; then\n  echo '::warning::Public Dev revision unavailable. Check release-access before deployment.'\nfi"
       - if: needs.qg-admit.outputs.reason != 'admitted'
         run: 'echo "::error::No candidate. Quality checks did not run."
 
@@ -5695,9 +5695,8 @@ jobs:
         if: github.event_name != 'workflow_dispatch' || inputs.operation != 'dev'
         env:
           STAGED: ${{ vars.MONORI_STAGED }}
-          PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
           BASE: ${{ needs.qg-admit.outputs.deployed }}
-        run: "set -euo pipefail\ntrap 'echo \"Commissioning preflight: ${SECONDS}s\" >> \"$GITHUB_STEP_SUMMARY\"' EXIT\nif [[ \"$STAGED\" != enabled ]]; then\n  echo '::error::Shared database not commissioned. Review docs/release-environments.md before enabling MONORI_STAGED.'\n  exit 1\nfi\nif [[ ! \"$BASE\" =~ ^[0-9a-f]{40}$ || \"$PAIR\" != \"$BASE:$GITHUB_SHA\" ]]; then\n  echo '::error::Missing current MONORI_COMPATIBLE_PAIR. Do not publish without compatibility review.'\n  exit 1\nfi\n"
+        run: "set -euo pipefail\ntrap 'echo \"Commissioning preflight: ${SECONDS}s\" >> \"$GITHUB_STEP_SUMMARY\"' EXIT\nif [[ \"$STAGED\" != enabled ]]; then\n  echo '::error::Shared database not commissioned. Review docs/release-environments.md before enabling MONORI_STAGED.'\n  exit 1\nfi\nif [[ ! \"$BASE\" =~ ^[0-9a-f]{40}$ || ! \"$GITHUB_SHA\" =~ ^[0-9a-f]{40}$ || \"$BASE\" == \"$GITHUB_SHA\" ]]; then\n  echo '::error::Expected distinct production and candidate revisions.'\n  exit 1\nfi\n"
   candidate:
     needs:
       - qg-verified

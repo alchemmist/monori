@@ -1,4 +1,5 @@
 # Copyright (c) 2026
+import os
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
@@ -59,3 +60,33 @@ class CompatibilityTest(unittest.TestCase):
                 path.symlink_to(Path(__file__).resolve())
                 with self.assertRaises(SystemExit):
                     compatibility.check_compatibility(self.release)
+
+
+class AutomatedCheck(unittest.TestCase):
+    def test_receipt_is_specific_to_run_archive_and_chart(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path in ("deploy/monori/values.yaml", "deploy/monori/stages/prestable.yaml"):
+                file = root / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("statefulRecreate: true\n")
+            args = ("a", "b", "sha256:digest", "42")
+            result = compatibility.fingerprint(root, *args)
+            for index in range(len(args)):
+                changed = list(args)
+                changed[index] = "different"
+                self.assertNotEqual(compatibility.fingerprint(root, *changed), result)
+            file.write_text("statefulRecreate: false\n")
+            self.assertNotEqual(compatibility.fingerprint(root, *args), result)
+
+    def test_ordinary_release_never_needs_operator_evidence(self):
+        release = dict(base="a", revision="b", archive_digest="digest", publisher="42")
+        with (
+            patch.dict(os.environ, SCHEMA_TEST="receipt"),
+            patch.object(compatibility, "fingerprint", return_value="receipt"),
+            patch.object(compatibility, "recovery_record") as recovery,
+        ):
+            self.assertEqual(compatibility.check_compatibility(release), {})
+            recovery.assert_not_called()
+            os.environ["SCHEMA_TEST"] = "stale"
+            self.assertRaises(SystemExit, compatibility.check_compatibility, release)

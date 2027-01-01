@@ -17,7 +17,6 @@ commissioning:
           if: github.event_name != 'workflow_dispatch' || inputs.operation != 'dev'
           env:
               STAGED: ${{ vars.MONORI_STAGED }}
-              PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
               BASE: ${{ needs.qg-admit.outputs.deployed }}
           run: |
               set -euo pipefail
@@ -26,8 +25,8 @@ commissioning:
                 echo '::error::Shared database not commissioned. Review docs/release-environments.md before enabling MONORI_STAGED.'
                 exit 1
               fi
-              if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ || "$PAIR" != "$BASE:$GITHUB_SHA" ]]; then
-                echo '::error::Missing current MONORI_COMPATIBLE_PAIR. Do not publish without compatibility review.'
+              if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ || ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ || "$BASE" == "$GITHUB_SHA" ]]; then
+                echo '::error::Expected distinct production and candidate revisions.'
                 exit 1
               fi
 candidate:

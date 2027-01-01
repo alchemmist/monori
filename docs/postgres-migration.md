@@ -132,7 +132,7 @@ online catalogs and transaction rows against the historical path on a private
 cluster. Two contenders must produce one application and one no-op. The test
 compares parsed online DDL to the offline plan, denies the runtime role, injects
 a failure on the second column, then reconnects to verify the committed result.
-Use the [two-backend rehearsal](release-environments.md#staged-promotion-runbook-not-activated)
+Use the [two-backend rehearsal](release-environments.md#staged-promotion-runbook)
 separately. Never run these tests against user data.
 
 The frozen range is deliberately REVIEW, even for this Expand. A mismatch,

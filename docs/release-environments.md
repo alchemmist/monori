@@ -222,14 +222,9 @@ linking is allowed. Compare the effective policies before enabling ingress;
 if an existing user receives a different subject, stop rather than creating
 a second account or weakening authentication. Do not run browser E2E on shared data.
 
-## Staged promotion runbook (not activated)
+## Staged promotion runbook
 
-Full Release checks commissioning immediately after admission and before the
-quality graph. The `commissioning` job runs without checkout or token permissions;
-it checks `MONORI_STAGED` and the existing pair against the admitted production
-base and candidate, not an archive that does not exist yet. A red preflight is
-not a SQL failure. The later write job must independently recheck the pair,
-archive evidence and lease. Do not retry an old workflow to pick up new guards.
+A normal release does not need a per-commit variable, operator approval or Homelab evidence edit. The existing commissioning switch enables the staged route. After Dev E2E the workflow runs the existing PostgreSQL rehearsal automatically alongside the Android build. Only synthetic data and a disposable database are used. Production credentials are not available to the rehearsal. A failed test stops migration. The existing wait timer still precedes production.
 
 The Dev CLI observer restarts a complete read-only sample up to twice after a connection timeout, reset or HTTP 502/503/504. No partial pod observations are reused. Authorization, certificate and identity errors fail immediately. A failed acceptance is not permission to rerun a deployment write.
 
@@ -299,9 +294,7 @@ This source-level rehearsal does not prove container identity, sync ownership,
 production restore readiness or authorization to write compatibility evidence.
 
 When enrolled, `MONORI_DEV_GATE` and `MONORI_STAGED` must both be `enabled`.
-The reviewed predecessor and candidate must match `MONORI_COMPATIBLE_PAIR`
-(`<40-char-base>:<40-char-candidate>`). This is a conservative per-pair stop,
-not automated evidence of migration safety. `prestable` needs its own GitOps
+`prestable` needs its own GitOps
 key, an Argo read token (`PRESTABLE_ARGO_READ_TOKEN`) and read-only production
 health access. Configure a separate expiring `ARGOCD_MONORI_TOKEN` for
 `monori-observer` in the main-only `prestable` environment. GitHub does not
@@ -355,15 +348,7 @@ GitOps and Argo before reconciling; do not retry an already consumed slot.
 
 ### Release compatibility evidence
 
-Before a staged rollout, review the exact two-version rehearsal, sync ownership
-and live predecessor health. Record the non-secret result in the reviewed
-Homelab `deploy/monori/stages/compatibility.json` with `cluster` set to
-`postgres/pg-common`, `predecessor`, `candidate`, `archive_digest`, `operator`,
-`compatibility_report`, `reviewed_utc` and `expires_utc`. Only set `two_version_rw`,
-`sync_handoff` and `predecessor_healthy` to true after verifying them. The only
-accepted `sync_owner` is `production`. The time window cannot exceed four hours.
-The workflow checks the evidence before Prestable and again at promotion.
-Backup and restore work is tracked separately in Homelab, not as a release gate.
+The `schema-test` job runs the two-version ledger checks and inspects rendered Helm workloads for a single production sync replica, Recreate strategy, and disabled Prestable schedules and writes. The workflow passes a run-scoped result bound to both commits, the image archive digest, migration hook and chart settings. Migration, Prestable and production check this result against the current checkout and recheck live health. Do not edit `compatibility.json` for ordinary releases; it is only read to recover an interrupted schema request. A mismatch fails closed without changing production.
 
 ### Production route and endpoint verification
 

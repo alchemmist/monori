@@ -40,8 +40,8 @@ class SoakTest(unittest.TestCase):
         self.enterContext(
             patch.dict(
                 os.environ,
+                SCHEMA_TEST="passed",
                 GITHUB_RUN_ATTEMPT="1",
-                APPROVED_PAIR="a" * 40 + ":" + "b" * 40,
                 MANIFEST_ID="19",
                 PRODUCTION_ID="72",
             )
@@ -167,7 +167,7 @@ class SoakTest(unittest.TestCase):
         for settings, changes in (
             (self.rules, {"protection_rules": []}),
             (self.policy, {"total_count": 2}),
-            (os.environ, {"APPROVED_PAIR": "stale"}),
+            (self.run_info, {"head_sha": "c" * 40}),
         ):
             with patch.dict(settings, changes), self.assertRaises(SystemExit):
                 soak.check_run(self.release)

@@ -125,9 +125,6 @@ for tool in curl jq ssh-keygen; do command -v "$tool" >/dev/null; done
 if [[ '${{ vars.MONORI_STAGED == 'enabled' }}' != true ]]; then
   echo '::warning::Commissioning not confirmed at repository scope. Check production-auto MONORI_STAGED before migration.'
 fi
-if [[ '${{ vars.MONORI_COMPATIBLE_PAIR == format('{0}:{1}', needs.qg-admit.outputs.deployed, github.sha) }}' != true ]]; then
-  echo '::warning::Compatibility approval not visible at admission. Operator review may still be pending.'
-fi
 if ! curl --silent --fail --max-time 8 --max-filesize 128 --proto '=https' https://dev.monori.alchemmist.xyz/revision.txt | grep -Ex '[0-9a-f]{40}' >/dev/null; then
   echo '::warning::Public Dev revision unavailable. Check release-access before deployment.'
 fi

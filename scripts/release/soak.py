@@ -74,10 +74,7 @@ def check_run(release, *, committing=False):
         and lease["head_sha"] == run["head_sha"],
         "Lost release lease",
     )
-    require(
-        os.environ["APPROVED_PAIR"] == f"{release['base']}:{release['revision']}",
-        "Missing predecessor compatibility approval",
-    )
+    require(bool(os.getenv("SCHEMA_TEST")), "Missing automated migration test")
     check_compatibility(release)
     check_timer()
     record = current_deployment()

@@ -11,7 +11,7 @@ import urllib.request
 from pathlib import Path
 
 from candidate import main as verify_manifest
-from compatibility import check_compatibility
+from compatibility import recovery_record as check_compatibility
 from deployment import ARGO, REGISTRY, SCHEMA_REQUEST, NoRedirect, synced, valid_set
 from observe_stage import ARGO as STAGE_API
 from soak import check_run, prepare_stage

@@ -116,10 +116,51 @@ jobs:
                   else
                       test "$APK" = skipped
                   fi
+    schema-test:
+        needs: prestable-access
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        permissions:
+            contents: read
+        outputs:
+            checked: ${{ steps.test.outputs.checked }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  repository: alchemmist/homelab
+                  ref: main
+                  path: homelab
+                  persist-credentials: false
+            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+              with:
+                  version: 0.13.13
+                  enable-cache: false
+            - id: test
+              name: Exercise both revisions on disposable PostgreSQL
+              env:
+                  BASE: ${{ inputs.base }}
+                  DIGEST: ${{ inputs.digest }}
+              run: |
+                  set -euo pipefail
+                  pg_bin=$(pg_config --bindir)
+                  export PATH="$pg_bin:$PATH"
+                  git worktree add --detach "$RUNNER_TEMP/previous" "$BASE"
+                  (cd "$RUNNER_TEMP/previous" && uv sync --locked --group test --no-install-package playwright)
+                  uv sync --locked --group test --no-install-package playwright
+                  export PREDECESSOR_PYTHON="$RUNNER_TEMP/previous/.venv/bin/python"
+                  bash scripts/release/rehearse-schema.sh "$BASE" homelab
+                  .venv/bin/python scripts/release/compatibility.py
     migrate:
-        needs: [prestable-access, mobile-gate]
+        needs: [prestable-access, mobile-gate, schema-test]
+        outputs:
+            checked: ${{ needs.schema-test.outputs.checked }}
         if: >-
-            !cancelled() && needs.mobile-gate.result == 'success' && needs.prestable-access.result == 'success' &&
+            !cancelled() && needs.schema-test.result == 'success' && needs.mobile-gate.result == 'success' && needs.prestable-access.result == 'success' &&
             github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.ref_protected &&
             github.run_attempt == inputs.attempt
         environment:
@@ -139,7 +180,7 @@ jobs:
             ARCHIVE_DIGEST: ${{ inputs.digest }}
             PUBLISH_ATTEMPT: ${{ inputs.attempt }}
             MANIFEST_ID: ${{ inputs.manifest }}
-            APPROVED_PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
+            SCHEMA_TEST: ${{ needs.schema-test.outputs.checked }}
         steps:
             - name: Verify commissioning before writing the shared database
               env:
@@ -149,10 +190,6 @@ jobs:
                   failed=0
                   if [[ "$STAGED" != enabled ]]; then
                     echo "::error::MONORI_STAGED is not enabled. Complete the shared database commissioning review in docs/release-environments.md."
-                    failed=1
-                  fi
-                  if [[ "$APPROVED_PAIR" != "$BASE_SHA:$SOURCE_SHA" ]]; then
-                    echo "::error::Missing MONORI_COMPATIBLE_PAIR approval for $BASE_SHA:$SOURCE_SHA (archive $ARCHIVE_DIGEST)"
                     failed=1
                   fi
                   exit "$failed"
@@ -198,6 +235,7 @@ jobs:
         outputs:
             deployment: ${{ steps.start.outputs.result }}
             generation: ${{ steps.smoke.outputs.generation }}
+            checked: ${{ needs.migrate.outputs.checked }}
         env:
             RELEASE_STAGE: prestable
             SOURCE_SHA: ${{ github.sha }}
@@ -207,7 +245,7 @@ jobs:
             ARCHIVE_DIGEST: ${{ inputs.digest }}
             PUBLISH_ATTEMPT: ${{ inputs.attempt }}
             MANIFEST_ID: ${{ inputs.manifest }}
-            APPROVED_PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
+            SCHEMA_TEST: ${{ needs.migrate.outputs.checked }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
@@ -344,7 +382,7 @@ jobs:
                   BASE_SHA: ${{ inputs.base }}
                   SOURCE_SHA: ${{ github.sha }}
                   MONORI_STAGED: ${{ vars.MONORI_STAGED }}
-                  APPROVED_PAIR: ${{ vars.MONORI_COMPATIBLE_PAIR }}
+                  SCHEMA_TEST: ${{ needs.prestable.outputs.checked }}
                   SLOT_ID: ${{ needs.prestable.outputs.deployment }}
                   SLOT_GENERATION: ${{ needs.prestable.outputs.generation }}
                   STAGE_ARGO_TOKEN: ${{ secrets.PRESTABLE_ARGO_READ_TOKEN }}

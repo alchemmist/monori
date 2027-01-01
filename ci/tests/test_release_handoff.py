@@ -67,7 +67,7 @@ def test_non_admitted_dispatch_fails_without_cancel_permission() -> None:
     assert "env" not in admitted
     assert "secrets." not in admitted["run"]
     assert "vars.MONORI_STAGED" in admitted["run"]
-    assert "vars.MONORI_COMPATIBLE_PAIR" in admitted["run"]
+    assert "vars.MONORI_COMPATIBLE_PAIR" not in admitted["run"]
     assert "https://dev.monori.alchemmist.xyz/revision.txt" in admitted["run"]
     assert "cancel" not in admitted["run"]
     assert "github.event" not in admitted["run"]
@@ -289,7 +289,7 @@ def test_shared_schema_migration_precedes_prestable() -> None:
     for key in step["env"]:
         assert f'test "${key}" = true ||' in step["run"]
     migrate = jobs["migrate"]
-    assert migrate["needs"] == ["prestable-access", "mobile-gate"]
+    assert migrate["needs"] == ["prestable-access", "mobile-gate", "schema-test"]
     assert "needs.mobile-gate.result == 'success'" in migrate["if"]
     assert "needs.prestable-access.result == 'success'" in migrate["if"]
     assert migrate["environment"] == {"name": "production-auto", "deployment": False}
@@ -372,7 +372,7 @@ def test_release_runner_routing() -> None:
     downstream = release.pop("downstream")
     assert downstream["uses"] == "./.github/workflows/release-downstream.yml"
     release.update(yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"])
-    for name in ("prestable-access", "mobile-plan", "mobile-gate", "migrate"):
+    for name in ("prestable-access", "mobile-plan", "mobile-gate", "schema-test", "migrate"):
         assert release.pop(name)["runs-on"] == "ubuntu-latest"
     prestable = release.pop("prestable")
     assert prestable["environment"] == {"name": "prestable", "deployment": False}
@@ -491,6 +491,7 @@ def test_downstream_lock_covers_all_writers_and_notes() -> None:
     inner = yaml.safe_load((ROOT / "release-downstream.yml").read_text())
     assert set(inner["jobs"]) == {
         "prestable-access",
+        "schema-test",
         "mobile-plan",
         "mobile-gate",
         "migrate",
@@ -523,15 +524,13 @@ def test_commissioning_fails_before_publication(tmp_path: Path) -> None:
     assert "inputs.operation == 'dev'" in dev["if"]
     assert "inputs.operation != 'dev'" in step["if"]
     base, head = "a" * 40, "b" * 40
-    pair = f"{base}:{head}"
-    for flag, approval, expected in [("", pair, 1), ("enabled", "", 1), ("enabled", pair, 0)]:
+    for flag, previous, expected in [("", base, 1), ("enabled", head, 1), ("enabled", base, 0)]:
         result = SubprocessExecutor().run(
             (
                 "env",
                 "-i",
                 f"STAGED={flag}",
-                f"BASE={base}",
-                f"PAIR={approval}",
+                f"BASE={previous}",
                 f"GITHUB_SHA={head}",
                 "GITHUB_STEP_SUMMARY=summary",
                 "bash",
