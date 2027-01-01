@@ -32,7 +32,10 @@ it("only reveals an available year at the matching scroll boundary, regardless o
     expect(pane.scrollLeft).toBe(0);
 });
 
-it.each([-1, 1])("slides one year at a time in direction %i", (step) => {
+it("slides forward one year at a time", () => checkSlide(1));
+it("slides backward one year at a time", () => checkSlide(-1));
+
+function checkSlide(step: number) {
     const animation = document.body.animate([]);
     const animate = vi.spyOn(HTMLElement.prototype, "animate").mockReturnValue(animation);
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(800);
@@ -72,4 +75,4 @@ it.each([-1, 1])("slides one year at a time in direction %i", (step) => {
     expect(container.querySelector(".year-slide")).toBeNull();
     fireEvent.click(back);
     expect(setYear).toHaveBeenLastCalledWith(2026);
-});
+}
