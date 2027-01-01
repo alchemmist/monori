@@ -1,12 +1,14 @@
 # Copyright (c) 2026
 """Check that the current_user dependency resolves, maps and rejects precisely."""
 
+import sqlite3
 from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
 
 import monori.server.app.db as dbmod
+from monori.server.app import auth
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.security import create_access_token
 
@@ -66,7 +68,7 @@ def test_current_user_rejects_token_for_missing_user() -> None:
 
 
 @pytest.mark.usefixtures("db")
-def test_to_api_dict_copies_every_user_field() -> None:
+def test_to_api_dict_copies_only_public_user_fields() -> None:
     response = current_user(create_access_token(1)).to_api_dict()
     assert response.id == 1
     assert response.email == EMAIL
@@ -74,3 +76,24 @@ def test_to_api_dict_copies_every_user_field() -> None:
     assert response.is_admin is True
     assert response.last_login == LAST_LOGIN
     assert response.default_account_id == DEFAULT_ACCOUNT_ID
+
+
+def test_current_user_reads_preference_with_identity_in_one_query(
+    db: dbmod.DatabaseConnection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db.execute("UPDATE users SET base_currency='CHF' WHERE id=1")
+    db.commit()
+    statements: list[str] = []
+
+    def connect() -> sqlite3.Connection:
+        c = dbmod.connect()
+        assert isinstance(c, sqlite3.Connection)
+        c.set_trace_callback(statements.append)
+        return c
+
+    monkeypatch.setattr(auth, "conn", connect)
+    user = current_user(create_access_token(1))
+    assert user.base_currency == "CHF"
+    assert "base_currency" not in vars(user.to_api_dict())
+    assert len(statements) == 1
+    assert "password_hash" not in statements[0]

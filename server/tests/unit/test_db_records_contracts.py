@@ -269,6 +269,7 @@ def test_enum_requires_text_without_wrapping_type_errors(
             is_admin=False,
             last_login="2026-04-05",
             default_account_id=30,
+            base_currency="CHF",
         ),
         ConnectionRecord(
             id=20,
@@ -400,3 +401,20 @@ def test_credentials_presence_is_not_truthiness(
     assert actual.has_credentials is expected
     assert actual.last_sync is None
     assert actual.last_error is None
+
+
+@pytest.mark.parametrize("preference", [{}, {"base_currency": None}, {"base_currency": ""}])
+def test_user_record_never_assumes_a_currency(
+    make_row: Callable[[dict[str, Cell]], DatabaseRow], preference: dict[str, Cell]
+) -> None:
+    values: dict[str, Cell] = {
+        "id": 7,
+        "email": "u@example.com",
+        "created_at": "2026-01-01",
+        "is_admin": 0,
+        "last_login": None,
+        "default_account_id": None,
+    }
+    assert UserRecord.from_row(make_row(values | preference)).base_currency == preference.get(
+        "base_currency"
+    )

@@ -322,10 +322,12 @@ class UserRecord:
     is_admin: bool
     last_login: str | None
     default_account_id: int | None
+    base_currency: str | None = None
 
     @classmethod
     def from_row(cls, row: DatabaseRow) -> "UserRecord":
-        """Handle from row."""
+        """Preserve an unselected or missing preference without choosing a currency."""
+        keys = row.keys()
         return cls(
             id=row_int(row, "id"),
             email=row_str(row, "email"),
@@ -333,6 +335,9 @@ class UserRecord:
             is_admin=row_bool(row, "is_admin"),
             last_login=row_optional_str(row, "last_login"),
             default_account_id=row_optional_int(row, "default_account_id"),
+            base_currency=row_optional_str(row, "base_currency")
+            if "base_currency" in keys
+            else None,
         )
 
 

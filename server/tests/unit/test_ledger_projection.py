@@ -144,7 +144,10 @@ def test_paged_projection_reuses_readiness_and_keeps_scope(ledger: list[str]) ->
         assert projection is not None
         assert sum("exchange_rates" in sql for sql in ledger) == 2
         assert sum("actual_account_amount" in sql for sql in ledger) == 1
+        assert sum("base_currency" in sql for sql in ledger) == 1
         ledger.clear()
+        assert projection.user().base_currency == "EUR"
+        assert ledger == []
         for offset, ids in [(0, [4, 3]), (2, [1])]:
             filters = TransactionListFilters(limit=2, offset=offset, q="tea")
             page = projection.page(filters)

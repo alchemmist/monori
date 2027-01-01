@@ -68,6 +68,12 @@ as disabled, even when the currency catalog is available or quotes are stored.
 User responses omit `baseCurrency`. Snapshots omit `baseCurrency` and `rates`;
 accounts retain `currency` and `openingBalance` without `openingBaseAmount`.
 
+Registration, `GET` and `PATCH /api/auth/me`, admin user creation and detail
+use the same legacy user fields. `PATCH /api/auth/me` rejects `baseCurrency`.
+Password and OIDC sessions read the local user's reporting preference with
+their identity. It is not a token claim, an identity-provider setting or a
+capability. A stored preference alone never requests valuation.
+
 Snapshots and transaction pages return the original signed `amount`. JSON omits
 transaction `currency` when the stored label is empty. Neither JSON nor binary
 ledger reads use the [reserved amounts](data-model.md#transactions). A signed
@@ -82,6 +88,12 @@ caller confirms **both** server readiness and client compatibility. No request,
 environment setting or stored preference selects this representation. Public
 routes, admin and sign-in responses, binary frames and caches still use the
 legacy contract.
+
+The reporting currency comes from the user's row **inside the pinned read**,
+not the earlier authentication result. For example, if the preference changed
+from RUB to EUR before the read began, the user, openings and transaction
+values must agree on EUR. An absent, blank or unrecognized code cannot fall
+back to RUB. The database default for a newly created user is not a fallback.
 
 The internal read binds `user()`, `snapshot()` and `page()` to one principal
 and one read-only database snapshot. They cannot be used after the context
