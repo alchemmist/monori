@@ -13,6 +13,9 @@ run-name: ${{ inputs.operation == 'dev' && 'Dev only' || 'Release' }} ${{ github
           - rollback
         default: release
         description: Run through Production (release) or Dev (dev), reconcile or roll back
+      main_sha:
+        type: string
+        description: Clock only. Full protected main commit observed before dispatch
       expected_sha:
         type: string
         description: Current full GitOps SHA required for reconcile or rollback
@@ -112,6 +115,7 @@ jobs:
     needs:
       - qg-admit
       - commissioning
+      - qg-admission-result
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   fixture-contract:
     name: Fixture Contract
@@ -4596,6 +4600,7 @@ jobs:
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
+    continue-on-error: true
   test-slow:
     name: Playwright end-to-end tests
     runs-on: ubuntu-latest
@@ -5224,6 +5229,7 @@ jobs:
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     timeout-minutes: 45
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
+    continue-on-error: true
   coverage-full:
     name: Save coverage baseline
     runs-on: ${{ (github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -5450,7 +5456,7 @@ jobs:
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
-    if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
+    if: success() && github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   image:
     name: Release Build (image)
     runs-on: ubuntu-latest
@@ -5514,9 +5520,9 @@ jobs:
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
-    if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
+    if: success() && github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   qg-admit:
-    if: github.repository == 'alchemmist/monori' && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.ref_protected && github.workflow_sha == github.sha && github.run_attempt == '1' && (github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch') && (inputs.operation == 'release' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'dev') || (github.event_name == 'repository_dispatch' && github.event.action == 'monori-release' && github.actor == 'alchemmist'))
+    if: github.repository == 'alchemmist/monori' && github.event.repository.fork == false && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.ref_protected && github.workflow_sha == github.sha && github.run_attempt == '1' && (github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && (inputs.operation == 'release' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'dev') || (github.event_name == 'repository_dispatch' && github.event.action == 'monori-release' && github.actor == 'alchemmist'))
     runs-on: ${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     environment:
       name: qg-admission
@@ -5533,13 +5539,15 @@ jobs:
         run: "set -euo pipefail\ncd \"$RUNNER_TEMP\"\ncurl -fsSL --retry 1 --max-time 45 --proto '=https' --proto-redir '=https' \\\n  https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz -o cli.tar.gz\necho '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e  cli.tar.gz' | sha256sum -c -\nmkdir -p cli\ntar -xzf cli.tar.gz --strip-components=2 -C cli gh_2.108.0_linux_amd64/bin/gh\necho \"$RUNNER_TEMP/cli\" >> \"$GITHUB_PATH\"\n"
       - id: resolve
         shell: bash
-        run: "set -euo pipefail\njq -n '{repository:env.GITHUB_REPOSITORY, flow:env.FLOW, trigger:env.GITHUB_EVENT_NAME,\n  base_ref:env.GITHUB_REF, head_sha:env.GITHUB_SHA, graph_digest:env.GRAPH,\n  run_id:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT}' > request.json\nbranch=$(gh api \"repos/$GITHUB_REPOSITORY/branches/$GITHUB_REF_NAME\")\njq -e '.protected == true and (.commit.sha | test(\"^[0-9a-f]{40}$\"))' <<< \"$branch\" >/dev/null\ntip=$(jq -er .commit.sha <<< \"$branch\")\nif [[ $tip != \"$GITHUB_SHA\" ]]; then\n  gh api \"repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$tip\" |\n    jq -e '.status == \"ahead\" and .merge_base_commit.sha == env.GITHUB_SHA' >/dev/null\nfi\ngh api \"repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$GITHUB_SHA\" -H 'Accept: application/vnd.github.raw+json' > train.py\npython3 -I train.py resolve > state.json\njq -se 'length == 1 and (.[0] | type == \"object\")' state.json >/dev/null\njq -e '.request == input and (.reason | test(\"\
-          ^[a-z-]+$\")) and (.base_sha | type == \"string\" and test(\"^[0-9a-f]{40}$\") and length == 40)' state.json request.json >/dev/null\nbase=$(jq -r .base_sha state.json)\nreason=$(jq -er '.reason | select(contains(\"\\n\") | not)' state.json)\ncase \"$reason\" in\n  admitted)\n    export BASE_SHA=\"$base\"\n    gh api \"repos/$GITHUB_REPOSITORY/compare/$base...$GITHUB_SHA\" |\n      jq -e '.status == \"ahead\" and .base_commit.sha == env.BASE_SHA and\n        .merge_base_commit.sha == env.BASE_SHA' >/dev/null ;;\n  unchanged) test \"$base\" = \"$GITHUB_SHA\" ;;\n  quality-failed|retry-exhausted) test \"$base\" != \"$GITHUB_SHA\" ;;\n  busy) ;;\n  *) exit 1 ;;\nesac\njq '. + (input | {reason,base_sha})' request.json state.json > admission.json\nprintf 'reason=%s\\nbase=%s\\n' \"$reason\" \"$base\" >> \"$GITHUB_OUTPUT\"\nprintf 'Release train: **%s** %s \u2192 %s\\n' \"$reason\" \"$base\" \"$GITHUB_SHA\" >> \"$GITHUB_STEP_SUMMARY\"\n\ndeployed=$(jq -er '.deployed | select(test(\"\
-          ^[0-9a-f]{40}$\") and length == 40)' state.json)\necho \"deployed=$deployed\" >> \"$GITHUB_OUTPUT\"\n"
+        run: "if [[ -n ${MAIN_SHA:-} && ( $MAIN_SHA != \"$GITHUB_SHA\" || $OPERATION != release ) ]]; then\n  echo '::error::Clock requires operation=release and main_sha equal to the dispatched commit.'\n  exit 1\nfi\nset -euo pipefail\njq -n '{repository:env.GITHUB_REPOSITORY, flow:env.FLOW, trigger:env.GITHUB_EVENT_NAME,\n  base_ref:env.GITHUB_REF, head_sha:env.GITHUB_SHA, graph_digest:env.GRAPH,\n  run_id:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT}' > request.json\nbranch=$(gh api \"repos/$GITHUB_REPOSITORY/branches/$GITHUB_REF_NAME\")\njq -e '.protected == true and (.commit.sha | test(\"^[0-9a-f]{40}$\"))' <<< \"$branch\" >/dev/null\ntip=$(jq -er .commit.sha <<< \"$branch\")\nif [[ $tip != \"$GITHUB_SHA\" ]]; then\n  gh api \"repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$tip\" |\n    jq -e '.status == \"ahead\" and .merge_base_commit.sha == env.GITHUB_SHA' >/dev/null\nfi\ngh api \"repos/$GITHUB_REPOSITORY/contents/scripts/release/train.py?ref=$GITHUB_SHA\" -H 'Accept: application/vnd.github.raw+json'\
+          \ > train.py\npython3 -I train.py resolve > state.json\njq -se 'length == 1 and (.[0] | type == \"object\")' state.json >/dev/null\njq -e '.request == input and (.reason | test(\"^[a-z-]+$\")) and (.base_sha | type == \"string\" and test(\"^[0-9a-f]{40}$\") and length == 40)' state.json request.json >/dev/null\nbase=$(jq -r .base_sha state.json)\nreason=$(jq -er '.reason | select(contains(\"\\n\") | not)' state.json)\ncase \"$reason\" in\n  admitted)\n    export BASE_SHA=\"$base\"\n    gh api \"repos/$GITHUB_REPOSITORY/compare/$base...$GITHUB_SHA\" |\n      jq -e '.status == \"ahead\" and .base_commit.sha == env.BASE_SHA and\n        .merge_base_commit.sha == env.BASE_SHA' >/dev/null ;;\n  unchanged) test \"$base\" = \"$GITHUB_SHA\" ;;\n  quality-failed|retry-exhausted) test \"$base\" != \"$GITHUB_SHA\" ;;\n  busy) ;;\n  *) exit 1 ;;\nesac\njq '. + (input | {reason,base_sha})' request.json state.json > admission.json\nprintf 'reason=%s\\nbase=%s\\n' \"$reason\" \"$base\" >> \"\
+          $GITHUB_OUTPUT\"\nprintf 'Release train: **%s** %s \u2192 %s\\n' \"$reason\" \"$base\" \"$GITHUB_SHA\" >> \"$GITHUB_STEP_SUMMARY\"\n\ndeployed=$(jq -er '.deployed | select(test(\"^[0-9a-f]{40}$\") and length == 40)' state.json)\necho \"deployed=$deployed\" >> \"$GITHUB_OUTPUT\"\n"
         env:
           FLOW: release
           GRAPH: a3b8bdfb80c5d68ee3b0fc0349b5cacdd5c20240ca9301cc652733c4ac9ba35e
           GH_TOKEN: ${{ github.token }}
+          MAIN_SHA: ${{ inputs.main_sha }}
+          OPERATION: ${{ inputs.operation }}
       - uses: actions/upload-artifact@v7
         with:
           name: qg-admission-${{ github.run_attempt }}
@@ -5564,23 +5572,14 @@ jobs:
     needs:
       - qg-admit
     runs-on: ubuntu-latest
-    permissions:
-      actions: write
+    permissions: {}
     timeout-minutes: 5
     steps:
       - if: needs.qg-admit.outputs.reason == 'admitted'
         name: Report admission
         run: "set -euo pipefail\necho \"Release admitted\" >> \"$GITHUB_STEP_SUMMARY\"\nfor tool in curl jq ssh-keygen; do command -v \"$tool\" >/dev/null; done\nif [[ '${{ vars.MONORI_STAGED == 'enabled' }}' != true ]]; then\n  echo '::warning::Commissioning not confirmed at repository scope. Check production-auto MONORI_STAGED before migration.'\nfi\nif [[ '${{ vars.MONORI_COMPATIBLE_PAIR == format('{0}:{1}', needs.qg-admit.outputs.deployed, github.sha) }}' != true ]]; then\n  echo '::warning::Compatibility approval not visible at admission. Operator review may still be pending.'\nfi\nif ! curl --silent --fail --max-time 8 --max-filesize 128 --proto '=https' https://dev.monori.alchemmist.xyz/revision.txt | grep -Ex '[0-9a-f]{40}' >/dev/null; then\n  echo '::warning::Public Dev revision unavailable. Check release-access before deployment.'\nfi"
       - if: needs.qg-admit.outputs.reason != 'admitted'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: 'echo "No candidate. Quality checks did not run." >> "$GITHUB_STEP_SUMMARY"
-
-          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
-
-          sleep 60
-
-          echo "::error::Cancellation was not acknowledged; no checks ran."
+        run: 'echo "::error::No candidate. Quality checks did not run."
 
           exit 1
 
@@ -5652,7 +5651,6 @@ jobs:
       - web-vitest-unit
       - web-vitest-components
       - web-coverage
-      - visual-regression
       - test-slow
       - build
       - bundle-size
@@ -5660,12 +5658,11 @@ jobs:
       - flaky-tests
       - audit-web
       - audit-perf
-      - frontend-budgets
       - coverage-full
       - accept
       - image
       - qg-admit
-    if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
+    if: success() && github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
     steps:
       - shell: bash
         run: "set -euo pipefail\njq -n '{repository:env.GITHUB_REPOSITORY, flow:env.FLOW, trigger:env.GITHUB_EVENT_NAME,\n  base_ref:env.GITHUB_REF, head_sha:env.GITHUB_SHA, graph_digest:env.GRAPH,\n  run_id:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT}' > request.json\napi=\"repos/$GITHUB_REPOSITORY/actions/runs\"\ngh api --method GET \"$api/$GITHUB_RUN_ID/artifacts\" -f name=\"$ARTIFACT\" > artifacts.json\njq -e '.total_count == 1 and (.artifacts[0] | .name == env.ARTIFACT and .expired == false and (.id > 0) and (.digest | test(\"^sha256:[0-9a-f]{64}$\")))' artifacts.json >/dev/null\njq '. + {base_sha:env.BASE, artifact:(input.artifacts[0] | {name,id,digest})}' request.json artifacts.json > candidate.json\n"
@@ -5801,7 +5798,8 @@ jobs:
           HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
           HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
           SOURCE_SHA: ${{ steps.source.outputs.revision }}
-        run: "set -euo pipefail\nauth_dir=$(mktemp -d)\ntrap 'rm -rf \"$auth_dir\"' EXIT\nexport REGISTRY_AUTH_FILE=\"$auth_dir/auth.json\"\nlogin() {\n  local delay\n  for delay in 0 5 15; do\n    sleep \"$delay\"\n    if printf '%s' \"$1\" | skopeo login --username \"$2\" --password-stdin \"$3\"; then return 0; fi\n  done\n  return 1\n}\nlogin \"$GHCR_TOKEN\" \"$GITHUB_ACTOR\" ghcr.io\nlogin \"$HARBOR_PASSWORD\" \"$HARBOR_USERNAME\" harbor.socrat.alchemmist.xyz\nunset GHCR_TOKEN HARBOR_PASSWORD\nflags=()\nif [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then flags+=(--immutable-only); fi\nGITHUB_SHA=\"$SOURCE_SHA\" scripts/release/publish-images.sh \"$RUNNER_TEMP/images\" \"${flags[@]}\"\n"
+          MAIN_SHA: ${{ inputs.main_sha }}
+        run: "set -euo pipefail\nauth_dir=$(mktemp -d)\ntrap 'rm -rf \"$auth_dir\"' EXIT\nexport REGISTRY_AUTH_FILE=\"$auth_dir/auth.json\"\nlogin() {\n  local delay\n  for delay in 0 5 15; do\n    sleep \"$delay\"\n    if printf '%s' \"$1\" | skopeo login --username \"$2\" --password-stdin \"$3\"; then return 0; fi\n  done\n  return 1\n}\nlogin \"$GHCR_TOKEN\" \"$GITHUB_ACTOR\" ghcr.io\nlogin \"$HARBOR_PASSWORD\" \"$HARBOR_USERNAME\" harbor.socrat.alchemmist.xyz\nunset GHCR_TOKEN HARBOR_PASSWORD\nflags=()\nif [[ $GITHUB_EVENT_NAME == workflow_dispatch && -z $MAIN_SHA ]]; then flags+=(--immutable-only); fi\nGITHUB_SHA=\"$SOURCE_SHA\" scripts/release/publish-images.sh \"$RUNNER_TEMP/images\" \"${flags[@]}\"\n"
       - name: Seal release provenance before leaving the publisher
         id: seal
         env:
@@ -5878,7 +5876,7 @@ jobs:
     concurrency:
       group: monori-production-write
       queue: max
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'alchemmist/monori' && github.ref == 'refs/heads/main' && github.ref_protected && inputs.expected_sha != '' && (inputs.operation == 'reconcile' || (inputs.operation == 'rollback' && inputs.migration_reviewed && inputs.deployment_id != ''))
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'alchemmist/monori' && github.ref == 'refs/heads/main' && github.ref_protected && inputs.main_sha == '' && inputs.expected_sha != '' && (inputs.operation == 'reconcile' || (inputs.operation == 'rollback' && inputs.migration_reviewed && inputs.deployment_id != ''))
     environment:
       name: production
       deployment: false

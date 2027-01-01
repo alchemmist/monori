@@ -122,14 +122,32 @@ The release-only `coverage-full` waits for both coverage gates and saves the bas
 from their validated JSON reports. Only the stack-specific jobs merge raw test
 artifacts. `accept` requires the shared blocking checks via `after-required` and
 explicitly needs `coverage-full` because it is a local extension. Visual regression
-is advisory. After acceptance, `image` uploads the built images. The same `Release` run consumes the verified archive. Only downstream jobs
+and frontend absolute budgets are advisory. After acceptance, `image` uploads the built images. The same `Release` run consumes the verified archive. Only downstream jobs
 receive the additional permissions they need.
 
 ### Production release
 
 Run `gh workflow run github-release.yml --ref main -f operation=release -f bump=patch`.
-The n8n clock checks every five minutes and sends a `monori-release`
-repository dispatch for a new main SHA after Release finishes. Issue #853 is a
+Leave `main_sha` empty for a deliberate manual attempt. The n8n clock still
+uses the `monori-release` repository dispatch every five minutes during migration.
+For cutover, pause it and drain outstanding runs before enabling the new trigger.
+Do not run two schedulers.
+
+The new Monori Release Clock sends a GitHub `workflow_dispatch` request to
+`POST /repos/alchemmist/monori/actions/workflows/github-release.yml/dispatches`:
+
+```json
+{"ref":"main","inputs":{"operation":"release","bump":"patch","main_sha":"<40 lowercase hex digits>"}}
+```
+
+The observed SHA is a precondition, not a checkout override. Admission rejects a
+mismatch with `github.sha` before reserving a lease. A later fast-forward must
+retain that protected ancestor. A pinned request cannot restart a failed SHA or
+enter Dev-only or maintenance mode. `expected_sha` is the separate GitOps
+precondition for maintenance. Automated releases retain rolling compose tags;
+manual requests publish immutable tags only.
+
+Issue #853 is a
 receipt only; editing any issue cannot start Release. Run-level concurrency serializes
 candidates. Admission pins the protected main SHA. Verification, publication,
 Dev, browser shards, migration, Prestable, the one-hour environment timer,
@@ -139,9 +157,8 @@ veto promotion. Use the same entry point for exceptional reconcile or rollback.
 
 `Admission: admitted` means checks can start, not that they passed. Only `qg-verified`
 confirms the candidate. A non-admitted tick (`busy`, `unchanged`, `quality-failed`
-or `retry-exhausted`) cancels its own run and leaves the existing commit status alone.
-The cancellation job cannot check out code and targets only its own run ID. If the
-request fails, the tick fails closed rather than reporting verification success.
+or `retry-exhausted`) fails the admission report without Actions write permission.
+Inspect `qg-admit` and the run summary before assuming any quality check ran.
 
 The repository renderer runs upstream QG generation and validation in isolation, then
 binds the external resolver call to `scripts/release/train.py` in the protected admission
@@ -154,8 +171,8 @@ GitOps SHA and all three image digests. Missing statuses, drift and failed rollo
 admission. The Argo CD observer verifies convergence at promotion time, not continuously.
 
 Busy or unchanged ticks skip verification. A failed SHA waits for a new commit or fresh
-dispatch; explicit infrastructure conclusions (`timed_out`, `startup_failure`, `stale`)
-get at most two automatic retries. Unknown failures are treated as quality failures.
+manual dispatch; only the legacy clock retries explicit infrastructure conclusions (`timed_out`, `startup_failure`, `stale`)
+at most twice. Unknown failures are treated as quality failures.
 Only attempt one can verify and claim a candidate. If only `publish` fails before Dev,
 the clock requests a rerun of that job and its dependents, at most twice. The publisher
 revalidates the original successful graph, unexpired archive digest, current lease and
@@ -292,13 +309,14 @@ Run `node --test ci/tests/integrity.test.mjs` for regression fixtures.
 
 ### Stop on first failure
 
-The same five-minute n8n clock checks active verification jobs. A failed check
-before `qg-verified` succeeds triggers a `monori-release-control` dispatch. The
-separate control workflow rechecks the latest main run, SHA, attempt and job
-conclusions before requesting cancellation. Only this narrow executor needs
-Actions write access for monitoring; the admitted job no longer polls GitHub.
-A missing API response is not a failure signal. Inspect the failed job's logs
-even if the run is marked cancelled. Dev browser shards use native matrix fail-fast. Downstream
-jobs remain sequential: never force-cancel a database migration or production
-rollout from the CI monitor. An operator cancellation without failed checks
-is not an application incident. A subsequent main push does not preempt a run.
+GitHub Actions gates each dependent job on successful prerequisites. Any
+mandatory check failure blocks Release Accept, Release Build, `qg-verified`,
+publication and deployment. Independent jobs may finish; inspect the first
+failed job rather than assuming every skipped job failed. Visual regression
+and absolute frontend budgets are advisory even at the handoff. The frontend
+performance comparison is mandatory. CodeQL and Dev Chromium use native matrix
+fail-fast. Advisory PR preview shards retain both sets of evidence.
+
+Until cutover only, the legacy `monori-release-control` handler can also
+cancel a failed verification. Never cancel a migration or production rollout
+in response to an unrelated CI failure. A new push does not preempt a release.

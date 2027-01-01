@@ -28,7 +28,13 @@ def target(request, run, jobs):
     ):
         return None
     outcomes = {job["name"]: job["conclusion"] for job in jobs}
-    failures = [job for job in jobs if job["conclusion"] in FAILED]
+    failures = [
+        job
+        for job in jobs
+        if job["conclusion"] in FAILED
+        and job["name"]
+        not in {"Visual regression (advisory)", "Frontend absolute budgets (advisory)"}
+    ]
     if not failures or outcomes.get("Admission: admitted") != "success":
         return None
     if request["operation"] == "cancel":

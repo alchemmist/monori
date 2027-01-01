@@ -26,6 +26,8 @@ class ClockTest(unittest.TestCase):
     def test_only_failed_checks_cancel(self):
         self.assertEqual(clock.target(self.request, self.run, self.jobs), "runs/45/cancel")
         self.assertIsNone(clock.target(self.request, self.run, self.jobs[:1]))
+        advisory = dict(name="Visual regression (advisory)", conclusion="failure")
+        self.assertIsNone(clock.target(self.request, self.run, [self.jobs[0], advisory]))
         self.assertIsNone(clock.target(self.request, dict(self.run, head_branch="next"), self.jobs))
         self.jobs.append(dict(name="qg-verified", conclusion="success"))
         self.assertIsNone(clock.target(self.request, self.run, self.jobs))

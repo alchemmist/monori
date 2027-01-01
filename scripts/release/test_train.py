@@ -119,6 +119,16 @@ class TrainTest(unittest.TestCase):
             self.assertEqual(train.reason(self.request, self.base, [timeout] * count), "admitted")
         self.assertEqual(train.reason(self.request, self.base, [timeout] * 3), "retry-exhausted")
 
+    def test_pinned_clock_cannot_retry_a_failed_sha_like_a_manual_dispatch(self):
+        request = dict(self.request, trigger="workflow_dispatch")
+        for conclusion in ("failure", "cancelled", "timed_out", "stale", "startup_failure"):
+            history = [dict(self.run, conclusion=conclusion)]
+            with self.subTest(conclusion=conclusion):
+                self.assertEqual(
+                    train.reason(request, self.base, history, clock=True), "quality-failed"
+                )
+                self.assertEqual(train.reason(request, self.base, history), "admitted")
+
     def test_recovery_requires_exact_original_main_success(self):
         run = dict(self.run, status="completed", repository={"full_name": train.REPO})
         with patch.object(train, "api", return_value=run) as api:
@@ -143,6 +153,8 @@ class TrainTest(unittest.TestCase):
     def test_publish_retry_only_before_deployment(self):
         jobs = [{"name": "publish", "conclusion": "failure"}]
         train.require_failed_publish(jobs)
+        for title in train.ADVISORY:
+            train.require_failed_publish([*jobs, {"name": title, "conclusion": "failure"}])
         for name, result in (("dev", "success"), ("lint", "failure"), ("candidate", "skipped")):
             with self.subTest(name=name), self.assertRaises(SystemExit):
                 train.require_failed_publish([*jobs, {"name": name, "conclusion": result}])

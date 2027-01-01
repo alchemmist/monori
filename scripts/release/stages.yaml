@@ -132,6 +132,7 @@ publish:
               HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
               HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
               SOURCE_SHA: ${{ steps.source.outputs.revision }}
+              MAIN_SHA: ${{ inputs.main_sha }}
           run: |
               set -euo pipefail
               auth_dir=$(mktemp -d)
@@ -149,7 +150,7 @@ publish:
               login "$HARBOR_PASSWORD" "$HARBOR_USERNAME" harbor.socrat.alchemmist.xyz
               unset GHCR_TOKEN HARBOR_PASSWORD
               flags=()
-              if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then flags+=(--immutable-only); fi
+              if [[ $GITHUB_EVENT_NAME == workflow_dispatch && -z $MAIN_SHA ]]; then flags+=(--immutable-only); fi
               GITHUB_SHA="$SOURCE_SHA" scripts/release/publish-images.sh "$RUNNER_TEMP/images" "${flags[@]}"
         - name: Seal release provenance before leaving the publisher
           id: seal
@@ -224,7 +225,7 @@ production-maintenance:
         queue: max
     if: >-
         github.event_name == 'workflow_dispatch' && github.repository == 'alchemmist/monori' &&
-        github.ref == 'refs/heads/main' && github.ref_protected && inputs.expected_sha != '' &&
+        github.ref == 'refs/heads/main' && github.ref_protected && inputs.main_sha == '' && inputs.expected_sha != '' &&
         (inputs.operation == 'reconcile' || (inputs.operation == 'rollback' && inputs.migration_reviewed && inputs.deployment_id != ''))
     environment:
         name: production

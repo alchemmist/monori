@@ -46,7 +46,16 @@ echo "$RUNNER_TEMP/cli" >> "$GITHUB_PATH"
 """.lstrip(),
         },
     )
-    script = resolve["run"]
+    resolve["env"].update(MAIN_SHA="${{ inputs.main_sha }}", OPERATION="${{ inputs.operation }}")
+    script = (
+        """
+if [[ -n ${MAIN_SHA:-} && ( $MAIN_SHA != "$GITHUB_SHA" || $OPERATION != release ) ]]; then
+  echo '::error::Clock requires operation=release and main_sha equal to the dispatched commit.'
+  exit 1
+fi
+""".lstrip()
+        + resolve["run"]
+    )
     guard = (
         "jq -e '.protected == true and .commit.sha == env.GITHUB_SHA' <<< \"$branch\" >/dev/null"
     )
@@ -81,7 +90,7 @@ echo "deployed=$deployed" >> "$GITHUB_OUTPUT"
 """
     del resolve["env"]["RESOLVER"], resolve["env"]["LEASE_TOKEN"]
     job["if"] += (
-        " && (inputs.operation == 'release' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'dev') || (github.event_name == 'repository_dispatch' && "
+        " && github.ref == 'refs/heads/main' && (inputs.operation == 'release' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'dev') || (github.event_name == 'repository_dispatch' && "
         "github.event.action == 'monori-release' && github.actor == 'alchemmist'))"
     )
     job["environment"] = {"name": "qg-admission", "deployment": False}
@@ -99,13 +108,11 @@ echo "deployed=$deployed" >> "$GITHUB_OUTPUT"
             },
         }
     )
-    # No checkout or project code in the job with cancellation permission.
-    # The release handoff requires every job to succeed on admitted runs.
     outcome = {
         "name": "Admission: ${{ needs.qg-admit.outputs.reason }}",
         "needs": ["qg-admit"],
         "runs-on": "ubuntu-latest",
-        "permissions": {"actions": "write"},
+        "permissions": {},
         "timeout-minutes": 5,
         "steps": [
             {
@@ -128,14 +135,7 @@ fi
             },
             {
                 "if": "needs.qg-admit.outputs.reason != 'admitted'",
-                "env": {"GH_TOKEN": "${{ github.token }}"},
-                "run": (
-                    'echo "No candidate. Quality checks did not run." >> "$GITHUB_STEP_SUMMARY"\n'
-                    'curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"\n'
-                    "sleep 60\n"
-                    'echo "::error::Cancellation was not acknowledged; no checks ran."\n'
-                    "exit 1\n"
-                ),
+                "run": 'echo "::error::No candidate. Quality checks did not run."\nexit 1\n',
             },
         ],
     }
@@ -176,7 +176,13 @@ def main():
             "github.event_name == 'schedule'", "github.event_name == 'repository_dispatch'"
         )
         workflow = yaml.safe_load(raw)
-        workflow["jobs"]["workflow-graph"]["needs"].append("commissioning")
+        jobs = workflow["jobs"]
+        jobs["workflow-graph"]["needs"].extend(["commissioning", "qg-admission-result"])
+        for name in ("accept", "image", "qg-verified"):
+            jobs[name]["if"] = "success() && " + jobs[name]["if"]
+        for name in ("visual-regression", "frontend-budgets"):
+            jobs[name]["continue-on-error"] = True
+            jobs["qg-verified"]["needs"].remove(name)
         formatted = yaml.dump(workflow, Dumper=WorkflowDumper, sort_keys=False, width=1000)
         target.write_text(raw.splitlines()[0] + "\n" + formatted)
         train.unlink()

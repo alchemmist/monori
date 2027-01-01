@@ -57,11 +57,11 @@ def test_chromium_tests_contribute_to_both_coverage_gates() -> None:
         assert "COVERAGE_FILE=coverage-parts/unit.cov" in tests
 
 
-def test_non_admitted_tick_cancels_only_its_own_run() -> None:
+def test_non_admitted_dispatch_fails_without_cancel_permission() -> None:
     jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     outcome = jobs["qg-admission-result"]
     assert outcome["needs"] == ["qg-admit"]
-    assert outcome["permissions"] == {"actions": "write"}
+    assert outcome["permissions"] == {}
     admitted, idle = outcome["steps"]
     assert admitted["if"] == "needs.qg-admit.outputs.reason == 'admitted'"
     assert "env" not in admitted
@@ -72,7 +72,8 @@ def test_non_admitted_tick_cancels_only_its_own_run() -> None:
     assert "cancel" not in admitted["run"]
     assert "github.event" not in admitted["run"]
     assert idle["if"] == "needs.qg-admit.outputs.reason != 'admitted'"
-    assert "actions/runs/$GITHUB_RUN_ID/cancel" in idle["run"]
+    assert "env" not in idle
+    assert "/cancel" not in str(jobs)
     assert idle["run"].endswith("exit 1\n")
     assert all("uses" not in step for step in outcome["steps"])
 
@@ -132,9 +133,11 @@ def test_train_admits_full_graph_before_building_images() -> None:
     ):
         del jobs[key]
     del jobs["qg-admission-result"]
-    assert jobs["workflow-graph"]["needs"] == ["qg-admit", "commissioning"]
+    assert jobs["workflow-graph"]["needs"] == ["qg-admit", "commissioning", "qg-admission-result"]
+    jobs["workflow-graph"]["needs"].remove("qg-admission-result")
     jobs["workflow-graph"]["needs"].remove("commissioning")
-    assert set(jobs["qg-verified"]["needs"]) == jobs.keys() - {"qg-verified"}
+    advisory = {"frontend-budgets", "visual-regression"}
+    assert set(jobs["qg-verified"]["needs"]) == jobs.keys() - {"qg-verified"} - advisory
     for key in jobs.keys() - {"qg-admit"}:
         assert "qg-admit" in jobs[key]["needs"]
         assert "needs.qg-admit.outputs.reason == 'admitted'" in jobs[key]["if"]
@@ -362,7 +365,7 @@ def test_release_runner_routing() -> None:
     [runner] = [step for step in browser["steps"] if step.get("id") == "browser"]
     assert runner["env"]["DEV_BROWSER_COOKIE"] == "${{ secrets.DEV_BROWSER_COOKIE }}"
     assert str(browser).lower().count("secrets") == 1
-    assert browser["strategy"]["matrix"]["shard"] == [1, 2]
+    assert browser["strategy"] == {"fail-fast": True, "matrix": {"shard": [1, 2]}}
     assert workflow["jobs"]["accept"]["needs"] == ["deploy", "browser"]
     downstream = release.pop("downstream")
     assert downstream["uses"] == "./.github/workflows/release-downstream.yml"
@@ -405,6 +408,8 @@ def test_release_runner_routing() -> None:
 def test_pinned_release_survives_fast_forward_but_rejects_rewritten_history(tmp_path: Path) -> None:
     jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     prepare, resolve, upload, lease = jobs["qg-admit"]["steps"]
+    assert resolve["env"]["MAIN_SHA"] == "${{ inputs.main_sha }}"
+    assert resolve["env"]["OPERATION"] == "${{ inputs.operation }}"
     assert prepare["if"] == "runner.environment == 'self-hosted'"
     assert "uses" not in prepare
     setup = prepare["run"]
@@ -418,6 +423,7 @@ def test_pinned_release_survives_fast_forward_but_rejects_rewritten_history(tmp_
     stub = """
 export GITHUB_REPOSITORY=alchemmist/monori GITHUB_REF_NAME=main GITHUB_SHA=$1
 export GITHUB_OUTPUT=outputs GITHUB_STEP_SUMMARY=summary
+export MAIN_SHA=$4 OPERATION=$5
 branch_response=$2
 compare_response=$3
 gh() {
@@ -428,12 +434,18 @@ gh() {
 }
 """
     head = "a" * 40
-    for protected, sha, code in (
-        (False, head, 1),
-        (True, "bad", 1),
-        (True, "c" * 40, 1),
-        (True, "b" * 40, 42),
-        (True, head, 42),
+    for protected, sha, requested, operation, code in (
+        (False, head, head, "release", 1),
+        (True, "bad", head, "release", 1),
+        (True, "c" * 40, head, "release", 1),
+        (True, "b" * 40, head, "release", 42),
+        (True, head, "", "release", 42),
+        (True, head, "", "dev", 42),
+        (True, head, head, "release", 42),
+        (True, head, head, "dev", 1),
+        (True, head, "d" * 40, "release", 1),
+        (True, head, "*", "release", 1),
+        (True, head, head.upper(), "release", 1),
     ):
         response = json.dumps({"protected": protected, "commit": {"sha": sha}})
         comparison = json.dumps(
@@ -441,7 +453,17 @@ gh() {
         )
         (tmp_path / "fetched").unlink(missing_ok=True)
         result = SubprocessExecutor().run(
-            ("bash", "-c", stub + resolve["run"], "admission", head, response, comparison),
+            (
+                "bash",
+                "-c",
+                stub + resolve["run"],
+                "admission",
+                head,
+                response,
+                comparison,
+                requested,
+                operation,
+            ),
             str(tmp_path),
             10,
         )
@@ -518,3 +540,31 @@ def test_commissioning_fails_before_publication(tmp_path: Path) -> None:
             10,
         )
         assert result.returncode == expected
+
+
+def test_codeql_fails_fast_without_cancelling_advisory_preview_evidence() -> None:
+    jobs = yaml.safe_load((ROOT / "codeql.yml").read_text())["jobs"]
+    assert jobs["analyze"]["strategy"]["fail-fast"] is True
+    assert jobs["result"]["needs"] == ["select", "analyze"]
+    assert 'test "$ANALYSIS" = success' in jobs["result"]["steps"][0]["run"]
+    evidence = yaml.safe_load((ROOT / "pr-beta.yml").read_text())["jobs"]["evidence"]
+    assert evidence["strategy"]["fail-fast"] is False
+    assert "advisory" in evidence["name"]
+
+
+def test_failed_mandatory_checks_block_release_but_not_advisory_evidence() -> None:
+    jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
+    graph = yaml.safe_load(Path("qg.yaml").read_text())
+    advisory = {
+        name
+        for name, op in graph["operations"].items()
+        if op.get("policy", {}).get("blocking") is False
+    }
+    assert advisory == {"visual-regression", "frontend-budgets"}
+    for gate in ("accept", "qg-verified"):
+        assert advisory.isdisjoint(jobs[gate]["needs"])
+        assert "frontend-performance" in jobs[gate]["needs"]
+    assert {name for name, job in jobs.items() if job.get("continue-on-error")} == advisory
+    for gate in ("accept", "image", "qg-verified"):
+        assert jobs[gate]["if"].startswith("success() && ")
+        assert "||" not in jobs[gate]["if"]

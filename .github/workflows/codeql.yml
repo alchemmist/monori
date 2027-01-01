@@ -75,7 +75,7 @@ jobs:
             security-events: write
             actions: read
         strategy:
-            fail-fast: false
+            fail-fast: true
             matrix:
                 language: ${{ fromJSON(needs.select.outputs.languages) }}
         steps:

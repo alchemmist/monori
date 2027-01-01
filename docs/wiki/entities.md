@@ -49,4 +49,4 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 | `actual_account_debit` (earlier 0049 preview only) | [Guarded rename](../../server/fixtures/README.md#trusted-pr-beta) | [Preview startup](../../server/fixtures/preview.py) |
 | Golden Dataset, Household, `/demo`, `MONORI_DEMO_MODE`, Add demo data | [Fixture ownership](../../server/fixtures/README.md) | [fixtures](../../server/fixtures/), [demo](../../web/src/demo/) |
 | `m-back-diff`, mutmut, `also_copy` | [Mutation workspace](../development.md#test) | [staging](../../scripts/mutmut.sh), [test selection](../../pyproject.toml) |
-| QG, train, admission, Prestable, preview | [Delivery](changes.md#delivery-and-quality) | [graph](../../qg.yaml), [release scripts](../../scripts/release/) |
+| QG, train, admission, `main_sha`, Prestable, preview | [Delivery](changes.md#delivery-and-quality) | [graph](../../qg.yaml), [release scripts](../../scripts/release/) |

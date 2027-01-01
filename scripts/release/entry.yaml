@@ -8,6 +8,9 @@ run-name: ${{ inputs.operation == 'dev' && 'Dev only' || 'Release' }} ${{ github
                 options: [release, dev, reconcile, rollback]
                 default: release
                 description: Run through Production (release) or Dev (dev), reconcile or roll back
+            main_sha:
+                type: string
+                description: Clock only. Full protected main commit observed before dispatch
             expected_sha:
                 type: string
                 description: Current full GitOps SHA required for reconcile or rollback

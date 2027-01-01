@@ -311,9 +311,9 @@ points straight at the failing tool.
    earlier evidence. Do not reset a reviewer database or use an older green run.
 4. Reviewers enforce branch protections and approvals. The preview status is
    advisory during rollout. It cannot replace CI or approve a release. After
-   merge the release operator monitors `Quality Graph (release train)` and
-   `Release`. Dev and Prestable are **not live gates yet**. Dev is for isolated
-   synthetic E2E; Prestable will edit real production data. Escalate rollout
+   merge the release operator follows the single `Release` run from
+   [admission through promotion](quality-graph-migration.md#production-release).
+   Dev is for isolated synthetic E2E; treat Prestable as production data. Escalate rollout
    drift, migration or sync failures to the operator. Do not bypass timers,
    cancel production releases or promote a candidate as part of PR review.
 

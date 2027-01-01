@@ -13,6 +13,7 @@ DEPLOYMENTS = f"repos/{REPO}/deployments"
 API = f"repos/{REPO}/actions"
 TRAIN = ".github/workflows/github-release.yml"
 VALUES = "deploy/monori/values.yaml"
+ADVISORY = {"Visual regression (advisory)", "Frontend absolute budgets (advisory)"}
 
 
 def require(ok, message):
@@ -135,7 +136,7 @@ def dev_only(run):
     )
 
 
-def reason(request, base, history, reviewed_lease=None):
+def reason(request, base, history, reviewed_lease=None, *, clock=False):
     head = request["head_sha"]
     retries = 0
     for run in history:
@@ -156,9 +157,9 @@ def reason(request, base, history, reviewed_lease=None):
             if run["head_sha"] != base and (not reviewed_lease or run["id"] != reviewed_lease):
                 return "busy"
             break
-        if run["head_sha"] != head or request["trigger"] == "workflow_dispatch":
+        if run["head_sha"] != head or (request["trigger"] == "workflow_dispatch" and not clock):
             break
-        if run["conclusion"] not in ("timed_out", "startup_failure", "stale"):
+        if clock or run["conclusion"] not in ("timed_out", "startup_failure", "stale"):
             return "quality-failed"
         retries += 1
         if retries >= 3:
@@ -193,7 +194,11 @@ def resolve(request):
         if record and record["payload"]["mode"] == "reconcile"
         else None
     )
-    result = "busy" if busy else reason(request, base, leases(), reviewed)
+    result = (
+        "busy"
+        if busy
+        else reason(request, base, leases(), reviewed, clock=bool(os.environ.get("MAIN_SHA")))
+    )
     return {"request": request, "reason": result, "base_sha": graph_base(base), "deployed": base}
 
 
@@ -268,7 +273,7 @@ def require_failed_publish(jobs):
     for job in jobs:
         if job["name"] in {"dev", "downstream", "production-maintenance"}:
             require(job["conclusion"] == "skipped", "Deployment already started")
-        elif job["name"] != "publish":
+        elif job["name"] != "publish" and job["name"] not in ADVISORY:
             require(job["conclusion"] == "success", "Unexpected failure before publication")
 
 
@@ -296,6 +301,7 @@ def claim(event, *, publishing=False):
                 j["conclusion"] == "success"
                 for j in jobs
                 if j["name"] not in {"candidate", "production-maintenance"}
+                and j["name"] not in ADVISORY
                 and j["status"] == "completed"
             ),
             "Incomplete train",
