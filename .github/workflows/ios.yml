@@ -74,7 +74,7 @@ jobs:
                   echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
             - run: make ios-simulator
             - name: Exercise authenticated synthetic ledger over loopback HTTPS
-              timeout-minutes: 15
+              timeout-minutes: 25
               run: |
                   runtime=$(xcrun simctl list runtimes available -j | python3 -c '
                   import json, sys

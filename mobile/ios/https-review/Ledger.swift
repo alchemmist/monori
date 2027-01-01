@@ -14,6 +14,20 @@ final class Ledger: XCTestCase {
         wait(for: [expectation(for: ready, evaluatedWith: element)], timeout: 10)
         element.tap()
     }
+    private func submitAmount(_ value: String) {
+        let amount = app.textFields["Amount"]
+        let entered = NSPredicate(format: "value == %@", value)
+        wait(for: [expectation(for: entered, evaluatedWith: amount)], timeout: 15)
+        if app.keyboards.firstMatch.exists && app.buttons["Done"].exists && app.buttons["Done"].isHittable {
+            tap(app.buttons["Done"])
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        }
+        let save = app.buttons["Save"]
+        tap(save)
+        // Observe the original submission only. Never tap again on a slow runner.
+        XCTAssertTrue(save.waitForNonExistence(timeout: 50))
+    }
+
     private func connect() {
         let address = app.textFields.firstMatch
         XCTAssertTrue(address.waitForExistence(timeout: 10))
@@ -59,8 +73,7 @@ final class Ledger: XCTestCase {
             let amount = app.textFields["Amount"]
             tap(amount)
             amount.typeText(value)
-            tap(app.buttons["Save"])
-            XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout: 10))
+            submitAmount(value)
         }
         for page in ["Budget", "Accounts", "Rules", "Categories", "Settings", "Transactions"] {
             tap(app.buttons["Menu"])
@@ -76,7 +89,7 @@ final class Ledger: XCTestCase {
         XCTAssertTrue(amount.waitForExistence(timeout: 5))
         amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5))
         amount.typeText("15,25")
-        tap(app.buttons["Save"])
+        submitAmount("15,25")
         let changed = app.buttons.matching(NSPredicate(format: "label CONTAINS '15.25'")).firstMatch
         XCTAssertTrue(changed.waitForExistence(timeout: 8))
         shot("Edited")

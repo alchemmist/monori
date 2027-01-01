@@ -65,7 +65,7 @@ cd "$work/review"
 xcodegen generate
 status=0
 xcodebuild test -scheme ReviewUI -destination "id=$sim" -parallel-testing-enabled NO \
-  -only-testing:ReviewUI/Ledger -resultBundlePath "$evidence/Ledger.xcresult" || status=$?
+  -collect-test-diagnostics never -only-testing:ReviewUI/Ledger -resultBundlePath "$evidence/Ledger.xcresult" || status=$?
 if [[ -d $evidence/Ledger.xcresult ]]; then
   xcrun xcresulttool export attachments --path "$evidence/Ledger.xcresult" --output-path "$evidence/screens" || {
     if [[ $status == 0 ]]; then status=1; fi
