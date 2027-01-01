@@ -20,8 +20,9 @@ final class Ledger: XCTestCase {
         let amount = app.textFields["Amount"]
         let entered = NSPredicate(format: "value == %@", value)
         wait(for: [expectation(for: entered, evaluatedWith: amount)], timeout: 15)
-        if app.keyboards.firstMatch.exists && app.buttons["Done"].exists && app.buttons["Done"].isHittable {
-            tap(app.buttons["Done"])
+        let done = app.buttons["Done"]
+        if app.keyboards.firstMatch.exists && done.waitForExistence(timeout: 3) {
+            tap(done)
             XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: responseDeadline))
         }
         let save = app.buttons["Save"]
