@@ -24,12 +24,8 @@ def test_production_host_bounds_docker_storage() -> None:
     for service in ("monori", "back", "sync"):
         assert compose["services"][service]["logging"] == expected_logging
 
-    assert compose["services"]["monori"]["depends_on"] == {
-        "back": {"condition": "service_healthy"}
-    }
-    assert compose["services"]["back"]["depends_on"] == {
-        "sync": {"condition": "service_healthy"}
-    }
+    assert compose["services"]["monori"]["depends_on"] == {"back": {"condition": "service_healthy"}}
+    assert compose["services"]["back"]["depends_on"] == {"sync": {"condition": "service_healthy"}}
     assert "openapi.json" in compose["services"]["back"]["healthcheck"]["test"][-1]
     assert "/health" in compose["services"]["sync"]["healthcheck"]["test"][-1]
 
