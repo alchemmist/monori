@@ -143,9 +143,10 @@ def test_kernel_error_code_raises_http_422(ledger: sqlite3.Connection) -> None:
 
 
 def test_out_of_range_balances_raise_http_422(ledger: sqlite3.Connection) -> None:
-    with pytest.raises(HTTPException, match="balance exceeds the application money range") as exc:
+    with pytest.raises(HTTPException) as exc:
         balances(ledger, 1, {11: 2**53})
     assert exc.value.status_code == 422
+    assert exc.value.detail == "balance exceeds the application money range"
 
 
 def test_accounts_outside_the_opening_set_are_not_requested(

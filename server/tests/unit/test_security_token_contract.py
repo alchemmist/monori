@@ -56,6 +56,25 @@ def test_token_oidc_flag_round_trips_both_ways() -> None:
     assert security.decode_access_token(security.create_access_token(3, oidc=True)).oidc is True
 
 
+def test_sso_only_user_rejects_a_password_token_with_exact_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MONORI_SSO_ONLY_USER_IDS", "3")
+    with pytest.raises(jwt.InvalidTokenError) as err:
+        security.decode_access_token(security.create_access_token(3))
+    assert str(err.value) == "SSO sign-in required"
+    assert security.decode_access_token(security.create_access_token(3, oidc=True)).sub == "3"
+
+
+def test_sso_only_mode_rejects_users_outside_the_allow_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MONORI_SSO_ONLY_USER_IDS", "3")
+    with pytest.raises(jwt.InvalidTokenError) as err:
+        security.decode_access_token(security.create_access_token(4, oidc=True))
+    assert str(err.value) == "SSO sign-in required"
+
+
 def test_secret_file_content_is_stripped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MONORI_AUTH_SECRET", raising=False)
 
@@ -63,6 +82,21 @@ def test_secret_file_content_is_stripped(tmp_path: Path, monkeypatch: pytest.Mon
     secret_file = tmp_path / ".auth_secret"
     secret_file.write_text("  padded-secret\n\n")
     assert security.auth_secret() == "padded-secret"
+
+
+def test_secret_file_absent_writes_a_random_hex_secret(tmp_path: Path) -> None:
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.delenv("MONORI_AUTH_SECRET", raising=False)
+    monkeypatch.setattr(dbmod, "DB_PATH", str(tmp_path / "fresh-auth.db"))
+    try:
+        secret = security.auth_secret()
+        stored = (tmp_path / ".auth_secret").read_text().strip()
+        assert secret == stored
+        assert len(secret) == 64
+        assert int(secret, 16) >= 0
+        assert (tmp_path / ".auth_secret").stat().st_mode & 0o077 == 0
+    finally:
+        monkeypatch.undo()
 
 
 def test_secret_file_race_reads_the_winners_value(tmp_path: Path) -> None:
