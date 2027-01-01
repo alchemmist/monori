@@ -2,6 +2,7 @@
 """Provide backend functionality."""
 
 import json
+from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -14,6 +15,7 @@ from monori.server.app.db_records import TransactionRecord, db_int, row_int
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import TransactionResponse, conn, serialize_tx
 from monori.server.app.importer import tx_hash
+from monori.server.app.routers.financial_create import FinancialCreate, IdempotencyKey
 from monori.server.app.transfer_match import AUTO_DAYS, SUGGEST_DAYS, split_confident
 from monori.server.app.transfer_service import (
     LinkError,
@@ -204,6 +206,7 @@ def get_suggestions(
 def create_transfer(
     body: TransferBody,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
+    key: IdempotencyKey,
 ) -> TransferIdResponse:
     """
     Handle A transfer is two linked transactions: a negative row on the source account.
@@ -211,13 +214,16 @@ def create_transfer(
     and a positive row on the destination, merged into one ``transfers`` entity.
     """
     uid = user.id
-    if body.amount <= 0:
-        raise HTTPException(422, "amount must be positive")
-    if body.from_account_id == body.to_account_id:
-        raise HTTPException(400, "cannot transfer to the same account")
+    receipt = FinancialCreate(uid, key, "transfer", asdict(body))
     c = conn()
     try:
-        begin_write(c)
+        previous = receipt.replay(c)
+        if previous is not None:
+            return TransferIdResponse(transfer_id=previous)
+        if body.amount <= 0:
+            raise HTTPException(422, "amount must be positive")
+        if body.from_account_id == body.to_account_id:
+            raise HTTPException(400, "cannot transfer to the same account")
         if not account_exists(c, body.from_account_id, uid) or not account_exists(
             c,
             body.to_account_id,
@@ -245,6 +251,7 @@ def create_transfer(
             )
             legs.append(db_int(cur.lastrowid, "transaction id"))
         transfer_id = link_pair(c, uid, LinkRequest(legs[0], legs[1], note=body.comment))
+        receipt.record(c, transfer_id)
         c.commit()
         return TransferIdResponse(transfer_id=transfer_id)
     except LinkError as e:

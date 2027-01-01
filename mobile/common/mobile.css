@@ -447,3 +447,10 @@ body .inbox-track .inbox-tab {
 .account-options button:focus-visible {
     outline: 1px solid var(--m-text-dim);
 }
+
+.entry .delete-entry {
+    min-height: 44px;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    font-weight: 600;
+}

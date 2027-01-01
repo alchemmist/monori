@@ -14,11 +14,12 @@ class AccessibilityReads(unittest.TestCase):
         shell.side_effect = ["<hierarchy>" + node, f"<hierarchy>{node}</hierarchy>", ""]
         smoke.ui("Open demo", tap=True)
         self.assertEqual(shell.call_count, 3)
-        self.assertIn("timeout -k 2 15 uiautomator", shell.call_args_list[0].args[0])
+        self.assertIn("timeout -k 2 40 uiautomator dump --compressed", shell.call_args_list[0].args[0])
         shell.assert_called_with("input", "tap", "4", "6")
 
     @patch("smoke.time.sleep")
     @patch("smoke.shell", return_value="")
     def test_missing_hierarchy_fails_closed(self, shell, sleep):
         self.assertRaises(RuntimeError, smoke.hierarchy)
-        self.assertEqual(shell.call_count, 3)
+        reads = [call for call in shell.call_args_list if "uiautomator" in call.args[0]]
+        self.assertEqual(len(reads), 3)

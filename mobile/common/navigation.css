@@ -44,10 +44,14 @@ body .layout {
     width: 54px;
 }
 .mobile-nav .notifications-toggle {
-    left: 16px;
+    left: max(16px, env(safe-area-inset-left));
 }
 .mobile-nav .menu-toggle {
-    right: 16px;
+    right: max(16px, env(safe-area-inset-right));
+}
+.mobile-nav :is(button, a):focus-visible {
+    outline: 2px solid var(--m-text);
+    outline-offset: -3px;
 }
 .mobile-nav button:active,
 .menu-sheet a:active {

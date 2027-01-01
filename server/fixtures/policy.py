@@ -70,6 +70,11 @@ TABLES = {
         "infrastructure",
         "Versioned private marker verifies copy ownership, not a financial record.",
     ),
+    "financial_create_receipts": Policy(
+        "user_id idempotency_key request_hash result_id",
+        "empty",
+        "Synthetic households have no prior keyed API creates.",
+    ),
     "fns_receipts": Policy("user_id receipt_id metadata transaction_id? manual", "owned", 4),
     "import_batches": Policy(
         "id account_id connection_id? source inserted skipped created_at uid",
@@ -83,6 +88,16 @@ TABLES = {
         "issuer subject user_id",
         "empty",
         "Reviewer uses password login, never a production OIDC identity.",
+    ),
+    "push_devices": Policy(
+        "registration user_id installation environment topic digest encrypted",
+        "empty",
+        "No device identifiers in synthetic households.",
+    ),
+    "push_outbox": Policy(
+        "registration event batch attempts available expires",
+        "empty",
+        "No delivery to external services.",
     ),
     "reconcile_events": Policy(
         (

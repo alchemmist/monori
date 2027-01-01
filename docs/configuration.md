@@ -12,9 +12,10 @@ Announcement delivery, read status and dismissal are scoped to the signed-in rec
 | `MONORI_DEMO_MODE` | stage policy | `rw` enables isolated writable demo sessions. Any other explicit value forces read-only (`ro` recommended on public deployments). Without an override, only Kosm PRs (`MONORI_FIXTURE_TARGET=kosm-pr`), the dedicated `monori_dev` database and configured Dev/Prestable OIDC callbacks enable writes. Dev and test Compose set `rw`. Request hosts never select permission. Each worker admits 64 writable sessions, lasting two hours or until restart. |
 | `MONORI_DATABASE_URL` | *(unset)* | Nonempty selects PostgreSQL for application connections. Apply numbered migrations and grants separately. |
 | `MONORI_SQLITE_JOURNAL_MODE` | `DELETE` | SQLite only; `WAL` is also supported. Checked at bootstrap. |
+| `MONORI_APNS_ENABLED` | *(unset)* | `1` enables [APNs delivery](#apns-delivery) on the API with explicit provider settings. |
 | `MONORI_RECURRING` | *(unset)* | `1` enables [recurring payment endpoints](api.md#recurring-payments), not a timer. |
 | `MONORI_DB` | `server/data/monori.db` | Absolute path to the SQLite database file. Its parent directory is created on startup. In Docker this is set to `/app/data/monori.db`. |
-| `MONORI_ENCRYPTION_KEY` | *(auto)* | A urlsafe base64 32-byte Fernet key used to encrypt stored bank credentials and cached sessions at rest. If unset, one is generated once and persisted owner-only as `.encryption_key` next to the database. Set it explicitly to manage the key yourself: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. |
+| `MONORI_ENCRYPTION_KEY` | *(auto)* | A urlsafe base64 32-byte Fernet key used to encrypt stored bank credentials, cached sessions and APNs device tokens at rest. If unset, one is generated once and persisted owner-only as `.encryption_key` next to the database. Set it explicitly to manage the key yourself: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. |
 | `MONORI_AUTH_SECRET` | *(auto)* | Secret used to sign in-app auth JWTs (issue #34). If unset, a random one is generated once and persisted owner-only as `.auth_secret` next to the database, so logins survive restarts. Set it explicitly to share a secret across replicas or rotate it (rotating invalidates existing tokens). |
 | `MONORI_ADMIN_EMAILS` | *(unset)* | Comma-separated emails that get admin rights (the in-app Admin panel: instance analytics, user management and the SQL console). The flag is synced on every login, so this variable is the single source of truth — remove an email and the rights are revoked at the next login. |
 | `MONORI_MANUAL_PERIODS` | *(unset)* | FNS accepts finite foreground periods by default. For other compatible connectors, set to `1` on a single API process and use worker protocol v2 when remote. No effect on bodyless sync. |
@@ -35,6 +36,30 @@ The production back container sets `MONORI_DB=/app/data/monori.db` in
 `deploy/Dockerfile.back`; in production the static frontend is served by the
 front (nginx) container. Outside Docker the server also auto-detects a bundled
 frontend at `server/static` (populated by `make build`).
+
+## APNs delivery
+
+Delivery is disabled by default. After migration 0050 and client rollout, set the following server variables:
+`MONORI_APNS_ENABLED=1`, `MONORI_APNS_ENVIRONMENT` (`sandbox` or `production`),
+`MONORI_APNS_TOPIC` (exact bundle ID), `MONORI_APNS_TEAM_ID`, `MONORI_APNS_KEY_ID`
+(the two Apple identifiers, ten alphanumeric characters each), and
+`MONORI_APNS_KEY_FILE` (path to a read-only, restricted `.p8` P-256 signing key).
+Never commit keys or expose them to the client. Keep `MONORI_ENCRYPTION_KEY`
+stable across workers. Restart after changes or key rotation. Invalid settings
+disable registration and the consumer, not opt-out. Leave previews and copies off.
+
+Each enabled API process starts one HTTP/2 worker. It signs ES256 JWTs in memory,
+refreshes them every 40 minutes and connects only to Apple's matching endpoint.
+New admin announcements target current inbox recipients. New reminder-only
+occurrences target their owner when `POST /api/recurring/process` materializes
+them with `MONORI_RECURRING=1`; there is no calendar timer or historical replay.
+The worker checks for due jobs every five seconds when idle. New work coalesces
+by device and event. Transport errors, 429 and 5xx get at most three attempts
+(60 and 300 seconds between retries, five-second transport timeouts). Jobs expire
+after an hour. Device-specific APNs rejections remove registrations. Permanent
+provider errors drop the job; check credentials and topic without logging tokens
+or headers. Crashes can duplicate delivery; revocation cannot recall in-flight
+alerts. Test offline with `pytest -q server/tests/integration/test_push.py`.
 
 ## Deployed bank browser preview
 

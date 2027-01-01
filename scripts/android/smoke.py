@@ -24,13 +24,15 @@ def hierarchy():
     for attempt in range(3):
         xml = shell(
             "rm -f /data/local/tmp/view.xml && "
-            "timeout -k 2 15 uiautomator dump /data/local/tmp/view.xml >/dev/null && "
+            "timeout -k 2 40 uiautomator dump --compressed /data/local/tmp/view.xml >/dev/null && "
             "cat /data/local/tmp/view.xml || true"
         )
         if "</hierarchy>" in xml:
             return ET.fromstring(xml.split("</hierarchy>")[0] + "</hierarchy>")
         print(f"Incomplete accessibility dump ({attempt + 1}/3)", flush=True)
         time.sleep(1)
+    print(shell("dumpsys window | grep mCurrentFocus"))
+    print(shell("dumpsys activity lastanr | head -8"))
     raise RuntimeError("Android accessibility hierarchy unavailable after three reads")
 
 

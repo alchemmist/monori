@@ -1,22 +1,49 @@
-name: iOS simulator verification
+name: iOS verification
 "on":
-    workflow_dispatch:
-    workflow_call:
     pull_request:
         paths:
-            - "mobile/**"
-            - "!mobile/android/**"
+            - "mobile/common/**"
+            - "mobile/ios/**"
+            - "mobile/src-tauri/**"
             - "!mobile/src-tauri/gen/android/**"
+            - "mobile/vite.config.js"
+            - "mobile/package*.json"
+            - "scripts/ios/**"
+            - ".github/workflows/ios.yml"
             - "web/**"
             - "kernel/**"
             - "mfk/**"
             - "Cargo.*"
             - "Makefile"
-            - ".github/workflows/ios.yml"
+    workflow_call:
+    workflow_dispatch:
 permissions:
     contents: read
 jobs:
-    simulator:
+    contracts:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+              with:
+                  node-version: 26.13.1
+                  package-manager-cache: false
+            - run: node --test mobile/ios/platform/bridge.test.js
+            - run: python3 -m unittest discover -s scripts/ios
+    native:
+        if: github.event_name == 'workflow_dispatch'
+        runs-on: macos-15
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: false
+            - run: make ios-test
+            - run: swift build --package-path mobile/ios --triple arm64-apple-ios16.0-simulator --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
+    application:
         runs-on: macos-26
         timeout-minutes: 60
         env:
@@ -30,29 +57,31 @@ jobs:
               with:
                   node-version: 26.13.1
                   package-manager-cache: false
+            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+              with:
+                  version: 0.13.13
+                  enable-cache: false
             - name: Prepare simulator toolchain
               run: |
                   test "$(uname -m)" = arm64
                   xcodebuild -version
-                  xcrun simctl list runtimes available
-                  brew install xcodegen libimobiledevice
+                  brew install xcodegen libimobiledevice imagemagick openssl@3
+                  echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
                   pod --version
                   rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown,aarch64-apple-ios-sim,aarch64-apple-ios
                   cargo install wasm-bindgen-cli --version 0.2.131 --locked
-            - run: make ios-test
-            - run: npm ci --prefix web && make mfk-web
-            - working-directory: mobile
+                  uv sync --locked --group test --python 3.14
+                  echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+            - run: make ios-simulator
+            - name: Exercise authenticated synthetic ledger over loopback HTTPS
+              timeout-minutes: 15
               run: |
-                  npm ci
-                  npm run build:ios-ui
-                  npm run tauri ios init -- --ci --skip-targets-install
-                  npm run tauri ios build -- --debug --target aarch64-sim --no-sign
-            - run: bash mobile/ios/smoke.sh
-            - name: Check unsigned device archive (not for distribution)
-              working-directory: mobile
+                  runtime=$(xcrun simctl list runtimes available -j | python3 -c '
+                  import json, sys
+                  ios = [r for r in json.load(sys.stdin)["runtimes"] if ".iOS-" in r["identifier"]]
+                  print(max(ios, key=lambda r: tuple(map(int, r["version"].split("."))))["identifier"])')
+                  REVIEW_RUNTIME="$runtime" REVIEW_DEVICE=com.apple.CoreSimulator.SimDeviceType.iPhone-17 scripts/ios/https-review.sh
+            - name: Verify the unsigned device archive without publishing
               run: |
-                  npm run tauri ios build -- --target aarch64 --no-sign
-                  app=src-tauri/gen/apple/build/app_iOS.xcarchive/Products/Applications/Monori.app
-                  test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
-                  test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = io.monori.app.debug
-                  lipo -verify_arch arm64 "$app/Monori"
+                  mv mobile/src-tauri/gen/apple "$RUNNER_TEMP/simulator-project"
+                  bash scripts/ios/build.sh release

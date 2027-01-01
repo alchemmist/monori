@@ -22,6 +22,8 @@ def configuration(output: StringIO | None = None) -> Config:
     graph = ScriptDirectory.from_config(config)
     marker = (ROOT.parent / "revision").read_text().strip()
     if graph.get_heads() != [marker] or [item.revision for item in graph.walk_revisions()] != [
+        "0051",
+        "0050",
         "0049",
         "0048",
     ]:
@@ -30,10 +32,10 @@ def configuration(output: StringIO | None = None) -> Config:
     return config
 
 
-def plan() -> str:
+def plan(target: str = "0051") -> str:
     """Emit the entire shadow range, including Alembic's version update."""
     buffer = StringIO()
-    command.upgrade(configuration(buffer), "0048:0049", sql=True)
+    command.upgrade(configuration(buffer), f"0048:{target}", sql=True)
     return buffer.getvalue()
 
 
@@ -42,7 +44,7 @@ def inspect_schema(db: Connection) -> str:
     versions = list(
         MigrationContext.configure(db, opts={"version_table_schema": "public"}).get_current_heads()
     )
-    if versions not in (["0048"], ["0049"]):
+    if versions not in (["0048"], ["0049"], ["0050"], ["0051"]):
         message = "Unsupported PostgreSQL baseline"
         raise ValueError(message)
     marker = db.exec_driver_sql("""
@@ -66,13 +68,43 @@ def inspect_schema(db: Connection) -> str:
     expected = [
         (name, "bigint", False, False, "", "", len(columns) - 1 + i) for i, name in enumerate(names)
     ]
-    if actual != (expected if versions == ["0049"] else []):
+    if actual != (expected if versions != ["0048"] else []):
         message = "Transaction amount catalog drift"
+        raise ValueError(message)
+    push = db.exec_driver_sql("""
+        SELECT table_name, column_name, data_type, is_nullable, column_default
+        FROM information_schema.columns WHERE table_schema='public'
+        AND table_name IN ('push_devices', 'push_outbox') ORDER BY table_name, ordinal_position
+    """).all()
+    layout = {
+        "push_devices": "registration user_id installation environment topic digest encrypted",
+        "push_outbox": "registration event batch attempts available expires",
+    }
+    integers = {"user_id", "attempts", "available", "expires"}
+    target = [
+        (table, name, "bigint" if name in integers else "text", "NO", None)
+        for table, fields in layout.items()
+        for name in fields.split()
+    ]
+    if push != (target if versions >= ["0050"] else []):
+        message = "Push catalog drift"
+        raise ValueError(message)
+    receipts = db.exec_driver_sql("""
+        SELECT column_name, data_type, is_nullable, column_default
+        FROM information_schema.columns WHERE table_schema='public'
+        AND table_name='financial_create_receipts' ORDER BY ordinal_position
+    """).all()
+    expected_receipts = [
+        (name, "bigint" if name == "user_id" else "text", "NO", None)
+        for name in ("user_id", "idempotency_key", "request_hash", "result_id")
+    ]
+    if receipts != (expected_receipts if versions == ["0051"] else []):
+        message = "Financial create receipts catalog drift"
         raise ValueError(message)
     return str(versions[0])
 
 
-def rehearse(db: Connection) -> str:
+def rehearse(db: Connection, target: str = "0051") -> str:
     """Apply or verify the pinned target inside a private fixture transaction."""
     config = configuration()
     if not db.in_transaction() or db.exec_driver_sql(
@@ -86,11 +118,15 @@ def rehearse(db: Connection) -> str:
     start = monotonic()
     db.exec_driver_sql("LOCK TABLE public.alembic_version IN EXCLUSIVE MODE")
     locked = monotonic()
-    if inspect_schema(db) == "0049":
+    current = inspect_schema(db)
+    if target not in {"0049", "0050", "0051"} or current > target:
+        msg = "Unsupported shadow target"
+        raise ValueError(msg)
+    if current == target:
         return "no-op"
     config.attributes["connection"] = db
-    command.upgrade(config, "0049")
-    if inspect_schema(db) != "0049":
+    command.upgrade(config, target)
+    if inspect_schema(db) != target:
         message = "Upgrade missed target"
         raise RuntimeError(message)
     logging.getLogger(__name__).info(
