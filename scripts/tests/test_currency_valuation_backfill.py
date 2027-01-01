@@ -12,9 +12,11 @@ from unittest.mock import patch
 
 import psycopg
 import pytest
+from alembic import command
 
 from monori.server.app import db
 from monori.server.app.account_currencies import to_base
+from monori.server.app.db import _alembic_config
 from monori.server.app.db_records import db_int, db_optional_int
 from monori.server.app.db_types import DatabaseConnection, DatabaseRow
 from monori.server.app.pg_runtime import Connection as PostgresConnection
@@ -238,6 +240,32 @@ def test_failure_rolls_back_whole_batch_and_emits_no_checkpoint(
     assert _revisions(clone) == revisions
 
 
+@pytest.mark.parametrize("revision", ["0049", "0050", "0051", "0052"])
+def test_compatible_valuation_revisions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    revision: str,
+) -> None:
+    path = tmp_path / "valuation.sqlite"
+    monkeypatch.setenv("MONORI_CLONE_DB", str(path))
+    command.upgrade(_alembic_config(path), revision)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.executescript("""
+            INSERT INTO users (id, email, email_canonical, password_hash, created_at, base_currency)
+            VALUES (1, 'a@example.com', 'a@example.com', 'unused', '2026-01-01', 'RUB');
+            INSERT INTO accounts (id, user_id, name, currency) VALUES (2, 1, 'Card', 'USD');
+            INSERT INTO exchange_rates (day, code, numerator, denominator, source)
+            VALUES ('2026-01-01', 'USD', 3, 2, 'manual');
+        """)
+        connection.execute(INSERT, (5, "2026-01-01", -10, 2, "USD", None, None))
+        connection.commit()
+        assert _run(capsys, APPLY)["outcomes"] == {"filled": 1}
+        assert _amounts(connection) == [-15]
+        assert _run(capsys, APPLY)["outcomes"] == {"matches": 1}
+
+
 def test_backfill_accepts_only_one_reviewed_revision(
     clone: DatabaseConnection, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -249,9 +277,8 @@ def test_backfill_accepts_only_one_reviewed_revision(
     progress = clone.execute("SELECT * FROM onboarding_progress").fetchall()
     assert [tuple(row) for row in progress] == [(1, 2, 4, 0, 1)]
 
-    clone.execute("DROP TABLE onboarding_progress")
     clone.execute(INSERT, (2, "2026-01-02", 7, 2, "RUB", None, None))
-    for revisions in ((), ("0051",), ("0049", "0050")):
+    for revisions in ((), ("0053",), ("0051", "0052")):
         clone.execute("DELETE FROM alembic_version")
         for revision in revisions:
             clone.execute("INSERT INTO alembic_version VALUES (?)", (revision,))
@@ -259,13 +286,6 @@ def test_backfill_accepts_only_one_reviewed_revision(
         _reject(capsys)
         _reject(capsys, APPLY)
         assert _amounts(clone) == [5, None]
-
-    clone.execute("DELETE FROM alembic_version")
-    clone.execute("INSERT INTO alembic_version VALUES ('0049')")
-    clone.commit()
-    assert _run(capsys)["outcomes"] == {"matches": 1, "would_fill": 1}
-    assert _run(capsys, APPLY)["outcomes"] == {"matches": 1, "filled": 1}
-    assert _amounts(clone) == [5, 7]
 
 
 def test_frozen_high_water_and_schema_guard(

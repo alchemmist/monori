@@ -6,8 +6,8 @@ Rehearse private onboarding storage and the runtime grant together.
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0050"
-down_revision = "0049"
+revision = "0052"
+down_revision = "0051"
 
 
 def upgrade() -> None:

@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 from pathlib import Path
 
 from candidate import main as verify_manifest
@@ -22,6 +23,7 @@ from train import (
     gitops,
     leases,
     production,
+    raw,
     require,
 )
 
@@ -80,6 +82,7 @@ def check_run(release, *, committing=False):
     check_timer()
     record = current_deployment()
     require(record is not None, "Missing production observer")
+    local = gitops(Path(VALUES).read_text())
     if committing:
         require(str(record["id"]) == os.environ["PRODUCTION_ID"], "Lost production slot")
         require(
@@ -87,9 +90,14 @@ def check_run(release, *, committing=False):
             and record["sha"] == release["revision"],
             "Production run mismatch",
         )
+        require(
+            local == (release["revision"], release["images"]),
+            "Prepared GitOps pins differ from the verified candidate",
+        )
+        sha, images = gitops(raw("alchemmist/homelab", VALUES, "main"))
     else:
         require(production() == release["base"], "Predecessor changed")
-    sha, images = gitops(Path(VALUES).read_text())
+        sha, images = local
     require(
         sha == release["base"] and healthy(images),
         "Production is not healthy at the reviewed revision",
@@ -134,10 +142,36 @@ def prepare_stage(release):
     return result
 
 
+def confirm(release, *, committing):
+    """Discard partial observations and recheck all guards after transient network failures."""
+    for delay in (0, 3, 10):
+        if delay:
+            print(f"Retrying complete promotion observation in {delay}s", flush=True)
+            time.sleep(delay)
+        try:
+            check_run(release, committing=committing)
+            check_slot(release, os.environ["SLOT_ID"])
+            require(
+                observe(release)["generation"] == os.environ["SLOT_GENERATION"],
+                "Prestable changed during soak",
+            )
+            return
+        except urllib.error.HTTPError as error:
+            if error.code not in (502, 503, 504) or delay == 10:
+                raise
+        except (TimeoutError, ConnectionError, urllib.error.URLError) as error:
+            cause = getattr(error, "reason", error)
+            if not isinstance(cause, (TimeoutError, ConnectionError)) or delay == 10:
+                raise
+
+
 def run(action, folder):
     verify_manifest("verify", folder)
     release = json.loads((folder / "release.json").read_bytes())
-    check_run(release, committing=action == "commit")
+    if action in ("confirm", "commit"):
+        confirm(release, committing=action == "commit")
+        return
+    check_run(release)
     if action == "prepare":
         STAGE.write_text(prepare_stage(release))
         return
@@ -153,12 +187,7 @@ def run(action, folder):
                 print(f"generation={sample['generation']}", file=output)
             return
         raise SystemExit("No verified Prestable rollout")
-    require(action in ("confirm", "commit"), "Unknown soak command")
-    check_slot(release, os.environ["SLOT_ID"])
-    require(
-        observe(release)["generation"] == os.environ["SLOT_GENERATION"],
-        "Prestable changed during soak",
-    )
+    raise SystemExit("Unknown soak command")
 
 
 if __name__ == "__main__":

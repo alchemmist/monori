@@ -21,7 +21,7 @@ def test_0049_nullable_minor_units(tmp_path: Path, *, upgrade: bool) -> None:
         seed_refund_history(path)
         command.upgrade(_alembic_config(path), "0048")
     with closing(connect(path)) as db:
-        assert _revision(db) == "0050"
+        assert _revision(db) == "0052"
         db.execute("INSERT INTO accounts (id,name,currency) VALUES (11,'Checking USD','USD')")
         db.execute(
             "INSERT INTO transactions (id,date,amount,account_id,currency,hash)"
@@ -208,6 +208,6 @@ def test_0049_bootstrap_recovers_after_interruption_between_amounts(tmp_path: Pa
         db.executescript(prefix)
         assert "base_amount" in {row[1] for row in db.execute("PRAGMA table_info(transactions)")}
     with closing(connect(path)) as db:
-        assert _revision(db) == "0050"
+        assert _revision(db) == "0052"
         columns = {row[1] for row in db.execute("PRAGMA table_info(transactions)")}
         assert {"base_amount", "actual_account_amount"} <= columns

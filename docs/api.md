@@ -41,6 +41,19 @@ that user's accounts, groups, categories, transactions, budgets, and
 connections. Foreign IDs can appear missing (`404`) or invalid (`400`) depending on the operation. The legacy
 `MONORI_API_TOKEN` instance-wide guard is retired.
 
+## Push devices
+
+Use the signed-in user's bearer, not a demo or MCP token. Persist a random UUID
+per app installation; do not put the APNs token in a URL.
+
+- `PUT /api/push/devices/{installation_id}` opts this installation in after OS permission. Send exactly `{"token":"<lowercase hex>","environment":"sandbox"}` or use `production` for a production entitlement. Send fresh APNs bytes (16–256 bytes before hex encoding) whenever the token changes. Repeating a registration refreshes it without duplicating alerts. Mismatched environments and invalid input return 422, disabled delivery returns 503, and a token registered to another user or more than ten installations returns 409. Registration cannot transfer someone else's subscription.
+- `DELETE /api/push/devices/{installation_id}` takes no body. Call before logout or account switch and on opt-out. It remains available when delivery is disabled. A missing or foreign installation is a no-op. An offline request does not revoke a subscription. iOS clears local credentials immediately and retries pending revocation on the same owner’s next sign-in. Both operations return 200 `{"ok":true}` on success.
+
+Generic APNs alerts carry a top-level `event` of `announcement` or
+`recurring_reminder`, never announcement text, identifiers or financial data.
+Refresh the signed-in user's inbox or reminders; delivery neither marks messages
+read nor acknowledges reminders. [Server setup and limits](configuration.md#apns-delivery).
+
 ## Conventions
 
 - Create endpoints return `{"id": <new id>}`.
@@ -210,6 +223,26 @@ that would separate a linked refund from its purchase returns `409`.
 | POST | `/api/accounts/{id}/reconcile` | `{actualBalance}` | Posts an `adjustment` transaction for `actualBalance − computed balance`. Records a receipt even for an exact match. Returns `{delta}`. |
 | GET | `/api/accounts/{id}/reconciles` | — | Latest 50 receipts, newest first: `id`, `createdAt` (UTC), `actualBalance`, `computedBalance`, `delta`, nullable `adjustmentTxId`. Amounts in integer kopecks. |
 
+## Retrying financial creates
+
+`POST /api/transactions` and `POST /api/transfers` accept one optional
+`Idempotency-Key` header, for example `Idempotency-Key: b1234567-0000-4000-8000-0123456789ab`.
+Generate a fresh UUID per intended create. If the response is lost, retry the same
+endpoint and body as the same user with the original key, **not** a fresh key.
+Without this header each successful POST creates a new entry. MCP tools do not forward this header.
+
+- A matching retry returns HTTP 200 with the original `{"id": 123}` or
+  `{"transfer_id": "…"}`, even after edits or deletion. Concurrent retries create
+  only one transaction or one transfer with two legs. Failed writes consume no key.
+- Keys are per user across both endpoints. A different endpoint or different
+  validated fields under a committed key return `409` (`idempotency key already used for a different request`).
+  JSON field order, accepted aliases and spelling out defaults do not matter.
+  Normal schema validation still applies. Never automatically resubmit a conflict
+  with a new key: first reconcile the original create.
+- Use a hyphenated UUID, case-insensitive. Malformed or repeated headers return
+  `422` (`invalid idempotency key`). [Receipts](data-model.md#financial_create_receipts)
+  do not expire. Older servers ignore the header; upgrade all writers before relying on retries.
+
 ## Transfers
 
 A transfer is an entity over two transactions — a negative leg on the source
@@ -221,7 +254,7 @@ are uncategorized while merged, so transfers never count as income or expense.
 | Method | Path | Body | Notes |
 | -------- | ------ | ------ | ------- |
 | GET | `/api/transfers` | — | `{rows: [{id, outTxId, inTxId, origin, note, createdAt}]}`. `origin` is `manual` (created here or by the dialog) or `matched` (found by detection). |
-| POST | `/api/transfers` | `{fromAccountId, toAccountId, amount, date, comment?}` | Creates both legs and merges them. `amount` must be positive; the two accounts must differ. Returns `{transferId}`. |
+| POST | `/api/transfers` | `{fromAccountId, toAccountId, amount, date, comment?}` | Creates both legs and merges them. `amount` must be positive; the two accounts must differ. Returns `{transfer_id}`. [Retry contract](#retrying-financial-creates). |
 | POST | `/api/transfers/from-transaction/{transactionId}` | `{accountId}` | Creates the opposite leg on another owned account and links it to the existing transaction atomically, preserving its ID and import hash. Returns `{transfer_id}`. `404` for an unknown or unowned transaction; `400` for an invalid account, zero amount, adjustment, split, existing transfer or refund link. |
 | POST | `/api/transfers/link` | `{outTxId, inTxId, note?, originalAccounts?, accountNames?, fromAccountId?, toAccountId?}` | Merges a pair already in the ledger. Account moves require the original pair of account IDs and the two final account names, both in outflow/inflow order. Stale reviews are rejected. `400` unless the legs are one outflow and one inflow on two different accounts, neither already in a transfer. The amounts need not match — the caller is the user, who knows about fees. Returns `{transferId}`. |
 | DELETE | `/api/transfers/{transferId}` | — | **Splits** the transfer: both transactions stay and get their pre-merge categories back. Deleting the money means deleting the two rows afterwards. `404` if unknown. |
@@ -307,7 +340,7 @@ newest-first (`date DESC, id DESC`).
 
 | Method | Path | Body | Notes |
 | -------- | ------ | ------ | ------- |
-| POST | `/api/transactions` | `{date, amount, accountId, description?, bankCategory?, mcc?, categoryId?, comment?}` | Creates with `source: "manual"`; hash computed server-side. `accountId` is required and must exist. `categoryId` of `0`/`null` means uncategorized; a non-existent id gives `400`. |
+| POST | `/api/transactions` | `{date, amount, accountId, description?, bankCategory?, mcc?, categoryId?, comment?}` | Creates with `source: "manual"`; returns `{id}`. [Retry contract](#retrying-financial-creates). Hash computed server-side. `accountId` is required and must exist. `categoryId` of `0`/`null` means uncategorized; a non-existent id gives `400`. |
 | PATCH | `/api/transactions/{id}` | any subset of the create fields (`accountId` moves the row to another account) | Recomputes the row hash from account/date/amount/description; preserves original import identity. |
 | DELETE | `/api/transactions/{id}` | — | `404` if missing. |
 | POST | `/api/transactions/bulk` | `{action, ids, categoryId?}` | `action` is `categorize`, `move`, or `delete`. Returns `{affected}`. |

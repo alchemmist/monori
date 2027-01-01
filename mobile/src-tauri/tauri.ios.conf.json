@@ -4,5 +4,5 @@
         "beforeBuildCommand": "npm run build:ios-ui",
         "frontendDist": "../dist-ios"
     },
-    "bundle": { "iOS": { "minimumSystemVersion": "16.0" } }
+    "bundle": { "iOS": { "minimumSystemVersion": "16.0", "bundleVersion": "1" } }
 }

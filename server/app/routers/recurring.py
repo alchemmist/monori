@@ -9,10 +9,11 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as validated
 
+from monori.server.app import push
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import begin_write
 from monori.server.app.db_records import (
@@ -170,8 +171,11 @@ def _record(c: DatabaseConnection, row: DatabaseRow, due: date, created: list[in
     )
 
 
-def _materialize(c: DatabaseConnection, uid: int, today: date) -> tuple[list[int], bool]:
+def _materialize(
+    c: DatabaseConnection, uid: int, today: date, request: Request
+) -> tuple[list[int], bool]:
     created: list[int] = []
+    queued = False
     remaining = MAX_MATERIALIZED_OCCURRENCES
     rows = c.execute(
         "SELECT * FROM recurring_transactions WHERE user_id=? AND active=1"
@@ -187,6 +191,9 @@ def _materialize(c: DatabaseConnection, uid: int, today: date) -> tuple[list[int
         cutoff = min(today, date.fromisoformat(end)) if end else today
         while remaining and due <= cutoff:
             _record(c, row, due, created)
+            if not queued and not row_int(row, "auto_create"):
+                queued = True
+                push.stage(c, request, "recurring_reminder", uid)
             remaining -= 1
             due = advance(due, row_str(row, "frequency"), row_int(row, "interval"), anchor=start)
         c.execute(
@@ -234,7 +241,7 @@ def list_recurring(user: User) -> RecurringResult:
 
 
 @router.post("/process")
-def process_recurring(user: User) -> RecurringResult:
+def process_recurring(user: User, request: Request) -> RecurringResult:
     """Process due payments through the user's local calendar date."""
     with closing(conn()) as c:
         begin_write(c)
@@ -244,7 +251,7 @@ def process_recurring(user: User) -> RecurringResult:
         except (ValueError, ZoneInfoNotFoundError) as exc:
             raise HTTPException(409, "invalid account time zone") from exc
         today = _now().astimezone(zone).date()
-        result = _result(c, user.id, _materialize(c, user.id, today))
+        result = _result(c, user.id, _materialize(c, user.id, today, request))
         c.commit()
         return result
 

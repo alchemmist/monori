@@ -5,8 +5,8 @@ Persist optional first-run progress independently of the ledger.
 
 from alembic import op
 
-revision = "0050"
-down_revision = "0049"
+revision = "0052"
+down_revision = "0051"
 branch_labels = None
 depends_on = None
 
@@ -33,6 +33,6 @@ def downgrade() -> None:
     Do not silently remove saved progress.
     """
     if op.get_bind().exec_driver_sql("SELECT 1 FROM onboarding_progress LIMIT 1").first():
-        msg = "Archive and remove onboarding progress before downgrading to 0049"
+        msg = "Archive and remove onboarding progress before downgrading to 0051"
         raise RuntimeError(msg)
     op.execute("DROP TABLE onboarding_progress")

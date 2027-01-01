@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 import os
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 import soak
@@ -9,6 +10,7 @@ import soak
 class SoakTest(unittest.TestCase):
     def setUp(self):
         self.release = {"base": "a" * 40, "revision": "b" * 40, "publisher": "17", "attempt": "1"}
+        self.release["images"] = {"back": "candidate"}
         self.run_info = {
             "display_title": "Release " + "b" * 40,
             "status": "in_progress",
@@ -54,8 +56,14 @@ class SoakTest(unittest.TestCase):
         )
         self.compatibility = self.enterContext(patch.object(soak, "check_compatibility"))
         self.live = self.enterContext(patch.object(soak, "production", return_value="a" * 40))
-        self.enterContext(patch.object(soak.Path, "read_text", return_value="pins"))
-        self.enterContext(patch.object(soak, "gitops", return_value=("a" * 40, {})))
+        self.local = self.enterContext(patch.object(soak.Path, "read_text", return_value="live"))
+        self.remote = self.enterContext(patch.object(soak, "raw", return_value="live"))
+        pins = {
+            "live": (self.release["base"], {"back": "serving"}),
+            "prepared": (self.release["revision"], self.release["images"]),
+            "tampered": (self.release["revision"], {"back": "other"}),
+        }
+        self.enterContext(patch.object(soak, "gitops", side_effect=pins.__getitem__))
         self.health = self.enterContext(patch.object(soak, "healthy", return_value=True))
 
     def respond(self, path):
@@ -90,8 +98,50 @@ class SoakTest(unittest.TestCase):
                 soak.check_run(self.release)
         self.compatibility.assert_not_called()
 
+    def test_pre_push_checks_local_candidate_and_serving_predecessor_separately(self):
+        self.local.return_value = "prepared"
+        soak.check_run(self.release, committing=True)
+        self.remote.assert_called_once_with("alchemmist/homelab", soak.VALUES, "main")
+        self.health.assert_called_once_with({"back": "serving"})
+        self.local.return_value = "tampered"
+        with self.assertRaisesRegex(SystemExit, "Prepared GitOps pins"):
+            soak.check_run(self.release, committing=True)
+        self.local.return_value = "prepared"
+        self.remote.return_value = "prepared"
+        with self.assertRaisesRegex(SystemExit, "reviewed revision"):
+            soak.check_run(self.release, committing=True)
+
+    @patch.dict(os.environ, SLOT_ID="71", SLOT_GENERATION="verified")
+    @patch.object(soak.time, "sleep")
+    @patch.object(soak, "observe")
+    def test_timeout_restarts_observation_and_revalidates_lease(self, observe, sleep):
+        observe.side_effect = [TimeoutError(), {"generation": "verified"}]
+        soak.confirm(self.release, committing=False)
+        self.assertEqual(self.lease.call_count, 2)
+        sleep.assert_called_once_with(3)
+        observe.side_effect = [TimeoutError(), {"generation": "changed"}]
+        with self.assertRaisesRegex(SystemExit, "changed during soak"):
+            soak.confirm(self.release, committing=False)
+
+    @patch.dict(os.environ, SLOT_ID="71", SLOT_GENERATION="verified")
+    @patch.object(soak.time, "sleep")
+    @patch.object(soak, "observe")
+    def test_retry_budget_and_forbidden(self, observe, sleep):
+        self.local.return_value = "prepared"
+        observe.side_effect = urllib.error.URLError(TimeoutError())
+        with self.assertRaises(urllib.error.URLError):
+            soak.confirm(self.release, committing=True)
+        self.assertEqual(observe.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+        observe.side_effect = urllib.error.HTTPError("", 403, "Forbidden", {}, None)
+        with self.assertRaises(urllib.error.HTTPError):
+            soak.confirm(self.release, committing=True)
+        self.assertEqual(observe.call_count, 4)
+        self.assertEqual(sleep.call_count, 2)
+
     def test_expiry_and_cancel(self):
         soak.check_run(self.release)
+        self.local.return_value = "prepared"
         soak.check_run(self.release, committing=True)
         for field, value in (
             ("status", "completed"),
@@ -124,6 +174,7 @@ class SoakTest(unittest.TestCase):
         self.live.return_value = "c" * 40
         with self.assertRaises(SystemExit):
             soak.check_run(self.release)
+        self.local.return_value = "prepared"
         self.health.return_value = False
         with self.assertRaises(SystemExit):
             soak.check_run(self.release, committing=True)
