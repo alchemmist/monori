@@ -24,7 +24,7 @@ QUOTES = [
 ]
 
 
-@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046", "0047", "0048", "0049"])
+@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046", "0047", "0048", "0049", "0050", "0051"])
 def pg_source(tmp_path, request):
     path = tmp_path / "history.sqlite"
     target = seed_refund_history(path)
@@ -51,7 +51,7 @@ def pg_source(tmp_path, request):
             if request.param >= "0048":
                 db.execute("UPDATE users SET time_zone='Europe/Paris' WHERE id=1")
                 db.execute("UPDATE transactions SET hash='edited',currency='USD' WHERE id=1")
-            if request.param == "0049":
+            if request.param >= "0049":
                 db.execute(
                     "UPDATE transactions SET base_amount=?,actual_account_amount=? WHERE id=1",
                     (-(2**63), -(2**63)),
@@ -61,6 +61,8 @@ def pg_source(tmp_path, request):
                     (2**63 - 1,),
                 )
                 db.execute("UPDATE transactions SET actual_account_amount=0 WHERE id=3")
+            if request.param == "0051":
+                db.execute("INSERT INTO financial_create_receipts VALUES (1,'key','digest','3')")
     return path
 
 
@@ -198,6 +200,28 @@ def test_refund_upgrade(pg_target, pg_source):
         zone = "Europe/Paris" if version >= "0048" else "UTC"
         assert db.execute("SELECT time_zone FROM users WHERE id=1").fetchone() == (zone,)
         _transaction_amounts(db, migrations, version)
+        push = (migrations / "0050_push.sql").read_text()
+        if version < "0050":
+            db.execute(push)
+        with pytest.raises(psycopg.errors.RaiseException, match="requires revision 0049"), db.transaction():
+            db.execute(push)
+        db.execute((migrations / "grants/0050.sql").read_text())
+        for table in ("push_devices", "push_outbox"):
+            for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                assert db.execute("SELECT has_table_privilege('monori_app',%s,%s)", (table, privilege)).fetchone() == (True,)
+        receipts = (migrations / "0051_financial_create_receipts.sql").read_text()
+        if version < "0051":
+            db.execute(receipts)
+        with pytest.raises(psycopg.errors.RaiseException, match="requires revision 0050"), db.transaction():
+            db.execute(receipts)
+        db.execute((migrations / "grants/0051.sql").read_text())
+        for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+            assert db.execute(
+                "SELECT has_table_privilege('monori_app','financial_create_receipts',%s)", (privilege,)
+            ).fetchone() == (privilege in ("SELECT", "INSERT"),)
+        assert db.execute("SELECT * FROM financial_create_receipts").fetchall() == (
+            [(1, "key", "digest", "3")] if version == "0051" else []
+        )
         db.execute((migrations / "grants/0048.sql").read_text())
         db.execute((migrations / "grants/0044.sql").read_text())
         db.execute((migrations / "grants/0047.sql").read_text())
@@ -214,7 +238,7 @@ def test_refund_upgrade(pg_target, pg_source):
         db.commit()
         if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0049",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0051",)
         metadata = db.execute("SELECT currency,card FROM transactions WHERE id=3").fetchone()
         assert metadata == (("RUB", "1234") if version >= "0038" else ("", ""))
         assert db.execute(
@@ -260,7 +284,10 @@ def test_refund_upgrade_alembic(pg_target):
     from sqlalchemy import create_engine, event
     from sqlalchemy.exc import DBAPIError
 
-    from monori.server.postgres.graph.runner import plan, rehearse
+    from functools import partial
+    from monori.server.postgres.graph import runner
+
+    rehearse = partial(runner.rehearse, target="0049")
 
     engine = create_engine(pg_target.replace("postgresql:", "postgresql+psycopg:"))
     migration = Path("server/postgres/0049_transaction_amounts.sql").read_text()
@@ -269,6 +296,9 @@ def test_refund_upgrade_alembic(pg_target):
         if version < "0048":
             with pytest.raises(ValueError, match="Unsupported"):
                 rehearse(db)
+            return
+        if version >= "0050":
+            assert runner.rehearse(db, version) == "no-op"
             return
         if version == "0049":
             assert rehearse(db) == "no-op"
@@ -321,10 +351,50 @@ def test_refund_upgrade_alembic(pg_target):
             writers = [pool.submit(contender) for _ in range(2)]
             assert sorted(writer.result() for writer in writers) == ["applied", "no-op"]
         assert actual == [
-            item.stmt for item in parse_sql(plan()) if isinstance(item.stmt, ast.AlterTableStmt)
+            item.stmt for item in parse_sql(runner.plan("0049")) if isinstance(item.stmt, ast.AlterTableStmt)
         ]
         assert _catalog(db) == expected
     engine.dispose()
     with engine.begin() as fresh:
         assert rehearse(fresh) == "no-op"
         assert _catalog(fresh) == expected
+
+
+def test_refund_upgrade_push_shadow(pg_target):
+    from sqlalchemy import create_engine
+    from monori.server.postgres.graph.runner import rehearse
+
+    def catalog(db):
+        return [db.exec_driver_sql(query).all() for query in (
+            "SELECT * FROM transactions ORDER BY id",
+            "SELECT * FROM alembic_version",
+            "SELECT * FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name, ordinal_position",
+            "SELECT conname,pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY conname",
+            "SELECT * FROM pg_indexes WHERE schemaname='public' ORDER BY indexname",
+        )]
+
+    engine = create_engine(pg_target.replace("postgresql:", "postgresql+psycopg:"))
+    with engine.connect() as db:
+        version = db.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one()
+        if version not in ("0048", "0049", "0050"):
+            return
+        if version == "0048":
+            db.exec_driver_sql(Path("server/postgres/0049_transaction_amounts.sql").read_text())
+        if version < "0050":
+            db.exec_driver_sql(Path("server/postgres/0050_push.sql").read_text())
+        db.exec_driver_sql(Path("server/postgres/0051_financial_create_receipts.sql").read_text())
+        expected = catalog(db)
+        db.rollback()
+        with db.begin():
+            assert rehearse(db) == "applied"
+            assert catalog(db) == expected
+        with db.begin():
+            assert rehearse(db) == "no-op"
+            with db.begin_nested() as trial:
+                db.exec_driver_sql("ALTER TABLE financial_create_receipts DROP COLUMN result_id")
+                with pytest.raises(ValueError, match="Financial create receipts catalog drift"):
+                    rehearse(db)
+                trial.rollback()
+            db.exec_driver_sql("ALTER TABLE push_devices DROP COLUMN encrypted")
+            with pytest.raises(ValueError, match="Push catalog drift"):
+                rehearse(db)

@@ -6,8 +6,35 @@ html body {
 body .layout {
     padding-top: env(safe-area-inset-top);
 }
+/* Avoid WebKit zooming the page when the search field gets focus. */
+body .mobile-page :is(input, select) {
+    font-size: 16px;
+}
 body .entry {
+    max-height: calc(100dvh - env(safe-area-inset-top));
     padding-bottom: env(safe-area-inset-bottom);
+    /* Keep keyboard-focused fields below the sticky Save/Cancel row. */
+    scroll-padding-top: 66px;
+}
+body .entry :is(input, select):focus-visible {
+    outline: 2px solid var(--m-text);
+    outline-offset: -2px;
+}
+body .menu-sheet {
+    padding-right: env(safe-area-inset-right);
+}
+body .menu-sheet section {
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+/* Let the scrollable menu follow Dynamic Type without resizing the dock. */
+@supports (font: -apple-system-body) {
+    body .menu-sheet section {
+        font: -apple-system-body;
+    }
+    body .menu-sheet section :is(button, a) {
+        font-size: inherit;
+        line-height: 1.3;
+    }
 }
 body .menu-sheet header {
     padding-top: calc(16px + env(safe-area-inset-top));
@@ -15,9 +42,20 @@ body .menu-sheet header {
 body .inbox header {
     padding-top: calc(24px + env(safe-area-inset-top));
 }
-@media (prefers-reduced-transparency: reduce) {
-    .mobile-nav > button {
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .mobile-nav > button,
+    .mobile-nav .menu-sheet,
+    body .account-options {
         backdrop-filter: none;
         background: var(--m-surface);
     }
+}
+
+/* Reserve room above the iOS keyboard accessory bar for the mode selector. */
+body .entry:has(input[name="amount"]) {
+    min-height: min(78dvh, 680px);
+}
+
+body .entry:has(.discard) {
+    min-height: 0;
 }

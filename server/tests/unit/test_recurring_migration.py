@@ -17,7 +17,7 @@ def test_adopt_unstamped_0047(tmp_path: pathlib.Path) -> None:
         db.executescript(schema_sql().partition("ALTER TABLE users ADD COLUMN time_zone")[0])
     connect(path).close()
     with closing(sqlite3.connect(path)) as db:
-        assert _revision(db) == "0049"
+        assert _revision(db) == "0051"
 
 
 def _seed_recurring_history(path: pathlib.Path) -> None:

@@ -47,6 +47,9 @@ def test_tools(client: TestClient) -> None:
         "create_category",
         "list_groups",
     } <= names
+    for name in ("create_transaction", "create_transfer"):
+        tool = next(tool for tool in tools if tool["name"] == name)
+        assert set(tool["inputSchema"]["properties"]) == {"body"}
     assert not {"rotate_token", "revoke_token", "register", "login"} & names
     result = rpc(
         client,

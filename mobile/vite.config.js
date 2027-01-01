@@ -13,7 +13,7 @@ export default ({ mode }) => {
                     ios ? "ios/platform/updates.js" : "android/platform/updates.js",
                 ),
                 "./pages/SettingsPage.jsx": ios
-                    ? `${web}/src/pages/SettingsPage.tsx`
+                    ? resolve("ios/platform/Settings.jsx")
                     : resolve("android/platform/Settings.jsx"),
                 "./Sidebar.jsx": resolve("common/Navigation.jsx"),
                 "./pages/AccountsPage.jsx": resolve("common/Accounts.jsx"),

@@ -1,3 +1,6 @@
+#[cfg(target_os = "ios")]
+mod ios;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Only the packaged workspace may own the privileged main window.
@@ -15,8 +18,10 @@ pub fn run() {
                 && url.password().is_none()
         })
         .build();
-    tauri::Builder::default()
-        .plugin(local)
+    let builder = tauri::Builder::default().plugin(local);
+    #[cfg(target_os = "ios")]
+    let builder = ios::register(builder);
+    builder
         .run(tauri::generate_context!())
         .expect("Unable to start Monori");
 }
