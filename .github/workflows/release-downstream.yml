@@ -424,16 +424,7 @@ jobs:
                       exit 1
                   fi
     release-complete:
-        needs:
-            [
-                mobile-plan,
-                migrate,
-                prestable,
-                soak,
-                promote,
-                github-release,
-                android-confirm,
-            ]
+        needs: [mobile-plan, migrate, prestable, soak, promote, github-release, android-confirm]
         if: ${{ !cancelled() }}
         runs-on: ubuntu-latest
         permissions: {}
