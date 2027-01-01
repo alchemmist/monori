@@ -16,15 +16,18 @@ final class Ledger: XCTestCase {
         wait(for: [expectation(for: ready, evaluatedWith: element)], timeout: responseDeadline)
         element.tap()
     }
-    private func submitAmount(_ value: String) {
-        let amount = app.textFields["Amount"]
+    private func finishInput(_ field: XCUIElement, value: String) {
         let entered = NSPredicate(format: "value == %@", value)
-        wait(for: [expectation(for: entered, evaluatedWith: amount)], timeout: 15)
+        wait(for: [expectation(for: entered, evaluatedWith: field)], timeout: 15)
         let done = app.buttons["Done"]
         if app.keyboards.firstMatch.exists && done.waitForExistence(timeout: 3) {
             tap(done)
             XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: responseDeadline))
         }
+    }
+
+    private func submitAmount(_ value: String) {
+        finishInput(app.textFields["Amount"], value: value)
         let save = app.buttons["Save"]
         tap(save)
         // Observe the original submission only. Never tap again on a slow runner.
@@ -38,8 +41,10 @@ final class Ledger: XCTestCase {
             tap(address)
             address.typeText("localhost:49241")
         }
+        finishInput(address, value: "localhost:49241")
         tap(app.buttons["Connect"].firstMatch)
         let alert = app.alerts["Trust this server?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: responseDeadline))
         XCTAssertTrue(alert.staticTexts["https://localhost:49241"].waitForExistence(timeout: 15))
         tap(alert.buttons["Connect"])
         XCTAssertTrue(alert.waitForNonExistence(timeout: 15))
