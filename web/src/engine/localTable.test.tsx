@@ -8,7 +8,7 @@ import TransactionsPage from "../pages/TransactionsPage.js";
 import { buildSnapshot, resetStore, renderUI } from "../test/render.js";
 import { useStore } from "../store.js";
 import { packets, ledgerRows, revisions, registerSeed, nativeSnapshots } from "./ledger.js";
-import { localTables, saveTable, restoreTable } from "./localTable.js";
+import { LocalTable, localTables, saveTable, restoreTable } from "./localTable.js";
 import { ledgerTable } from "./ledgerTable.js";
 import { PendingReport } from "./reportWorker.js";
 import { localWindow } from "../ledgerCache.js";
@@ -105,6 +105,36 @@ it("reads one window across physical page boundaries without reloading the seed 
     expect([...read().values()]).toEqual([seed.transactions[0], ...rows]);
     expect(release).toHaveBeenCalledTimes(2);
     expect(hydrate).not.toHaveBeenCalled();
+});
+
+it("answers repeated selection checks without rescanning the packed SQLite keys", () => {
+    const packed = index.table({ filter: {}, range: [null, null], transfers: false, expanded: [] });
+    const summary: unknown = packed.summary();
+    const keys = packed.keys();
+    let reads = 0;
+    const observed = new Proxy(keys, {
+        get(target, key): unknown {
+            reads++;
+            return Reflect.get(target, key);
+        },
+    });
+    const facets: unknown = index.facets();
+    const local = new LocalTable(
+        { total: 2, summary, facets, bounds: index.bounds() },
+        observed,
+        index.positions(keys),
+        "token",
+        "1",
+        rows,
+        2,
+        async () => {},
+    );
+    const { selectionMembers } = ledgerTable(index, {}, [], local);
+    expect([...selectionMembers.keys()]).toEqual([2, 1]);
+    const initial = reads;
+    expect(selectionMembers.has(1)).toBe(true);
+    expect(selectionMembers.has(99)).toBe(false);
+    expect(reads).toBe(initial);
 });
 
 it("resumes hydration directly on a cache miss and clears the failure on retry", async () => {
