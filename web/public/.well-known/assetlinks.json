@@ -1,0 +1,12 @@
+[
+    {
+        "relation": ["delegate_permission/common.handle_all_urls"],
+        "target": {
+            "namespace": "android_app",
+            "package_name": "io.monori.app",
+            "sha256_cert_fingerprints": [
+                "B0:33:1D:1B:D4:62:CF:D6:48:7D:40:21:98:BB:35:86:F0:BC:80:3E:C5:AD:C9:06:47:85:6A:77:F5:99:C9:4E"
+            ]
+        }
+    }
+]

@@ -21,6 +21,8 @@ name: Android verification
                 required: true
                 type: string
         outputs:
+            emulator:
+                value: ${{ jobs.emulator.outputs.verified }}
             artifact:
                 value: ${{ jobs.build.outputs.artifact }}
             digest:
@@ -77,6 +79,8 @@ jobs:
                   if-no-files-found: error
                   retention-days: 3
     emulator:
+        outputs:
+            verified: ${{ steps.smoke.outputs.verified }}
         if: github.event_name != 'pull_request'
         runs-on: ubuntu-24.04
         timeout-minutes: 90
@@ -93,4 +97,7 @@ jobs:
             - run: bash scripts/android/setup.sh
               env:
                   RUNNER_KIND: ${{ runner.environment }}
-            - run: make android-smoke
+            - id: smoke
+              run: |
+                  make android-smoke
+                  echo "verified=$VERSION" >> "$GITHUB_OUTPUT"

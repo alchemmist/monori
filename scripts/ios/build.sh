@@ -8,11 +8,13 @@ if [[ -e $project || -L $project ]]; then
   echo "Move $project aside or use a clean checkout before building iOS." >&2
   exit 1
 fi
+unset VITE_MONORI_PERSONAL
 case $1 in
 simulator)
   args=(--debug --target aarch64-sim)
   ;;
-release)
+release | personal)
+  if [[ $1 == personal ]]; then export VITE_MONORI_PERSONAL=1; fi
   args=(--target aarch64)
   ;;
 *) exit 2 ;;
