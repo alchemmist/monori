@@ -8,6 +8,7 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 | `monori.server.app`, FastAPI, SPA fallback, lifespan | [Boundaries](runtime.md) | [main](../../server/app/main.py), [server dependencies](../../server/pyproject.toml) |
 | Mantine, Zustand, `useStore`, tabs | [Development](../development.md#tech-stack) | [Root](../../web/src/Root.tsx), [store](../../web/src/store.ts), [tab persistence](../../web/src/ui/tabPersist.ts), [packages](../../web/package.json) |
 | `SnapshotResponse`, `MFKS`, `LedgerPage`, `X-Monori-Ledger`, `ETag` | [Read paths](runtime.md#two-read-paths) | [serialization](../../server/app/deps.py), [client](../../web/src/ledgerTransport.ts) |
+| iOS simulator, `io.monori.app.debug` | [Simulator smoke](../../mobile/ios/Simulator.md) | [Verification workflow](../../.github/workflows/ios.yml) |
 | iOS `MobileSession`, URLSession | [iOS transport](runtime.md#ios-transport) | [Swift session](../../mobile/ios/native/MobileSession.swift) |
 | `live`, `X-Monori-Tab`, `/api/changes` | [Refresh](runtime.md#writes-and-invalidation) | [poll](../../server/app/live.py) |
 | MFK, `monori_mfk`, `mfk_wasm`, `BudgetBasis`, `MFKB`, `MBV2` | [Wire contracts](../../mfk/README.md) | [workspace](../../Cargo.toml), [kernel](../../kernel/src/lib.rs), [bindings](../../mfk/bindings/) |

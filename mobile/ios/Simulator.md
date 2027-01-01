@@ -14,6 +14,10 @@ npm run tauri ios init -- --ci --skip-targets-install
 npm run tauri ios build -- --debug --target aarch64-sim --no-sign
 ```
 
+Run `bash ios/smoke.sh` from `mobile/` after the build. The script checks the debug bundle ID and simulator platform, creates an isolated iPhone 17 on the latest installed iOS runtime, installs the local bundle, runs the synthetic XCTest below and deletes its own device. Use an Apple Silicon Mac with iOS 26 or newer installed. For manual review instead, follow the steps below.
+
+[iOS simulator verification](../../.github/workflows/ios.yml) runs the Swift tests and this unsigned build and smoke on relevant pull requests or manual dispatch. It does not publish or validate an authenticated client. Do not provision signing secrets for this workflow.
+
 Initialize only in a clean checkout. Use `xcrun simctl list runtimes available` before building. Create a disposable device, install the simulator `.app` with `xcrun simctl install <udid> <app>` and launch with `xcrun simctl launch <udid> io.monori.app.debug`. Do not target an arbitrary booted device.
 
 ## Smoke test

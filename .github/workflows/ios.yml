@@ -1,0 +1,50 @@
+name: iOS simulator verification
+"on":
+    workflow_dispatch:
+    workflow_call:
+    pull_request:
+        paths:
+            - "mobile/**"
+            - "!mobile/android/**"
+            - "!mobile/src-tauri/gen/android/**"
+            - "web/**"
+            - "kernel/**"
+            - "mfk/**"
+            - "Cargo.*"
+            - "Makefile"
+            - ".github/workflows/ios.yml"
+permissions:
+    contents: read
+jobs:
+    simulator:
+        runs-on: macos-26
+        timeout-minutes: 60
+        env:
+            RUSTUP_TOOLCHAIN: "1.100.0"
+            HOMEBREW_NO_AUTO_UPDATE: "1"
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+              with:
+                  node-version: 26.13.1
+                  package-manager-cache: false
+            - name: Prepare simulator toolchain
+              run: |
+                  test "$(uname -m)" = arm64
+                  xcodebuild -version
+                  xcrun simctl list runtimes available
+                  brew install xcodegen libimobiledevice
+                  pod --version
+                  rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown,aarch64-apple-ios-sim
+                  cargo install wasm-bindgen-cli --version 0.2.131 --locked
+            - run: make ios-test
+            - run: npm ci --prefix web && make mfk-web
+            - working-directory: mobile
+              run: |
+                  npm ci
+                  npm run build:ios-ui
+                  npm run tauri ios init -- --ci --skip-targets-install
+                  npm run tauri ios build -- --debug --target aarch64-sim --no-sign
+            - run: bash mobile/ios/smoke.sh

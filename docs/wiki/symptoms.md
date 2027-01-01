@@ -4,6 +4,7 @@ These are diagnostic branches from code and tests, not incident reports. Inspect
 
 | Observation | First useful check | Reference |
 | --- | --- | --- |
+| Android confirmation missing after server promotion | Check the requested version, protected caller, signing job and anonymous readback in the [release runbook](../../mobile/android/RELEASE.md). Do not rerun deployment. |
 | Android update missing or rejected | The [staged updater](../../mobile/README.md#in-app-updates-staged) requires a compiled public key; demo simulates installation offline. Check the release flag and Android jobs, then the signed manifest, compatible ABI, increasing code and installed signer. A web release alone is not an update. | [Android recovery](../../mobile/android/RELEASE.md) |
 | Android SSO returns to a browser instead of the app | If the browser has no pending web transaction, use **Open Monori** on the HTTPS callback. The app must still hold the originating transaction. Restart from the app if it was closed. A 502 on the policy endpoint is a separate upstream error. | [Callback](../../web/src/components/SsoButton.tsx), [Android return](../../web/src/components/androidReturn.ts) |
 | `Password sign-in is disabled` / `Account creation is disabled` (403) | Distinguish SSO-only policy from a 401 bad password. Empty allowlist denies JWT sessions, not existing MCP tokens. Verify linked local IDs; do not create a replacement budget. | [SSO setup](../../README.md#optional-single-sign-on-oidc), [login](../../server/app/routers/auth_router.py) |

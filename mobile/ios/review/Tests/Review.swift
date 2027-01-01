@@ -3,10 +3,16 @@ final class Review: XCTestCase {
     @MainActor func testDemo() throws {
         let app = XCUIApplication(bundleIdentifier: "io.monori.app.debug")
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        continueAfterFailure = false
         app.launch()
         let open = app.buttons["Open demo"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 12))
+        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 10))
         open.tap()
+        // A newly booted WebView can expose the button before accepting touches.
+        if !open.waitForNonExistence(timeout: 4), open.isHittable, open.isEnabled {
+            open.tap()
+        }
         let add = app.buttons["Add transaction"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["Dashboard"].firstMatch.waitForExistence(timeout: 10))
