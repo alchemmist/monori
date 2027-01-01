@@ -18,7 +18,7 @@ Verified locally with Xcode 27.3 and iOS 27.3: launch, Open demo, Dashboard, ent
 
 ## Authenticated HTTPS regression
 
-The [application CI job](../../.github/workflows/ios.yml) selects the newest installed iOS runtime on an Apple Silicon runner and a disposable iPhone 17. It runs the ledger test below, moves the generated simulator project into runner temporary storage, then initializes a fresh device project with the same checkout and toolchain. Neither unsigned archive nor the synthetic test evidence is published. This verifies build and synthetic workflows, not TestFlight readiness.
+Run this test locally on a Mac. CI and releases do not provision a simulator or collect test evidence.
 
 After `make ios-simulator`, run `uv sync --locked --group test` and `scripts/ios/https-review.sh` from the checkout root with OpenSSL 3+ on PATH. Reserve loopback TCP port 49241. The script creates its own simulator, adds a temporary localhost test authority **only there**, verifies the FastAPI listener with that authority and runs `Ledger` against a fresh SQLite database. It removes its own simulator and temporary key material on exit. Never use an existing device or host keychain for the test certificate. Keep the printed results directory private: XCUITest logs and video may include synthetic inputs. The script tries to export attachments even on test failure. Delete the private results directory after inspecting or archiving the evidence. No APNs keys, Apple signing or staging server required.
 

@@ -380,11 +380,10 @@ def test_release_runner_routing() -> None:
     assert "needs.soak.result == 'success'" in release["promote"]["if"]
     maintenance = release.pop("production-maintenance")
     assert maintenance["environment"] == {"name": "production", "deployment": False}
-    for optional in ("android-confirm", "ios-publish", "release-complete"):
+    for optional in ("android-confirm", "release-complete"):
         release.pop(optional)
     build = release.pop("android-build")
     assert build["uses"] == "./.github/workflows/android.yml"
-    release.pop("ios-verify")
     assert build["permissions"] == {"contents": "read"}
     assert "secrets" not in build
     android = release.pop("android-publish")
@@ -470,7 +469,6 @@ def test_downstream_lock_covers_all_writers_and_notes() -> None:
         "prestable-access",
         "mobile-plan",
         "mobile-gate",
-        "ios-verify",
         "migrate",
         "prestable",
         "soak",
@@ -479,7 +477,6 @@ def test_downstream_lock_covers_all_writers_and_notes() -> None:
         "android-build",
         "android-publish",
         "android-confirm",
-        "ios-publish",
         "release-complete",
     }
     assert "concurrency" not in str(inner)

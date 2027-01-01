@@ -63,10 +63,9 @@ jobs:
         outputs:
             version: ${{ steps.plan.outputs.version }}
             android: ${{ steps.plan.outputs.android }}
-            ios: ${{ steps.plan.outputs.ios }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-              if: vars.ANDROID_RELEASE == 'enabled' || vars.IOS_VERIFY_RELEASE == 'enabled'
+              if: vars.ANDROID_RELEASE == 'enabled'
               with:
                   ref: ${{ github.sha }}
                   fetch-depth: 0
@@ -75,10 +74,9 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
                   ANDROID_RELEASE: ${{ vars.ANDROID_RELEASE }}
-                  IOS_VERIFY_RELEASE: ${{ vars.IOS_VERIFY_RELEASE }}
                   RELEASE_BUMP: ${{ inputs.bump || 'patch' }}
               run: |
-                  if [[ $ANDROID_RELEASE == enabled || $IOS_VERIFY_RELEASE == enabled ]]; then
+                  if [[ $ANDROID_RELEASE == enabled ]]; then
                       python3 scripts/release/mobile.py >> "$GITHUB_OUTPUT"
                   fi
     android-build:
@@ -89,55 +87,34 @@ jobs:
         uses: ./.github/workflows/android.yml
         with:
             version: ${{ needs.mobile-plan.outputs.version }}
-    ios-verify:
-        needs: mobile-plan
-        if: needs.mobile-plan.outputs.ios == 'enabled' && github.ref_protected && github.ref == 'refs/heads/main'
-        permissions:
-            contents: read
-        uses: ./.github/workflows/ios.yml
-        with:
-            version: ${{ needs.mobile-plan.outputs.version }}
     mobile-gate:
-        needs: [mobile-plan, android-build, ios-verify]
+        needs: [mobile-plan, android-build]
         if: ${{ !cancelled() }}
         permissions: {}
         runs-on: ubuntu-latest
         timeout-minutes: 3
         steps:
-            - name: Require each requested platform before migration
+            - name: Require requested Android build before migration
               env:
                   PLAN: ${{ needs.mobile-plan.result }}
                   REQUEST_ANDROID: ${{ vars.ANDROID_RELEASE }}
-                  REQUEST_IOS: ${{ vars.IOS_VERIFY_RELEASE }}
                   VERSION: ${{ needs.mobile-plan.outputs.version }}
                   ANDROID: ${{ needs.mobile-plan.outputs.android }}
-                  IOS: ${{ needs.mobile-plan.outputs.ios }}
                   APK: ${{ needs.android-build.result }}
                   EMULATOR: ${{ needs.android-build.outputs.emulator }}
                   ARTIFACT: ${{ needs.android-build.outputs.artifact }}
                   DIGEST: ${{ needs.android-build.outputs.digest }}
-                  ARCHIVE: ${{ needs.ios-verify.result }}
-                  VERIFIED: ${{ needs.ios-verify.outputs.verified }}
-                  IPA: ${{ needs.ios-verify.outputs.artifact }}
-                  IPA_SHA: ${{ needs.ios-verify.outputs.digest }}
               run: |
                   set -eu
                   test "$PLAN" = success
                   if [[ $VERSION != noop ]]; then
                       if [[ $REQUEST_ANDROID == enabled ]]; then test "$ANDROID" = enabled; fi
-                      if [[ $REQUEST_IOS == enabled ]]; then test "$IOS" = enabled; fi
                   fi
                   if [[ $ANDROID == enabled ]]; then
                       test "$EMULATOR" = "$VERSION" || { echo "::error::Missing Android smoke confirmation"; exit 1; }
                       [[ -n $VERSION && $APK == success && $ARTIFACT =~ ^[1-9][0-9]*$ && $DIGEST =~ ^[a-f0-9]{64}$ ]] || { echo "::error::Missing verified Android artifact"; exit 1; }
                   else
                       test "$APK" = skipped
-                  fi
-                  if [[ $IOS == enabled ]]; then
-                      [[ $IPA =~ ^[1-9][0-9]*$ && $IPA_SHA =~ ^[a-f0-9]{64}$ ]] || { echo "::error::Missing personal IPA"; exit 1; }
-                      [[ -n $VERSION && $ARCHIVE == success && $VERIFIED == "$VERSION" ]] || { echo "::error::Missing verified iOS archive"; exit 1; }
-                  else
-                      test "$ARCHIVE" = skipped
                   fi
     migrate:
         needs: [prestable-access, mobile-gate]
@@ -412,7 +389,6 @@ jobs:
               run: python3 scripts/release/publish.py
               env:
                   ANDROID_RELEASE: ${{ needs.mobile-plan.outputs.android }}
-                  IOS_VERIFY_RELEASE: ${{ needs.mobile-plan.outputs.ios }}
                   MOBILE_VERSION: ${{ needs.mobile-plan.outputs.version }}
                   GH_TOKEN: ${{ github.token }}
                   RELEASE_BUMP: ${{ inputs.bump || 'patch' }}
@@ -447,29 +423,8 @@ jobs:
                       echo '::error::Android publication missing or incomplete. Inspect anonymous assets before recovery.'
                       exit 1
                   fi
-    ios-publish:
-        needs: [github-release, mobile-plan, ios-verify]
-        if: ${{ !cancelled() && needs.github-release.result == 'success' && needs.ios-verify.result == 'success' && needs.mobile-plan.outputs.ios == 'enabled' }}
-        permissions:
-            contents: write
-            actions: read
-        uses: ./.github/workflows/ios-publish.yml
-        with:
-            version: ${{ needs.mobile-plan.outputs.version }}
-            artifact: ${{ needs.ios-verify.outputs.artifact }}
-            digest: ${{ needs.ios-verify.outputs.digest }}
     release-complete:
-        needs:
-            [
-                mobile-plan,
-                migrate,
-                prestable,
-                soak,
-                promote,
-                github-release,
-                android-confirm,
-                ios-publish,
-            ]
+        needs: [mobile-plan, migrate, prestable, soak, promote, github-release, android-confirm]
         if: ${{ !cancelled() }}
         runs-on: ubuntu-latest
         permissions: {}
@@ -486,9 +441,6 @@ jobs:
                   ANDROID: ${{ needs.mobile-plan.outputs.android }}
                   APK: ${{ needs.android-confirm.result }}
                   APK_VERSION: ${{ needs.github-release.outputs.version }}
-                  IOS: ${{ needs.mobile-plan.outputs.ios }}
-                  IPA: ${{ needs.ios-publish.result }}
-                  IPA_VERSION: ${{ needs.ios-publish.outputs.published }}
                   VERSION: ${{ needs.mobile-plan.outputs.version }}
               run: |
                   set -eu
@@ -496,4 +448,3 @@ jobs:
                       test "$result" = success || { echo "::error::Incomplete production train"; exit 1; }
                   done
                   if [[ $ANDROID == enabled ]]; then test "$APK:$APK_VERSION" = "success:$VERSION"; fi
-                  if [[ $IOS == enabled ]]; then test "$IPA:$IPA_VERSION" = "success:$VERSION"; fi

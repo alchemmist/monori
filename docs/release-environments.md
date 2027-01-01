@@ -474,9 +474,9 @@ protected environments. Confirm environment bindings with `release-access.yml`;
 only the downstream gate can authorize migration. No approval or candidate is
 created by these checks.
 
-## iOS release verification
+## Local iOS checks
 
-`IOS_VERIFY_RELEASE=enabled` is an optional repository variable, not a TestFlight switch. It requires the [authenticated simulator test](../mobile/ios/Simulator.md) and an [unsigned ARM64 archive](../mobile/ios/RELEASE.md) for the candidate version before migration. The two platform workflows can run concurrently without deployment or signing secrets. A missing build confirmation blocks migration. The release caller also runs [personal packaging](../.github/workflows/ios-personal.yml) on an independent Mac, requires an immutable artifact ID and digest, then appends the unsigned IPA and SHA-256 file after promotion. Both downloads must match anonymously. See [installation and limitations](../mobile/ios/PERSONAL.md). No App Store credentials are required or consumed.
+The release train neither waits for iOS verification nor publishes IPA files. The former `IOS_VERIFY_RELEASE` variable has no effect. Run the [simulator test](../mobile/ios/Simulator.md), [archive rehearsal](../mobile/ios/RELEASE.md) or [personal packaging](../mobile/ios/PERSONAL.md) locally on a Mac.
 
 ## Interrupted migration and skipped jobs
 
