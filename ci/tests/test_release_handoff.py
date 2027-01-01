@@ -221,7 +221,7 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert "github.workflow_ref" in gate
     assert "github.run_attempt == inputs.attempt" in gate
     assert "needs.prestable.result == 'success'" in gate
-    assert jobs["github-release"]["needs"] == "promote"
+    assert jobs["github-release"]["needs"] == ["promote", "mobile-plan"]
     promote = jobs["promote"]["steps"][-1]
     assert promote["env"]["SOURCE_SHA"] == sha
     assert promote["env"]["BASE_SHA"] == "${{ inputs.base }}"
@@ -284,7 +284,8 @@ def test_shared_schema_migration_precedes_prestable() -> None:
     for key in step["env"]:
         assert f'test "${key}" = true ||' in step["run"]
     migrate = jobs["migrate"]
-    assert migrate["needs"] == "prestable-access"
+    assert migrate["needs"] == ["prestable-access", "mobile-gate"]
+    assert "needs.mobile-gate.result == 'success'" in migrate["if"]
     assert "needs.prestable-access.result == 'success'" in migrate["if"]
     assert migrate["environment"] == {"name": "production-auto", "deployment": False}
     assert migrate["permissions"]["deployments"] == "read"
@@ -366,7 +367,7 @@ def test_release_runner_routing() -> None:
     downstream = release.pop("downstream")
     assert downstream["uses"] == "./.github/workflows/release-downstream.yml"
     release.update(yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"])
-    for name in ("prestable-access", "migrate"):
+    for name in ("prestable-access", "mobile-plan", "mobile-gate", "migrate"):
         assert release.pop(name)["runs-on"] == "ubuntu-latest"
     prestable = release.pop("prestable")
     assert prestable["environment"] == {"name": "prestable", "deployment": False}
@@ -382,7 +383,7 @@ def test_release_runner_routing() -> None:
     release.pop("android-confirm")
     build = release.pop("android-build")
     assert build["uses"] == "./.github/workflows/android.yml"
-    assert build["needs"] == "github-release"
+    release.pop("ios-verify")
     assert build["permissions"] == {"contents": "read"}
     assert "secrets" not in build
     android = release.pop("android-publish")
@@ -466,6 +467,9 @@ def test_downstream_lock_covers_all_writers_and_notes() -> None:
     inner = yaml.safe_load((ROOT / "release-downstream.yml").read_text())
     assert set(inner["jobs"]) == {
         "prestable-access",
+        "mobile-plan",
+        "mobile-gate",
+        "ios-verify",
         "migrate",
         "prestable",
         "soak",
