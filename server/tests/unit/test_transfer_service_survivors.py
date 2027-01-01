@@ -31,7 +31,7 @@ def ledger() -> Iterator[sqlite3.Connection]:
         c.close()
 
 
-def add_tx(c: sqlite3.Connection, tx_id: int, amount: int, account: int, **details: object) -> int:
+def add_tx(c: sqlite3.Connection, tx_id: int, amount: int, account: int, **details: str) -> int:
     c.execute(
         "INSERT INTO transactions (id, amount, account_id, date, description, hash)"
         " VALUES (?, ?, ?, ?, ?, ?)",

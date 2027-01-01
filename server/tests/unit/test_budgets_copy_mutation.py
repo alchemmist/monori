@@ -72,7 +72,7 @@ def user() -> AuthenticatedUser:
     )
 
 
-def cell(category_id: int, amount: int, **overrides: object) -> BudgetEdit:
+def cell(category_id: int, amount: int, **overrides: int) -> BudgetEdit:
     fields = {"year": 2026, "month": 3, "categoryId": category_id, "amount": amount}
     fields.update(overrides)
     return BudgetEdit(**fields)

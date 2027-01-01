@@ -55,7 +55,7 @@ def test_row_maps_admin_flag_and_present_optionals() -> None:
     ("column", "value"),
     [("id", "5"), ("email", 5), ("created_at", 1.5), ("is_admin", "1")],
 )
-def test_wrong_column_type_names_the_column(column: str, value: object) -> None:
+def test_wrong_column_type_names_the_column(column: str, value: str | float) -> None:
     with pytest.raises(RowTypeError) as err:
         _user_from_row({**FULL_ROW, column: value})
     assert column in str(err.value)
