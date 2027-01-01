@@ -23,8 +23,8 @@ class ClockTest(unittest.TestCase):
             dict(name="lint", conclusion="failure"),
         ]
 
-    def test_only_failed_checks_cancel(self):
-        self.assertEqual(clock.target(self.request, self.run, self.jobs), "runs/45/cancel")
+    def test_failed_checks_never_cancel(self):
+        self.assertIsNone(clock.target(self.request, self.run, self.jobs))
         self.assertIsNone(clock.target(self.request, self.run, self.jobs[:1]))
         advisory = dict(name="Visual regression (advisory)", conclusion="failure")
         self.assertIsNone(clock.target(self.request, self.run, [self.jobs[0], advisory]))
@@ -40,6 +40,9 @@ class ClockTest(unittest.TestCase):
             dict(name="candidate", conclusion="success"),
             dict(name="publish", conclusion="failure", id=789, run_attempt=1),
         ]
+        self.assertIsNone(clock.target(self.request, self.run, self.jobs))
+        self.jobs[-1]["steps"] = [dict(name="Transient registry failure", conclusion="failure")]
+        self.assertIsNone(clock.target(dict(self.request, operation="cancel"), self.run, self.jobs))
         self.assertEqual(clock.target(self.request, self.run, self.jobs), "jobs/789/rerun")
         for field, value in (("run_attempt", 2), ("conclusion", "cancelled"), ("id", 46)):
             self.assertIsNone(

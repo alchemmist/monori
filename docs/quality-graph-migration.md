@@ -172,8 +172,7 @@ GitOps SHA and all three image digests. Missing statuses, drift and failed rollo
 admission. The Argo CD observer verifies convergence at promotion time, not continuously.
 
 Busy or unchanged ticks skip verification. A failed SHA waits for a new commit or fresh
-manual dispatch; only the legacy clock retries explicit infrastructure conclusions (`timed_out`, `startup_failure`, `stale`)
-at most twice. Unknown failures are treated as quality failures.
+manual dispatch, except for confirmed transient publication failures.
 Only attempt one can verify and claim a candidate. The new clock can retry
 `publish` by job ID at most twice (attempts 2 and 3) before Dev. It requires a
 failed `Transient registry failure` step on a pinned dispatch. The marker is
@@ -323,6 +322,6 @@ and absolute frontend budgets are advisory even at the handoff. The frontend
 performance comparison is mandatory. CodeQL and Dev Chromium use native matrix
 fail-fast. Advisory PR preview shards retain both sets of evidence.
 
-Until cutover only, the legacy `monori-release-control` handler can also
-cancel a failed verification. Never cancel a migration or production rollout
-in response to an unrelated CI failure. A new push does not preempt a release.
+The clock never cancels CI. Until cutover, `monori-release-control` accepts
+only a publication retry with a failed `Transient registry failure` step.
+A new push does not preempt a release.
