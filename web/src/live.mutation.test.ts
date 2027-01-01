@@ -55,3 +55,25 @@ it("does not leave a backoff running when a capacity response arrives after stop
     expect(vi.getTimerCount()).toBe(0);
     expect(request).toHaveBeenCalledOnce();
 });
+
+it("refreshes after a conflict even when the stream reports no change", async () => {
+    request
+        .mockResolvedValueOnce(Response.json({ cursor: "b", refresh: false }))
+        .mockResolvedValueOnce(new Response(null, { status: 409 }))
+        .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    const refresh = vi.fn().mockResolvedValue(true);
+    const stop = watchChanges("a", refresh);
+    await sendWrite("/edit", { method: "PATCH" }, {});
+    await vi.advanceTimersByTimeAsync(200);
+    expect(refresh).toHaveBeenCalledOnce();
+    stop();
+});
+
+it("does not back off a failed poll from a previous login", async () => {
+    request.mockRejectedValueOnce(new Error("offline"));
+    const stop = watchChanges("a", vi.fn());
+    localStorage.setItem("monori_token", "replacement");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+    stop();
+});
