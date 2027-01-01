@@ -50,7 +50,11 @@ final class Ledger: XCTestCase {
         XCTAssertEqual(stable, 2)
         save.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         // Observe the original submission only. Never tap again on a slow runner.
-        XCTAssertTrue(save.waitForNonExistence(timeout: responseDeadline))
+        if !save.waitForNonExistence(timeout: responseDeadline) {
+            shot("SaveTimeout")
+            add(XCTAttachment(string: app.debugDescription))
+            XCTFail("Save still visible after one submission; inspect private XCTest attachments")
+        }
     }
 
     private func connect() {
@@ -84,10 +88,20 @@ final class Ledger: XCTestCase {
         password.typeText(secret)
     }
 
-    func testRegistration() {
+    private func launch() {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
+    }
+
+    func testConnection() {
+        launch()
+        connect()
+        shot("Login")
+    }
+
+    func testRegistration() {
+        launch()
         let username = "ios\(Int(Date().timeIntervalSince1970))@example.org"
         let secret = UUID().uuidString
         connect()

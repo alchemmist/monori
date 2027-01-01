@@ -3,7 +3,6 @@
 set -euo pipefail
 umask 077
 app=mobile/src-tauri/gen/apple/build/app_iOS.xcarchive/Products/Applications/Monori.app
-[[ $(plutil -extract CFBundleIdentifier raw "$app/Info.plist") == io.monori.app.debug ]]
 work=$(mktemp -d)
 evidence=$(mktemp -d)
 server=''
@@ -17,6 +16,13 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+sim=$(xcrun simctl create 'Monori HTTPS review' "${REVIEW_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-17e}" "${REVIEW_RUNTIME:-com.apple.CoreSimulator.SimRuntime.iOS-27-3}")
+if [[ ${1:-} == --build ]]; then
+  echo "Booting disposable simulator during build at ${SECONDS}s"
+  xcrun simctl boot "$sim"
+  make ios-simulator
+fi
+[[ $(plutil -extract CFBundleIdentifier raw "$app/Info.plist") == io.monori.app.debug ]]
 printf 'Synthetic review evidence: %s\n' "$evidence"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout "$work/ca.key" -out "$work/ca.pem" \
   -subj '/CN=Monori disposable simulator test' -addext 'basicConstraints=critical,CA:TRUE' \
@@ -48,9 +54,10 @@ until probe; do
   sleep 0.1
 done
 check_server
-sim=$(xcrun simctl create 'Monori HTTPS review' "${REVIEW_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-17e}" "${REVIEW_RUNTIME:-com.apple.CoreSimulator.SimRuntime.iOS-27-3}")
+echo "Waiting for simulator at ${SECONDS}s"
 xcrun simctl bootstatus "$sim" -b
 xcrun simctl keychain "$sim" add-root-cert "$work/ca.pem"
+echo "Installing application at ${SECONDS}s"
 xcrun simctl install "$sim" "$app"
 xcrun simctl ui "$sim" appearance "${REVIEW_THEME:-light}"
 xcrun simctl bootstatus "$sim" -b
@@ -64,8 +71,12 @@ cp mobile/ios/https-review/Ledger.swift "$work/review/Tests/"
 cd "$work/review"
 xcodegen generate
 status=0
+selection=ReviewUI/Ledger/testRegistration
+if [[ ${REVIEW_SMOKE:-false} == true ]]; then selection=ReviewUI/Ledger/testConnection; fi
+echo "Starting $selection at ${SECONDS}s"
 xcodebuild test -scheme ReviewUI -destination "id=$sim" -parallel-testing-enabled NO \
-  -collect-test-diagnostics never -only-testing:ReviewUI/Ledger -resultBundlePath "$evidence/Ledger.xcresult" || status=$?
+  -collect-test-diagnostics never -only-testing:"$selection" -resultBundlePath "$evidence/Ledger.xcresult" || status=$?
+echo "Finished XCTest at ${SECONDS}s (status $status)"
 if [[ -d $evidence/Ledger.xcresult ]]; then
   xcrun xcresulttool export attachments --path "$evidence/Ledger.xcresult" --output-path "$evidence/screens" || {
     if [[ $status == 0 ]]; then status=1; fi
