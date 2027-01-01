@@ -65,7 +65,7 @@ def test_parse_or_400_wraps_workbook_errors_with_the_original_text(
     class _SpecificWorkbookError(WorkbookError):
         pass
 
-    def _raise(data: bytes) -> None:  # noqa: ARG001
+    def _raise(_data: bytes) -> None:
         msg = "workbook exploded"
         raise _SpecificWorkbookError(msg)
 
@@ -81,7 +81,7 @@ def test_parse_or_400_wraps_validation_errors_with_the_original_text(
 ) -> None:
     captured: list[str] = []
 
-    def _raise(data: bytes) -> None:  # noqa: ARG001
+    def _raise(_data: bytes) -> None:
         try:
             TypeAdapter(int).validate_python("bad")
         except ValidationError as exc:
@@ -108,10 +108,10 @@ def test_serialize_workbook_error_carries_every_field() -> None:
 def test_parse_or_400_passes_the_upload_bytes_through_untouched(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    marker = object()
+    marker: dict[str, int] = {"parsed": 1}
     captured: list[bytes] = []
 
-    def _identity(data: bytes) -> object:
+    def _identity(data: bytes) -> dict[str, int]:
         captured.append(data)
         return marker
 
