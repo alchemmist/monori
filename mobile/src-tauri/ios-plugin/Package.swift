@@ -8,7 +8,7 @@ guard let tauri = ProcessInfo.processInfo.environment["DEP_TAURI_IOS_LIBRARY_PAT
 }
 let package = Package(
     name: "MonoriBridge",
-    platforms: [.iOS(.v16)],
+    platforms: [.iOS(.v16), .macOS(.v14)],
     products: [.library(name: "MonoriBridge", type: .static, targets: ["MonoriBridge"])],
     dependencies: [
         .package(name: "Tauri", path: tauri),

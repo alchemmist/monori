@@ -10,6 +10,41 @@ ROOT = Path(".github/workflows")
 SOCRAT_ROUTE = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
 
 
+def test_android_confirmation_requires_verified_version(tmp_path: Path) -> None:
+    jobs = yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"]
+    confirm = jobs["android-confirm"]
+    assert confirm["needs"] == ["github-release", "android-build", "android-publish"]
+    assert "!cancelled()" in confirm["if"]
+    assert "needs.github-release.outputs.version != ''" in confirm["if"]
+    assert confirm["permissions"] == {}
+    assert "needs.android-publish.outputs.published" in str(confirm["steps"])
+    script = confirm["steps"][0]["run"]
+    for build, publish, version, ok in [
+        ("success", "success", "0.0.12", True),
+        ("skipped", "success", "0.0.12", False),
+        ("success", "skipped", "", False),
+        ("success", "failure", "0.0.12", False),
+        ("success", "success", "", False),
+        ("success", "success", "0.0.11", False),
+    ]:
+        result = SubprocessExecutor().run(
+            (
+                "env",
+                "-i",
+                f"BUILD={build}",
+                f"PUBLISH={publish}",
+                "EXPECTED=0.0.12",
+                f"PUBLISHED={version}",
+                "bash",
+                "-c",
+                script,
+            ),
+            str(tmp_path),
+            10,
+        )
+        assert (result.returncode == 0) is ok
+
+
 def test_chromium_tests_contribute_to_both_coverage_gates() -> None:
     for workflow in ("quality-graph.yml", "github-release.yml"):
         jobs = yaml.safe_load((ROOT / workflow).read_text())["jobs"]
@@ -344,6 +379,7 @@ def test_release_runner_routing() -> None:
     assert "needs.soak.result == 'success'" in release["promote"]["if"]
     maintenance = release.pop("production-maintenance")
     assert maintenance["environment"] == {"name": "production", "deployment": False}
+    release.pop("android-confirm")
     build = release.pop("android-build")
     assert build["uses"] == "./.github/workflows/android.yml"
     assert build["needs"] == "github-release"
@@ -437,6 +473,7 @@ def test_downstream_lock_covers_all_writers_and_notes() -> None:
         "github-release",
         "android-build",
         "android-publish",
+        "android-confirm",
     }
     assert "concurrency" not in str(inner)
 

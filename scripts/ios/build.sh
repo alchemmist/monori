@@ -11,16 +11,16 @@ fi
 case $1 in
 simulator)
   args=(--debug --target aarch64-sim)
-  target=aarch64-apple-ios-sim
   ;;
 release)
   args=(--target aarch64)
-  target=aarch64-apple-ios
   ;;
 *) exit 2 ;;
 esac
 config=$(python3 ../scripts/ios/release.py "$1")
-cargo fetch --locked --target "$target" --manifest-path src-tauri/Cargo.toml
+# Xcode compiles macOS host dependencies as well as the iOS target.
+# A target-filtered fetch misses embed_plist on a clean runner.
+cargo fetch --locked --manifest-path src-tauri/Cargo.toml
 export CARGO_NET_OFFLINE=true
 npm run tauri ios init -- --ci --skip-targets-install --config "$config"
 

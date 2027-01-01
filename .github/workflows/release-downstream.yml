@@ -349,3 +349,21 @@ jobs:
             version: ${{ needs.github-release.outputs.version }}
             artifact: ${{ needs.android-build.outputs.artifact }}
             digest: ${{ needs.android-build.outputs.digest }}
+    android-confirm:
+        needs: [github-release, android-build, android-publish]
+        if: ${{ !cancelled() && needs.github-release.outputs.version != '' }}
+        permissions: {}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        steps:
+            - name: Require completed publication for the requested version
+              env:
+                  BUILD: ${{ needs.android-build.result }}
+                  PUBLISH: ${{ needs.android-publish.result }}
+                  EXPECTED: ${{ needs.github-release.outputs.version }}
+                  PUBLISHED: ${{ needs.android-publish.outputs.published }}
+              run: |
+                  if [[ $BUILD != success || $PUBLISH != success || $PUBLISHED != "$EXPECTED" ]]; then
+                      echo '::error::Android publication missing or incomplete. Inspect anonymous assets before recovery.'
+                      exit 1
+                  fi

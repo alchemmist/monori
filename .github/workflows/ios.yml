@@ -10,6 +10,12 @@ name: iOS verification
             - "mobile/package*.json"
             - "scripts/ios/**"
             - ".github/workflows/ios.yml"
+            - "web/**"
+            - "kernel/**"
+            - "mfk/**"
+            - "Cargo.*"
+            - "Makefile"
+    workflow_call:
     workflow_dispatch:
 permissions:
     contents: read
@@ -37,3 +43,45 @@ jobs:
                   persist-credentials: false
             - run: make ios-test
             - run: swift build --package-path mobile/ios --triple arm64-apple-ios16.0-simulator --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
+    application:
+        runs-on: macos-26
+        timeout-minutes: 60
+        env:
+            RUSTUP_TOOLCHAIN: "1.100.0"
+            HOMEBREW_NO_AUTO_UPDATE: "1"
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+              with:
+                  node-version: 26.13.1
+                  package-manager-cache: false
+            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+              with:
+                  version: 0.13.13
+                  enable-cache: false
+            - name: Prepare simulator toolchain
+              run: |
+                  test "$(uname -m)" = arm64
+                  xcodebuild -version
+                  brew install xcodegen libimobiledevice imagemagick openssl@3
+                  echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+                  pod --version
+                  rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --target wasm32-unknown-unknown,aarch64-apple-ios-sim,aarch64-apple-ios
+                  cargo install wasm-bindgen-cli --version 0.2.131 --locked
+                  uv sync --locked --group test --python 3.14
+                  echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+            - run: make ios-simulator
+            - name: Exercise authenticated synthetic ledger over loopback HTTPS
+              timeout-minutes: 25
+              run: |
+                  runtime=$(xcrun simctl list runtimes available -j | python3 -c '
+                  import json, sys
+                  ios = [r for r in json.load(sys.stdin)["runtimes"] if ".iOS-" in r["identifier"]]
+                  print(max(ios, key=lambda r: tuple(map(int, r["version"].split("."))))["identifier"])')
+                  REVIEW_RUNTIME="$runtime" REVIEW_DEVICE=com.apple.CoreSimulator.SimDeviceType.iPhone-17 scripts/ios/https-review.sh
+            - name: Verify the unsigned device archive without publishing
+              run: |
+                  mv mobile/src-tauri/gen/apple "$RUNNER_TEMP/simulator-project"
+                  bash scripts/ios/build.sh release

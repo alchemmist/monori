@@ -49,6 +49,22 @@ jobs:
               env:
                   RUNNER_KIND: ${{ runner.environment }}
             - run: make android-debug
+            - name: Configure the public Ed25519 updater key
+              if: inputs.version != ''
+              env:
+                  PUBLIC_PEM: ${{ vars.ANDROID_BUILD_UPDATE_PUBLIC }}
+              run: |
+                  pin=$(python3 scripts/android/pin.py <<< "${PUBLIC_PEM:?Missing Android build public key}")
+                  echo "ORG_GRADLE_PROJECT_monoriUpdateKey=$pin" >> "$GITHUB_ENV"
+            - name: Exercise pin embedding with a temporary rehearsal key
+              if: github.event_name == 'workflow_dispatch' && inputs.version == ''
+              run: |
+                  umask 077
+                  key="$RUNNER_TEMP/rehearsal.pem"
+                  openssl genpkey -algorithm Ed25519 -out "$key"
+                  pin=$(openssl pkey -in "$key" -pubout | python3 scripts/android/pin.py)
+                  echo "ORG_GRADLE_PROJECT_monoriUpdateKey=$pin" >> "$GITHUB_ENV"
+                  echo "REHEARSAL_KEY=$key" >> "$GITHUB_ENV"
             - id: package
               if: github.event_name != 'pull_request'
               run: bash scripts/android/build.sh

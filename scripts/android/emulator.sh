@@ -21,6 +21,10 @@ adb root
 adb wait-for-device
 # AOSP applies resource overlays after reporting boot completion.
 sleep 10
+# Keep the disposable WebView in reduced motion during accessibility snapshots.
+for scale in animator_duration_scale transition_animation_scale window_animation_scale; do
+  adb shell settings put global "$scale" 0
+done
 adb shell wm dismiss-keyguard
 adb shell input keyevent 82
 python3 scripts/android/smoke.py "$@"

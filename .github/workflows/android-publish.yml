@@ -11,12 +11,17 @@ name: Append Android release assets
             digest:
                 type: string
                 required: true
+        outputs:
+            published:
+                value: ${{ jobs.sign.outputs.published }}
 permissions: {}
 jobs:
     sign:
         if: github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' && github.ref_protected && github.ref == 'refs/heads/main'
         runs-on: ubuntu-24.04
         timeout-minutes: 20
+        outputs:
+            published: ${{ steps.confirm.outputs.version }}
         environment:
             name: android-production
             deployment: false
@@ -54,3 +59,5 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
               run: python3 scripts/android/publish.py "$VERSION" "$RUNNER_TEMP/signed"
+            - id: confirm
+              run: echo "version=$VERSION" >> "$GITHUB_OUTPUT"
