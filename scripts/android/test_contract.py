@@ -1,18 +1,40 @@
 # Copyright (c) 2026
+import base64
 import json
 import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
 import contract as c
+import pin
 from publish import publish
 from version import code
 
 
 class Tests(unittest.TestCase):
+    def test_updater_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            key = folder / "temporary"
+            c.run("openssl", "genpkey", "-algorithm", "Ed25519", "-out", key)
+            public = c.run("openssl", "pkey", "-in", key, "-pubout")
+            expected = pin.pin(public)
+            self.assertEqual(len(base64.b64decode(expected)), 32)
+            self.assertRaises(ValueError, pin.pin, key.read_text())
+            self.assertRaises(ValueError, pin.pin, "")
+            apk = folder / "fixture.zip"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("assets/pin", expected)
+            self.assertRaises(ValueError, pin.check, apk, expected)
+            with zipfile.ZipFile(apk, "a") as archive:
+                archive.writestr("classes2.dex", expected)
+            pin.check(apk, expected)
+            self.assertRaises(ValueError, pin.check, apk, base64.b64encode(bytes(32)).decode())
+
     def test_codes(self):
         versions = ["0.0.0", "0.3.15", "0.31.5", "0.999.999", "1.0.0", "99.999.999"]
         codes = [code(v) for v in versions]
