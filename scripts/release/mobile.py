@@ -1,5 +1,7 @@
 # Copyright (c) 2027
-"""Read-only plan under the existing production writer lock."""
+"""
+Read-only plan under the existing production writer lock.
+"""
 
 import os
 import re
