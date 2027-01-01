@@ -20,7 +20,10 @@ final class Ledger: XCTestCase {
         let entered = NSPredicate(format: "value == %@", value)
         wait(for: [expectation(for: entered, evaluatedWith: field)], timeout: 15)
         let done = app.buttons["Done"]
-        if app.keyboards.firstMatch.exists && done.waitForExistence(timeout: 3) {
+        // WebKit can expose a disabled toolbar item even while Connect is hittable.
+        // Never block the primary action on an unavailable keyboard accessory.
+        if app.keyboards.firstMatch.exists && done.waitForExistence(timeout: 3)
+            && done.isEnabled && done.isHittable {
             tap(done)
             XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: responseDeadline))
         }
