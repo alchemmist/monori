@@ -9,7 +9,6 @@ against an independent Julian-day computation, including the year-0000 cusp
 where the era adjustment first runs on a negative shifted year.
 """
 
-
 from monori.server.app.transfer_match import day_number
 from monori.server.app.value_types import card_from_metadata
 
