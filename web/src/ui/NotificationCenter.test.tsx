@@ -547,3 +547,40 @@ describe("notification center", () => {
         expect(dot).toHaveAttribute("aria-hidden", "true");
     });
 });
+
+it("keeps a notification drag on the primary pointer and tracks its original grab point", () => {
+    mount();
+    const tab = screen.getByRole("button", { name: /Notifications,/ });
+    const capture = vi.spyOn(tab, "setPointerCapture");
+    vi.spyOn(tab, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 30, 42));
+    fireEvent.pointerDown(tab, { button: 2, pointerId: 1, clientY: 105 });
+    fireEvent.pointerMove(tab, { pointerId: 1, clientY: 120 });
+    expect(tab.style.top).toBe("");
+    fireEvent.pointerDown(tab, { button: 0, pointerId: 2, clientY: 110 });
+    fireEvent.pointerDown(tab, { button: 0, pointerId: 3, clientY: 115 });
+    expect(capture).toHaveBeenCalledExactlyOnceWith(2);
+    fireEvent.pointerMove(tab, { pointerId: 3, clientY: 136 });
+    fireEvent.lostPointerCapture(tab, { pointerId: 3 });
+    fireEvent.pointerMove(tab, { pointerId: 2, clientY: 106 });
+    expect(tab.style.top).toBe("");
+    // Five pixels engages the drag; moving back inside the threshold must not freeze it.
+    fireEvent.pointerMove(tab, { pointerId: 2, clientY: 105 });
+    expect(tab.style.top).toContain("95px");
+    fireEvent.pointerMove(tab, { pointerId: 2, clientY: 109 });
+    expect(tab.style.top).toContain("99px");
+    fireEvent.lostPointerCapture(tab, { pointerId: 2 });
+    fireEvent.pointerMove(tab, { pointerId: 2, clientY: 175 });
+    expect(tab.style.top).toContain("99px");
+    fireEvent.click(tab, { detail: 1 });
+    expect(tab).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(tab, { detail: 0 });
+    expect(screen.getByRole("dialog", { name: "Notifications" })).toBeVisible();
+});
+
+it("handles an ordinary notification click even without preceding pointer capture", () => {
+    mount();
+    const tab = screen.getByRole("button", { name: /Notifications,/ });
+    fireEvent.lostPointerCapture(tab, { pointerId: 9 });
+    fireEvent.click(tab, { detail: 1 });
+    expect(tab).toHaveAttribute("aria-expanded", "true");
+});
