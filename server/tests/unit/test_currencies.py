@@ -58,18 +58,23 @@ def test_symbol_falls_back_to_the_code() -> None:
 def test_catalog_covers_every_currency() -> None:
     entries = catalog()
     assert all(e["minorUnits"] == 2 for e in entries)
-    assert [(e["code"], e["name"], e["symbol"]) for e in entries] == [
-        ("RUB", "Russian ruble", "₽"),
-        ("USD", "US dollar", "$"),
-        ("EUR", "Euro", "€"),
-        ("GBP", "Pound sterling", "£"),
-        ("CHF", "Swiss franc", "CHF"),
-        ("KZT", "Kazakhstani tenge", "₸"),
-        ("BYN", "Belarusian ruble", "Br"),
-        ("GEL", "Georgian lari", "₾"),
-        ("AMD", "Armenian dram", "֏"),
-        ("TRY", "Turkish lira", "₺"),
-        ("AED", "UAE dirham", "AED"),
-        ("CNY", "Chinese yuan", "¥"),
-        ("RSD", "Serbian dinar", "RSD"),
+    assert [(e["code"], e["name"], e["symbol"], e["accountPicker"]) for e in entries] == [
+        ("RUB", "Russian ruble", "₽", True),
+        ("USD", "US dollar", "$", True),
+        ("EUR", "Euro", "€", True),
+        ("GBP", "Pound sterling", "£", True),
+        ("CHF", "Swiss franc", "CHF", False),
+        ("KZT", "Kazakhstani tenge", "₸", True),
+        ("BYN", "Belarusian ruble", "Br", True),
+        ("GEL", "Georgian lari", "₾", True),
+        ("AMD", "Armenian dram", "֏", True),
+        ("TRY", "Turkish lira", "₺", True),
+        ("AED", "UAE dirham", "AED", True),
+        ("CNY", "Chinese yuan", "¥", True),
+        ("RSD", "Serbian dinar", "RSD", True),
     ]
+
+
+def test_only_chf_is_hidden_from_the_account_picker() -> None:
+    entries = catalog()
+    assert [e["code"] for e in entries if not e["accountPicker"]] == ["CHF"]

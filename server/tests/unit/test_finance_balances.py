@@ -146,3 +146,35 @@ def test_out_of_range_balances_raise_http_422(ledger: sqlite3.Connection) -> Non
     with pytest.raises(HTTPException, match="balance exceeds the application money range") as exc:
         balances(ledger, 1, {11: 2**53})
     assert exc.value.status_code == 422
+
+
+def test_accounts_outside_the_opening_set_are_not_requested(
+    ledger: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger.execute("INSERT INTO accounts (id,user_id,name,opening_balance) VALUES (12,1,'Extra',0)")
+    ledger.execute(
+        "INSERT INTO transactions (id,date,amount,description,account_id,category_id,hash,source)"
+        " VALUES (24,'2026-02-05T10:00:00',-5,'Spare',12,NULL,'e','manual')"
+    )
+    ledger.commit()
+
+    def respond(raw: str) -> str:
+        request = json.loads(raw)
+        snapshot = request["balances"]["snapshot"]
+        assert [account["id"] for account in snapshot["accounts"]] == [10, 11]
+        assert all(t["accountId"] in (10, 11) for t in snapshot["transactions"])
+        return json.dumps(
+            {
+                "value": {
+                    str(account["id"]): {"accepted": "1", "delta": None}
+                    for account in snapshot["accounts"]
+                }
+            }
+        )
+
+    monkeypatch.setattr(monori_mfk, "calculate", respond)
+    assert balances(ledger, 1, {10: 500, 11: 0}) == {10: Balance(1, None), 11: Balance(1, None)}
+
+
+def test_empty_opening_set_yields_an_empty_result(ledger: sqlite3.Connection) -> None:
+    assert balances(ledger, 1, {}) == {}
