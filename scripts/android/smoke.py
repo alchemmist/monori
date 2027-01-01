@@ -19,7 +19,7 @@ def shell(*args):
     return adb("shell", *args)
 
 
-def hierarchy():
+def hierarchy() -> ET.Element:
     # Bound the device process as well as adb. Never reuse a previous dump or replay a tap.
     for attempt in range(3):
         xml = shell(
