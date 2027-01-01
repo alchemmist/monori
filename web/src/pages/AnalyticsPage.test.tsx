@@ -86,7 +86,7 @@ interface ChartColumn {
 }
 
 const FIRST_YEAR = 2020;
-const now = new Date();
+const now = new Date("2026-07-01T12:00:00");
 const YEAR = now.getFullYear();
 const PREV = YEAR - 1;
 
@@ -162,6 +162,9 @@ function render(snapshot: Snapshot, { lastYear = YEAR }: { lastYear?: number } =
     const results = computeRange(snapshot, FIRST_YEAR, Math.max(lastYear, YEAR));
     return renderUI(<AnalyticsPage results={results} firstYear={FIRST_YEAR} lastYear={lastYear} />);
 }
+
+beforeEach(() => vi.setSystemTime(now));
+afterEach(() => vi.useRealTimers());
 
 describe("AnalyticsPage", () => {
     beforeEach(() => {

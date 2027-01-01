@@ -1,6 +1,6 @@
 import { act, Suspense } from "react";
 import * as kernel from "../engine/kernel.js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The real charts render an SVG we cannot read numbers out of, so each one is
 // swapped for a node that serialises the exact rows the page computed. That
@@ -88,7 +88,7 @@ interface ChartRow {
     month?: string;
 }
 
-const now = new Date();
+const now = new Date("2026-07-01T12:00:00");
 const year = now.getFullYear();
 const prevYear = year - 1;
 
@@ -123,8 +123,10 @@ const txn = (id: number, patch: Partial<Transaction> = {}): Partial<Transaction>
 
 describe("DashboardPage", () => {
     beforeEach(() => {
+        vi.setSystemTime(now);
         resetStore();
     });
+    afterEach(() => vi.useRealTimers());
 
     it("renders every account's balance as opening balance plus its transactions", () => {
         seed({
@@ -553,8 +555,8 @@ describe("DashboardPage", () => {
         await user.click(screen.getByRole("button", { name: "YTD" }));
 
         const keys = series("composite-chart").map((row) => row.x);
-        if (now.getMonth() > 0) expect(keys).toContain(january);
-        if (now.getMonth() > 1) expect(keys).toContain(february);
+        expect(keys).toContain(january);
+        expect(keys).toContain(february);
         expect(keys).not.toContain(lastYearMonth);
     });
 
@@ -600,8 +602,8 @@ describe("DashboardPage", () => {
         await user.click(screen.getByRole("button", { name: "YTD" }));
 
         const keys = series("composite-chart").map((row) => row.x);
-        if (now.getMonth() > 0) expect(keys).toContain(january);
-        if (now.getMonth() > 1) expect(keys).toContain(february);
+        expect(keys).toContain(january);
+        expect(keys).toContain(february);
         expect(keys).not.toContain(lastYearMonth);
     });
 
