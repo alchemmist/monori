@@ -20,8 +20,6 @@ def plan():
     print(f"version={version}")
     if os.getenv("ANDROID_RELEASE") == "enabled":
         print("android=enabled")
-    if os.getenv("IOS_VERIFY_RELEASE") == "enabled":
-        print("ios=enabled")
 
 
 if __name__ == "__main__":

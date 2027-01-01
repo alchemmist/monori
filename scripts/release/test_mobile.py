@@ -10,14 +10,14 @@ import train
 
 
 class MobilePlan(unittest.TestCase):
-    def test_selects_only_requested_channels(self):
+    def test_legacy_ios_setting_does_not_schedule_a_build(self):
         with (
             patch.dict(os.environ, ANDROID_RELEASE="", IOS_VERIFY_RELEASE="enabled"),
             patch.object(mobile, "candidate", return_value=("v0.0.12",)),
             patch("sys.stdout", new_callable=io.StringIO) as outputs,
         ):
             mobile.plan()
-            self.assertEqual(outputs.getvalue(), "version=0.0.12\nios=enabled\n")
+            self.assertEqual(outputs.getvalue(), "version=0.0.12\n")
 
     def test_mobile_jobs_can_cross_the_actions_page_boundary(self):
         first = {"total_count": 101, "jobs": [{"id": i} for i in range(100)]}
