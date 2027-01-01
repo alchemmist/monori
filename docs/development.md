@@ -312,7 +312,7 @@ points straight at the failing tool.
 4. Reviewers enforce branch protections and approvals. The preview status is
    advisory during rollout. It cannot replace CI or approve a release. After
    merge the release operator follows the single `Release` run from
-   [admission through promotion](quality-graph-migration.md#production-release).
+   [admission through promotion](https://github.com/alchemmist/monori/blob/main/docs/quality-graph-migration.md#production-release).
    Dev is for isolated synthetic E2E; treat Prestable as production data. Escalate rollout
    drift, migration or sync failures to the operator. Do not bypass timers,
    cancel production releases or promote a candidate as part of PR review.
