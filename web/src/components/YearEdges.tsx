@@ -70,7 +70,10 @@ export default function YearEdges({ year, years, setYear, children }: Props) {
             easing: "cubic-bezier(.3, 0, .15, 1)",
             fill: "forwards",
         });
+        let cleaned = false;
         function cleanup() {
+            if (cleaned) return;
+            cleaned = true;
             animation.cancel();
             strip.parentElement?.remove();
             sliding.current = false;

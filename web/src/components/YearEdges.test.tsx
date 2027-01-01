@@ -75,4 +75,7 @@ function checkSlide(step: number) {
     expect(container.querySelector(".year-slide")).toBeNull();
     fireEvent.click(back);
     expect(setYear).toHaveBeenLastCalledWith(2026);
+    rerender(grid(2026));
+    fireEvent.click(screen.getByTitle(String(target)));
+    expect(setYear).toHaveBeenCalledTimes(2);
 }
