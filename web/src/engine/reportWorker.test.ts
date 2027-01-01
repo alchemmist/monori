@@ -8,16 +8,21 @@ import {
     reportBasis,
     stopReports,
 } from "./reportWorker.js";
-import { nativeSnapshot, ledgerRows, withBudgets } from "./ledger.js";
+import { nativeSnapshot, ledgerRows, withBudgets, registerSeed, takeSeed } from "./ledger.js";
 import { balances, project, budgetTable, dashboard, economicReport } from "./kernel.js";
 import { buildSnapshot } from "../test/render.js";
 
-function fixture() {
+function packetBytes(total = 1, id = 3) {
     const bytes = Uint8Array.from(
         atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
         (c) => c.charCodeAt(0),
     );
-    bytes[5] = 1;
+    bytes[5] = total;
+    bytes[7] = 2 * id;
+    return bytes;
+}
+function fixture() {
+    const bytes = packetBytes();
     const packet = new LedgerPage(bytes);
     const ledger = new Ledger([]);
     const reference = buildSnapshot({ transactions: ledgerRows.parse(packet.window(0, 1)) });
@@ -39,6 +44,7 @@ function suspend(read: () => unknown) {
 afterEach(() => {
     stopReports();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
 });
 it("runs a financial session in a worker and services each distinct action once", async () => {
     const scope: {
@@ -67,10 +73,14 @@ it("runs a financial session in a worker and services each distinct action once"
         },
     );
     const { reference, state, ledger } = fixture();
+    const local = vi.spyOn(ledger, "session");
+    const reconcile = vi.spyOn(ledger, "balances");
     const grid = () => budgetTable(state, "2026-01", "2026-03");
     await suspend(grid);
     expect(grid()).toEqual(budgetTable(reference, "2026-01", "2026-03"));
-    expect(balances(state)).toEqual(balances(reference));
+    expect(balances(state)).toEqual({ 1: { accepted: "99877", delta: null } });
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(balances(state, { 1: 100000 })).toEqual({ 1: { accepted: "99877", delta: "123" } });
     const now = new Date(2026, 2, 1);
     const kpis = () => dashboard(state, now, [], []);
     const pending = suspend(kpis);
@@ -82,13 +92,18 @@ it("runs a financial session in a worker and services each distinct action once"
     await suspend(() => economicReport(state));
     expect(economicReport(state)).toEqual(economicReport(reference));
     const budgets = [{ categoryId: 2, year: 2026, month: 3, amount: 12345 }];
-    const local = vi.spyOn(ledger, "session");
     const materialize = vi.spyOn(ledger, "window");
     expect(budgetTable(withBudgets(state, budgets), "2026-01", "2026-03")).toEqual(
         budgetTable({ ...reference, budgets }, "2026-01", "2026-03"),
     );
     expect(local).not.toHaveBeenCalled();
     expect(materialize).not.toHaveBeenCalled();
+    expect(balances({ accounts: [{ id: 1 }], transactions: state.transactions })).toEqual({
+        1: { accepted: "-123", delta: null },
+    });
+    expect(reconcile).toHaveBeenCalledTimes(2);
+    expect(project(state, { floor: "2026-03" }).analytics.totals.expense).toBe("123");
+    expect(local).toHaveBeenCalledOnce();
     expect(sent).toHaveBeenCalledTimes(4);
     expect(reports(ledger)).toBeDefined();
     const another = suspend(() => reports(ledger)!.execute("cancel"));
@@ -120,18 +135,32 @@ it("wakes blocked reads on disposal and ignores late replies", async () => {
     expect(client()).toBeUndefined();
 });
 it("reuses the local kernel if a worker fails to start", () => {
+    const terminate = vi.fn();
     vi.stubGlobal(
         "Worker",
         class {
             postMessage() {
                 throw new Error("unavailable");
             }
-            terminate = vi.fn();
+            terminate = terminate;
         },
     );
     const { reference, state } = fixture();
     expect(budgetTable(state, "2026-01", "2026-03")).toEqual(
         budgetTable(reference, "2026-01", "2026-03"),
+    );
+    expect(terminate).toHaveBeenCalledOnce();
+    vi.stubGlobal(
+        "Worker",
+        class {
+            constructor() {
+                throw new Error("Worker blocked");
+            }
+        },
+    );
+    const blocked = fixture();
+    expect(budgetTable(blocked.state, "2026-01", "2026-03")).toEqual(
+        budgetTable(blocked.reference, "2026-01", "2026-03"),
     );
 });
 
@@ -150,6 +179,7 @@ it("falls back when the worker rejects a packet", async () => {
     const grid = () => budgetTable(state, "2026-01", "2026-03");
     await suspend(grid);
     expect(grid()).toEqual(budgetTable(reference, "2026-01", "2026-03"));
+    expect(balances(state)).toEqual({ 1: { accepted: "99877", delta: null } });
 });
 
 it("evicts old worker results without dropping pending actions", async () => {
@@ -224,4 +254,107 @@ it("retries a new generation after failure without accepting the previous worker
     await pending;
     expect(reports(next.ledger)?.read()?.basis).toBe(basis);
     expect(grid(next.state)).toEqual(grid(next.reference));
+});
+
+const open = { grid: "grid", book: "book", balances: "balances" };
+
+it("transfers every page buffer in order and isolates the next ledger and grid", async () => {
+    const send = vi.fn();
+    const terminate = vi.fn();
+    const basis = Uint8Array.of(42);
+    vi.stubGlobal(
+        "Worker",
+        class {
+            onmessage = vi.fn();
+            terminate = terminate;
+            postMessage(message: unknown, transfer?: ArrayBuffer[]) {
+                send(message, transfer);
+                if (transfer) this.onmessage({ data: { basis, balances: "{}" } });
+            }
+        },
+    );
+    const first = packetBytes(2);
+    const seed = new LedgerPage(first);
+    const rows = ledgerRows.parse(seed.window(0, 1));
+    retainPage(seed, first);
+    registerSeed(rows, seed);
+    const ledger = takeSeed(rows)!;
+    const last = packetBytes(2, 2);
+    const page = new LedgerPage(last);
+    retainPage(page, last);
+    addReportPage(ledger, page);
+    ledger.append(page);
+    expect(reportBasis(ledger, open)).toBe(basis);
+    expect(send).toHaveBeenCalledWith({ ...open, pages: [first, last] }, [
+        first.buffer,
+        last.buffer,
+    ]);
+    expect(reportBasis(ledger, { ...open, grid: "other" })).toBeUndefined();
+    expect(reportBasis(new Ledger([]), open)).toBeUndefined();
+    const old = reports(ledger)!;
+    const waiting = suspend(() => old.execute("pending"));
+    expect(reportBasis(fixture().ledger, open)).toBe(basis);
+    expect(terminate).toHaveBeenCalledOnce();
+    expect(old.read()).toBeUndefined();
+    await waiting;
+});
+
+it("does not open a worker on unretained, missing or already consumed pages", () => {
+    const bytes = packetBytes();
+    const page = new LedgerPage(bytes);
+    vi.stubGlobal("Worker", undefined);
+    retainPage(page, bytes);
+    const send = vi.fn();
+    vi.stubGlobal(
+        "Worker",
+        class {
+            postMessage = send;
+            terminate = vi.fn();
+        },
+    );
+    const ledger = new Ledger([]);
+    addReportPage(ledger, page, true);
+    expect(reportBasis(ledger, open)).toBeUndefined();
+    retainPage(page, bytes);
+    addReportPage(ledger, page, true);
+    addReportPage(ledger, page);
+    const trailing = new LedgerPage(bytes);
+    retainPage(trailing, bytes);
+    addReportPage(ledger, trailing);
+    expect(reportBasis(ledger, open)).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+});
+
+it("matches out-of-order replies by request ID and ignores unknown or duplicate replies", async () => {
+    const send = vi.fn();
+    let reply: (data: unknown) => void = vi.fn();
+    vi.stubGlobal(
+        "Worker",
+        class {
+            onmessage = vi.fn();
+            terminate = vi.fn();
+            postMessage(message: unknown) {
+                send(message);
+                reply = (data) => this.onmessage({ data });
+            }
+        },
+    );
+    const { ledger } = fixture();
+    const opening = suspend(() => reportBasis(ledger, open));
+    reply({ basis: new Uint8Array(), balances: "{}" });
+    await opening;
+    const client = reports(ledger)!;
+    const first = suspend(() => client.execute("a"));
+    const second = suspend(() => client.execute("b"));
+    expect(send).toHaveBeenNthCalledWith(2, { id: 1, action: "a" });
+    expect(send).toHaveBeenNthCalledWith(3, { id: 2, action: "b" });
+    reply({ id: 99, result: "unknown" });
+    reply({ id: 2, result: "second" });
+    await second;
+    reply({ id: 2, result: "duplicate" });
+    expect(client.execute("b")).toBe("second");
+    expect(suspend(() => client.execute("a"))).toBe(first);
+    reply({ id: 1, result: "first" });
+    await first;
+    expect(client.execute("a")).toBe("first");
 });
