@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
@@ -161,8 +162,25 @@ def collect(stage, release, values):
     return observation(stage, release, app, pods, public, values, sample)
 
 
+def verified_sample(target, release, pins):
+    """Restart a read-only CLI sample, never a deployment or individual stale read."""
+    for delay in (0, 3, 10):
+        if delay:
+            print(f"Retrying complete {target} sample in {delay}s", file=sys.stderr, flush=True)
+            time.sleep(delay)
+        try:
+            return collect(target, release, pins)
+        except urllib.error.HTTPError as error:
+            if error.code not in (502, 503, 504) or delay == 10:
+                raise
+        except (TimeoutError, ConnectionError, urllib.error.URLError) as error:
+            cause = getattr(error, "reason", error)
+            if not isinstance(cause, (TimeoutError, ConnectionError)) or delay == 10:
+                raise
+
+
 if __name__ == "__main__":
     target, manifest = sys.argv[1:]
     require(target in ("dev", "prestable"), "Unsupported stage")
     pins = Path(f"deploy/monori/stages/{target}.yaml").read_text()
-    print(json.dumps(collect(target, json.loads(Path(manifest).read_bytes()), pins)))
+    print(json.dumps(verified_sample(target, json.loads(Path(manifest).read_bytes()), pins)))
