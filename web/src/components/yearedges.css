@@ -29,10 +29,11 @@
         border-bottom: 0;
         color: var(--m-text);
         cursor: pointer;
-        visibility: hidden;
+        pointer-events: none;
+        opacity: 0;
         transition:
             translate 160ms ease-out,
-            visibility 160ms;
+            opacity 160ms;
     }
 
     .year-edge_left {
@@ -49,9 +50,16 @@
         translate: 100% -50%;
     }
 
+    .year-edge:focus-visible {
+        outline: 2px solid currentcolor;
+        outline-offset: -4px;
+    }
+
+    .year-edge:focus-visible,
     .year-edges[data-edge="left"] .year-edge_left,
     .year-edges[data-edge="right"] .year-edge_right {
-        visibility: visible;
+        pointer-events: auto;
+        opacity: 1;
         translate: 0 -50%;
     }
 }

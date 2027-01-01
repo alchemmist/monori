@@ -120,7 +120,6 @@ export default function YearEdges({ year, years, setYear, children }: Props) {
                         className={`glass year-edge year-edge_${step < 0 ? "left" : "right"}`}
                         aria-label={`Go to ${year + step}`}
                         title={String(year + step)}
-                        tabIndex={-1}
                         onClick={() => navigate(step)}
                     >
                         <Icon width={22} height={22} />

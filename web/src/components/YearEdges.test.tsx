@@ -53,7 +53,9 @@ function checkSlide(step: number) {
     Object.defineProperty(pane, "scrollWidth", { value: 2400 });
     pane.scrollLeft = step > 0 ? 1600 : 0;
     const target = 2026 + step;
-    fireEvent.click(screen.getByTitle(String(target)));
+    const arrow = screen.getByTitle(String(target));
+    expect(arrow.tabIndex).toBe(0);
+    fireEvent.click(arrow);
     expect(setYear).toHaveBeenCalledWith(target);
     rerender(grid(target));
     const pages = container.querySelectorAll(".year-slide__page");
