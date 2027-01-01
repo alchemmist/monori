@@ -399,7 +399,15 @@ describe("budgetYears", () => {
     });
 
     it("reuses transaction years without freezing the assignment horizon", () => {
-        const transactions = [{ date: "2030-01-03" }];
+        let reads = 0;
+        const transactions = [
+            {
+                get date() {
+                    reads++;
+                    return "2030-01-03";
+                },
+            },
+        ];
         expect(budgetYears({ transactions, budgets: [] }, 2020, 2026)).toEqual({
             firstYear: 2020,
             lastYear: 2031,
@@ -407,6 +415,7 @@ describe("budgetYears", () => {
         expect(
             budgetYears({ transactions, budgets: [{ year: 2017 }, { year: 2032 }] }, 2020, 2026),
         ).toEqual({ firstYear: 2017, lastYear: 2033 });
+        expect(reads).toBe(1);
         expect(budgetYears({ transactions: [], budgets: [] }, 2020, 2026).lastYear).toBe(2027);
     });
 
