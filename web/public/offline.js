@@ -1,5 +1,17 @@
 // Only a clean launch of the installed app. No API interception, redirects, or replay.
+/** @param {Event} event
+ * @returns {event is Event & {request: Request, respondWith: (response: Promise<Response>) => void}}
+ */
+function isFetch(event) {
+    return (
+        "request" in event &&
+        event.request instanceof Request &&
+        "respondWith" in event &&
+        typeof event.respondWith === "function"
+    );
+}
 self.addEventListener("fetch", (event) => {
+    if (!isFetch(event)) return;
     const request = event.request;
     if (
         request.mode !== "navigate" ||
@@ -11,7 +23,7 @@ self.addEventListener("fetch", (event) => {
         fetch(request).catch(
             () =>
                 new Response(
-                    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Monori</title><style>body{font:1.1rem system-ui;padding:12vh 8vw;color-scheme:light dark}a{display:inline-block;padding:1rem;background:#ef5a17;color:#111;border-radius:.6rem}</style><h1>Monori</h1><p>Cannot reach the server. Check your connection and try again.</p><a href="/">Retry</a></html>`,
+                    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Monori</title><style>body{font:1.1rem system-ui;padding:12vh 8vw;color-scheme:light dark}a{display:inline-block;padding:1rem;border-radius:.6rem}</style><h1>Monori</h1><p>Cannot reach the server. Check your connection and try again.</p><a href="/">Retry</a></html>`,
                     {
                         status: 503,
                         headers: {
