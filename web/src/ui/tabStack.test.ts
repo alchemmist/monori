@@ -152,3 +152,43 @@ describe("tab registry", () => {
         expect(cards[6]!.style.transitionProperty).toBe("none");
     });
 });
+
+it("layers the rightmost card above its neighbors and snaps on reorder and close", () => {
+    const host = document.createElement("div");
+    const cards = ["a", "b", "c"].map((id) => {
+        const card = document.createElement("aside");
+        host.append(card);
+        registerTab(id, 100, card);
+        mounted.push(id);
+        return card;
+    });
+    const layers = () => cards.map((card) => card.style.zIndex);
+    expect(layers()).toEqual(["123", "122", "121"]);
+    resizeTab("a", 35, true);
+    resizeTab("a", 35); // A duplicate measurement should not interrupt the slide.
+    syncTabOrder();
+    expect(cards[1]!.style.transitionProperty).toBe("transform");
+
+    host.prepend(cards[2]!);
+    syncTabOrder();
+    expect(layers()).toEqual(["122", "121", "123"]);
+    expect(cards[1]!.style.transitionProperty).toBe("none");
+    expect(offsetOf("b")).toBe(135);
+    unregisterTab("missing");
+    expect(offsetOf("missing")).toBe(235);
+    unregisterTab("c");
+    expect(cards[1]!.style.zIndex).toBe("121");
+    expect(cards[0]!.style.zIndex).toBe("122");
+    expect(cards[1]!.style.transitionProperty).toBe("none");
+    expect(offsetOf("b")).toBe(35);
+});
+
+it("keeps registry order when either neighbor has no DOM position", () => {
+    mount("a", 100);
+    registerTab("b", 200, document.createElement("aside"));
+    mounted.push("b");
+    mount("c", 300);
+    syncTabOrder();
+    expect(offsetOf("b")).toBe(100);
+    expect(offsetOf("c")).toBe(300);
+});
