@@ -4,7 +4,9 @@ Pin the database-row to user mapping and the demo-scope token resolution.
 
 A row whose columns are retyped or swapped must fail loudly with the offending
 column named, and a demo session must resolve its user through the scope user id
-without ever consulting the JWT payload.
+without ever consulting the JWT payload. The status-wrong-type matrix covers all
+six columns so every db_* call site is exercised with a bad type, and pins the
+error text verbatim: renamed, upper-cased or dropped keys are violations.
 """
 
 from pathlib import Path
@@ -51,9 +53,6 @@ def test_row_maps_admin_flag_and_present_optionals() -> None:
     assert user.default_account_id == 9
 
 
-# All six columns so every db_* call site in the mapping is exercised with a
-# bad type, and the error text must quote the column verbatim: renamed,
-# upper-cased or dropped error keys are contract violations.
 @pytest.mark.parametrize(
     ("column", "value", "kind", "got"),
     [
