@@ -113,7 +113,11 @@ jobs:
                   curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/$bundle.tar.gz" -o cli.tar.gz
                   echo 'b3aa94863df5fda275ba85dd57b3efbe594adf3112d2c21b869d6621da964c0a  cli.tar.gz' | shasum -a 256 -c -
                   tar -xzf cli.tar.gz "$bundle/wasm-bindgen"
-                  install -m 755 "$bundle/wasm-bindgen" "$HOME/.cargo/bin/wasm-bindgen"
+                  tools="$RUNNER_TEMP/ios-tools"
+                  mkdir -p "$tools"
+                  install -m 755 "$bundle/wasm-bindgen" "$tools/wasm-bindgen"
+                  "$tools/wasm-bindgen" --version
+                  echo "$tools" >> "$GITHUB_PATH"
                   uv sync --locked --group test --python 3.14
                   echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
             - name: Stamp the verified train version in both projects
