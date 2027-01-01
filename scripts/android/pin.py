@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Bind Android's raw updater pin to the independently provisioned signing SPKI."""
+"""
+Bind Android's raw updater pin to the independently provisioned signing SPKI.
+"""
 
 import base64
 import re
@@ -11,7 +13,9 @@ from contract import require
 
 
 def pin(pem: str) -> str:
-    """Convert a public SPKI PEM to the Android Gradle property value."""
+    """
+    Convert a public SPKI PEM to the Android Gradle property value.
+    """
     lines = pem.strip().splitlines()
     require(
         lines
@@ -26,7 +30,9 @@ def pin(pem: str) -> str:
 
 
 def check(apk: Path, expected: str) -> None:
-    """Reject builds missing the expected public constant in compiled code."""
+    """
+    Reject builds missing the expected public constant in compiled code.
+    """
     with zipfile.ZipFile(apk) as archive:
         for entry in archive.infolist():
             if re.fullmatch(r"classes[0-9]*\.dex", entry.filename) and expected.encode(
