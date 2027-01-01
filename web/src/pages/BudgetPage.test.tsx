@@ -1,5 +1,5 @@
 import { act } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     fireEvent,
     renderUI,
@@ -20,10 +20,6 @@ import type { BudgetMonth, BudgetYearResult } from "../engine/budget.js";
 const YEAR = 2026;
 
 const pinSystemDate = (year = YEAR) => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    onTestFinished(() => {
-        vi.useRealTimers();
-    });
     vi.setSystemTime(new Date(`${year}-07-01T12:00:00`));
 };
 
@@ -107,9 +103,11 @@ const n = (s: string) => s.replace(/(\d) (?=\d)/g, "$1 ");
 
 describe("BudgetPage", () => {
     beforeEach(() => {
+        pinSystemDate();
         resetStore();
         seed();
     });
+    afterEach(() => vi.useRealTimers());
 
     describe("year mode", () => {
         it("opens the new category form from the annual grid", async () => {
@@ -161,7 +159,6 @@ describe("BudgetPage", () => {
         });
 
         it("uses the preceding year's carry in the initial January explanation", () => {
-            pinSystemDate();
             const previous = {
                 ...result(),
                 year: YEAR - 1,
@@ -185,7 +182,6 @@ describe("BudgetPage", () => {
         });
 
         it("loads the missing predecessor when selecting the earlier bootstrap year", async () => {
-            pinSystemDate();
             const snapshot = seed({
                 transactions: [
                     tx(1, {
@@ -329,7 +325,6 @@ describe("BudgetPage", () => {
         });
 
         it("creates the selected preview year from the latest planning year", async () => {
-            pinSystemDate();
             const copyBudgetYear = vi
                 .spyOn(useStore.getState(), "copyBudgetYear")
                 .mockResolvedValue(24);
@@ -360,7 +355,6 @@ describe("BudgetPage", () => {
         });
 
         it("reports a failed year copy and re-enables the action", async () => {
-            pinSystemDate();
             const copyBudgetYear = vi
                 .spyOn(useStore.getState(), "copyBudgetYear")
                 .mockRejectedValue(new Error("offline"));
@@ -381,7 +375,6 @@ describe("BudgetPage", () => {
         });
 
         it("uses a singular success message for one copied budget cell", async () => {
-            pinSystemDate();
             vi.spyOn(useStore.getState(), "copyBudgetYear").mockResolvedValue(1);
             const notify = vi.spyOn(useStore.getState(), "notify");
             const { user } = render();
@@ -398,7 +391,6 @@ describe("BudgetPage", () => {
         });
 
         it("disables the create action while the year copy is pending", async () => {
-            pinSystemDate();
             let finish: ((count: number) => void) | undefined;
             vi.spyOn(useStore.getState(), "copyBudgetYear").mockReturnValue(
                 new Promise((resolve) => {
@@ -441,7 +433,6 @@ describe("BudgetPage", () => {
         });
 
         it("offers the action only on the final preview year", async () => {
-            pinSystemDate();
             const { user } = renderUI(
                 <BudgetPage
                     results={
@@ -468,7 +459,6 @@ describe("BudgetPage", () => {
         });
 
         it("offers to create the selected preview year", () => {
-            pinSystemDate();
             render();
 
             expect(screen.getByRole("button", { name: `Create ${YEAR}` })).toBeInTheDocument();
@@ -792,7 +782,6 @@ describe("BudgetPage", () => {
         });
 
         it("opens goal distribution from the annual grid", async () => {
-            pinSystemDate();
             const save = vi.spyOn(useStore.getState(), "setBudgets").mockResolvedValue();
             seedWithGoal();
             const { user } = renderGoal();
@@ -997,10 +986,8 @@ describe("BudgetPage", () => {
         // the badge counts down from the real clock, so pin "today" or the exact
         // "19d left" / overdue / quiet branches would drift as the date advances
         beforeEach(() => {
-            vi.useFakeTimers({ shouldAdvanceTime: true });
             vi.setSystemTime(new Date("2026-07-28T12:00:00"));
         });
-        afterEach(() => vi.useRealTimers());
 
         const withDate = (date: string | null) =>
             seedWithGoal({

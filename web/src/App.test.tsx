@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App.jsx";
+import { demoSnapshot } from "./demo/demoData.js";
 import * as session from "./demo/session.js";
 import { api, readToken } from "./api.js";
 import {
@@ -294,13 +295,19 @@ describe("App", () => {
         expect(await screen.findByRole("heading", { name: "404" })).toBeInTheDocument();
     });
 
-    it("offers years up to the one after the latest data or the current year", async () => {
+    it("selects the demo year but offers through next year", async ({ onTestFinished }) => {
+        const demoYear = Number(demoSnapshot.demoAsOf!.slice(0, 4));
+        const currentYear = demoYear + 1;
+        vi.setSystemTime(new Date(currentYear, 0, 1, 12));
+        onTestFinished(() => {
+            vi.useRealTimers();
+        });
         const { user } = renderDemo();
         await screen.findByRole("heading", { name: "Budget" });
-        await user.click(screen.getByRole("button", { name: String(CURRENT_YEAR) }));
+        await user.click(screen.getByRole("button", { name: String(demoYear) }));
         const years = (await screen.findAllByRole("option")).map((o) => o.textContent);
         expect(years[0]).toBe("2020");
-        expect(years.at(-1)).toBe(String(CURRENT_YEAR + 1));
+        expect(years.at(-1)).toBe(String(currentYear + 1));
     });
 
     function mockMobileViewport() {

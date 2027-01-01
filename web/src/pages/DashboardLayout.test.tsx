@@ -64,11 +64,13 @@ function dashboard(owner = "demo") {
     return <DashboardLayout firstYear={2025} lastYear={2026} results={results} owner={owner} />;
 }
 beforeEach(() => {
+    vi.setSystemTime(new Date("2026-07-01T12:00:00"));
     resetStore();
     viewport.width = 1188;
     viewport.mounted = true;
 });
 afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
 });
