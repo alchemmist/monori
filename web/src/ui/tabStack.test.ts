@@ -169,9 +169,9 @@ it("layers the rightmost card above its neighbors and snaps on reorder and close
     syncTabOrder();
     expect(cards[1]!.style.transitionProperty).toBe("transform");
 
-    host.prepend(cards[2]!);
+    host.insertBefore(cards[2]!, cards[1]!);
     syncTabOrder();
-    expect(layers()).toEqual(["122", "121", "123"]);
+    expect(layers()).toEqual(["123", "121", "122"]);
     expect(cards[1]!.style.transitionProperty).toBe("none");
     expect(offsetOf("b")).toBe(135);
     unregisterTab("missing");
