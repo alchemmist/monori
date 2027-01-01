@@ -89,6 +89,34 @@ class MigrationTest(unittest.TestCase):
                 migrate.migrate(Path("manifest"))
             submit.assert_not_called()
 
+    def test_reuse_requires_exact_schema_tree_and_reviewed_lease(self):
+        request = dict(base="b" * 40, candidate="c" * 40, run="42", digest=self.digest)
+        proof = dict(request=request, tree="a" * 40, catalog_verified=True, commit="f" * 40)
+        previous = dict(head_sha=request["candidate"], conclusion="success")
+        record = {"payload": {"reviewed_lease": 42}}
+        with (
+            patch.object(migrate, "check_compatibility", return_value={"applied_schema": proof}),
+            patch.object(migrate, "trusted", return_value=True),
+            patch.object(migrate, "api") as api,
+            patch.object(migrate, "SCHEMA_REQUEST") as path,
+            patch.object(migrate.subprocess, "check_output", return_value=proof["tree"]),
+        ):
+            path.is_symlink.return_value = False
+            path.read_bytes.return_value = json.dumps(request).encode()
+            for tree in (proof["tree"], "d" * 40):
+                api.side_effect = [
+                    previous,
+                    {"tree": [{"path": "server", "sha": "f" * 40}]},
+                    {"tree": [{"path": "postgres", "sha": tree}]},
+                ]
+                if tree == proof["tree"]:
+                    self.assertEqual(
+                        migrate.previous_receipt(request, record), (proof["commit"], self.digest)
+                    )
+                else:
+                    self.assertRaises(SystemExit, migrate.previous_receipt, request, record)
+            self.assertRaises(SystemExit, migrate.previous_receipt, request, {"payload": {}})
+
     def test_submit_with_local_git_remote(self):
         def git(*args):
             return subprocess.check_output(

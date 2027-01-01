@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import contract as c
 import pin
-from publish import publish
+from publish import personal, publish
 from version import code
 
 
@@ -34,6 +34,29 @@ class Tests(unittest.TestCase):
                 archive.writestr("classes2.dex", expected)
             pin.check(apk, expected)
             self.assertRaises(ValueError, pin.check, apk, base64.b64encode(bytes(32)).decode())
+
+    def test_personal_ipa_is_append_only_and_digest_bound(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            name = "Monori-0.0.12-ios-unsigned.ipa"
+            (folder / name).write_bytes(b"fixture")
+            checksum = c.digest(folder / name)
+            sums = "ios-SHA256SUMS"
+            (folder / sums).write_text(f"{checksum}  {name}\n")
+            uploads = []
+
+            def upload(tag, path):
+                uploads.append(path.name)
+
+            def download(url, dest):
+                shutil.copyfile(folder / dest.name, dest)
+
+            with patch.dict("os.environ", EXPECTED_DIGEST=checksum):
+                personal(folder, "0.0.12", upload, download, {name})
+                self.assertEqual(uploads, [sums])
+                (folder / name).write_bytes(b"conflict")
+                self.assertRaises(ValueError, personal, folder, "0.0.12", upload, download, set())
+                self.assertEqual(uploads, [sums])
 
     def test_codes(self):
         versions = ["0.0.0", "0.3.15", "0.31.5", "0.999.999", "1.0.0", "99.999.999"]

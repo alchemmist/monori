@@ -62,7 +62,7 @@ Keep encrypted backups on independent media with the recovery password separatel
     ```
 
 3. Record the certificate fingerprint and independently authenticate the metadata public key. Back up the store and both key pairs encrypted in two independent offline locations under controlled access. Store the password separately. Test restore on a clean offline machine, re-export the public material and compare against trusted copies. Never put keys in project files, runner caches, issue reports or logs.
-4. Protect main, release tags and changes to workflows/scripts. Create `android-production` restricted to main; require independent review, prevent self-review and bypass where supported. A mandatory reviewer pauses signing until approved. Only this environment receives the following, **not** repository secrets or workflow call inputs. From a secure provisioning terminal with the authenticated GitHub CLI, transfer the secrets without echoing them:
+4. Protect main, release tags and changes to workflows/scripts. Create `android-production` restricted to main; disable administrator bypass. For unattended publishing, enforce the main-only branch policy and protected caller without an environment reviewer. A mandatory reviewer pauses signing until approved. Only this environment receives the following, **not** repository secrets or workflow call inputs. From a secure provisioning terminal with the authenticated GitHub CLI, transfer the secrets without echoing them:
 
     ```sh
     export GH_REPO=alchemmist/monori

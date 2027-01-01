@@ -11,10 +11,11 @@ import urllib.request
 from pathlib import Path
 
 from candidate import main as verify_manifest
+from compatibility import check_compatibility
 from deployment import ARGO, REGISTRY, SCHEMA_REQUEST, NoRedirect, synced, valid_set
 from observe_stage import ARGO as STAGE_API
 from soak import check_run, prepare_stage
-from train import VALUES, current_deployment, gitops, require
+from train import API, VALUES, api, current_deployment, gitops, require, trusted
 
 
 def application(url, key):
@@ -83,6 +84,40 @@ def submit(release):
     return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 
 
+def previous_receipt(release, record):
+    """An interrupted post-migration release can reuse its reviewed hook, never overwrite it."""
+    proof = check_compatibility(release).get("applied_schema")
+    require(proof and not SCHEMA_REQUEST.is_symlink(), "Review pending schema request first")
+    request = json.loads(SCHEMA_REQUEST.read_bytes())
+    require(request == proof["request"] and request["base"] == release["base"], "Schema pin drift")
+    prior = request["candidate"]
+    run = request["run"]
+    require(
+        re.fullmatch(r"[1-9][0-9]*", run) and re.fullmatch(r"[a-f0-9]{40}", prior),
+        "Invalid schema identity",
+    )
+    require(record["payload"].get("reviewed_lease") == int(run), "Reconcile the migrated lease")
+    previous = api(f"{API}/runs/{run}")
+    require(
+        trusted(previous) and previous["head_sha"] == prior and previous["conclusion"] == "success",
+        "Untrusted lease",
+    )
+    require(re.fullmatch(r"[a-f0-9]{40}", proof["commit"]), "Invalid hook revision")
+    require(re.fullmatch(r"sha256:[a-f0-9]{64}", request["digest"]), "Invalid migrator digest")
+    tree = subprocess.check_output(
+        ["git", "-C", "../source", "rev-parse", "HEAD:server/postgres"], text=True
+    ).strip()
+    require(proof["tree"] == tree and proof["catalog_verified"] is True, "Schema review mismatch")
+    entries = api(f"repos/alchemmist/monori/git/trees/{prior}")["tree"]
+    [server] = [entry for entry in entries if entry["path"] == "server"]
+    prior_tree = api(f"repos/alchemmist/monori/git/trees/{server['sha']}")["tree"]
+    require(
+        any(entry["path"] == "postgres" and entry["sha"] == tree for entry in prior_tree),
+        "Migration inputs changed",
+    )
+    return proof["commit"], request["digest"]
+
+
 def migrate(folder):
     verify_manifest("verify", folder)
     release = json.loads((folder / "release.json").read_bytes())
@@ -101,11 +136,15 @@ def migrate(folder):
     )
     _, serving = gitops(Path(VALUES).read_text())
     started = time.monotonic()
-    commit = submit(release)
+    if SCHEMA_REQUEST.exists():
+        commit, digest = previous_receipt(release, record)
+        print(f"Rechecking existing PreSync {commit}; no new schema request")
+    else:
+        commit, digest = submit(release), release["images"]["back"]
     print(f"Waiting for monori-schema at Homelab {commit}", flush=True)
     for _ in range(90):
         app = application(ARGO + "&refresh=normal", "ARGOCD_MONORI_TOKEN")
-        if confirmed(app, commit, release["images"]["back"], serving):
+        if confirmed(app, commit, digest, serving):
             check_run(release)
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
                 print(

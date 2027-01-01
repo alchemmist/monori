@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import mobile
 import publish
+import train
 
 
 class MobilePlan(unittest.TestCase):
@@ -17,6 +18,14 @@ class MobilePlan(unittest.TestCase):
         ):
             mobile.plan()
             self.assertEqual(outputs.getvalue(), "version=0.0.12\nios=enabled\n")
+
+    def test_mobile_jobs_can_cross_the_actions_page_boundary(self):
+        first = {"total_count": 101, "jobs": [{"id": i} for i in range(100)]}
+        with patch.object(train, "api") as api:
+            api.side_effect = [first, {"total_count": 101, "jobs": [{"id": 100}]}]
+            self.assertEqual(len(train.attempt_jobs("url", 1)), 101)
+            api.side_effect = [first, {"total_count": 101, "jobs": [{"id": 99}]}]
+            self.assertRaises(SystemExit, train.attempt_jobs, "url", 1)
 
     def test_no_candidate_freezes_noop(self):
         with (

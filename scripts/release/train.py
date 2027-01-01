@@ -248,9 +248,18 @@ def recovery_run(run_id):
 
 
 def attempt_jobs(path, attempt):
-    page = api(f"{path}/attempts/{attempt}/jobs?per_page=100")
-    require(len(page["jobs"]) == page["total_count"], "Incomplete verification evidence")
-    return page["jobs"]
+    url = f"{path}/attempts/{attempt}/jobs?per_page=100"
+    first = api(url)
+    jobs = list(first["jobs"])
+    total = first["total_count"]
+    for number in range(2, (total + 99) // 100 + 1):
+        page = api(f"{url}&page={number}")
+        require(page["total_count"] == total, "Job graph changed during verification")
+        jobs.extend(page["jobs"])
+    require(len(jobs) == total, "Incomplete verification evidence")
+    if total > 100:
+        require(len({job["id"] for job in jobs}) == total, "Duplicate job evidence")
+    return jobs
 
 
 def require_failed_publish(jobs):

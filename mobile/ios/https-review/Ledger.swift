@@ -32,7 +32,23 @@ final class Ledger: XCTestCase {
     private func submitAmount(_ value: String) {
         finishInput(app.textFields["Amount"], value: value)
         let save = app.buttons["Save"]
-        tap(save)
+        // WKWebView keeps moving its visual viewport after the keyboard disappears.
+        // Sample actual screen geometry before a single press, never replay a write.
+        var previous = CGRect.zero
+        var stable = 0
+        let deadline = Date().addingTimeInterval(responseDeadline)
+        while stable < 2 && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            guard save.exists && save.isEnabled && save.isHittable else {
+                stable = 0
+                continue
+            }
+            let frame = save.frame
+            stable = frame == previous && !frame.isEmpty ? stable + 1 : 0
+            previous = frame
+        }
+        XCTAssertEqual(stable, 2)
+        save.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         // Observe the original submission only. Never tap again on a slow runner.
         XCTAssertTrue(save.waitForNonExistence(timeout: responseDeadline))
     }

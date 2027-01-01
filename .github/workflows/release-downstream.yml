@@ -118,6 +118,8 @@ jobs:
                   DIGEST: ${{ needs.android-build.outputs.digest }}
                   ARCHIVE: ${{ needs.ios-verify.result }}
                   VERIFIED: ${{ needs.ios-verify.outputs.verified }}
+                  IPA: ${{ needs.ios-verify.outputs.artifact }}
+                  IPA_SHA: ${{ needs.ios-verify.outputs.digest }}
               run: |
                   set -eu
                   test "$PLAN" = success
@@ -132,6 +134,7 @@ jobs:
                       test "$APK" = skipped
                   fi
                   if [[ $IOS == enabled ]]; then
+                      [[ $IPA =~ ^[1-9][0-9]*$ && $IPA_SHA =~ ^[a-f0-9]{64}$ ]] || { echo "::error::Missing personal IPA"; exit 1; }
                       [[ -n $VERSION && $ARCHIVE == success && $VERIFIED == "$VERSION" ]] || { echo "::error::Missing verified iOS archive"; exit 1; }
                   else
                       test "$ARCHIVE" = skipped
@@ -203,7 +206,7 @@ jobs:
     prestable:
         needs: migrate
         if: >-
-            needs.migrate.result == 'success' &&
+            !cancelled() && needs.migrate.result == 'success' &&
             github.workflow_ref == 'alchemmist/monori/.github/workflows/github-release.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.ref_protected &&
             github.run_attempt == inputs.attempt
         environment:
@@ -296,7 +299,7 @@ jobs:
                       await status({github, context}, process.env);
     soak:
         needs: prestable
-        if: success() && github.run_attempt == inputs.attempt && needs.prestable.result == 'success'
+        if: ${{ !cancelled() && github.run_attempt == inputs.attempt && needs.prestable.result == 'success' }}
         environment:
             name: production-soak
             deployment: false
@@ -381,7 +384,7 @@ jobs:
         outputs:
             version: ${{ steps.notes.outputs.version }}
         needs: [promote, mobile-plan]
-        if: success() && needs.promote.result == 'success'
+        if: ${{ !cancelled() && needs.mobile-plan.result == 'success' && needs.promote.result == 'success' }}
         environment:
             name: socrat-main
             deployment: false
@@ -409,13 +412,14 @@ jobs:
               run: python3 scripts/release/publish.py
               env:
                   ANDROID_RELEASE: ${{ needs.mobile-plan.outputs.android }}
+                  IOS_VERIFY_RELEASE: ${{ needs.mobile-plan.outputs.ios }}
                   MOBILE_VERSION: ${{ needs.mobile-plan.outputs.version }}
                   GH_TOKEN: ${{ github.token }}
                   RELEASE_BUMP: ${{ inputs.bump || 'patch' }}
                   LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
                   LITELLM_BASE_URL: ${{ vars.RELEASE_LITELLM_BASE_URL }}
     android-publish:
-        if: needs.github-release.outputs.version != '' && needs.android-build.result == 'success'
+        if: ${{ !cancelled() && needs.github-release.result == 'success' && needs.github-release.outputs.version != '' && needs.android-build.result == 'success' }}
         needs: [github-release, android-build]
         permissions:
             contents: write
@@ -443,3 +447,53 @@ jobs:
                       echo '::error::Android publication missing or incomplete. Inspect anonymous assets before recovery.'
                       exit 1
                   fi
+    ios-publish:
+        needs: [github-release, mobile-plan, ios-verify]
+        if: ${{ !cancelled() && needs.github-release.result == 'success' && needs.ios-verify.result == 'success' && needs.mobile-plan.outputs.ios == 'enabled' }}
+        permissions:
+            contents: write
+            actions: read
+        uses: ./.github/workflows/ios-publish.yml
+        with:
+            version: ${{ needs.mobile-plan.outputs.version }}
+            artifact: ${{ needs.ios-verify.outputs.artifact }}
+            digest: ${{ needs.ios-verify.outputs.digest }}
+    release-complete:
+        needs:
+            [
+                mobile-plan,
+                migrate,
+                prestable,
+                soak,
+                promote,
+                github-release,
+                android-confirm,
+                ios-publish,
+            ]
+        if: ${{ !cancelled() }}
+        runs-on: ubuntu-latest
+        permissions: {}
+        timeout-minutes: 3
+        steps:
+            - name: Reject skipped promotion or publication
+              env:
+                  PLAN: ${{ needs.mobile-plan.result }}
+                  MIGRATION: ${{ needs.migrate.result }}
+                  SLOT: ${{ needs.prestable.result }}
+                  SOAK: ${{ needs.soak.result }}
+                  PROMOTION: ${{ needs.promote.result }}
+                  RELEASE: ${{ needs.github-release.result }}
+                  ANDROID: ${{ needs.mobile-plan.outputs.android }}
+                  APK: ${{ needs.android-confirm.result }}
+                  APK_VERSION: ${{ needs.github-release.outputs.version }}
+                  IOS: ${{ needs.mobile-plan.outputs.ios }}
+                  IPA: ${{ needs.ios-publish.result }}
+                  IPA_VERSION: ${{ needs.ios-publish.outputs.published }}
+                  VERSION: ${{ needs.mobile-plan.outputs.version }}
+              run: |
+                  set -eu
+                  for result in "$PLAN" "$MIGRATION" "$SLOT" "$SOAK" "$PROMOTION" "$RELEASE"; do
+                      test "$result" = success || { echo "::error::Incomplete production train"; exit 1; }
+                  done
+                  if [[ $ANDROID == enabled ]]; then test "$APK:$APK_VERSION" = "success:$VERSION"; fi
+                  if [[ $IOS == enabled ]]; then test "$IPA:$IPA_VERSION" = "success:$VERSION"; fi

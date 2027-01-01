@@ -21,6 +21,10 @@ name: iOS verification
                 required: true
                 type: string
         outputs:
+            artifact:
+                value: ${{ jobs.personal.outputs.artifact }}
+            digest:
+                value: ${{ jobs.personal.outputs.digest }}
             verified:
                 value: ${{ jobs.application.outputs.verified }}
     workflow_dispatch:
@@ -50,6 +54,13 @@ jobs:
                   persist-credentials: false
             - run: make ios-test
             - run: swift build --package-path mobile/ios --triple arm64-apple-ios16.0-simulator --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)"
+    personal:
+        if: inputs.version != ''
+        permissions:
+            contents: read
+        uses: ./.github/workflows/ios-personal.yml
+        with:
+            version: ${{ inputs.version }}
     application:
         outputs:
             verified: ${{ steps.device.outputs.verified }}

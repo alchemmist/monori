@@ -295,6 +295,14 @@ def main():
                 "and its signature are available. Update over production installs without removing "
                 "data. Debug or development signers are incompatible."
             )
+        if os.getenv("IOS_VERIFY_RELEASE") == "enabled":
+            body += (
+                "\n\niPhone: open Monori in Safari → Share → Add to Home Screen. "
+                f"Monori-{tag[1:]}-ios-unsigned.ipa requires personal signing (e.g. SideStore); "
+                "it is not a signed App Store app. Verify ios-SHA256SUMS before signing. "
+                "Refresh before provisioning expires. Use Safari for SSO. "
+                f"[Installation instructions](https://github.com/alchemmist/monori/blob/{tag}/mobile/ios/PERSONAL.md)"
+            )
         subprocess.run(
             [
                 "gh",

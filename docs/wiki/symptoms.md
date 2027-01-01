@@ -5,6 +5,7 @@ These are diagnostic branches from code and tests, not incident reports. Inspect
 | Observation | First useful check | Reference |
 | --- | --- | --- |
 | iPhone SSO unavailable after personal signing | Associated Domains and APNs are excluded. Use the Safari home screen app for SSO-only servers. | [Personal signing](../../mobile/ios/PERSONAL.md) |
+| Prestable skipped after successful schema migration | Check the terminal gate, reconcile the lease and inspect the live catalog and Argo hook before reuse. | [Interrupted migration](../release-environments.md#interrupted-migration-and-skipped-jobs) |
 | Mobile gate blocked before migration | Compare the candidate version, emulator confirmation, artifact ID, digest and unsigned device verification. Do not bypass the gate or supply signing secrets to compilation. | [Release environments](../release-environments.md) |
 | Android confirmation missing after server promotion | Check the requested version, protected caller, signing job and anonymous readback. Do not rerun deployment. | [Release runbook](../../mobile/android/RELEASE.md) |
 | Android update missing or rejected | The [staged updater](../../mobile/README.md#in-app-updates-staged) requires a compiled public key; demo simulates installation offline. Check the release flag and Android jobs, then the signed manifest, compatible ABI, increasing code and installed signer. A web release alone is not an update. | [Android recovery](../../mobile/android/RELEASE.md) |
