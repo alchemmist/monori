@@ -16,7 +16,9 @@ flowchart LR
 
 ## iOS transport
 
-The [Swift package](../../mobile/ios/README.md) is not yet a running client. Its session actor keeps the bearer in memory and exchanges only a handle with callers. The [transport](../../mobile/ios/native/Transport.swift) disables redirects, cookies, credential storage and caching. An authenticated 401 ends the session. A lost response is not evidence that a write failed.
+The [Swift package](../../mobile/ios/README.md) is linked through the main-window `ios_call` command. Its session actor keeps the bearer in memory, optionally persists it in the device Keychain behind current-set biometrics and exchanges only an opaque handle with callers. The [transport](../../mobile/ios/native/Transport.swift) disables redirects, cookies, credential storage and caching. An authenticated 401 ends the session. A lost response is not evidence that a write failed.
+
+[APNs delivery](../configuration.md#apns-delivery) is separate from snapshot invalidation and MCP. The [announcement](../../server/app/routers/announcements.py) and [recurring](../../server/app/routers/recurring.py) writers stage owner-scoped work in their transaction. A [lifespan worker](../../server/app/push.py) atomically reserves an attempt, then sends with HTTPX's HTTP/2 transport outside the database lock. The alert is only a hint to refresh authenticated state.
 
 ## Identity and storage
 
@@ -72,7 +74,7 @@ For bank sync start at [connections](../../server/app/routers/connections.py). [
 
 ## iOS Simulator review
 
-The [offline iOS target](../../mobile/ios/Simulator.md) serves the same demo and MFK through `tauri://localhost`. Its adapter has no account access. The Android HTTPS origin remains specific to Android.
+The [iOS review target](../../mobile/ios/Simulator.md) serves the same demo and MFK through `tauri://localhost`. Choosing Demo seals the current document against native requests. Real accounts require a separate document and native server approval or biometric unlock. The Android HTTPS origin remains specific to Android.
 
 ## Android boundary
 

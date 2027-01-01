@@ -314,6 +314,13 @@ soak, production verification and release publication. Manual notes use the
 same slot. The train coordinator still defers admission during an active
 release: separate locks alone do not prove concurrent candidate eligibility.
 A changed predecessor still blocks promotion rather than reusing old evidence.
+The Argo stage refresh has a 45-second timeout. Post-soak confirmation and
+pre-push verification each retry the complete read-only observation twice
+(after 3 and 10 seconds) on timeouts, connection errors or HTTP 502–504.
+Each retry checks the lease, evidence and slot again. Authorization failures,
+changed replicas and mismatched pins stop promotion. No deployment write is
+replayed by this retry policy.
+
 At the final pre-push check the local Homelab commit already contains the
 candidate. Compare those pins with the verified manifest, but check predecessor
 health against the still-published Homelab `main`. A failure before push can

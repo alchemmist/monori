@@ -14,6 +14,8 @@ These are implemented choices, not a claim of formal ADR approval. Commit subjec
 
 `e5dd4316` scoped the digest to an account to avoid cross-account collisions. `45665fec` and `9d5662ba` changed settlement and replay handling; `0713dbee` separated matching from persistence. **Current:** [statement multiplicity](../importing.md#deduplication) allows identical real purchases. [Migration 0045](../../server/postgres/0045_import_identity.sql) retains the identity available at upgrade, not a reconstruction of earlier moves. A uniqueness constraint on the current digest would lose legitimate entries.
 
+[Manual create retries](../api.md#retrying-financial-creates) use a separate user-supplied UUID, not the transaction digest. [Receipt tests](../../server/tests/integration/test_financial_create.py) distinguish deliberate identical purchases from concurrent retries and verify that deletion cannot turn a retry into a new purchase.
+
 ## A projection is not a page
 
 `9bff5a25` introduced atomic native budget projections without waiting for transaction pages. `bfbf4cc5` seeded the separate Rust ledger directly from binary snapshots; `58a1f181` fenced windows with owner revisions. **Current:** [two read paths](runtime.md#two-read-paths) trade wire and cache complexity for earlier rendering. Preserve [parity](../../mfk/README.md) and the [hidden transfer regression](../../server/tests/integration/test_transfers.py) from `9d3fc2e3` when optimizing projections. Timing evidence lives in [performance records](../perf/README.md), not in the protocol.

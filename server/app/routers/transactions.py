@@ -2,6 +2,7 @@
 """Provide backend functionality."""
 
 import json
+from dataclasses import asdict
 from typing import Annotated
 
 import monori_mfk
@@ -20,6 +21,7 @@ from monori.server.app.deps import (
 )
 from monori.server.app.importer import tx_hash
 from monori.server.app.routers import transaction_pages, transaction_refunds
+from monori.server.app.routers.financial_create import FinancialCreate, IdempotencyKey
 from monori.server.app.routers.transaction_checks import (
     _edited_category,
     _resolve_account,
@@ -51,11 +53,16 @@ router.add_api_route(
 def create_transaction(
     body: TxCreate,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
+    key: IdempotencyKey,
 ) -> IdResponse:
     """Handle create transaction."""
     uid = user.id
+    receipt = FinancialCreate(uid, key, "transaction", asdict(body))
     c = conn()
     try:
+        previous = receipt.replay(c)
+        if previous is not None:
+            return IdResponse(id=int(previous))
         category = _resolve_category(c, body.category_id, uid, body.amount)
         account = _resolve_account(c, body.account_id, uid)
         cur = c.execute(
@@ -77,8 +84,10 @@ def create_transaction(
                 body.card,
             ),
         )
+        transaction_id = db_records.db_int(cur.lastrowid, "transaction id")
+        receipt.record(c, transaction_id)
         c.commit()
-        return IdResponse(id=cur.lastrowid)
+        return IdResponse(id=transaction_id)
     finally:
         c.close()
 

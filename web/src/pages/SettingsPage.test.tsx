@@ -2,9 +2,21 @@ import { NewYear } from "../components/NewYear.jsx";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { fireEvent, renderUI, resetStore, screen, setPath, waitFor } from "../test/render.jsx";
+import {
+    fireEvent,
+    renderUI,
+    resetStore,
+    seed,
+    screen,
+    setPath,
+    waitFor,
+} from "../test/render.jsx";
 import { useStore } from "../store.js";
 import SettingsPage from "./SettingsPage.jsx";
+
+vi.mock("../demo/seedDemo.js", () => ({
+    seedDemoData: async () => ({ imported: 1, skipped: 0, transfers: 0 }),
+}));
 
 vi.mock("../api.js", () => ({
     api: { exportXlsx: vi.fn(), rotateMcpToken: vi.fn(), revokeMcpToken: vi.fn() },
@@ -178,6 +190,17 @@ describe("SettingsPage", () => {
         vi.mocked(api.exportXlsx).mockResolvedValueOnce(blob);
         await user.click(screen.getByRole("button", { name: /export to excel/i }));
         await waitFor(() => expect(screen.queryByText("No export")).not.toBeInTheDocument());
+    });
+
+    it("reloads the ledger after adding demo data", async () => {
+        seed();
+        const load = vi.fn();
+        useStore.setState({ load });
+        const { user } = renderSettings(
+            <SettingsPage theme="light" onThemeChange={vi.fn()} onMigrate={vi.fn()} />,
+        );
+        await user.click(screen.getByRole("button", { name: "Add demo data" }));
+        await waitFor(() => expect(load).toHaveBeenCalledOnce());
     });
 
     it("hides identity on the public demo", () => {

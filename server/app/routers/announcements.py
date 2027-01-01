@@ -5,10 +5,11 @@ from time import time_ns
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass
 
+from monori.server.app import push
 from monori.server.app.admin import admin_user
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db_records import row_int, row_str
@@ -41,7 +42,7 @@ class Delivery:
 
 @router.post("/admin/announcements")
 def publish(
-    body: Announcement, admin: Annotated[AuthenticatedUser, Depends(admin_user)]
+    request: Request, body: Announcement, admin: Annotated[AuthenticatedUser, Depends(admin_user)]
 ) -> dict[str, int]:
     """Snapshot recipients once. Retries must match the sender and trimmed payload."""
     key = str(body.id)
@@ -58,6 +59,7 @@ def publish(
                 (key,),
             ).rowcount
             c.execute("UPDATE announcements SET recipients=? WHERE id=?", (count, key))
+            push.stage(c, request, "announcement", key)
         else:
             row = c.execute(
                 "SELECT recipients FROM announcements WHERE id=? AND sender=?"

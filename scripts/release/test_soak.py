@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 import os
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 import soak
@@ -109,6 +110,34 @@ class SoakTest(unittest.TestCase):
         self.remote.return_value = "prepared"
         with self.assertRaisesRegex(SystemExit, "reviewed revision"):
             soak.check_run(self.release, committing=True)
+
+    @patch.dict(os.environ, SLOT_ID="71", SLOT_GENERATION="verified")
+    @patch.object(soak.time, "sleep")
+    @patch.object(soak, "observe")
+    def test_timeout_restarts_observation_and_revalidates_lease(self, observe, sleep):
+        observe.side_effect = [TimeoutError(), {"generation": "verified"}]
+        soak.confirm(self.release, committing=False)
+        self.assertEqual(self.lease.call_count, 2)
+        sleep.assert_called_once_with(3)
+        observe.side_effect = [TimeoutError(), {"generation": "changed"}]
+        with self.assertRaisesRegex(SystemExit, "changed during soak"):
+            soak.confirm(self.release, committing=False)
+
+    @patch.dict(os.environ, SLOT_ID="71", SLOT_GENERATION="verified")
+    @patch.object(soak.time, "sleep")
+    @patch.object(soak, "observe")
+    def test_retry_budget_and_forbidden(self, observe, sleep):
+        self.local.return_value = "prepared"
+        observe.side_effect = urllib.error.URLError(TimeoutError())
+        with self.assertRaises(urllib.error.URLError):
+            soak.confirm(self.release, committing=True)
+        self.assertEqual(observe.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+        observe.side_effect = urllib.error.HTTPError("", 403, "Forbidden", {}, None)
+        with self.assertRaises(urllib.error.HTTPError):
+            soak.confirm(self.release, committing=True)
+        self.assertEqual(observe.call_count, 4)
+        self.assertEqual(sleep.call_count, 2)
 
     def test_expiry_and_cancel(self):
         soak.check_run(self.release)

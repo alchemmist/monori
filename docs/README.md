@@ -4,6 +4,7 @@ Choose the narrowest route that answers the question. Nothing is required readin
 
 | Starting point | Open |
 | --- | --- |
+| iOS account access, Simulator and TestFlight | [Session contract](../mobile/ios/README.md) · [Unsigned builds](../mobile/ios/RELEASE.md) |
 | Android CI, signing and APK distribution | [Release runbook](../mobile/android/RELEASE.md) |
 | A symbol, package, table or flag | [Entity lookup](wiki/entities.md) |
 | An error, stale view or unexpected amount | [Symptom lookup](wiki/symptoms.md) |
