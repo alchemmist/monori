@@ -60,9 +60,7 @@ def test_moved_amount_must_fit_the_native_range_too(ledger: sqlite3.Connection) 
 
 
 @pytest.mark.parametrize("target", [-MAX_MONEY - 1, MAX_MONEY + 1, True])
-def test_invalid_reconciliation_balance_is_rejected_before_opening_a_write(
-    monkeypatch: pytest.MonkeyPatch, target: int
-) -> None:
+def test_invalid_target_precedes_write(monkeypatch: pytest.MonkeyPatch, target: int) -> None:
     connect = Mock()
     monkeypatch.setattr(account_reconciliation, "conn", connect)
     with _rejected(422, "balance exceeds the application money range"):
@@ -75,7 +73,9 @@ def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[sqlite3.
     monkeypatch.delenv("MONORI_DATABASE_URL", raising=False)
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "ledger.db"))
 
-    def postgres_row(cursor: sqlite3.Cursor, values: tuple[int | str | None, ...]) -> Record:
+    def postgres_row(
+        cursor: sqlite3.Cursor, values: tuple[int | str | bytes | None, ...]
+    ) -> Record:
         class QueryRow(Record):
             _fields = tuple(column[0] for column in cursor.description)
 
@@ -86,7 +86,7 @@ def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[sqlite3.
         assert isinstance(c, sqlite3.Connection)
         c.row_factory = postgres_row
 
-        def require_lock(action: int, *_: object) -> int:
+        def require_lock(action: int, *_: str | None) -> int:
             if action == sqlite3.SQLITE_READ and not c.in_transaction:
                 return sqlite3.SQLITE_DENY
             return sqlite3.SQLITE_OK
@@ -191,9 +191,7 @@ def test_opening_requires_owned_canonical_denominations_and_calendar_days(
 
 
 @pytest.mark.parametrize("preference", [b"", b"RUB"])
-def test_blob_reporting_preference_aborts_valued_writes(
-    ledger: sqlite3.Connection, preference: bytes
-) -> None:
+def test_blob_preference_rejects_writes(ledger: sqlite3.Connection, preference: bytes) -> None:
     ledger.execute("UPDATE users SET base_currency=? WHERE id=1", (preference,))
     ledger.commit()
     with _rejected(400, "missing or unconfirmed currency"):
@@ -206,9 +204,7 @@ def test_blob_reporting_preference_aborts_valued_writes(
     assert ledger.execute("SELECT id FROM reconcile_events").fetchone() is None
 
 
-def test_guarded_move_only_rehashes_owned_rows_and_clears_source_default(
-    ledger: sqlite3.Connection,
-) -> None:
+def test_move_rehashes_owned_rows_and_clears_source_default(ledger: sqlite3.Connection) -> None:
     ledger.execute("UPDATE transactions SET actual_account_amount=0")
     ledger.commit()
     with _rejected(409, "cannot reassign an explicit bank posting"):
@@ -337,9 +333,8 @@ def test_missing_insert_id_aborts_before_commit(monkeypatch: pytest.MonkeyPatch)
 def test_missing_balance_result_never_posts_a_receipt(
     ledger: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        account_reconciliation, "balances", Mock(return_value={11: Balance(100, None)})
-    )
+    balances = Mock(return_value={11: Balance(100, None)})
+    monkeypatch.setattr(account_reconciliation, "balances", balances)
     with pytest.raises(RuntimeError, match=r"^missing reconciliation result$"):
         account_reconciliation.reconcile(11, 1, 99, valued=True)
     assert ledger.execute("SELECT id FROM reconcile_events").fetchone() is None

@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from monori.server.app.account_valuation import AccountValuation, check_openings
+from monori.server.app.account_valuation import check_openings, prices_for_write
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.currencies import validate as validate_currency
 from monori.server.app.db import DatabaseConnection, begin_write
@@ -141,11 +141,16 @@ def create_account(
     return insert_account(body, user.id)
 
 
-def insert_account(body: AccountBody, uid: int, *, valued: bool = False) -> AccountIdResponse:
-    """Check the opening before commit only for trusted valued writes."""
+def _account_style(body: AccountBody) -> tuple[AccountType, str, str]:
     account_type = body.type or AccountType.OTHER
     icon = body.icon or "wallet"
     color = body.color or "#5b6472"
+    return account_type, icon, color
+
+
+def insert_account(body: AccountBody, uid: int, *, valued: bool = False) -> AccountIdResponse:
+    """Check the opening before commit only for trusted valued writes."""
+    account_type, icon, color = _account_style(body)
     currency = body.currency or "RUB"
     opening_balance = body.opening_balance if body.opening_balance is not None else 0
     bank_ref = (body.bank_ref or "").strip()
@@ -372,7 +377,7 @@ def remove_account(
             if c.execute(_TRANSFER_BETWEEN_ACCOUNTS, (account_id, reassign_to)).fetchone():
                 raise HTTPException(409, "split transfers between these accounts first")
 
-            prices = AccountValuation(c, uid, reassign_to) if valued is True else None
+            prices = prices_for_write(c, uid, reassign_to, valued=valued)
             moved = c.execute(_MOVEMENTS_TO_REASSIGN, (account_id,)).fetchall()
             c.executemany(
                 _REASSIGN_MOVEMENT,

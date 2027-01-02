@@ -37,7 +37,7 @@ def _movement(client: TestClient, account: int, code: str, amount: int = -125) -
     return int(response.json()["id"])
 
 
-def test_guarded_create_and_patch_roll_back_missing_opening_prices(
+def test_missing_opening_quote_rolls_back(
     api: Api, uid: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(rates, "today_iso", lambda: "2020-01-02")
@@ -130,10 +130,10 @@ def test_move_checks_both_openings(api: Api, uid: int, affected: str) -> None:
     assert api.tx_by(tx).account_id == source
 
 
-def test_reassignment_rolls_back_on_unsafe_opening(client: TestClient, api: Api, uid: int) -> None:
+def test_reassignment_rolls_back_on_unsafe_opening(api: Api, uid: int) -> None:
     source = api.account("From", AccountOptions(currency="USD"))
     target = api.account("To", AccountOptions(currency="USD", opening_balance=MAX_MONEY))
-    tx = _movement(client, source, "USD", MAX_MONEY // 2)
+    tx = _movement(api.client, source, "USD", MAX_MONEY // 2)
     _quotes("2020-01-01", USD=2)
     _quotes("2021-01-01", USD=1)
     with closing(db.connect()) as c:
@@ -152,13 +152,11 @@ def test_reassignment_rolls_back_on_unsafe_opening(client: TestClient, api: Api,
 
 
 @pytest.mark.parametrize("missing", ["USD", "TRY"])
-def test_reassignment_checks_both_native_and_reporting_then_reprices_moved_rows(
-    client: TestClient, api: Api, uid: int, missing: str
-) -> None:
+def test_reassignment_requires_both_quotes(api: Api, uid: int, missing: str) -> None:
     source = api.account("From", AccountOptions(currency="USD"))
     target = api.account("To", AccountOptions(currency="USD"))
-    tx = _movement(client, source, "TRY")
-    unrelated = _movement(client, target, "EUR")
+    tx = _movement(api.client, source, "TRY")
+    unrelated = _movement(api.client, target, "EUR")
     quotes = {"USD": 90, "TRY": 3}
     _quotes("2020-01-01", **{k: v for k, v in quotes.items() if k != missing})
     with pytest.raises(HTTPException, match=f"no exchange rate for {missing}"):
@@ -177,27 +175,23 @@ def test_reassignment_checks_both_native_and_reporting_then_reprices_moved_rows(
 
 
 @pytest.mark.parametrize("sign", [-1, 1])
-def test_reconcile_rejects_unsafe_target_even_when_delta_is_one_minor_unit(
-    client: TestClient, api: Api, uid: int, sign: int
-) -> None:
+def test_unsafe_target_with_one_unit_delta(api: Api, uid: int, sign: int) -> None:
     opening = sign * MAX_MONEY
     account = api.account("Boundary", AccountOptions(opening_balance=opening))
     with pytest.raises(HTTPException) as error:
         reconcile(account, uid, opening + sign, valued=True)
     assert error.value.status_code == 422
-    assert client.get(f"/api/accounts/{account}/reconciles").json() == []
+    assert api.client.get(f"/api/accounts/{account}/reconciles").json() == []
     assert api.snapshot().transactions == []
     assert reconcile(account, uid, opening, valued=True) == {"delta": 0}
 
 
-def test_reconcile_prices_adjustment_and_keeps_receipts(
-    client: TestClient, api: Api, uid: int
-) -> None:
+def test_reconcile_prices_adjustment_and_keeps_receipts(api: Api, uid: int) -> None:
     account = api.account("Checking", AccountOptions(currency="USD", opening_balance=500))
     url = f"/api/accounts/{account}/reconciles"
     with pytest.raises(HTTPException, match="no exchange rate for USD"):
         reconcile(account, uid, 400, valued=True)
-    assert client.get(url).json() == []
+    assert api.client.get(url).json() == []
     assert api.snapshot().transactions == []
     update_account(account, AccountPatch(name="Renamed", currency="USD"), uid, valued=True)
     assert api.acct(account).name == "Renamed"
@@ -207,7 +201,7 @@ def test_reconcile_prices_adjustment_and_keeps_receipts(
     _quotes("2020-01-01", USD=90)
     assert reconcile(account, uid, 400, valued=True) == {"delta": -100}
     assert reconcile(account, uid, 400, valued=True) == {"delta": 0}
-    exact, adjustment = client.get(url).json()
+    exact, adjustment = api.client.get(url).json()
     assert exact["delta"] == 0
     assert exact["adjustmentTxId"] is None
     assert (adjustment["computedBalance"], adjustment["actualBalance"]) == (500, 400)
@@ -222,19 +216,17 @@ def test_reconcile_prices_adjustment_and_keeps_receipts(
         update_account(account, AccountPatch(name="Invalid", currency="RUB"), uid, valued=True)
     assert error.value.status_code == 409
     assert api.acct(account) == before
-    assert client.get(url).json() == [exact, adjustment]
+    assert api.client.get(url).json() == [exact, adjustment]
 
 
 @pytest.mark.parametrize("actual", [400, 500])
-def test_reconcile_rolls_back_even_after_priced_adjustment_if_opening_is_unpriced(
-    client: TestClient, api: Api, uid: int, actual: int
-) -> None:
+def test_unpriced_opening_rolls_back_reconciliation(api: Api, uid: int, actual: int) -> None:
     account = api.account("Checking", AccountOptions(currency="USD", opening_balance=500))
     update_account(account, AccountPatch(openingDate="2019-01-01"), uid)
     _quotes("2020-01-01", USD=90)
     with pytest.raises(HTTPException, match="no exchange rate for USD"):
         reconcile(account, uid, actual, valued=True)
-    assert client.get(f"/api/accounts/{account}/reconciles").json() == []
+    assert api.client.get(f"/api/accounts/{account}/reconciles").json() == []
     assert api.snapshot().transactions == []
 
 

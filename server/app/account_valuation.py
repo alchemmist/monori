@@ -96,3 +96,10 @@ def check_openings(c: DatabaseConnection, user_id: int, account_ids: set[int]) -
     """Check surviving accounts after mutation, before the caller commits its write."""
     for account_id in account_ids:
         AccountValuation(c, user_id, account_id).check_opening()
+
+
+def prices_for_write(
+    c: DatabaseConnection, uid: int, account_id: int, *, valued: bool
+) -> AccountValuation | None:
+    """Read prices only when the trusted caller selected valuation."""
+    return AccountValuation(c, uid, account_id) if valued is True else None

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 
-from monori.server.app.account_valuation import AccountValuation
+from monori.server.app.account_valuation import prices_for_write
 from monori.server.app.db import begin_write
 from monori.server.app.db_records import row_int
 from monori.server.app.deps import conn
@@ -38,7 +38,7 @@ def reconcile(
     c = conn()
     try:
         begin_write(c)
-        prices = AccountValuation(c, uid, account_id) if valued is True else None
+        prices = prices_for_write(c, uid, account_id, valued=valued)
         if prices:
             if c.execute(_NON_NATIVE_MOVEMENT, (account_id, prices.currency)).fetchone():
                 raise HTTPException(409, "reconciliation requires native account movements")
@@ -60,9 +60,11 @@ def reconcile(
             date = now.strftime("%Y-%m-%dT%H:%M:%S")
             desc = "Reconcile adjustment"
             adjustment_id = c.execute(
-                """INSERT INTO transactions
-                   (date, amount, description, account_id, hash, source, currency, base_amount)
-                   VALUES (?, ?, ?, ?, ?, 'adjustment', ?, ?)""",
+                """
+                INSERT INTO transactions
+                    (date, amount, description, account_id, hash, source, currency, base_amount)
+                VALUES (?, ?, ?, ?, ?, 'adjustment', ?, ?)
+                """,
                 (
                     date,
                     delta,
