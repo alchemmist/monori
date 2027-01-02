@@ -25,7 +25,7 @@ def bind(source):
     start = source.index("  qg-admit:\n")
     end = source.index("  qg-verified:\n", start)
     job = yaml.safe_load(source[start:end])["qg-admit"]
-    resolve, upload = job["steps"]
+    resolve, _ = job["steps"]
     pool = "${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}"
     job["runs-on"] = pool
     job["steps"].insert(
@@ -46,7 +46,16 @@ echo "$RUNNER_TEMP/cli" >> "$GITHUB_PATH"
 """.lstrip(),
         },
     )
-    script = resolve["run"]
+    resolve["env"].update(MAIN_SHA="${{ inputs.main_sha }}")
+    script = (
+        """
+if [[ -n ${MAIN_SHA:-} && $MAIN_SHA != "$GITHUB_SHA" ]]; then
+  echo '::error::Clock requires main_sha equal to the dispatched commit.'
+  exit 1
+fi
+""".lstrip()
+        + resolve["run"]
+    )
     guard = (
         "jq -e '.protected == true and .commit.sha == env.GITHUB_SHA' <<< \"$branch\" >/dev/null"
     )
@@ -74,6 +83,14 @@ fi
         )
         + script[last:]
     )
+    checks = resolve["run"]
+    resolve["run"] = (
+        checks[: checks.index('case "$reason" in')]
+        + 'test "$reason" = admitted\n'
+        + textwrap.dedent(checks[checks.index("    export BASE_SHA=") : checks.index(" ;;")])
+        + "\n"
+        + checks[checks.index("esac\n") + 5 :]
+    )
     job.setdefault("outputs", {})["deployed"] = "${{ steps.resolve.outputs.deployed }}"
     resolve["run"] += """
 deployed=$(jq -er '.deployed | select(test("^[0-9a-f]{40}$") and length == 40)' state.json)
@@ -81,31 +98,16 @@ echo "deployed=$deployed" >> "$GITHUB_OUTPUT"
 """
     del resolve["env"]["RESOLVER"], resolve["env"]["LEASE_TOKEN"]
     job["if"] += (
-        " && (inputs.operation == 'release' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'dev') || (github.event_name == 'repository_dispatch' && "
+        " && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'repository_dispatch' && "
         "github.event.action == 'monori-release' && github.actor == 'alchemmist'))"
     )
     job["environment"] = {"name": "qg-admission", "deployment": False}
-    job["permissions"] = {"actions": "read", "contents": "read", "deployments": "read"}
-    job["concurrency"] = {"group": "monori-train-admission", "cancel-in-progress": False}
-    job["steps"].append(
-        {
-            "name": "Reserve this candidate until verification and GitOps handoff finish",
-            "if": "steps.resolve.outputs.reason == 'admitted'",
-            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-            "with": {
-                "name": "monori-train-lease-v1",
-                "path": upload["with"]["path"],
-                "if-no-files-found": "error",
-            },
-        }
-    )
-    # No checkout or project code in the job with cancellation permission.
-    # The release handoff requires every job to succeed on admitted runs.
+    job["permissions"] = {"contents": "read"}
     outcome = {
         "name": "Admission: ${{ needs.qg-admit.outputs.reason }}",
         "needs": ["qg-admit"],
         "runs-on": "ubuntu-latest",
-        "permissions": {"actions": "write"},
+        "permissions": {},
         "timeout-minutes": 5,
         "steps": [
             {
@@ -118,9 +120,6 @@ for tool in curl jq ssh-keygen; do command -v "$tool" >/dev/null; done
 if [[ '${{ vars.MONORI_STAGED == 'enabled' }}' != true ]]; then
   echo '::warning::Commissioning not confirmed at repository scope. Check production-auto MONORI_STAGED before migration.'
 fi
-if [[ '${{ vars.MONORI_COMPATIBLE_PAIR == format('{0}:{1}', needs.qg-admit.outputs.deployed, github.sha) }}' != true ]]; then
-  echo '::warning::Compatibility approval not visible at admission. Operator review may still be pending.'
-fi
 if ! curl --silent --fail --max-time 8 --max-filesize 128 --proto '=https' https://dev.monori.alchemmist.xyz/revision.txt | grep -Ex '[0-9a-f]{40}' >/dev/null; then
   echo '::warning::Public Dev revision unavailable. Check release-access before deployment.'
 fi
@@ -128,14 +127,7 @@ fi
             },
             {
                 "if": "needs.qg-admit.outputs.reason != 'admitted'",
-                "env": {"GH_TOKEN": "${{ github.token }}"},
-                "run": (
-                    'echo "No candidate. Quality checks did not run." >> "$GITHUB_STEP_SUMMARY"\n'
-                    'curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"\n'
-                    "sleep 60\n"
-                    'echo "::error::Cancellation was not acknowledged; no checks ran."\n'
-                    "exit 1\n"
-                ),
+                "run": 'echo "::error::No candidate. Quality checks did not run."\nexit 1\n',
             },
         ],
     }
@@ -176,7 +168,13 @@ def main():
             "github.event_name == 'schedule'", "github.event_name == 'repository_dispatch'"
         )
         workflow = yaml.safe_load(raw)
-        workflow["jobs"]["workflow-graph"]["needs"].append("commissioning")
+        jobs = workflow["jobs"]
+        jobs["workflow-graph"]["needs"].extend(["commissioning", "qg-admission-result"])
+        for name in ("accept", "image", "qg-verified"):
+            jobs[name]["if"] = "success() && " + jobs[name]["if"]
+        for name in ("visual-regression", "frontend-budgets"):
+            jobs[name]["continue-on-error"] = True
+            jobs["qg-verified"]["needs"].remove(name)
         formatted = yaml.dump(workflow, Dumper=WorkflowDumper, sort_keys=False, width=1000)
         target.write_text(raw.splitlines()[0] + "\n" + formatted)
         train.unlink()

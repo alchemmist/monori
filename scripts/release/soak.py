@@ -12,7 +12,6 @@ from candidate import main as verify_manifest
 from candidate import render
 from deployment import healthy
 from observe_stage import collect
-from compatibility import check_compatibility
 from train import (
     API,
     DEPLOYMENTS,
@@ -21,7 +20,6 @@ from train import (
     api,
     current_deployment,
     gitops,
-    leases,
     production,
     raw,
     require,
@@ -65,25 +63,11 @@ def check_run(release, *, committing=False):
     )
     require(run["head_branch"] == "main", "Untrusted release branch")
     require(run["display_title"] == f"Release {run['head_sha']}", "Not a full release")
-    lease = next(leases(), None)
-    require(
-        lease
-        and lease["id"] == run["id"]
-        and lease["run_attempt"] == run["run_attempt"]
-        and lease["status"] == "in_progress"
-        and lease["head_sha"] == run["head_sha"],
-        "Lost release lease",
-    )
-    require(
-        os.environ["APPROVED_PAIR"] == f"{release['base']}:{release['revision']}",
-        "Missing predecessor compatibility approval",
-    )
-    check_compatibility(release)
     check_timer()
-    record = current_deployment()
-    require(record is not None, "Missing production observer")
     local = gitops(Path(VALUES).read_text())
     if committing:
+        record = current_deployment()
+        require(record is not None, "Missing production observer")
         require(str(record["id"]) == os.environ["PRODUCTION_ID"], "Lost production slot")
         require(
             record["payload"]["run"] == release["publisher"]
@@ -129,17 +113,8 @@ def prepare_stage(release):
     require(STAGE.is_file() and not STAGE.is_symlink(), "Unexpected Prestable values path")
     values = STAGE.read_text()
     switches = [line for line in values.splitlines() if line.strip().startswith("internalOnly:")]
-    require(
-        switches in (["internalOnly: true"], ["internalOnly: false"]), "Invalid Prestable state"
-    )
-    result = render("prestable", values, release)
-    if switches == ["internalOnly: true"]:
-        evidence = check_compatibility(release)
-        require(evidence.get("commission_prestable") is True, "Missing first activation approval")
-        require(result != values, "Refusing to activate the parked image set")
-        result = result.replace("\ninternalOnly: true\n", "\ninternalOnly: false\n", 1)
-    require("\ninternalOnly: false\n" in result, "Prestable remains parked")
-    return result
+    require(switches == ["internalOnly: false"], "Prestable must be commissioned first")
+    return render("prestable", values, release)
 
 
 def confirm(release, *, committing):

@@ -43,6 +43,7 @@ __all__ = [
     "LEGACY_SNAPSHOT_TRANSACTION_QUERY",
     "LEGACY_TRANSACTION_SELECT",
     "LIGHT_SNAPSHOT_TX_LIMIT",
+    "SELECT_USER_SQL",
     "AccountResponse",
     "BudgetResponse",
     "CategoryResponse",
@@ -228,8 +229,14 @@ def serialize_transactions(
     ]
 
 
+SELECT_USER_SQL = """
+    SELECT id, email, created_at, is_admin, last_login, default_account_id, base_currency
+    FROM users WHERE id=?
+"""
+
+
 def serialize_user(user: UserRecord) -> UserResponse:
-    """Handle A user, without the password hash."""
+    """Keep the stored reporting preference out of legacy user responses."""
     return UserResponse(
         id=user.id,
         email=user.email,

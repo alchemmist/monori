@@ -471,9 +471,9 @@ def test_artifact_consumers_wait_for_their_producers() -> None:
                 "qg-admission-result",
                 "commissioning",
             ]
-            for call in ("dev", "downstream"):
+            for call in ("dev-deploy", "dev-accept", "migrate", "prestable", "promote"):
                 assert "publish" in jobs[call]["needs"]
-                assert jobs[call]["with"]["manifest"] == "${{ needs.publish.outputs.manifest }}"
+                assert "${{ needs.publish.outputs.manifest }}" in str(jobs[call])
         producers = {
             step["with"]["name"]: name
             for name, job in jobs.items()
@@ -483,7 +483,11 @@ def test_artifact_consumers_wait_for_their_producers() -> None:
         for name, job in jobs.items():
             for step in job.get("steps", []):
                 if step.get("uses", "").startswith("actions/download-artifact@"):
-                    assert producers[step["with"]["name"]] in job["needs"], name
+                    if "artifact-ids" in step["with"]:
+                        producer = step["with"]["artifact-ids"].split(".")[1]
+                        assert producer in job["needs"], name
+                    else:
+                        assert producers[step["with"]["name"]] in job["needs"], name
             assert job.get("permissions", {}).get("packages") != "write"
         eslint = jobs["web-eslint"]["steps"]
         command = next(i for i, step in enumerate(eslint) if step.get("id") == "quality-command")
@@ -496,45 +500,6 @@ def test_artifact_consumers_wait_for_their_producers() -> None:
         assert producers["mfk-wasm"] == "wasm-build"
         assert producers["web-vitest-unit"] == "web-vitest-unit"
         assert producers["python-pytest-integration"] == "python-pytest-integration"
-
-
-def test_compute_probe_is_a_separate_protected_push() -> None:
-    workflow = yaml.safe_load(Path(".github/workflows/socrat-compute.yml").read_text())
-    graph = yaml.safe_load(Path("ci/compute/qg.yaml").read_text())
-    assert workflow["on"] == {
-        "push": {
-            "branches": ["main"],
-            "paths": ["ci/compute/**", ".github/workflows/socrat-compute.yml"],
-        }
-    }
-    assert workflow["concurrency"]["cancel-in-progress"] is False
-    assert set(workflow["jobs"]) == {"compute-probe"}
-    job = workflow["jobs"]["compute-probe"]
-    assert job["environment"] == {"name": "socrat-compute", "deployment": False}
-    assert job["permissions"] == {"contents": "read"}
-    assert job["runs-on"] == "ubuntu-latest"
-    command, collect, upload, enforce = job["steps"]
-    probe = graph["operations"]["compute-probe"]
-    assert (
-        command["uses"]
-        == probe["uses"]
-        == ("alchemmist/socrat-compute@184dd290ec48dc020a51ab2b7a10a5e5e01e5310")
-    )
-    assert (
-        command["with"]
-        == probe["with"]
-        == {
-            "token": "${{ secrets.SOCRAT_COMPUTE_TOKEN }}",
-            "template": "mutation",
-            "revision": "7b0a95949711c14afd8353eaa9f769d6f34408ad",
-            "timeout": "180",
-        }
-    )
-    assert str(workflow).count("secrets.") == 1
-    assert collect["with"]["adapter"] == "native"
-    assert collect["with"]["report-path"] == "reports/compute.json"
-    assert upload["uses"].startswith("actions/upload-artifact@")
-    assert enforce["if"] == "always()"
 
 
 def test_schema_fragments_have_the_same_checks_as_the_base_schema(

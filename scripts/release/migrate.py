@@ -14,7 +14,7 @@ from candidate import main as verify_manifest
 from deployment import ARGO, REGISTRY, SCHEMA_REQUEST, NoRedirect, synced, valid_set
 from observe_stage import ARGO as STAGE_API
 from soak import check_run, prepare_stage
-from train import VALUES, current_deployment, gitops, require
+from train import API, VALUES, api, gitops, raw, require, trusted
 
 
 def application(url, key):
@@ -83,15 +83,43 @@ def submit(release):
     return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 
 
+def previous_receipt(release, app):
+    """Reuse a successful PreSync only for the same migration inputs and production base."""
+    require(not SCHEMA_REQUEST.is_symlink(), "Unsafe migration path")
+    request = json.loads(SCHEMA_REQUEST.read_bytes())
+    require(request["base"] == release["base"], "Schema pin drift")
+    prior = request["candidate"]
+    run = request["run"]
+    require(
+        re.fullmatch(r"[1-9][0-9]*", run) and re.fullmatch(r"[a-f0-9]{40}", prior),
+        "Invalid schema identity",
+    )
+    previous = api(f"{API}/runs/{run}")
+    require(trusted(previous) and previous["head_sha"] == prior, "Untrusted migration source")
+    commit = app["status"]["operationState"]["syncResult"]["revision"]
+    require(re.fullmatch(r"[a-f0-9]{40}", commit), "Invalid hook revision")
+    require(
+        json.loads(raw("alchemmist/homelab", SCHEMA_REQUEST, commit)) == request,
+        "Argo applied another schema request",
+    )
+    require(re.fullmatch(r"sha256:[a-f0-9]{64}", request["digest"]), "Invalid migrator digest")
+    tree = subprocess.check_output(
+        ["git", "-C", "../source", "rev-parse", "HEAD:server/postgres"], text=True
+    ).strip()
+    entries = api(f"repos/alchemmist/monori/git/trees/{prior}")["tree"]
+    [server] = [entry for entry in entries if entry["path"] == "server"]
+    prior_tree = api(f"repos/alchemmist/monori/git/trees/{server['sha']}")["tree"]
+    require(
+        any(entry["path"] == "postgres" and entry["sha"] == tree for entry in prior_tree),
+        "Migration inputs changed",
+    )
+    return commit, request["digest"]
+
+
 def migrate(folder):
     verify_manifest("verify", folder)
     release = json.loads((folder / "release.json").read_bytes())
     check_run(release)
-    record = current_deployment()
-    require(
-        record and record["payload"]["mode"] in ("release", "reconcile"),
-        "Reconcile production before migration",
-    )
     prepare_stage(release)
     stage = application(STAGE_API + "monori-prestable?project=default", "STAGE_ARGO_TOKEN")
     require(
@@ -101,11 +129,15 @@ def migrate(folder):
     )
     _, serving = gitops(Path(VALUES).read_text())
     started = time.monotonic()
-    commit = submit(release)
+    if SCHEMA_REQUEST.exists():
+        commit, digest = previous_receipt(release, application(ARGO, "ARGOCD_MONORI_TOKEN"))
+        print(f"Rechecking existing PreSync {commit}; no new schema request")
+    else:
+        commit, digest = submit(release), release["images"]["back"]
     print(f"Waiting for monori-schema at Homelab {commit}", flush=True)
     for _ in range(90):
         app = application(ARGO + "&refresh=normal", "ARGOCD_MONORI_TOKEN")
-        if confirmed(app, commit, release["images"]["back"], serving):
+        if confirmed(app, commit, digest, serving):
             check_run(release)
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
                 print(

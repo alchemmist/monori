@@ -8,19 +8,21 @@ if [[ -e $project || -L $project ]]; then
   echo "Move $project aside or use a clean checkout before building iOS." >&2
   exit 1
 fi
+unset VITE_MONORI_PERSONAL
 case $1 in
 simulator)
   args=(--debug --target aarch64-sim)
-  target=aarch64-apple-ios-sim
   ;;
-release)
+release | personal)
+  if [[ $1 == personal ]]; then export VITE_MONORI_PERSONAL=1; fi
   args=(--target aarch64)
-  target=aarch64-apple-ios
   ;;
 *) exit 2 ;;
 esac
 config=$(python3 ../scripts/ios/release.py "$1")
-cargo fetch --locked --target "$target" --manifest-path src-tauri/Cargo.toml
+# Xcode compiles macOS host dependencies as well as the iOS target.
+# A target-filtered fetch misses embed_plist on a clean runner.
+cargo fetch --locked --manifest-path src-tauri/Cargo.toml
 export CARGO_NET_OFFLINE=true
 npm run tauri ios init -- --ci --skip-targets-install --config "$config"
 

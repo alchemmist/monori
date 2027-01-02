@@ -1,4 +1,5 @@
 {
+    "For SSO, open Monori in Safari. This build cannot receive browser sign-in callbacks.": "Для входа через SSO откройте Monori в Safari. Эта сборка не поддерживает возврат из браузера после входа.",
     "Demo changes are not saved.": "Изменения в демо не сохраняются.",
     "Open demo": "Открыть демо",
     "Exit demo": "Выйти из демо",

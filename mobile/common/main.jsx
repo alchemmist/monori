@@ -161,7 +161,14 @@ function Connect() {
                         ) : (
                             <>
                                 <p>{address}</p>
-                                {policy.enabled && (
+                                {policy.enabled && capabilities.personal && (
+                                    <p>
+                                        {t(
+                                            "For SSO, open Monori in Safari. This build cannot receive browser sign-in callbacks.",
+                                        )}
+                                    </p>
+                                )}
+                                {policy.enabled && !capabilities.personal && (
                                     <button
                                         type="button"
                                         disabled={loading && !waiting}

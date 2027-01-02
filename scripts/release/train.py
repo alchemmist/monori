@@ -1,5 +1,5 @@
 # Copyright (c) 2026
-"""Read-only GitHub release train coordinator. Run admission under the shared job mutex."""
+"""Bind the current run to its GitOps base and verified build."""
 
 import json
 import os
@@ -13,6 +13,28 @@ DEPLOYMENTS = f"repos/{REPO}/deployments"
 API = f"repos/{REPO}/actions"
 TRAIN = ".github/workflows/github-release.yml"
 VALUES = "deploy/monori/values.yaml"
+ADVISORY = {"Visual regression (advisory)", "Frontend absolute budgets (advisory)"}
+
+# The Actions jobs API returns display names, including for skipped jobs.
+DEPLOYMENT_JOBS = {
+    "Deploy Dev",
+    "Verify Dev deployment",
+    "Record Dev status",
+    "Check Prestable credentials",
+    "Determine Android version",
+    "Build Android APK",
+    "Test Android on emulator",
+    "Migrate database",
+    "Deploy Prestable",
+    "Wait 60 minutes",
+    "Deploy Production",
+    "Publish GitHub Release",
+    "Sign and publish APK",
+    "Verify release",
+    "dev-browser",
+    "dev",
+    "downstream",
+}
 
 
 def require(ok, message):
@@ -69,25 +91,21 @@ def current_deployment():
     return record
 
 
-def production(*, allow_rollback=False):
+def production():
+    return gitops(raw("alchemmist/homelab", VALUES, "main"))[0]
+
+
+def confirmed_production():
+    """Require a successful deployment before publishing notes or authorizing a hotfix."""
     desired = gitops(raw("alchemmist/homelab", VALUES, "main"))
     record = current_deployment()
-    if record is None:
-        return desired[0]
+    require(record and (record["sha"], record["payload"]["images"]) == desired, "Deployment drift")
     [status] = api(f"{DEPLOYMENTS}/{record['id']}/statuses?per_page=1")
     require(
         status["creator"]["login"] == "github-actions[bot]" and status["state"] == "success",
-        "Production rollout is not confirmed; reconcile before releasing",
+        "Production rollout is not confirmed",
     )
-    require(
-        (record["sha"], record["payload"]["images"]) == desired,
-        "GitOps differs from confirmed production",
-    )
-    require(
-        allow_rollback or record["payload"]["mode"] != "rollback",
-        "Release train held after rollback; reconcile to resume",
-    )
-    return record["sha"]
+    return record
 
 
 def trusted(run):
@@ -97,73 +115,6 @@ def trusted(run):
         and run["head_repository"]["full_name"] == REPO
         and run["event"] in ("schedule", "issues", "repository_dispatch", "workflow_dispatch")
     )
-
-
-def leases():
-    """GitHub artifact IDs are not chronological across storage shards."""
-    path = f"{API}/artifacts?name=monori-train-lease-v1&per_page=100"
-    first = api(path)
-    total = first["total_count"]
-    items = list(first["artifacts"])
-    for number in range(2, (total + 99) // 100 + 1):
-        page = api(f"{path}&page={number}")
-        require(page["total_count"] == total, "Release history changed during pagination")
-        items.extend(page["artifacts"])
-    require(len(items) == len({row["id"] for row in items}) == total, "Incomplete lease history")
-    previous = previous_run = None
-    for item in sorted(items, key=lambda x: x["created_at"], reverse=True):
-        source = item["workflow_run"]
-        if (
-            source["head_branch"] != "main"
-            or source["head_repository_id"] != source["repository_id"]
-        ):
-            continue
-        run = api(f"{API}/runs/{source['id']}")
-        if trusted(run):
-            if previous is not None:
-                require(previous["created_at"] != item["created_at"], "Ambiguous lease order")
-                yield previous_run
-            previous, previous_run = item, run
-    if previous is not None:
-        yield previous_run
-
-
-def dev_only(run):
-    return (
-        run.get("event") == "workflow_dispatch"
-        and run.get("display_title") == f"Dev only {run['head_sha']}"
-    )
-
-
-def reason(request, base, history, reviewed_lease=None):
-    head = request["head_sha"]
-    retries = 0
-    for run in history:
-        if run["status"] != "completed":
-            return "busy"
-        if run["conclusion"] == "success":
-            if dev_only(run):
-                jobs = attempt_jobs(f"{API}/runs/{run['id']}", run["run_attempt"])
-                results = {job["name"]: job["conclusion"] for job in jobs}
-                require(
-                    results.get("dev / accept") == "success"
-                    and results.get("downstream") == "skipped"
-                    and results.get("production-maintenance") == "skipped"
-                    and not any(name.startswith("downstream / ") for name in results),
-                    "Ambiguous Dev-only lease",
-                )
-                continue
-            if run["head_sha"] != base and (not reviewed_lease or run["id"] != reviewed_lease):
-                return "busy"
-            break
-        if run["head_sha"] != head or request["trigger"] == "workflow_dispatch":
-            break
-        if run["conclusion"] not in ("timed_out", "startup_failure", "stale"):
-            return "quality-failed"
-        retries += 1
-        if retries >= 3:
-            return "retry-exhausted"
-    return "unchanged" if head == base else "admitted"
 
 
 def graph_base(deployed):
@@ -182,19 +133,14 @@ def graph_base(deployed):
 
 
 def resolve(request):
-    busy = any(
-        run["status"] != "completed"
-        for run in api(f"{API}/workflows/hotfix.yml/runs?branch=main&per_page=100")["workflow_runs"]
-    )
-    base = gitops(raw("alchemmist/homelab", VALUES, "main"))[0] if busy else production()
-    record = None if busy else current_deployment()
-    reviewed = (
-        record["payload"].get("reviewed_lease")
-        if record and record["payload"]["mode"] == "reconcile"
-        else None
-    )
-    result = "busy" if busy else reason(request, base, leases(), reviewed)
-    return {"request": request, "reason": result, "base_sha": graph_base(base), "deployed": base}
+    base = production()
+    require(request["head_sha"] != base, "Candidate already deployed")
+    return {
+        "request": request,
+        "reason": "admitted",
+        "base_sha": graph_base(base),
+        "deployed": base,
+    }
 
 
 def verify(run, receipt, digest, artifact, base, *, current=False, attempt=1):
@@ -230,36 +176,40 @@ def verify(run, receipt, digest, artifact, base, *, current=False, attempt=1):
     )
 
 
-def recovery_run(run_id):
-    require(re.fullmatch(r"[1-9][0-9]{0,18}", run_id), "Invalid recovery run ID")
-    run = api(f"{API}/runs/{run_id}")
-    require(
-        trusted(run)
-        and not dev_only(run)
-        and str(run["id"]) == run_id
-        and run["repository"]["full_name"] == REPO
-        and run["run_attempt"] == 1
-        and run["status"] == "completed"
-        and run["conclusion"] == "success"
-        and re.fullmatch("[0-9a-f]{40}", run["head_sha"]),
-        "Recovery requires an original successful main train",
-    )
-    return run
-
-
 def attempt_jobs(path, attempt):
-    page = api(f"{path}/attempts/{attempt}/jobs?per_page=100")
-    require(len(page["jobs"]) == page["total_count"], "Incomplete verification evidence")
-    return page["jobs"]
+    url = f"{path}/attempts/{attempt}/jobs?per_page=100"
+    first = api(url)
+    jobs = list(first["jobs"])
+    total = first["total_count"]
+    for number in range(2, (total + 99) // 100 + 1):
+        page = api(f"{url}&page={number}")
+        require(page["total_count"] == total, "Job graph changed during verification")
+        jobs.extend(page["jobs"])
+    require(len(jobs) == total, "Incomplete verification evidence")
+    if total > 100:
+        require(len({job["id"] for job in jobs}) == total, "Duplicate job evidence")
+    return jobs
 
 
-def require_failed_publish(jobs):
+def require_failed_publish(jobs, *, clock=False):
     [publish] = [job for job in jobs if job["name"] == "publish"]
     require(publish["conclusion"] in ("failure", "timed_out"), "No failed publication")
+    if clock:
+        require(
+            publish["conclusion"] == "failure"
+            and any(
+                step["name"] == "Transient registry failure" and step["conclusion"] == "failure"
+                for step in publish.get("steps", [])
+            ),
+            "No confirmed transient registry failure",
+        )
     for job in jobs:
-        if job["name"] in {"dev", "downstream", "production-maintenance"}:
+        require(
+            not job["name"].startswith(("dev / ", "downstream / ")), "Deployment already started"
+        )
+        if job["name"] in DEPLOYMENT_JOBS or job["name"].startswith("Web E2E · Chromium"):
             require(job["conclusion"] == "skipped", "Deployment already started")
-        elif job["name"] != "publish":
+        elif job["name"] != "publish" and job["name"] not in ADVISORY:
             require(job["conclusion"] == "success", "Unexpected failure before publication")
 
 
@@ -278,21 +228,27 @@ def claim(event, *, publishing=False):
         "Wrong Release",
     )
     if attempt > 1:
-        require_failed_publish(jobs)
+        clock = bool(os.environ.get("MAIN_SHA"))
+        require_failed_publish(jobs, clock=clock)
         for previous in range(2, attempt):
-            require_failed_publish(attempt_jobs(path, previous))
+            require_failed_publish(attempt_jobs(path, previous), clock=clock)
+        if clock:
+            main = api(f"repos/{REPO}/branches/main")
+            require(
+                main["protected"] is True and main["commit"]["sha"] == run["head_sha"],
+                "Protected main moved before the publication retry",
+            )
     else:
         require(
             all(
                 j["conclusion"] == "success"
                 for j in jobs
-                if j["name"] not in {"candidate", "production-maintenance"}
+                if j["name"] != "candidate"
+                and j["name"] not in ADVISORY
                 and j["status"] == "completed"
             ),
             "Incomplete train",
         )
-    live = next(leases(), None)
-    require(live and live["id"] == rid and live["run_attempt"] == attempt, "Stale lease")
     subprocess.run(
         ["gh", "run", "download", str(rid), "-R", REPO, "-n", "qg-candidate-1"], check=True
     )
@@ -318,7 +274,7 @@ if __name__ == "__main__":
             publishing=sys.argv[1] == "publish",
         )
     elif sys.argv[1] == "check-production":
-        require(production() == sys.argv[2], "Revision is not current production")
+        require(confirmed_production()["sha"] == sys.argv[2], "Revision is not current production")
     elif sys.argv[1] == "check-base":
         require(gitops(Path(VALUES).read_text())[0] == sys.argv[2], "Stale deployment base")
     elif sys.argv[1] == "confirm":

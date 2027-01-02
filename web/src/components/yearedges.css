@@ -1,0 +1,89 @@
+.year-edges {
+    display: contents;
+}
+
+.year-edge {
+    display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .year-edges {
+        display: block;
+        position: relative;
+        overflow: clip;
+        margin: 0 calc(-1 * var(--pad-x, 28px)) calc(-1 * var(--pad-b, 48px));
+    }
+
+    .year-edges .year-grid-wrap {
+        margin: 0;
+    }
+
+    .year-edge {
+        display: grid;
+        place-items: center;
+        position: absolute;
+        top: 50%;
+        z-index: 5;
+        width: 36px;
+        height: 64px;
+        border-bottom: 0;
+        color: var(--m-text);
+        cursor: pointer;
+        pointer-events: none;
+        opacity: 0;
+        transition:
+            translate 160ms ease-out,
+            opacity 160ms;
+    }
+
+    .year-edge_left {
+        border-left: 0;
+        left: 0;
+        border-radius: 0 16px 16px 0;
+        translate: -100% -50%;
+    }
+
+    .year-edge_right {
+        border-right: 0;
+        right: 0;
+        border-radius: 16px 0 0 16px;
+        translate: 100% -50%;
+    }
+
+    .year-edge:focus-visible {
+        outline: 2px solid currentcolor;
+        outline-offset: -4px;
+    }
+
+    .year-edge:focus-visible,
+    .year-edges[data-edge="left"] .year-edge_left,
+    .year-edges[data-edge="right"] .year-edge_right {
+        pointer-events: auto;
+        opacity: 1;
+        translate: 0 -50%;
+    }
+}
+
+.year-slide {
+    position: absolute;
+    inset: 0;
+    z-index: 7;
+    overflow: clip;
+    background: var(--m-surface);
+}
+
+.year-slide > div,
+.year-slide__page {
+    position: absolute;
+    inset: 0;
+}
+
+.year-slide__page {
+    width: 100%;
+    overflow: clip;
+}
+
+.year-slide__page .year-grid-wrap {
+    position: absolute;
+    right: 0;
+}
