@@ -15,27 +15,6 @@ TRAIN = ".github/workflows/github-release.yml"
 VALUES = "deploy/monori/values.yaml"
 ADVISORY = {"Visual regression (advisory)", "Frontend absolute budgets (advisory)"}
 
-# The Actions jobs API returns display names, including for skipped jobs.
-DEPLOYMENT_JOBS = {
-    "Deploy Dev",
-    "Verify Dev deployment",
-    "Record Dev status",
-    "Check Prestable credentials",
-    "Determine Android version",
-    "Build Android APK",
-    "Test Android on emulator",
-    "Migrate database",
-    "Deploy Prestable",
-    "Wait 60 minutes",
-    "Deploy Production",
-    "Publish GitHub Release",
-    "Sign and publish APK",
-    "Verify release",
-    "dev-browser",
-    "dev",
-    "downstream",
-}
-
 
 def require(ok, message):
     if not ok:
@@ -143,10 +122,10 @@ def resolve(request):
     }
 
 
-def verify(run, receipt, digest, artifact, base, *, current=False, attempt=1):
+def verify(run, receipt, digest, artifact, base, *, current=False):
     require(
         trusted(run)
-        and run["run_attempt"] == attempt
+        and run["run_attempt"] == 1
         and (
             (run["status"] == "in_progress" and run["conclusion"] is None)
             if current
@@ -191,35 +170,12 @@ def attempt_jobs(path, attempt):
     return jobs
 
 
-def require_failed_publish(jobs, *, clock=False):
-    [publish] = [job for job in jobs if job["name"] == "publish"]
-    require(publish["conclusion"] in ("failure", "timed_out"), "No failed publication")
-    if clock:
-        require(
-            publish["conclusion"] == "failure"
-            and any(
-                step["name"] == "Transient registry failure" and step["conclusion"] == "failure"
-                for step in publish.get("steps", [])
-            ),
-            "No confirmed transient registry failure",
-        )
-    for job in jobs:
-        require(
-            not job["name"].startswith(("dev / ", "downstream / ")), "Deployment already started"
-        )
-        if job["name"] in DEPLOYMENT_JOBS or job["name"].startswith("Web E2E · Chromium"):
-            require(job["conclusion"] == "skipped", "Deployment already started")
-        elif job["name"] != "publish" and job["name"] not in ADVISORY:
-            require(job["conclusion"] == "success", "Unexpected failure before publication")
-
-
-def claim(event, *, publishing=False):
+def claim(event, *, retry=False):
     run = event["workflow_run"]
     require(trusted(run), "Unexpected source workflow")
     rid = run["id"]
     path = f"{API}/runs/{rid}"
-    attempt = int(os.environ["GITHUB_RUN_ATTEMPT"]) if publishing else 1
-    require(1 <= attempt <= 3 and run["run_attempt"] == attempt, "Invalid release attempt")
+    require(run["run_attempt"] == 1, "Release cannot resume on another attempt")
     jobs = attempt_jobs(path, 1)
     [verified] = [j for j in jobs if j["name"] == "qg-verified"]
     require(verified["conclusion"] == "success", "Incomplete graph")
@@ -227,28 +183,22 @@ def claim(event, *, publishing=False):
         str(rid) == os.environ["GITHUB_RUN_ID"] and run["head_sha"] == os.environ["GITHUB_SHA"],
         "Wrong Release",
     )
-    if attempt > 1:
-        clock = bool(os.environ.get("MAIN_SHA"))
-        require_failed_publish(jobs, clock=clock)
-        for previous in range(2, attempt):
-            require_failed_publish(attempt_jobs(path, previous), clock=clock)
-        if clock:
-            main = api(f"repos/{REPO}/branches/main")
-            require(
-                main["protected"] is True and main["commit"]["sha"] == run["head_sha"],
-                "Protected main moved before the publication retry",
-            )
-    else:
+    if retry:
+        main = api(f"repos/{REPO}/branches/main")
         require(
-            all(
-                j["conclusion"] == "success"
-                for j in jobs
-                if j["name"] != "candidate"
-                and j["name"] not in ADVISORY
-                and j["status"] == "completed"
-            ),
-            "Incomplete train",
+            main["protected"] is True and main["commit"]["sha"] == run["head_sha"],
+            "Protected main moved before the publication retry",
         )
+    require(
+        all(
+            j["conclusion"] == "success"
+            for j in jobs
+            if j["name"] not in ADVISORY
+            and j["status"] == "completed"
+            and (retry or j["name"] != "candidate")
+        ),
+        "Incomplete train",
+    )
     subprocess.run(
         ["gh", "run", "download", str(rid), "-R", REPO, "-n", "qg-candidate-1"], check=True
     )
@@ -256,7 +206,7 @@ def claim(event, *, publishing=False):
     manifest = json.loads(raw(REPO, ".quality-graph/manifest.json", run["head_sha"]))
     [artifact] = api(f"{path}/artifacts?name=images-{rid}-1")["artifacts"]
     base = production()
-    verify(run, receipt, manifest["graphDigest"], artifact, base, current=True, attempt=attempt)
+    verify(run, receipt, manifest["graphDigest"], artifact, base, current=True)
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print(
             f"train={rid}\nrevision={run['head_sha']}\n"
@@ -268,10 +218,10 @@ def claim(event, *, publishing=False):
 if __name__ == "__main__":
     if sys.argv[1] == "resolve":
         print(json.dumps(resolve(json.loads(Path("request.json").read_text()))))
-    elif sys.argv[1] in ("claim", "publish"):
+    elif sys.argv[1] in ("claim", "publish", "retry"):
         claim(
             {"workflow_run": api(f"{API}/runs/{os.environ['GITHUB_RUN_ID']}")},
-            publishing=sys.argv[1] == "publish",
+            retry=sys.argv[1] == "retry",
         )
     elif sys.argv[1] == "check-production":
         require(confirmed_production()["sha"] == sys.argv[2], "Revision is not current production")

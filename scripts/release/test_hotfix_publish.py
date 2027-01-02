@@ -144,6 +144,59 @@ esac
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(marker.read_text(), "transient=true\n" if transient else "", error)
 
+    def test_release_retries_only_verified_transport_failures(self):
+        images = self.root / "images"
+        images.mkdir()
+        (images / "front.tar").write_bytes(b"fixture")
+        (images / "SHA256SUMS").write_bytes(
+            subprocess.check_output(["sha256sum", "front.tar"], cwd=images)
+        )
+        probe = self.root / "scripts/release/train.py"
+        probe.parent.mkdir(parents=True)
+        probe.write_text("""import os, sys
+assert sys.argv[1:] == ["retry"] and os.environ["GH_TOKEN"] == "fixture"
+assert "PASSWORD" not in os.environ
+sys.exit(int(os.environ["STALE"]))
+""")
+        writer = self.root / "writer"
+        writer.write_text("""set -eu
+[[ -z ${GH_TOKEN:-} ]]
+echo call >> calls
+if [[ $(wc -l < calls) -ge $SUCCESS_AT ]]; then exit 0; fi
+if [[ $TRANSIENT == yes ]]; then echo transient=true >> "$GITHUB_OUTPUT"; fi
+exit 1
+""")
+        for transient, stale, success_at, count, ok in (
+            ("yes", 0, 1, 1, True),
+            ("yes", 0, 3, 3, True),
+            ("yes", 0, 4, 3, False),
+            ("no", 0, 2, 1, False),
+            ("yes", 1, 2, 1, False),
+            ("tamper", 0, 2, 1, False),
+        ):
+            if transient == "tamper":
+                (images / "front.tar").write_bytes(b"changed")
+                transient = "yes"
+            calls = self.root / "calls"
+            calls.write_text("")
+            env = dict(
+                self.env,
+                GITHUB_WORKSPACE=str(self.root),
+                RUNNER_TEMP=str(self.root),
+                GH_TOKEN="fixture",
+                TRANSIENT=transient,
+                STALE=str(stale),
+                SUCCESS_AT=str(success_at),
+            )
+            result = subprocess.run(
+                ["bash", str(SCRIPT.with_name("retry-publication.sh")), "bash", str(writer)],
+                cwd=self.root,
+                env=env,
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            self.assertEqual(len(calls.read_text().splitlines()), count)
+
     def test_failed_worker_blocks_pins(self):
         self.env["FAIL_ARCHIVE"] = "back.tar"
         result = self.publish()

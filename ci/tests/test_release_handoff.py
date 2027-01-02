@@ -80,15 +80,25 @@ def test_non_admitted_dispatch_fails_without_cancel_permission() -> None:
 
 def test_release_explicitly_binds_stage_secrets() -> None:
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
-    probe = yaml.safe_load((ROOT / "release-access.yml").read_text())["jobs"]["check"]
-    for key in probe["secrets"]:
-        assert "secrets." + key in str(
-            [job for name, job in release.items() if name.startswith("dev-")]
-        )
+    for name, keys in {
+        "dev-deploy": {"DEV_GITOPS_KEY", "DEV_ARGO_READ_TOKEN"},
+        "dev-browser": {"DEV_BROWSER_COOKIE"},
+        "dev-accept": {"DEV_ARGO_READ_TOKEN"},
+        "dev-report": set(),
+    }.items():
+        for key in ("DEV_GITOPS_KEY", "DEV_ARGO_READ_TOKEN", "DEV_BROWSER_COOKIE"):
+            assert ("secrets." + key in str(release[name])) == (key in keys)
     assert all(
         "uses" not in job and "secrets" not in job and "steps" in job for job in release.values()
     )
-    for path in ("release-dev", "release-downstream", "android-publish"):
+    for path in (
+        "release-dev",
+        "release-downstream",
+        "android-publish",
+        "release-access",
+        "release-access-probe",
+        "release-control",
+    ):
         assert not (ROOT / f"{path}.yml").exists()
 
 
@@ -555,15 +565,15 @@ def test_failed_mandatory_checks_block_release_but_not_advisory_evidence() -> No
         assert "||" not in jobs[gate]["if"]
 
 
-def test_retry_marker_requires_a_failed_transfer_on_a_pinned_dispatch() -> None:
-    jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
-    steps = jobs["publish"]["steps"]
-    [marker] = [step for step in steps if step.get("name") == "Transient registry failure"]
-    assert marker["run"] == "exit 1"
-    assert marker["if"].startswith("failure() && !cancelled() && inputs.main_sha != '' &&")
-    for name in ("harbor", "mirror"):
-        assert f"steps.{name}.outcome == 'failure'" in marker["if"]
-        assert f"steps.{name}.outputs.transient == 'true'" in marker["if"]
+def test_only_registry_writes_retry_in_the_original_job() -> None:
+    workflow = yaml.safe_load((ROOT / "github-release.yml").read_text())
+    assert workflow["on"]["repository_dispatch"]["types"] == ["monori-release"]
+    publish = workflow["jobs"]["publish"]
+    assert "github.run_attempt == 1" in publish["if"]
+    steps = publish["steps"]
+    assert [step["id"] for step in steps if "retry-publication.sh" in step.get("run", "")] == [
+        "harbor",
+        "mirror",
+    ]
     assert not any(step.get("continue-on-error") for step in steps)
-    [source] = [step for step in steps if step.get("id") == "source"]
-    assert source["env"]["MAIN_SHA"] == "${{ inputs.main_sha }}"
+    assert not any(step.get("name") == "Transient registry failure" for step in steps)

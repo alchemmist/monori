@@ -179,15 +179,12 @@ The scheduler does not retry failed releases or cancel CI on a new push.
 Investigate the first failed gate and submit a reviewed fix. Do not rerun
 checks, deployment, soak or notes, or resume a candidate in another run.
 
-The only exception is a confirmed **transient registry failure before Dev**.
-The scheduler can retry the failed `publish` job by ID at most twice (attempts 2
-and 3) on a pinned dispatch. Verification and candidate creation must have
-succeeded, and publication must be the only blocking failure. Every failed
-attempt must show a failed `Transient registry failure` step. This marker covers
-exhausted transfers with an unambiguous 502/503/504, connection reset, I/O or
-TLS handshake timeout. Authentication, digest, mixed and unknown failures do
-not qualify. The publisher checks that protected `main` has not moved and
-repeats the receipt, archive and GitOps checks. Never retry after deployment starts.
+Only `publish` retries registry writes before Dev, within the original job.
+After the transfer tool exhausts its short retries, a confirmed transport failure
+allows two more rounds for that registry step, after 30 and 60 seconds.
+Each round rechecks protected main, candidate, GitOps base, archive and local checksums.
+Authentication, digest, mixed and unknown failures do not qualify. No separate
+control event, workflow or job rerun is needed. A failed release stays failed.
 
 ## Historical parity map (issue 424)
 

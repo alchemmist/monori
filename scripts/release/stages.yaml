@@ -65,7 +65,7 @@ publish:
         digest: ${{ steps.source.outputs.digest }}
     if: >-
         success() && github.ref_protected && github.ref == 'refs/heads/main' &&
-        needs.candidate.result == 'success' && github.run_attempt <= 3
+        needs.candidate.result == 'success' && github.run_attempt == 1
     environment:
         name: socrat-main
         deployment: false
@@ -83,7 +83,6 @@ publish:
         - name: Verify this run and the original candidate
           id: source
           env:
-              MAIN_SHA: ${{ inputs.main_sha }}
               GH_TOKEN: ${{ github.token }}
           run: |
               set -euo pipefail
@@ -110,6 +109,7 @@ publish:
         - name: Upload Harbor layers in bounded chunks and verify each immutable manifest
           id: harbor
           env:
+              GH_TOKEN: ${{ github.token }}
               USERNAME: ${{ secrets.HARBOR_USERNAME }}
               PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
               SHA: ${{ steps.source.outputs.revision }}
@@ -122,7 +122,8 @@ publish:
               curl -fsSL --retry 3 https://github.com/regclient/regclient/releases/download/v0.12.1/regctl-linux-amd64 -o "$tools/regctl"
               echo "8dce4cda2c628b0eda89665f7dbaf7fbbeeef0a9cd4b248a31d310ecad447fe6  $tools/regctl" | sha256sum -c -
               chmod +x "$tools/regctl"
-              PATH="$tools:$PATH" bash "$GITHUB_WORKSPACE/scripts/release/publish-hotfix.sh" --release
+              PATH="$tools:$PATH" bash "$GITHUB_WORKSPACE/scripts/release/retry-publication.sh" \
+                bash "$GITHUB_WORKSPACE/scripts/release/publish-hotfix.sh" --release
         - name: Publish verified archives without a Docker daemon
           id: mirror
           env:
@@ -146,16 +147,12 @@ publish:
               }
               login "$GHCR_TOKEN" "$GITHUB_ACTOR" ghcr.io
               login "$HARBOR_PASSWORD" "$HARBOR_USERNAME" harbor.socrat.alchemmist.xyz
+              export GH_TOKEN="$GHCR_TOKEN"
               unset GHCR_TOKEN HARBOR_PASSWORD
               flags=()
               if [[ $GITHUB_EVENT_NAME == workflow_dispatch && -z $MAIN_SHA ]]; then flags+=(--immutable-only); fi
-              GITHUB_SHA="$SOURCE_SHA" scripts/release/publish-images.sh "$RUNNER_TEMP/images" "${flags[@]}"
-        - name: Transient registry failure
-          if: >-
-              failure() && !cancelled() && inputs.main_sha != '' &&
-              ((steps.harbor.outcome == 'failure' && steps.harbor.outputs.transient == 'true') ||
-              (steps.mirror.outcome == 'failure' && steps.mirror.outputs.transient == 'true'))
-          run: exit 1
+              GITHUB_SHA="$SOURCE_SHA" bash scripts/release/retry-publication.sh \
+                scripts/release/publish-images.sh "$RUNNER_TEMP/images" "${flags[@]}"
         - name: Seal release provenance before leaving the publisher
           id: seal
           env:

@@ -5545,7 +5545,7 @@ jobs:
     steps:
       - if: needs.qg-admit.outputs.reason == 'admitted'
         name: Report admission
-        run: "set -euo pipefail\necho \"Release admitted\" >> \"$GITHUB_STEP_SUMMARY\"\nfor tool in curl jq ssh-keygen; do command -v \"$tool\" >/dev/null; done\nif [[ '${{ vars.MONORI_STAGED == 'enabled' }}' != true ]]; then\n  echo '::warning::Commissioning not confirmed at repository scope. Check production-auto MONORI_STAGED before migration.'\nfi\nif ! curl --silent --fail --max-time 8 --max-filesize 128 --proto '=https' https://dev.monori.alchemmist.xyz/revision.txt | grep -Ex '[0-9a-f]{40}' >/dev/null; then\n  echo '::warning::Public Dev revision unavailable. Check release-access before deployment.'\nfi"
+        run: "set -euo pipefail\necho \"Release admitted\" >> \"$GITHUB_STEP_SUMMARY\"\nfor tool in curl jq ssh-keygen; do command -v \"$tool\" >/dev/null; done\nif [[ '${{ vars.MONORI_STAGED == 'enabled' }}' != true ]]; then\n  echo '::warning::Commissioning not confirmed at repository scope. Check production-auto MONORI_STAGED before migration.'\nfi\nif ! curl --silent --fail --max-time 8 --max-filesize 128 --proto '=https' https://dev.monori.alchemmist.xyz/revision.txt | grep -Ex '[0-9a-f]{40}' >/dev/null; then\n  echo '::warning::Public Dev revision unavailable. Check Dev DNS, TLS and /revision.txt before deployment.'\nfi"
       - if: needs.qg-admit.outputs.reason != 'admitted'
         run: 'echo "::error::No candidate. Quality checks did not run."
 
@@ -5695,7 +5695,7 @@ jobs:
       base: ${{ steps.source.outputs.base }}
       artifact: ${{ steps.source.outputs.artifact }}
       digest: ${{ steps.source.outputs.digest }}
-    if: success() && github.ref_protected && github.ref == 'refs/heads/main' && needs.candidate.result == 'success' && github.run_attempt <= 3
+    if: success() && github.ref_protected && github.ref == 'refs/heads/main' && needs.candidate.result == 'success' && github.run_attempt == 1
     environment:
       name: socrat-main
       deployment: false
@@ -5713,7 +5713,6 @@ jobs:
       - name: Verify this run and the original candidate
         id: source
         env:
-          MAIN_SHA: ${{ inputs.main_sha }}
           GH_TOKEN: ${{ github.token }}
         run: 'set -euo pipefail
 
@@ -5735,28 +5734,11 @@ jobs:
       - name: Upload Harbor layers in bounded chunks and verify each immutable manifest
         id: harbor
         env:
+          GH_TOKEN: ${{ github.token }}
           USERNAME: ${{ secrets.HARBOR_USERNAME }}
           PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
           SHA: ${{ steps.source.outputs.revision }}
-        run: 'set -euo pipefail
-
-          cd "$RUNNER_TEMP/images"
-
-          sha256sum --check SHA256SUMS
-
-          tools=$(mktemp -d)
-
-          trap ''rm -rf "$tools"'' EXIT
-
-          curl -fsSL --retry 3 https://github.com/regclient/regclient/releases/download/v0.12.1/regctl-linux-amd64 -o "$tools/regctl"
-
-          echo "8dce4cda2c628b0eda89665f7dbaf7fbbeeef0a9cd4b248a31d310ecad447fe6  $tools/regctl" | sha256sum -c -
-
-          chmod +x "$tools/regctl"
-
-          PATH="$tools:$PATH" bash "$GITHUB_WORKSPACE/scripts/release/publish-hotfix.sh" --release
-
-          '
+        run: "set -euo pipefail\ncd \"$RUNNER_TEMP/images\"\nsha256sum --check SHA256SUMS\ntools=$(mktemp -d)\ntrap 'rm -rf \"$tools\"' EXIT\ncurl -fsSL --retry 3 https://github.com/regclient/regclient/releases/download/v0.12.1/regctl-linux-amd64 -o \"$tools/regctl\"\necho \"8dce4cda2c628b0eda89665f7dbaf7fbbeeef0a9cd4b248a31d310ecad447fe6  $tools/regctl\" | sha256sum -c -\nchmod +x \"$tools/regctl\"\nPATH=\"$tools:$PATH\" bash \"$GITHUB_WORKSPACE/scripts/release/retry-publication.sh\" \\\n  bash \"$GITHUB_WORKSPACE/scripts/release/publish-hotfix.sh\" --release\n"
       - name: Publish verified archives without a Docker daemon
         id: mirror
         env:
@@ -5765,10 +5747,7 @@ jobs:
           HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
           SOURCE_SHA: ${{ steps.source.outputs.revision }}
           MAIN_SHA: ${{ inputs.main_sha }}
-        run: "set -euo pipefail\nauth_dir=$(mktemp -d)\ntrap 'rm -rf \"$auth_dir\"' EXIT\nexport REGISTRY_AUTH_FILE=\"$auth_dir/auth.json\"\nlogin() {\n  local delay\n  for delay in 0 5 15; do\n    sleep \"$delay\"\n    if printf '%s' \"$1\" | skopeo login --username \"$2\" --password-stdin \"$3\"; then return 0; fi\n  done\n  return 1\n}\nlogin \"$GHCR_TOKEN\" \"$GITHUB_ACTOR\" ghcr.io\nlogin \"$HARBOR_PASSWORD\" \"$HARBOR_USERNAME\" harbor.socrat.alchemmist.xyz\nunset GHCR_TOKEN HARBOR_PASSWORD\nflags=()\nif [[ $GITHUB_EVENT_NAME == workflow_dispatch && -z $MAIN_SHA ]]; then flags+=(--immutable-only); fi\nGITHUB_SHA=\"$SOURCE_SHA\" scripts/release/publish-images.sh \"$RUNNER_TEMP/images\" \"${flags[@]}\"\n"
-      - name: Transient registry failure
-        if: failure() && !cancelled() && inputs.main_sha != '' && ((steps.harbor.outcome == 'failure' && steps.harbor.outputs.transient == 'true') || (steps.mirror.outcome == 'failure' && steps.mirror.outputs.transient == 'true'))
-        run: exit 1
+        run: "set -euo pipefail\nauth_dir=$(mktemp -d)\ntrap 'rm -rf \"$auth_dir\"' EXIT\nexport REGISTRY_AUTH_FILE=\"$auth_dir/auth.json\"\nlogin() {\n  local delay\n  for delay in 0 5 15; do\n    sleep \"$delay\"\n    if printf '%s' \"$1\" | skopeo login --username \"$2\" --password-stdin \"$3\"; then return 0; fi\n  done\n  return 1\n}\nlogin \"$GHCR_TOKEN\" \"$GITHUB_ACTOR\" ghcr.io\nlogin \"$HARBOR_PASSWORD\" \"$HARBOR_USERNAME\" harbor.socrat.alchemmist.xyz\nexport GH_TOKEN=\"$GHCR_TOKEN\"\nunset GHCR_TOKEN HARBOR_PASSWORD\nflags=()\nif [[ $GITHUB_EVENT_NAME == workflow_dispatch && -z $MAIN_SHA ]]; then flags+=(--immutable-only); fi\nGITHUB_SHA=\"$SOURCE_SHA\" bash scripts/release/retry-publication.sh \\\n  scripts/release/publish-images.sh \"$RUNNER_TEMP/images\" \"${flags[@]}\"\n"
       - name: Seal release provenance before leaving the publisher
         id: seal
         env:

@@ -102,10 +102,8 @@ provision the main-only `dev` environment with `DEV_GITOPS_KEY` and
 `DEV_ARGO_READ_TOKEN`. Restrict access to Dev. A missing stage writer must fail
 before creating the stage deployment: otherwise checkout falls back to the read-only
 workflow token and the cross-repository push fails with HTTP 403. The read-only
-Dev acceptance checkout does not need the writer. Run `gh workflow run release-access.yml`
-on main to check the Dev writer format, Argo read and browser gate through the
-same reusable workflow boundary. Bind each stage secret name explicitly at both
-ends of the call; never use `secrets: inherit` for these jobs. Require automatic sync on the
+Dev acceptance checkout does not need the writer. The Release jobs use their own environment
+bindings. Only the browser job receives the Dev browser cookie. Require automatic sync on the
 onboarded Dev application, reachable Argo read API including workload resources,
 valid public DNS/TLS, a verified separate database, a candidate serving
 `/revision.txt`, working signup, storage limits and an isolated runner path.
@@ -270,9 +268,7 @@ deployment records never advance the notes baseline. A conflicting next tag
 stops publication for inspection; never move it to unblock a run. The upper bound is the checked-out promoted commit, not a later main tip.
 The summary uses first-parent PR and direct changes; the attached `CHANGELOG.md`
 includes every reachable commit in the range. The summary uses only `muse-auto`
-and falls back to deterministic titles if inference is unavailable. Run
-`gh workflow run release-access.yml -f probe=notes` on protected main to verify JSON responses for both
-direct commits and PRs with the release key, without publishing or accepting fallback.
+and falls back to deterministic titles if inference is unavailable.
 
 ## Isolated backend image pair
 
@@ -319,7 +315,7 @@ Under the existing production writer lock, `mobile-plan` uses the publication ta
 The admitted Release checks hosted tools and probes the public Dev revision
 without credentials. This checks availability, not candidate identity. Warnings
 about commissioning reflect only variables visible outside protected
-environments. Confirm environment bindings with `release-access.yml`;
+environments. Check environment bindings in the Dev jobs;
 only the Release workflow can authorize migration. No approval or candidate is
 created by these checks.
 
@@ -332,8 +328,7 @@ The release train neither waits for iOS verification nor publishes IPA files. Th
 `release-complete` checks direct results even when optional jobs were skipped.
 It fails unless migration, Prestable, soak, production, GitHub Release and
 every enabled publication succeeded. Do not rerun failed jobs to repair a
-missing upload. Only the scheduler can request a [bounded publication retry](quality-graph-migration.md#failure-handling)
-before Dev.
+missing upload. The publisher handles [bounded registry retries](quality-graph-migration.md#failure-handling) before Dev.
 
 If Release stops after a successful PreSync but before promotion, inspect the
 live catalog read-only. Compare the serving production images, schema request

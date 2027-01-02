@@ -46,56 +46,22 @@ class TrainTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "already deployed"):
                 train.resolve(dict(self.request, head_sha=self.base))
 
-    def test_publish_retry_only_before_deployment(self):
-        jobs = [{"name": "publish", "conclusion": "failure"}]
-        train.require_failed_publish(jobs)
-        for name in train.DEPLOYMENT_JOBS | {"Web E2E · Chromium (1/2)"}:
-            with self.subTest(name=name):
-                train.require_failed_publish([*jobs, dict(name=name, conclusion="skipped")])
-                with self.assertRaises(SystemExit):
-                    train.require_failed_publish([*jobs, dict(name=name, conclusion="success")])
-        for title in train.ADVISORY:
-            train.require_failed_publish([*jobs, {"name": title, "conclusion": "failure"}])
-        for name, result in (
-            ("dev", "success"),
-            ("dev / deploy", "success"),
-            ("downstream / migrate", "success"),
-            ("lint", "failure"),
-            ("candidate", "skipped"),
-        ):
-            with self.subTest(name=name), self.assertRaises(SystemExit):
-                train.require_failed_publish([*jobs, {"name": name, "conclusion": result}])
+    def test_no_whole_job_retries(self):
+        with self.assertRaisesRegex(SystemExit, "another attempt"):
+            train.claim({"workflow_run": dict(self.run, run_attempt=2)})
 
-    def test_pinned_publication_retry_requires_a_failed_marker(self):
-        transfer = dict(name="Transient registry failure", conclusion="failure")
-        publish = dict(name="publish", conclusion="failure", steps=[transfer])
-        train.require_failed_publish([publish], clock=True)
-        for steps in ([], [dict(transfer, conclusion="skipped")], [dict(transfer, name="login")]):
-            with self.subTest(steps=steps), self.assertRaises(SystemExit):
-                train.require_failed_publish([dict(publish, steps=steps)], clock=True)
-
-    def test_pinned_publication_retry_rechecks_current_main(self):
-        run = dict(self.run, event="workflow_dispatch", run_attempt=2)
-        env = dict(
-            GITHUB_RUN_ID="71",
-            GITHUB_RUN_ATTEMPT="2",
-            GITHUB_SHA=run["head_sha"],
-            MAIN_SHA=run["head_sha"],
-        )
-        marker = dict(name="Transient registry failure", conclusion="failure")
-        jobs = [
-            dict(name="qg-verified", conclusion="success"),
-            dict(name="publish", conclusion="failure", steps=[marker]),
-        ]
+    def test_publication_retry_rechecks_current_main(self):
+        run = dict(self.run, event="workflow_dispatch", status="in_progress", conclusion=None)
+        jobs = [dict(name="qg-verified", conclusion="success", status="completed")]
         with (
-            patch.dict(os.environ, env),
+            patch.dict(os.environ, GITHUB_RUN_ID="71", GITHUB_SHA=run["head_sha"]),
             patch.object(train, "attempt_jobs", return_value=jobs),
             patch.object(
                 train, "api", return_value=dict(protected=True, commit=dict(sha="d" * 40))
             ),
             self.assertRaisesRegex(SystemExit, "Protected main moved"),
         ):
-            train.claim({"workflow_run": run}, publishing=True)
+            train.claim({"workflow_run": run}, retry=True)
 
     def test_green_skip_never_claims_an_artifact(self):
         evidence = {"total_count": 1, "jobs": [{"name": "qg-verified", "conclusion": "skipped"}]}
@@ -124,7 +90,6 @@ class TrainTest(unittest.TestCase):
         bundle = {**artifact, "expired": False}
         train.verify(self.run, receipt, "graph", bundle, self.base)
         retry = dict(self.run, status="in_progress", conclusion=None, run_attempt=2)
-        train.verify(retry, receipt, "graph", bundle, self.base, current=True, attempt=2)
         with self.assertRaises(SystemExit):
             train.verify(retry, receipt, "graph", bundle, self.base, current=True)
         for field in receipt:
