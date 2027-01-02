@@ -857,7 +857,18 @@ android-publish:
           run: echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 release-complete:
     name: Verify release
-    needs: [mobile-plan, migrate, prestable, soak, promote, github-release, android-build, android-publish, prestable-access]
+    needs:
+        [
+            mobile-plan,
+            migrate,
+            prestable,
+            soak,
+            promote,
+            github-release,
+            android-build,
+            android-publish,
+            prestable-access,
+        ]
     if: ${{ !cancelled() && needs.prestable-access.result == 'success' }}
     runs-on: ubuntu-latest
     permissions: {}
