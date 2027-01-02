@@ -22,6 +22,7 @@ def configuration(output: StringIO | None = None) -> Config:
     graph = ScriptDirectory.from_config(config)
     marker = (ROOT.parent / "revision").read_text().strip()
     if graph.get_heads() != [marker] or [item.revision for item in graph.walk_revisions()] != [
+        "0052",
         "0051",
         "0050",
         "0049",
@@ -32,7 +33,7 @@ def configuration(output: StringIO | None = None) -> Config:
     return config
 
 
-def plan(target: str = "0051") -> str:
+def plan(target: str = "0052") -> str:
     """Emit the entire shadow range, including Alembic's version update."""
     buffer = StringIO()
     command.upgrade(configuration(buffer), f"0048:{target}", sql=True)
@@ -44,7 +45,7 @@ def inspect_schema(db: Connection) -> str:
     versions = list(
         MigrationContext.configure(db, opts={"version_table_schema": "public"}).get_current_heads()
     )
-    if versions not in (["0048"], ["0049"], ["0050"], ["0051"]):
+    if versions not in (["0048"], ["0049"], ["0050"], ["0051"], ["0052"]):
         message = "Unsupported PostgreSQL baseline"
         raise ValueError(message)
     marker = db.exec_driver_sql("""
@@ -98,13 +99,64 @@ def inspect_schema(db: Connection) -> str:
         (name, "bigint" if name == "user_id" else "text", "NO", None)
         for name in ("user_id", "idempotency_key", "request_hash", "result_id")
     ]
-    if receipts != (expected_receipts if versions == ["0051"] else []):
+    if receipts != (expected_receipts if versions >= ["0051"] else []):
         message = "Financial create receipts catalog drift"
         raise ValueError(message)
+    _inspect_onboarding(db, installed=versions == ["0052"])
     return str(versions[0])
 
 
-def rehearse(db: Connection, target: str = "0051") -> str:
+def _inspect_onboarding(db: Connection, *, installed: bool) -> None:
+    table = db.exec_driver_sql("SELECT to_regclass('public.onboarding_progress')").scalar()
+    if (table is not None) != installed:
+        message = "Unexpected onboarding table for PostgreSQL revision"
+        raise ValueError(message)
+    if not installed:
+        return
+    columns = db.exec_driver_sql("""
+        SELECT attname, format_type(atttypid, atttypmod), attnotnull, atthasdef,
+               attidentity, attgenerated, attnum
+        FROM pg_catalog.pg_attribute
+        WHERE attrelid = 'public.onboarding_progress'::regclass AND attnum > 0 AND NOT attisdropped
+        ORDER BY attnum
+    """).all()
+    names = ("user_id", "revision", "step", "completed", "skipped")
+    if columns != [(name, "bigint", True, False, "", "", i) for i, name in enumerate(names, 1)]:
+        message = "Onboarding column drift"
+        raise ValueError(message)
+    constraints = db.exec_driver_sql("""
+        SELECT conname, pg_get_constraintdef(oid) FROM pg_catalog.pg_constraint
+        WHERE conrelid = 'public.onboarding_progress'::regclass AND contype <> 'n'
+    """).all()
+    if dict(constraints) != {
+        "onboarding_progress_pkey": "PRIMARY KEY (user_id)",
+        "onboarding_progress_user_id_fkey": (
+            "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE "
+            "DEFERRABLE INITIALLY DEFERRED"
+        ),
+        "onboarding_progress_revision_check": (
+            "CHECK (((revision >= 1) AND (revision <= '9007199254740991'::bigint)))"
+        ),
+        "onboarding_progress_step_check": "CHECK (((step >= 0) AND (step <= 6)))",
+        "onboarding_progress_check": "CHECK ((completed = ((step = 6))::integer))",
+        "onboarding_progress_check1": (
+            "CHECK (((skipped = ANY (ARRAY[(0)::bigint, (1)::bigint])) AND "
+            "((completed + skipped) <= 1)))"
+        ),
+    }:
+        message = "Onboarding constraint drift"
+        raise ValueError(message)
+    grants = db.exec_driver_sql("""
+        SELECT privilege_type, is_grantable FROM information_schema.table_privileges
+        WHERE table_schema='public' AND table_name='onboarding_progress' AND grantee='monori_app'
+        ORDER BY privilege_type
+    """).all()
+    if grants != [("INSERT", "NO"), ("SELECT", "NO"), ("UPDATE", "NO")]:
+        message = "Onboarding runtime grant drift"
+        raise ValueError(message)
+
+
+def rehearse(db: Connection, target: str = "0052") -> str:
     """Apply or verify the pinned target inside a private fixture transaction."""
     config = configuration()
     if not db.in_transaction() or db.exec_driver_sql(
@@ -119,7 +171,7 @@ def rehearse(db: Connection, target: str = "0051") -> str:
     db.exec_driver_sql("LOCK TABLE public.alembic_version IN EXCLUSIVE MODE")
     locked = monotonic()
     current = inspect_schema(db)
-    if target not in {"0049", "0050", "0051"} or current > target:
+    if target not in {"0049", "0050", "0051", "0052"} or current > target:
         msg = "Unsupported shadow target"
         raise ValueError(msg)
     if current == target:

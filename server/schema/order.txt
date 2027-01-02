@@ -10,3 +10,4 @@ recurring.sql
 transaction_amounts.sql
 push.sql
 financial_create_receipts.sql
+onboarding.sql

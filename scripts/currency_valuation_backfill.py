@@ -83,8 +83,8 @@ def _begin(connection: DatabaseConnection, *, apply: bool) -> None:
     if apply:
         begin_write(connection)
     revisions = connection.execute("SELECT version_num FROM alembic_version LIMIT 2").fetchall()
-    if [row[0] for row in revisions] not in (["0049"], ["0050"], ["0051"]):
-        msg = "Expected schema 0049, 0050 or 0051"
+    if [row[0] for row in revisions] not in (["0049"], ["0050"], ["0051"], ["0052"]):
+        msg = "Expected schema 0049, 0050, 0051 or 0052"
         raise ValueError(msg)
 
 

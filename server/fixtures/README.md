@@ -165,7 +165,8 @@ actual data directory, disabled TCP listening, database name, ownership and
 schema revision before writing. Do not copy this marker to another server.
 Remote targets including Kosm are intentionally not supported by this adapter.
 
-Only schema revision `0051` is accepted. When adding a migration, review the
+Only schema revision `0052` is accepted. `onboarding_progress` stays empty:
+the household is not a personal first-run session. When adding a migration, review the
 fixture mapping and update the exact revision in `postgres._verify_schema` alongside
 `server/postgres/revision`. Do not accept unknown future schemas by range.
 The seed explicitly uses `READ COMMITTED` so a concurrent initializer sees the
@@ -211,6 +212,11 @@ The earlier disabled `preview@example.invalid` and any manually registered users
 remain separate. Startup never resets an existing reviewer, including after a
 manual edit. A conflicting identity, changed fingerprint or rotated binding
 secret fails closed. Provision a new isolated preview instead of deleting rows.
+
+A preview created before the onboarding revision moved to 0052 may already
+have `onboarding_progress` at 0050 instead of the push tables. The numbered
+migration refuses to replace that table and startup rolls back. Preserve the
+reviewer database and request an isolated preview; never restamp or reset it.
 
 Only the preview upgrader recognizes the earlier recurring `0047` from `a6bf587d`.
 It checks the schema before applying the missing exchange-rate migration and

@@ -21,7 +21,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0051"
+HEAD = "0052"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -208,7 +208,7 @@ def test_explicit_sqlite_upgrade_is_isolated_from_postgres(
         postgres.assert_called_once_with(url)
 
 
-@pytest.mark.parametrize("revision", ["0046", "0048", "0049", "0050", "0051"])
+@pytest.mark.parametrize("revision", ["0046", "0048", "0049", "0050", "0051", "0052"])
 def test_adopting_unstamped_schema_clears_only_live_transfer_categories(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -232,6 +232,9 @@ def test_adopting_unstamped_schema_clears_only_live_transfer_categories(
                 "BEGIN;\nCREATE TABLE IF NOT EXISTS financial_create_receipts"
             )[0]
             assert "financial_create_receipts" not in schema
+        elif revision == "0051":
+            schema = schema.partition("CREATE TABLE IF NOT EXISTS onboarding_progress")[0]
+            assert "onboarding_progress" not in schema
         raw.executescript(schema)
         if not before_rates:
             raw.execute("INSERT INTO exchange_rates VALUES ('2026-01-03','USD',321,4,'manual')")
@@ -1126,7 +1129,7 @@ def test_financial_create_receipts_guard_downgrade(tmp_path: pathlib.Path) -> No
     with pytest.raises(RuntimeError, match="Cannot downgrade with financial create receipts"):
         command.downgrade(config, "0050")
     with closing(sqlite3.connect(path)) as db:
-        assert _revision(db) == HEAD
+        assert _revision(db) == "0051"
         assert db.execute("SELECT result_id FROM financial_create_receipts").fetchone() == ("3",)
         db.execute("DELETE FROM financial_create_receipts")
         db.commit()

@@ -260,6 +260,10 @@ KEYS = {
     "announcement_inbox.announcement_inbox_user_id_fkey": (
         "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED"
     ),
+    "onboarding_progress.onboarding_progress_pkey": "PRIMARY KEY (user_id)",
+    "onboarding_progress.onboarding_progress_user_id_fkey": (
+        "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED"
+    ),
     "dashboard_layouts.dashboard_layouts_pkey": "PRIMARY KEY (user_id)",
     "dashboard_layouts.dashboard_layouts_user_id_fkey": (
         "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED"

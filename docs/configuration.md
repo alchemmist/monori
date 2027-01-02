@@ -13,6 +13,7 @@ Announcement delivery, read status and dismissal are scoped to the signed-in rec
 | `MONORI_DATABASE_URL` | *(unset)* | Nonempty selects PostgreSQL for application connections. Apply numbered migrations and grants separately. |
 | `MONORI_SQLITE_JOURNAL_MODE` | `DELETE` | SQLite only; `WAL` is also supported. Checked at bootstrap. |
 | `MONORI_APNS_ENABLED` | *(unset)* | `1` enables [APNs delivery](#apns-delivery) on the API with explicit provider settings. |
+| `MONORI_ONBOARDING` | *(unset)* | Only `1` enables the API's [onboarding progress](api.md#onboarding-progress) reads and writes. Otherwise authenticated requests return 409. No wizard UI is enabled. |
 | `MONORI_RECURRING` | *(unset)* | `1` enables [recurring payment endpoints](api.md#recurring-payments), not a timer. |
 | `MONORI_DB` | `server/data/monori.db` | Absolute path to the SQLite database file. Its parent directory is created on startup. In Docker this is set to `/app/data/monori.db`. |
 | `MONORI_ENCRYPTION_KEY` | *(auto)* | A urlsafe base64 32-byte Fernet key used to encrypt stored bank credentials, cached sessions and APNs device tokens at rest. If unset, one is generated once and persisted owner-only as `.encryption_key` next to the database. Set it explicitly to manage the key yourself: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. |

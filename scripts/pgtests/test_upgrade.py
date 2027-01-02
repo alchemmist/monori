@@ -24,7 +24,7 @@ QUOTES = [
 ]
 
 
-@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046", "0047", "0048", "0049", "0050", "0051"])
+@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044", "0045", "0046", "0047", "0048", "0049", "0050", "0051", "0052"])
 def pg_source(tmp_path, request):
     path = tmp_path / "history.sqlite"
     target = seed_refund_history(path)
@@ -61,8 +61,10 @@ def pg_source(tmp_path, request):
                     (2**63 - 1,),
                 )
                 db.execute("UPDATE transactions SET actual_account_amount=0 WHERE id=3")
-            if request.param == "0051":
+            if request.param >= "0051":
                 db.execute("INSERT INTO financial_create_receipts VALUES (1,'key','digest','3')")
+            if request.param == "0052":
+                db.execute("INSERT INTO onboarding_progress VALUES (1, 2, 4, 0, 1)")
     return path
 
 
@@ -220,8 +222,21 @@ def test_refund_upgrade(pg_target, pg_source):
                 "SELECT has_table_privilege('monori_app','financial_create_receipts',%s)", (privilege,)
             ).fetchone() == (privilege in ("SELECT", "INSERT"),)
         assert db.execute("SELECT * FROM financial_create_receipts").fetchall() == (
-            [(1, "key", "digest", "3")] if version == "0051" else []
+            [(1, "key", "digest", "3")] if version >= "0051" else []
         )
+        onboarding = (migrations / "0052_onboarding_progress.sql").read_text()
+        if version < "0052":
+            db.execute(onboarding)
+        with pytest.raises(psycopg.errors.RaiseException, match="requires revision 0051"), db.transaction():
+            db.execute(onboarding)
+        db.execute((migrations / "grants/0052.sql").read_text())
+        assert db.execute("SELECT * FROM onboarding_progress").fetchall() == (
+            [(1, 2, 4, 0, 1)] if version == "0052" else []
+        )
+        for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+            assert db.execute(
+                "SELECT has_table_privilege('monori_app','onboarding_progress',%s)", (privilege,)
+            ).fetchone() == (privilege != "DELETE",)
         db.execute((migrations / "grants/0048.sql").read_text())
         db.execute((migrations / "grants/0044.sql").read_text())
         db.execute((migrations / "grants/0047.sql").read_text())
@@ -238,7 +253,7 @@ def test_refund_upgrade(pg_target, pg_source):
         db.commit()
         if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0051",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0052",)
         metadata = db.execute("SELECT currency,card FROM transactions WHERE id=3").fetchone()
         assert metadata == (("RUB", "1234") if version >= "0038" else ("", ""))
         assert db.execute(
@@ -276,11 +291,36 @@ def _catalog(db):
     return [db.exec_driver_sql(query).all() for query in queries]
 
 
-def test_refund_upgrade_alembic(pg_target):
+def _race_shadow_upgrade(engine, rehearse, sql):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
     from pglast import ast, parse_sql
+    from sqlalchemy import event
+
+    barrier = Barrier(2, timeout=10)
+    actual = []
+
+    def capture(conn, cursor, statement, params, context, many):
+        if context.isddl or statement.startswith("GRANT "):
+            actual.extend(item.stmt for item in parse_sql(statement))
+
+    def contender():
+        with engine.begin() as writer:
+            barrier.wait()
+            return rehearse(writer)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writers = [pool.submit(contender) for _ in range(2)]
+        assert sorted(writer.result() for writer in writers) == ["applied", "no-op"]
+    assert actual == [
+        item.stmt for item in parse_sql(sql)
+        if isinstance(item.stmt, (ast.AlterTableStmt, ast.CreateStmt, ast.GrantStmt))
+    ]
+
+
+def test_refund_upgrade_alembic(pg_target):
     from sqlalchemy import create_engine, event
     from sqlalchemy.exc import DBAPIError
 
@@ -296,6 +336,14 @@ def test_refund_upgrade_alembic(pg_target):
         if version < "0048":
             with pytest.raises(ValueError, match="Unsupported"):
                 rehearse(db)
+            return
+        if version == "0052":
+            with pytest.raises(ValueError, match="grant drift"):
+                runner.rehearse(db)
+            db.rollback()
+            db.exec_driver_sql(Path("server/postgres/grants/0052.sql").read_text())
+            assert runner.rehearse(db) == "no-op"
+            assert db.exec_driver_sql("SELECT * FROM onboarding_progress").all() == [(1, 2, 4, 0, 1)]
             return
         if version >= "0050":
             assert runner.rehearse(db, version) == "no-op"
@@ -334,25 +382,7 @@ def test_refund_upgrade_alembic(pg_target):
         with pytest.raises(DBAPIError, match="division by zero"), db.begin():
             rehearse(db)
         event.remove(db, "before_cursor_execute", fail_second_ddl)
-        barrier = Barrier(2, timeout=10)
-        actual = []
-
-        def capture(conn, cursor, statement, params, context, many):
-            if context.isddl:
-                actual.extend(item.stmt for item in parse_sql(statement))
-
-        def contender():
-            with engine.begin() as writer:
-                barrier.wait()
-                return rehearse(writer)
-
-        event.listen(engine, "before_cursor_execute", capture)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            writers = [pool.submit(contender) for _ in range(2)]
-            assert sorted(writer.result() for writer in writers) == ["applied", "no-op"]
-        assert actual == [
-            item.stmt for item in parse_sql(runner.plan("0049")) if isinstance(item.stmt, ast.AlterTableStmt)
-        ]
+        _race_shadow_upgrade(engine, rehearse, runner.plan("0049"))
         assert _catalog(db) == expected
     engine.dispose()
     with engine.begin() as fresh:
@@ -368,6 +398,10 @@ def test_refund_upgrade_push_shadow(pg_target):
         return [db.exec_driver_sql(query).all() for query in (
             "SELECT * FROM transactions ORDER BY id",
             "SELECT * FROM alembic_version",
+            "SELECT * FROM financial_create_receipts ORDER BY user_id, idempotency_key",
+            "SELECT * FROM onboarding_progress ORDER BY user_id",
+            "SELECT privilege_type, is_grantable FROM information_schema.table_privileges "
+            "WHERE table_schema='public' AND table_name='onboarding_progress' AND grantee='monori_app' ORDER BY privilege_type",
             "SELECT * FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name, ordinal_position",
             "SELECT conname,pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY conname",
             "SELECT * FROM pg_indexes WHERE schemaname='public' ORDER BY indexname",
@@ -376,13 +410,16 @@ def test_refund_upgrade_push_shadow(pg_target):
     engine = create_engine(pg_target.replace("postgresql:", "postgresql+psycopg:"))
     with engine.connect() as db:
         version = db.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one()
-        if version not in ("0048", "0049", "0050"):
+        if version not in ("0048", "0049", "0050", "0051"):
             return
         if version == "0048":
             db.exec_driver_sql(Path("server/postgres/0049_transaction_amounts.sql").read_text())
         if version < "0050":
             db.exec_driver_sql(Path("server/postgres/0050_push.sql").read_text())
-        db.exec_driver_sql(Path("server/postgres/0051_financial_create_receipts.sql").read_text())
+        if version < "0051":
+            db.exec_driver_sql(Path("server/postgres/0051_financial_create_receipts.sql").read_text())
+        db.exec_driver_sql(Path("server/postgres/0052_onboarding_progress.sql").read_text())
+        db.exec_driver_sql(Path("server/postgres/grants/0052.sql").read_text())
         expected = catalog(db)
         db.rollback()
         with db.begin():
@@ -390,6 +427,17 @@ def test_refund_upgrade_push_shadow(pg_target):
             assert catalog(db) == expected
         with db.begin():
             assert rehearse(db) == "no-op"
+            for statement in (
+                "DROP TABLE onboarding_progress",
+                "ALTER TABLE onboarding_progress ALTER COLUMN step DROP NOT NULL",
+                "ALTER TABLE onboarding_progress DROP CONSTRAINT onboarding_progress_check",
+                "GRANT DELETE ON onboarding_progress TO monori_app",
+            ):
+                with db.begin_nested() as trial:
+                    db.exec_driver_sql(statement)
+                    with pytest.raises(ValueError):
+                        rehearse(db)
+                    trial.rollback()
             with db.begin_nested() as trial:
                 db.exec_driver_sql("ALTER TABLE financial_create_receipts DROP COLUMN result_id")
                 with pytest.raises(ValueError, match="Financial create receipts catalog drift"):
@@ -398,3 +446,35 @@ def test_refund_upgrade_push_shadow(pg_target):
             db.exec_driver_sql("ALTER TABLE push_devices DROP COLUMN encrypted")
             with pytest.raises(ValueError, match="Push catalog drift"):
                 rehearse(db)
+
+
+def test_refund_upgrade_onboarding_shadow(pg_target):
+    from sqlalchemy import create_engine, event
+    from sqlalchemy.exc import DBAPIError
+
+    from monori.server.postgres.graph.runner import plan, rehearse
+
+    engine = create_engine(pg_target.replace("postgresql:", "postgresql+psycopg:"))
+    with engine.connect() as db:
+        if db.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() != "0051":
+            return
+        db.rollback()
+
+        def fail_grant(connection, cursor, statement, params, context, many):
+            if statement.startswith("GRANT SELECT, INSERT, UPDATE ON public.onboarding_progress"):
+                cursor.execute("SELECT 1 / 0")
+
+        event.listen(db, "before_cursor_execute", fail_grant)
+        with pytest.raises(DBAPIError, match="division by zero"), db.begin():
+            rehearse(db)
+        event.remove(db, "before_cursor_execute", fail_grant)
+        with db.begin():
+            assert db.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0051"
+            assert db.exec_driver_sql("SELECT to_regclass('public.onboarding_progress')").scalar() is None
+
+    onboarding = plan().split("-- Running upgrade 0051 -> 0052")[1]
+    _race_shadow_upgrade(engine, rehearse, onboarding)
+    engine.dispose()
+    with engine.begin() as fresh:
+        assert rehearse(fresh) == "no-op"
+        assert fresh.exec_driver_sql("SELECT * FROM financial_create_receipts").all() == [(1, "key", "digest", "3")]

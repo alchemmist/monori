@@ -235,7 +235,7 @@ mixed count cannot rule out a previously skipped import.
 ## Read-only historical valuation preflight
 
 Use the [inventory setup](#read-only-legacy-currency-inventory) on a protected
-copy at schema **0049** with read access to `transactions`, `accounts`, `users`
+copy at schema **0049, 0050, 0051 or 0052** with read access to `transactions`, `accounts`, `users`
 and `exchange_rates`. Set exactly one of `MONORI_DB` and `MONORI_DATABASE_URL`.
 Run from the repository root:
 
@@ -286,12 +286,17 @@ opening balances, verify historical account changes or enable any workflow.
 
 ## Offline reporting backfill rehearsal
 
-**Disposable, isolated 0049, 0050 or 0051 clone only. Never run on a live database or promote
+**Disposable, isolated 0049, 0050, 0051 or 0052 clone only. Never run on a live database or promote
 this copy.** Verify the backup and [preflight](#read-only-historical-valuation-preflight)
 first. Fence all other writers for the entire run, including old servers,
 sync jobs, admin SQL and quote changes. Each applied batch takes the application
 write lock before reading; it cannot prove isolation between batches or stop
 external SQL. Discard the clone to undo the rehearsal.
+
+Preview and apply require exactly one `alembic_version` row naming one of those
+four revisions. Revision 0052 adds only onboarding progress, which neither
+operation reads or changes. Missing, multiple or unreviewed revisions stop the
+batch before scanning.
 
 Unset `MONORI_DB` and `MONORI_DATABASE_URL`. Set only `MONORI_CLONE_DB` to an
 existing SQLite copy or `MONORI_CLONE_DATABASE_URL` to a protected PostgreSQL

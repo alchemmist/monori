@@ -112,7 +112,7 @@ def test_legacy_recurring_preview(preview: str, password: str) -> None:
     payment = copy.ids["purchase.pending"]
     with psycopg.connect(preview) as db:
         db.execute("""
-            DROP TABLE financial_create_receipts, push_outbox, push_devices;
+            DROP TABLE onboarding_progress, financial_create_receipts, push_outbox, push_devices;
             ALTER TABLE transactions DROP COLUMN base_amount, DROP COLUMN actual_account_amount;
             ALTER TABLE users DROP COLUMN base_currency, DROP COLUMN time_zone;
             DROP TABLE exchange_rates;
@@ -141,7 +141,7 @@ def test_legacy_recurring_preview(preview: str, password: str) -> None:
         assert broken.execute("SELECT to_regclass('exchange_rates')").fetchone() == (None,)
     assert _run(preview, password).ids == copy.ids
     with psycopg.connect(preview) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0051",)]
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0052",)]
         assert db.execute(
             "SELECT count(*) FROM transactions"
             " WHERE base_amount IS NOT NULL OR actual_account_amount IS NOT NULL"
@@ -170,7 +170,7 @@ def _debit_preview(preview: str, password: str) -> Copy:
     copy = _run(preview, password)
     with psycopg.connect(preview) as db:
         db.execute("""
-            DROP TABLE financial_create_receipts, push_outbox, push_devices;
+            DROP TABLE onboarding_progress, financial_create_receipts, push_outbox, push_devices;
             UPDATE alembic_version SET version_num='0049';
             ALTER TABLE transactions RENAME COLUMN actual_account_amount TO actual_account_debit;
             ALTER TABLE transactions ADD CHECK (actual_account_debit >= 0);
@@ -203,7 +203,7 @@ def test_0049_debit_preview_restarts_without_reseeding(preview: str, password: s
         db.execute("UPDATE transactions SET actual_account_amount=-100 WHERE id=%s", (item,))
     assert not _run(preview, password).created
     with psycopg.connect(preview) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0051",)]
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0052",)]
         assert db.execute(
             "SELECT comment,base_amount,actual_account_amount FROM transactions WHERE id=%s",
             (item,),
@@ -234,3 +234,19 @@ def test_0049_debit_preview_refuses_drift(preview: str, password: str) -> None:
                 _migrate(db)
             assert db.execute(query).fetchall() == before
             assert db.execute("SELECT user_id FROM fixture_copies").fetchall() == [(copy.user_id,)]
+
+
+def test_conflicting_onboarding_preview_preserves_reviewer(preview: str, password: str) -> None:
+    copy = _run(preview, password)
+    with psycopg.connect(preview) as db:
+        db.execute("DROP TABLE financial_create_receipts, push_outbox, push_devices")
+        db.execute("UPDATE alembic_version SET version_num='0050'")
+        db.execute("INSERT INTO onboarding_progress VALUES (%s, 2, 4, 0, 1)", (copy.user_id,))
+    with pytest.raises(psycopg.errors.DuplicateTable):
+        _run(preview, password)
+    with psycopg.connect(preview) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [("0050",)]
+        assert db.execute("SELECT to_regclass('financial_create_receipts')").fetchone() == (None,)
+        assert db.execute("SELECT * FROM onboarding_progress").fetchall() == [
+            (copy.user_id, 2, 4, 0, 1)
+        ]

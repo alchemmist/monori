@@ -55,6 +55,11 @@ TABLES = {
     "category_group_types": Policy("id type transaction_sign is_goal uid", "shared", 3),
     "category_groups": Policy("id user_id? name sort type_id uid", "owned", 5),
     "dashboard_layouts": Policy("user_id revision document", "owned", 1),
+    "onboarding_progress": Policy(
+        "user_id revision step completed skipped",
+        "empty",
+        "Only a personal user can save first-run progress.",
+    ),
     "exchange_rates": Policy(
         "day code numerator denominator source",
         "empty",
@@ -255,6 +260,15 @@ CHECKS = {
     ),
     "exchange_rates.exchange_rates_denominator_check": "CHECK ((denominator > 0))",
     "exchange_rates.exchange_rates_numerator_check": "CHECK ((numerator > 0))",
+    "onboarding_progress.onboarding_progress_revision_check": (
+        "CHECK (((revision >= 1) AND (revision <= '9007199254740991'::bigint)))"
+    ),
+    "onboarding_progress.onboarding_progress_step_check": "CHECK (((step >= 0) AND (step <= 6)))",
+    "onboarding_progress.onboarding_progress_check": "CHECK ((completed = ((step = 6))::integer))",
+    "onboarding_progress.onboarding_progress_check1": (
+        "CHECK (((skipped = ANY (ARRAY[(0)::bigint, (1)::bigint])) AND "
+        "((completed + skipped) <= 1)))"
+    ),
     "recurring_transactions.recurring_transactions_frequency_check": (
         "CHECK ((frequency = ANY (ARRAY['daily'::text, 'weekly'::text, "
         "'monthly'::text, 'yearly'::text])))"
