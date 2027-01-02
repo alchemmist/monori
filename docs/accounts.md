@@ -51,6 +51,29 @@ when hidden. Other rows must be visible and categorized, split, linked as a
 transfer or marked with transfer source. Ordinary uncategorized payments
 do not count. A tracking balance is still real even when excluded from Budget.
 
+### Internal valuation checks
+
+The public API still uses the [legacy currency contract](api.md#currency-compatibility).
+Only trusted internal writes can request valuation. They check a new or edited
+opening in the owner's reporting currency before commit. The opening date wins;
+only a missing date follows the earliest transaction (even hidden), then today
+in UTC if the account is empty. A blank date is invalid. Zero and same-currency
+amounts need no quote, but still require valid dates and currencies.
+
+For example, moving a January transaction into an account whose first transaction
+was in March can move its undated opening back to January. A March quote cannot
+price that opening. The internal move check runs **after** the move, under the
+same write lock, for both surviving accounts. When deleting and reassigning,
+only the destination survives. Reassignment checks the moved rows in both
+account and reporting units, preserves their original currencies and refuses
+to carry an explicit bank posting, even zero, to a different account.
+
+Internal reconciliation refuses mixed or unconfirmed currencies and explicit
+postings: the current balance calculation uses raw movements. Otherwise an
+adjustment uses the account currency and its own dated reporting value. A
+missing price or unsafe amount rolls back the write, including any receipt.
+These checks do not certify unrelated history or enable multi-currency balances.
+
 ## Tracking accounts
 
 Check **Exclude from budget** to track a balance without including it in
