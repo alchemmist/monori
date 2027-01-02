@@ -46,7 +46,7 @@ jobs:
                   cd "$RUNNER_TEMP/input"
                   [[ $DIGEST =~ ^[0-9a-f]{64}$ && -f unsigned.apk && ! -L unsigned.apk ]]
                   echo "$DIGEST  unsigned.apk" | sha256sum --check
-                  sdkmanager --install 'build-tools;36.0.0'
+                  "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;36.0.0'
             - name: Sign and inspect using protected credentials
               env:
                   KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

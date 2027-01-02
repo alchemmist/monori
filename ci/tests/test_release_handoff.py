@@ -392,6 +392,9 @@ def test_release_runner_routing() -> None:
     assert "github.ref_protected" in android["if"]
     assert "github.workflow_ref" in android["if"]
     assert "sha256sum --check" in str(android["steps"])
+    assert '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install' in str(
+        android["steps"][2]["run"]
+    )
     for key, job in release.items():
         assert job["runs-on"] == "${{ " + SOCRAT_ROUTE + " }}"
         name = "production-auto" if key == "promote" else "socrat-main"
