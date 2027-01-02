@@ -18,13 +18,10 @@ run-name: Rollback to deployment ${{ inputs.deployment_id }}
                 default: false
 permissions: {}
 concurrency:
-    group: monori-release
-    cancel-in-progress: false
+    group: monori-production-write
+    queue: max
 jobs:
     rollback:
-        concurrency:
-            group: monori-production-write
-            queue: max
         if: >-
             github.event_name == 'workflow_dispatch' && github.repository == 'alchemmist/monori' &&
             github.ref == 'refs/heads/main' && github.ref_protected && inputs.expected_sha != '' &&

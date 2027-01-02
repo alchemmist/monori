@@ -7,27 +7,28 @@ from monori.ci.lib.flaky_tests import SubprocessExecutor
 
 
 def test_platform_gates_before_shared_migration(tmp_path: Path) -> None:
-    workflow = Path(".github/workflows/release-downstream.yml")
+    workflow = Path(".github/workflows/github-release.yml")
     jobs = yaml.safe_load(workflow.read_text())["jobs"]
     assert not list(workflow.parent.glob("ios*.yml"))
     assert "IOS_VERIFY_RELEASE" not in workflow.read_text()
     job = jobs["android-build"]
     assert job["needs"] == "mobile-plan"
     assert job["permissions"] == {"contents": "read"}
-    assert job["with"] == {"version": "${{ needs.mobile-plan.outputs.version }}"}
+    assert job["env"]["VERSION"] == "${{ needs.mobile-plan.outputs.version }}"
     assert "secrets" not in job
-    gate = jobs["mobile-gate"]
-    assert gate["needs"] == ["mobile-plan", "android-build"]
+    gate = jobs["migrate"]
+    assert {"mobile-plan", "android-build", "android-emulator"} <= set(gate["needs"])
     assert "!cancelled()" in gate["if"]
-    assert gate["permissions"] == {}
+    assert "needs.android-emulator.outputs.verified" in str(gate["steps"][0])
     script = gate["steps"][0]["run"]
-    base = {"PLAN": "success", "ANDROID": "", "APK": "skipped"}
+    base = {"PLAN": "success", "ANDROID": "", "APK": "skipped", "SMOKE": "skipped"}
     base.update(VERSION="", REQUEST_ANDROID="")
     android = {
         "VERSION": "0.0.12",
         "ANDROID": "enabled",
         "APK": "success",
         "EMULATOR": "0.0.12",
+        "SMOKE": "success",
         "ARTIFACT": "4",
         "DIGEST": "a" * 64,
     }
@@ -39,6 +40,7 @@ def test_platform_gates_before_shared_migration(tmp_path: Path) -> None:
         ({"PLAN": "failure"}, False),
         (android | {"APK": "skipped"}, False),
         (android | {"EMULATOR": ""}, False),
+        (android | {"SMOKE": "failure"}, False),
         (android | {"ARTIFACT": ""}, False),
         (android | {"DIGEST": "bad"}, False),
     ]:
@@ -50,11 +52,11 @@ def test_platform_gates_before_shared_migration(tmp_path: Path) -> None:
 
 
 def test_skipped_mobile_ancestors_cannot_hide_missing_promotion(tmp_path: Path) -> None:
-    workflow = Path(".github/workflows/release-downstream.yml")
+    workflow = Path(".github/workflows/github-release.yml")
     jobs = yaml.safe_load(workflow.read_text())["jobs"]
     for stage in ("prestable", "soak", "promote", "github-release", "release-complete"):
         assert "!cancelled()" in jobs[stage]["if"]
-    script = jobs["release-complete"]["steps"][0]["run"]
+    script = jobs["release-complete"]["steps"][1]["run"]
     base = dict.fromkeys(("PLAN", "MIGRATION", "SLOT", "SOAK", "PROMOTION", "RELEASE"), "success")
     base.update(
         ANDROID="",

@@ -471,9 +471,9 @@ def test_artifact_consumers_wait_for_their_producers() -> None:
                 "qg-admission-result",
                 "commissioning",
             ]
-            for call in ("dev", "downstream"):
+            for call in ("dev-deploy", "dev-accept", "migrate", "prestable", "promote"):
                 assert "publish" in jobs[call]["needs"]
-                assert jobs[call]["with"]["manifest"] == "${{ needs.publish.outputs.manifest }}"
+                assert "${{ needs.publish.outputs.manifest }}" in str(jobs[call])
         producers = {
             step["with"]["name"]: name
             for name, job in jobs.items()
@@ -483,7 +483,11 @@ def test_artifact_consumers_wait_for_their_producers() -> None:
         for name, job in jobs.items():
             for step in job.get("steps", []):
                 if step.get("uses", "").startswith("actions/download-artifact@"):
-                    assert producers[step["with"]["name"]] in job["needs"], name
+                    if "artifact-ids" in step["with"]:
+                        producer = step["with"]["artifact-ids"].split(".")[1]
+                        assert producer in job["needs"], name
+                    else:
+                        assert producers[step["with"]["name"]] in job["needs"], name
             assert job.get("permissions", {}).get("packages") != "write"
         eslint = jobs["web-eslint"]["steps"]
         command = next(i for i, step in enumerate(eslint) if step.get("id") == "quality-command")

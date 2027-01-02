@@ -17,5 +17,5 @@ run-name: Release ${{ inputs.main_sha || github.sha }}
 permissions:
     contents: read
 concurrency:
-    group: monori-release
-    cancel-in-progress: false
+    group: monori-production-write
+    queue: max

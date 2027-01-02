@@ -137,8 +137,8 @@ base SHA cache when available. Run `make coverage-diff` locally for both.
 The scheduler decides **when** to request a release. `github-release.yml` has
 one path: verify protected `main`, publish the verified images, deploy to Dev,
 run mandatory browser E2E, then run the [staged promotion](release-environments.md#staged-promotion-runbook)
-through production verification and publication. Dev and downstream are internal
-workflow calls, not standalone dispatches. A manual release runs the same gates:
+through production verification and publication. All stages are jobs in Release,
+not reusable workflow calls. A manual release runs the same gates:
 
 ```sh
 gh workflow run github-release.yml --ref main -f bump=patch
@@ -171,7 +171,7 @@ record alone neither blocks a new candidate nor proves what is serving.
 `qg-admit` and `commissioning` if verification never starts. Only `qg-verified`
 confirms the graph. The publisher checks the current run, original candidate
 receipt, graph digest, GitOps base and unexpired archive digest before registry
-login. Dev and downstream must use the manifest from that publication attempt.
+login. Dev and production jobs must use the manifest from that publication attempt.
 
 #### Failure handling
 

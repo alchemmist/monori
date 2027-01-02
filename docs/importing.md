@@ -141,9 +141,14 @@ logs, `fns_sms_start` identifies the request for a code and `fns_sms` the
 verification step. HTTP 422 during verification does not by itself establish
 that the code was mistyped or that FNS was offline.
 
-The first sync requests the last 30 calendar days. Sync again to fetch newer
-receipts. Monori also checks the previous seven days for late arrivals. If
-scheduled sync is enabled on your server, you can opt in after a successful
+The first sync requests the last 30 calendar days. An incremental sync reuses
+the saved session and tries to renew it if FNS rejects the access token.
+It starts seven days before the last successful incremental sync to catch
+late arrivals. Receipts already imported count as skipped, not new. For
+example, ten unchanged receipts and one new receipt add just one receipt
+and leave existing links intact.
+
+If scheduled sync is enabled on your server, you can opt in after a successful
 sync. Scheduled reads use the saved session without sending your phone number
 to the worker. If sign-in is required again, sync manually and re-enable the
 schedule. Disconnecting removes the login, not your saved receipt decisions.

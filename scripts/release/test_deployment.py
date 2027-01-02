@@ -121,6 +121,48 @@ class DeploymentTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "drift"):
                 train.confirmed_production()
 
+    def test_missing_deployment_cannot_authorize_release_notes(self):
+        with (
+            patch.object(train, "raw", return_value=""),
+            patch.object(train, "gitops", return_value=(self.sha, self.images)),
+            patch.object(train, "api", return_value=[]),
+            self.assertRaisesRegex(SystemExit, "Deployment drift"),
+        ):
+            train.confirmed_production()
+
+    def test_success_for_another_image_set_cannot_authorize_release_notes(self):
+        changed = dict(self.images, sync="sha256:" + "e" * 64)
+        with (
+            patch.object(train, "raw", return_value=""),
+            patch.object(train, "gitops", return_value=(self.sha, changed)),
+            patch.object(train, "api", side_effect=[[self.record], [self.success]]),
+            self.assertRaisesRegex(SystemExit, "Deployment drift"),
+        ):
+            train.confirmed_production()
+
+    def test_only_the_deploying_bot_can_confirm_a_rollout(self):
+        status = dict(self.success, creator={"login": "another-bot"})
+        with (
+            patch.object(train, "raw", return_value=""),
+            patch.object(train, "gitops", return_value=(self.sha, self.images)),
+            patch.object(train, "api", side_effect=[[self.record], [status]]),
+            self.assertRaisesRegex(SystemExit, "not confirmed"),
+        ):
+            train.confirmed_production()
+
+    def test_rollback_rejects_stale_base_before_loading_target(self):
+        with (
+            patch.dict(os.environ, BASE_SHA="c" * 40),
+            patch.object(deployment, "raw", return_value=""),
+            patch.object(deployment, "gitops", return_value=(self.sha, self.images)),
+            patch.object(deployment, "rollback") as target,
+            patch.object(deployment, "post") as post,
+        ):
+            with self.assertRaisesRegex(SystemExit, "Expected current GitOps SHA changed"):
+                deployment.run("rollback")
+            target.assert_not_called()
+            post.assert_not_called()
+
     def test_observer_failure_never_reports_success(self):
         with (
             patch.dict(

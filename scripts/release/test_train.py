@@ -49,6 +49,11 @@ class TrainTest(unittest.TestCase):
     def test_publish_retry_only_before_deployment(self):
         jobs = [{"name": "publish", "conclusion": "failure"}]
         train.require_failed_publish(jobs)
+        for name in train.DEPLOYMENT_JOBS | {"Web E2E · Chromium (1/2)"}:
+            with self.subTest(name=name):
+                train.require_failed_publish([*jobs, dict(name=name, conclusion="skipped")])
+                with self.assertRaises(SystemExit):
+                    train.require_failed_publish([*jobs, dict(name=name, conclusion="success")])
         for title in train.ADVISORY:
             train.require_failed_publish([*jobs, {"name": title, "conclusion": "failure"}])
         for name, result in (
