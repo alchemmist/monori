@@ -38,6 +38,18 @@ def _post(client: TestClient, action: str, data: bytes) -> httpx2.Response:
     )
 
 
+def test_workbook_request_boundary(client: TestClient) -> None:
+    path = "/api/import/workbook/preview"
+    files = {"file": ("book.xlsx", bytes(upload.MAX_FILE_BYTES), "application/octet-stream")}
+    probe = client.build_request("POST", path, files=files, data={"mapping": "{}"})
+    padding = upload.MAX_REQUEST_BYTES - int(probe.headers["content-length"])
+    for extra, expected in ((0, 400), (1, 413)):
+        mapping = "{}" + " " * (padding + extra)
+        response = client.post(path, files=files, data={"mapping": mapping})
+        assert int(response.request.headers["content-length"]) == upload.MAX_REQUEST_BYTES + extra
+        assert response.status_code == expected
+
+
 @pytest.mark.parametrize("action", ["preview", "commit"])
 def test_workbook_file_boundary(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, action: str
