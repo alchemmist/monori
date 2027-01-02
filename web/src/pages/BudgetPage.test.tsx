@@ -603,6 +603,40 @@ describe("BudgetPage", () => {
             });
         });
 
+        it.each(["response", "network error"])(
+            "ignores a delayed quick budget %s after the session changes",
+            async (outcome) => {
+                const snapshot = seed({
+                    demoAsOf: "2026-03-01",
+                    budgets: [{ categoryId: 2, month: 3, amount: 350 }],
+                });
+                let finish!: () => void;
+                const save = vi.spyOn(api, "bulkBudgets").mockReturnValue(
+                    new Promise((resolve, reject) => {
+                        finish = () =>
+                            outcome === "response"
+                                ? resolve({ set: 1 })
+                                : reject(new Error("Offline"));
+                    }),
+                );
+                const { user, unmount } = render(computeRange(snapshot, YEAR, YEAR).get(YEAR)!);
+                await user.click(screen.getByText("Month"));
+                await user.click(
+                    screen.getByRole("button", { name: "Quick budget for March 2026" }),
+                );
+                await user.click(
+                    await screen.findByRole("menuitem", { name: /Budget like last month/ }),
+                );
+                expect(save).toHaveBeenCalledOnce();
+                unmount();
+                if (outcome === "response") useStore.getState().logout();
+                else localStorage.setItem("monori_token", "next-user");
+                seed();
+                await act(async () => finish());
+                expect(useStore.getState().toast).toBeNull();
+            },
+        );
+
         it("persists a month quick budget in one guarded batch and refreshes available and carry", async () => {
             seedWithGoal({
                 demoAsOf: "2026-03-01",

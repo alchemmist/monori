@@ -2,7 +2,8 @@ import { demoSession } from "../demo/session.js";
 import { reportDate } from "../demo/reportDate.js";
 import { reportBudget } from "../loadTrace.js";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStore } from "../store.js";
+import { currentSession, sessionStamp, useStore } from "../store.js";
+import { SessionChangedError } from "../store/context.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import { MONTHS, normalizeKop } from "../format.js";
 import { goalProgress } from "../engine/goals.js";
@@ -151,11 +152,13 @@ export function useBudgetEditor(
     };
 
     const saveQuickBudget = async (edit: BudgetCellModel | BudgetCellModel[]) => {
+        const stamp = sessionStamp();
         setSavingQuickBudget(true);
         const bulk = Array.isArray(edit);
         try {
             if (bulk) await setBudgets(edit);
             else await saveBudget(edit.categoryId, edit.year, edit.month, edit.amount);
+            if (!currentSession(stamp)) return;
             notify({
                 title: "Budget updated",
                 content: `${MONTHS[month]} ${year} · ${bulk ? edit.length : 1} changed`,
@@ -163,7 +166,7 @@ export function useBudgetEditor(
             });
         } catch (error) {
             // setBudget already rolls back and reports single-cell failures for the active session.
-            if (bulk)
+            if (bulk && !(error instanceof SessionChangedError) && currentSession(stamp))
                 notify({
                     title: "Failed to update budget",
                     content: String(error),
