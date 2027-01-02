@@ -413,6 +413,9 @@ def test_newly_linked_account_gets_a_full_pull(
 
     a2 = api.account("Second")
     client.patch(f"/api/accounts/{a2}", json={"connectionId": cid, "bankRef": "ref2"})
+    row = {"date": "2026-03-01", "amount": -100, "currency": "RUB"}
+    statement = client.post("/api/import/commit", json={"accountId": a2, "rows": [row]})
+    assert statement.json()["inserted"] == 1
     SinceRecorder.calls = []
     assert client.post(f"/api/connections/{cid}/sync").json()["status"] == "connected"
     refs = dict(SinceRecorder.calls)

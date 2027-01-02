@@ -13,13 +13,21 @@ if [[ ${2:-} == --rehearse-local ]]; then
   repos=(localhost:58129/mirror/monori localhost:58129/harbor/monori)
 fi
 # Retry interrupted registry transfers; every copy uses an immutable source.
+transfer=$(dirname "$0")/registry-transfer.sh
 copy_image() {
-  local delay
-  for delay in 5 15; do
-    if skopeo copy "$@"; then return 0; fi
-    sleep "$delay"
+  local delay failure=75
+  for delay in 0 5 15; do
+    if ((delay)); then sleep "$delay"; fi
+    if bash "$transfer" skopeo copy "$@"; then
+      return 0
+    elif [[ $? != 75 ]]; then
+      failure=1
+    fi
   done
-  skopeo copy "$@"
+  if [[ $failure == 75 && -n ${GITHUB_OUTPUT:-} ]]; then
+    echo 'transient=true' >>"$GITHUB_OUTPUT"
+  fi
+  return 1
 }
 manifest='{}'
 for component in front back sync; do

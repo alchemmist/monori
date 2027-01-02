@@ -19,17 +19,29 @@ def shell(*args):
     return adb("shell", *args)
 
 
+def hierarchy() -> ET.Element:
+    # Bound the device process as well as adb. Never reuse a previous dump or replay a tap.
+    for attempt in range(3):
+        xml = shell(
+            "rm -f /data/local/tmp/view.xml && "
+            "timeout -k 2 40 uiautomator dump --compressed /data/local/tmp/view.xml >/dev/null && "
+            "cat /data/local/tmp/view.xml || true"
+        )
+        if "</hierarchy>" in xml:
+            return ET.fromstring(xml.split("</hierarchy>")[0] + "</hierarchy>")
+        print(f"Incomplete accessibility dump ({attempt + 1}/3)", flush=True)
+        time.sleep(1)
+    print(shell("dumpsys window | grep mCurrentFocus"))
+    print(shell("dumpsys activity lastanr | head -8"))
+    raise RuntimeError("Android accessibility hierarchy unavailable after three reads")
+
+
 def ui(label, tap=False):
     print("Looking for", label, flush=True)
     for _ in range(20):
         time.sleep(1)
         require("Process: " + APP + "," not in adb("logcat", "-b", "crash", "-d"), "App crashed")
-        xml = shell(
-            "rm -f /data/local/tmp/view.xml; uiautomator dump /data/local/tmp/view.xml >/dev/null && cat /data/local/tmp/view.xml || true"
-        )
-        if "</hierarchy>" not in xml:
-            continue
-        for node in ET.fromstring(xml.split("</hierarchy>")[0] + "</hierarchy>").iter("node"):
+        for node in hierarchy().iter("node"):
             if any(re.search(label, node.get(k, ""), re.I) for k in ("text", "content-desc")):
                 if tap:
                     x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))

@@ -10,8 +10,9 @@ import train
 class DeploymentTest(unittest.TestCase):
     def test_release_requires_staging_before_accessing_gitops(self):
         for env in ({}, {"MONORI_STAGED": "disabled"}):
-            with patch.dict(os.environ, env, clear=True), self.assertRaisesRegex(
-                SystemExit, "Staged release required"
+            with (
+                patch.dict(os.environ, env, clear=True),
+                self.assertRaisesRegex(SystemExit, "Staged release required"),
             ):
                 deployment.run("release")
 
@@ -43,12 +44,6 @@ class DeploymentTest(unittest.TestCase):
             "payload": {"images": self.images, "mode": "release"},
         }
         self.success = {"state": "success", "creator": {"login": "github-actions[bot]"}}
-
-    def test_reconcile_only_acknowledges_the_reviewed_train(self):
-        request = {"trigger": "schedule", "head_sha": "c" * 40}
-        run = {"id": 71, "head_sha": "a" * 40, "status": "completed", "conclusion": "success"}
-        self.assertEqual(train.reason(request, self.sha, [run], 71), "admitted")
-        self.assertEqual(train.reason(request, self.sha, [run], 70), "busy")
 
     def test_rollout_checks_again_after_slow_cache_and_at_deadline(self):
         with (
@@ -108,43 +103,85 @@ class DeploymentTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             deployment.rollback("../deployments")
 
-    def test_admission_blocks_drift_failure_and_rollback(self):
+    def test_failed_deployment_is_not_a_release_hold_but_cannot_authorize_notes(self):
         with (
             patch.object(train, "raw"),
             patch.object(train, "gitops", return_value=(self.sha, self.images)) as gitops,
             patch.object(train, "current_deployment", return_value=self.record),
             patch.object(train, "api") as api,
         ):
-            api.return_value = [self.success]
-            self.assertEqual(train.production(), self.sha)
             api.return_value = [{**self.success, "state": "failure"}]
-            with self.assertRaises(SystemExit):
-                train.production()
+            self.assertEqual(train.production(), self.sha)
+            api.assert_not_called()
+            with self.assertRaisesRegex(SystemExit, "not confirmed"):
+                train.confirmed_production()
             api.return_value = [self.success]
-            self.record["payload"]["mode"] = "rollback"
-            with self.assertRaises(SystemExit):
-                train.production()
-            self.record["payload"]["mode"] = "release"
+            self.assertEqual(train.confirmed_production(), self.record)
             gitops.return_value = ("c" * 40, self.images)
-            with self.assertRaises(SystemExit):
-                train.production()
+            with self.assertRaisesRegex(SystemExit, "drift"):
+                train.confirmed_production()
+
+    def test_missing_deployment_cannot_authorize_release_notes(self):
+        with (
+            patch.object(train, "raw", return_value=""),
+            patch.object(train, "gitops", return_value=(self.sha, self.images)),
+            patch.object(train, "api", return_value=[]),
+            self.assertRaisesRegex(SystemExit, "Deployment drift"),
+        ):
+            train.confirmed_production()
+
+    def test_success_for_another_image_set_cannot_authorize_release_notes(self):
+        changed = dict(self.images, sync="sha256:" + "e" * 64)
+        with (
+            patch.object(train, "raw", return_value=""),
+            patch.object(train, "gitops", return_value=(self.sha, changed)),
+            patch.object(train, "api", side_effect=[[self.record], [self.success]]),
+            self.assertRaisesRegex(SystemExit, "Deployment drift"),
+        ):
+            train.confirmed_production()
+
+    def test_only_the_deploying_bot_can_confirm_a_rollout(self):
+        status = dict(self.success, creator={"login": "another-bot"})
+        with (
+            patch.object(train, "raw", return_value=""),
+            patch.object(train, "gitops", return_value=(self.sha, self.images)),
+            patch.object(train, "api", side_effect=[[self.record], [status]]),
+            self.assertRaisesRegex(SystemExit, "not confirmed"),
+        ):
+            train.confirmed_production()
+
+    def test_rollback_rejects_stale_base_before_loading_target(self):
+        with (
+            patch.dict(os.environ, BASE_SHA="c" * 40),
+            patch.object(deployment, "raw", return_value=""),
+            patch.object(deployment, "gitops", return_value=(self.sha, self.images)),
+            patch.object(deployment, "rollback") as target,
+            patch.object(deployment, "post") as post,
+        ):
+            with self.assertRaisesRegex(SystemExit, "Expected current GitOps SHA changed"):
+                deployment.run("rollback")
+            target.assert_not_called()
+            post.assert_not_called()
 
     def test_observer_failure_never_reports_success(self):
         with (
             patch.dict(
-                os.environ, BASE_SHA=self.sha, ARGOCD_MONORI_TOKEN="test", GITHUB_RUN_ID="1"
+                os.environ,
+                BASE_SHA="d" * 40,
+                ARGOCD_MONORI_TOKEN="test",
+                GITHUB_RUN_ID="1",
+                TARGET_ID="30",
             ),
             patch.object(deployment, "raw"),
-            patch.object(deployment, "gitops", return_value=(self.sha, self.images)),
-            patch.object(deployment, "current_deployment", return_value=None),
+            patch.object(deployment, "gitops", return_value=("d" * 40, self.images)),
             patch.object(deployment, "healthy", return_value=True),
-            patch.object(deployment, "leases", return_value=iter([])),
+            patch.object(deployment, "rollback", return_value=(self.sha, self.images)),
             patch.object(deployment, "post", return_value=self.record),
             patch.object(deployment, "report") as report,
             patch.object(deployment, "promote") as promote,
             patch.object(deployment, "wait_for_rollout", side_effect=SystemExit),
             self.assertRaises(SystemExit),
         ):
-            deployment.run("reconcile")
-        promote.assert_not_called()
+            deployment.run("rollback")
+        promote.assert_called_once()
         self.assertEqual(report.call_args_list, [call(31, "in_progress"), call(31, "failure")])

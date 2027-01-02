@@ -20,6 +20,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from monori.server.app import (
+    apns,
     currencies,
     demo,
     live,
@@ -28,6 +29,7 @@ from monori.server.app import (
     mcp_server,
     mcp_tbank,
     pg_runtime,
+    push,
     sync_schedule,
 )
 from monori.server.app.admin import record_api_usage
@@ -55,6 +57,7 @@ from monori.server.app.routers import (
     imports,
     mcp_access,
     oidc,
+    push_devices,
     recurring,
     rules,
     transaction_links,
@@ -65,12 +68,14 @@ from monori.server.fixtures.append import append
 
 
 @contextlib.asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[dict[str, pg_runtime.Pool | None]]:
+async def lifespan(
+    _app: FastAPI,
+) -> AsyncIterator[dict[str, pg_runtime.Pool | apns.Provider | None]]:
     """Open a bounded pool only inside an active PostgreSQL API process."""
     url = os.environ.get("MONORI_DATABASE_URL")
     with pg_runtime.api_pool(url) if url else contextlib.nullcontext(None) as pool:
-        async with _scheduler():
-            yield {"monori_pool": pool}
+        async with _scheduler(), push.worker() as sender:
+            yield {"monori_pool": pool, "apns": sender}
 
 
 @contextlib.asynccontextmanager
@@ -102,6 +107,7 @@ app.include_router(oidc.router)
 app.include_router(admin.router)
 app.include_router(admin_sql.router)
 app.include_router(announcements.router)
+app.include_router(push_devices.router)
 
 
 @app.middleware("http")

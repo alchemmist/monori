@@ -16,3 +16,14 @@ ReactDOM.createRoot(root).render(
         <Root />
     </React.StrictMode>,
 );
+
+// Standalone installs get an offline landing page, never a cached ledger or bearer.
+if (
+    import.meta.env.PROD &&
+    "serviceWorker" in navigator &&
+    window.matchMedia("(display-mode: standalone)").matches
+) {
+    navigator.serviceWorker.register("/offline.js").catch(() => {
+        console.warn("Monori offline landing page is unavailable");
+    });
+}

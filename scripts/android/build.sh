@@ -17,16 +17,31 @@ project=src-tauri/gen/android
 apks=$project/app/build/outputs/apk/universal
 cp src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json} "$out/"
 trap 'cp "$out"/{Cargo.toml,Cargo.lock,tauri.conf.json} src-tauri/' EXIT
+compile_apk() {
+  local attempt status
+  for attempt in 1 2 3; do
+    if npm run tauri android build -- "$@" --apk --target "$target" 2>&1 | tee "$out/compile.log"; then
+      return 0
+    else
+      status=$?
+    fi
+    if ((attempt == 3)) || ! grep -Eq 'Received status code (429|502|503|504) from server' "$out/compile.log"; then
+      return "$status"
+    fi
+    echo "Transient Gradle dependency failure; backing off before compilation retry $attempt" >&2
+    sleep $((30 * attempt + RANDOM % 15))
+  done
+}
 build() {
   python3 ../scripts/android/version.py "$1"
-  npm run tauri android build -- --apk --target "$target"
+  compile_apk
   test -s dist/index.html
   test -s dist/assets/mfk_wasm_bg-*.wasm
   test -s dist/assets/demoData-*.js
   cp "$apks/release/app-universal-release-unsigned.apk" "$out/$2.apk"
 }
 if [[ ${1:-} == debug ]]; then
-  npm run tauri android build -- --debug --apk --target "$target"
+  compile_apk --debug
   aapt dump badging "$apks/debug/app-universal-debug.apk" >"$out/debug"
   grep "package: name='io.monori.app.debug'" "$out/debug"
   (cd "$project" && ./gradlew :app:lintUniversalDebug :app:testUniversalDebugUnitTest -x :app:rustBuildUniversalDebug)

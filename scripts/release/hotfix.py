@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-from train import REPO, api, current_deployment, production, require
+from train import REPO, api, confirmed_production, require
 
 
 def git(*args):
@@ -49,9 +49,8 @@ def resolve(ref):
 
 if __name__ == "__main__":
     require(os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch", "Manual dispatch required")
-    base = production(allow_rollback=True)
-    record = current_deployment()
-    require(record and record["sha"] == base, "Confirmed production required")
+    record = confirmed_production()
+    base = record["sha"]
     require(sys.argv[1] == "--check", "Expected --check")
     sha = resolve(sys.argv[2])
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:

@@ -13,30 +13,17 @@ name: Android verification
             - "Cargo.*"
             - "Makefile"
             - ".github/workflows/android*.yml"
-            - ".github/workflows/release-downstream.yml"
+            - "scripts/release/stages.yaml"
     workflow_dispatch:
-    workflow_call:
-        inputs:
-            version:
-                required: true
-                type: string
-        outputs:
-            artifact:
-                value: ${{ jobs.build.outputs.artifact }}
-            digest:
-                value: ${{ jobs.build.outputs.digest }}
 permissions:
     contents: read
 env:
     RUSTUP_TOOLCHAIN: "1.100.0"
-    VERSION: ${{ inputs.version || '0.0.11' }}
+    VERSION: "0.0.11"
 jobs:
     build:
         runs-on: ubuntu-24.04
         timeout-minutes: 75
-        outputs:
-            artifact: ${{ steps.upload.outputs.artifact-id }}
-            digest: ${{ steps.package.outputs.sha }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
@@ -49,17 +36,18 @@ jobs:
               env:
                   RUNNER_KIND: ${{ runner.environment }}
             - run: make android-debug
+            - name: Exercise pin embedding with a temporary rehearsal key
+              if: github.event_name == 'workflow_dispatch'
+              run: |
+                  umask 077
+                  key="$RUNNER_TEMP/rehearsal.pem"
+                  openssl genpkey -algorithm Ed25519 -out "$key"
+                  pin=$(openssl pkey -in "$key" -pubout | python3 scripts/android/pin.py)
+                  echo "ORG_GRADLE_PROJECT_monoriUpdateKey=$pin" >> "$GITHUB_ENV"
+                  echo "REHEARSAL_KEY=$key" >> "$GITHUB_ENV"
             - id: package
               if: github.event_name != 'pull_request'
               run: bash scripts/android/build.sh
-            - id: upload
-              if: inputs.version != ''
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-              with:
-                  name: android-unsigned-${{ github.run_attempt }}
-                  path: ${{ steps.package.outputs.path }}
-                  if-no-files-found: error
-                  retention-days: 3
     emulator:
         if: github.event_name != 'pull_request'
         runs-on: ubuntu-24.04
@@ -77,4 +65,7 @@ jobs:
             - run: bash scripts/android/setup.sh
               env:
                   RUNNER_KIND: ${{ runner.environment }}
-            - run: make android-smoke
+            - id: smoke
+              run: |
+                  make android-smoke
+                  echo "verified=$VERSION" >> "$GITHUB_OUTPUT"

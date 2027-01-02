@@ -3,8 +3,9 @@ import pathlib
 import re
 import sqlite3
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -13,7 +14,7 @@ from monori.server.app.connectors.base import SyncRow
 from monori.server.app.db_records import RowTypeError
 from monori.server.app.deps import snapshot
 from monori.server.app.domain_types import TransactionSource
-from monori.server.app.importer import CategoryRule, tx_hash
+from monori.server.app.importer import CategoryRule, ImportRow, tx_hash
 from monori.server.app.ingest import (
     INSERT_SQL,
     categorize_rows,
@@ -25,6 +26,7 @@ from monori.server.app.ingest import (
     load_rules,
     period_deltas,
 )
+from monori.server.app.statement_batches import commit_statement
 
 
 def _db(tmp_path: Path) -> sqlite3.Connection:
@@ -126,6 +128,34 @@ def test_existing_hash_counts_is_account_scoped(tmp_path: Path) -> None:
     c.commit()
     assert len(existing_hash_counts(c, acct1)) == 1
     assert existing_hash_counts(c, acct2) == {}
+
+
+def test_commit_statement_counts_skips_across_destinations(tmp_path: Path) -> None:
+    c = _db(tmp_path)
+    first = _required_int(c.execute("SELECT id FROM accounts").fetchone())
+    second = _inserted_id(c.execute("INSERT INTO accounts (name) VALUES ('Second')"))
+    row = ImportRow("2026-01-02T00:00:00", -100, "Coffee", "", "", "", currency="RUB")
+    with patch("monori.server.app.statement_batches.datetime") as clock:
+        clock.now.return_value = datetime(2026, 2, 3, 4, 5, 6, 789, tzinfo=UTC)
+        assert commit_statement(c, {first: [row], second: [row]}) == (2, 0)
+    clock.now.assert_called_once_with(UTC)
+    assert commit_statement(c, {first: [row, row, row], second: [row]}) == (2, 2)
+    batches = c.execute(
+        "SELECT b.account_id, b.inserted, b.skipped, b.created_at, b.source, COUNT(t.id) AS linked"
+        " FROM import_batches b LEFT JOIN transactions t ON t.batch_id=b.id"
+        " GROUP BY b.id ORDER BY b.id"
+    ).fetchall()
+    assert [tuple(batch)[:3] for batch in batches] == [(first, 1, 0), (second, 1, 0), (first, 2, 1)]
+    assert all(b["source"] == "import" and b["linked"] == b["inserted"] for b in batches)
+    assert batches[0]["created_at"] == batches[1]["created_at"] == "2026-02-03T04:05:06"
+    c.close()
+
+
+def test_commit_statement_rejects_missing_batch_id() -> None:
+    c = MagicMock(spec=sqlite3.Connection)
+    c.execute.return_value.lastrowid = None
+    with pytest.raises(RowTypeError, match="'inserted import batch row id'"):
+        commit_statement(c, {1: [ImportRow("2026-01-02", -100, "Coffee", "", "", "")]})
 
 
 def test_commit_rows_inserts_with_fields_and_defaults(tmp_path: Path) -> None:

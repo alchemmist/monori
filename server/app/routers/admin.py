@@ -21,7 +21,7 @@ from monori.server.app.db_records import (
     row_optional_str,
     row_str,
 )
-from monori.server.app.deps import UserResponse, conn, serialize_user
+from monori.server.app.deps import SELECT_USER_SQL, UserResponse, conn, serialize_user
 from monori.server.app.finance import balances
 from monori.server.app.routers.admin_models import (
     ActivityResponse,
@@ -165,11 +165,7 @@ def user_detail(
     """Handle user detail."""
     c = conn()
     try:
-        row = c.execute(
-            "SELECT id, email, created_at, is_admin, last_login, default_account_id"
-            " FROM users WHERE id=?",
-            (uid,),
-        ).fetchone()
+        row = c.execute(SELECT_USER_SQL, (uid,)).fetchone()
         if row is None:
             raise HTTPException(404, "unknown user")
         accounts = c.execute(
