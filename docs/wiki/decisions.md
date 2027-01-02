@@ -20,6 +20,10 @@ These are implemented choices, not a claim of formal ADR approval. Commit subjec
 
 `34b0a891` packaged numbered PostgreSQL migrations for installed fixtures. `66cee6f6` separated migration verification from Prestable. **Implemented gate:** [downstream workflow](../../.github/workflows/release-downstream.yml) requires the migration job before Prestable. Shipping an image is not evidence that the target schema is installed, nor does the workflow file prove live activation. See [delivery verification](changes.md#delivery-and-quality).
 
+## Release scheduling and deployment safety
+
+The scheduler chooses when to request [Release](../quality-graph-migration.md#production-release). Every request follows one path with mandatory [Dev E2E](../release-environments.md#dev-gate). A failed deployment record cannot tell whether a GitOps push took effect. Use production pins for the diff and write checks, then verify live health and the current slot before promotion. [Hotfix and rollback](../hotfix.md) are separate approved workflows, not release stages. See [admission](../../scripts/release/train.py) and [promotion guards](../../scripts/release/soak.py).
+
 ## One mobile workspace, separate trust boundaries
 
 [Shared workspace #917](https://github.com/alchemmist/monori/pull/917) and [Simulator Demo #922](https://github.com/alchemmist/monori/pull/922) are historical baselines. **Superseded:** iOS is no longer a Demo-only adapter or an unlinked Swift package. `d85b192a` added the [linked native path](runtime.md#ios-transport), optional enrollment and server-side financial create receipts. Demo remains offline by document isolation. A new platform capability belongs in the adapter contract, not a second store or financial engine.

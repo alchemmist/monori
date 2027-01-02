@@ -304,7 +304,7 @@ points straight at the failing tool.
 3. Run `gh pr view NUMBER --json headRefOid,mergeable,reviewDecision` and
    `gh pr checks NUMBER --required`. Inspect `Preview E2E (advisory)` on the
    same commit. Follow its run link to both Chromium shards and compare each
-   [observation pair](https://github.com/alchemmist/monori/blob/main/docs/release-environments.md#remote-e2e-evidence-contract-not-yet-enforced)
+   [observation pair](https://github.com/alchemmist/monori/blob/main/docs/release-environments.md#remote-e2e-evidence-contract)
    against the publisher artifact. If a link is missing inspect source,
    build, publish and rollout in that order. On a transient error retry the
    failed delivery jobs only for the current ready head. A new push invalidates
@@ -313,8 +313,8 @@ points straight at the failing tool.
    advisory during rollout. It cannot replace CI or approve a release. After
    merge the release operator follows the single `Release` run from
    [admission through promotion](https://github.com/alchemmist/monori/blob/main/docs/quality-graph-migration.md#production-release).
-   Dev is for isolated synthetic E2E; treat Prestable as production data. Escalate rollout
-   drift, migration or sync failures to the operator. Do not bypass timers,
+   Isolated Dev E2E is mandatory within that run. Treat Prestable as production
+   data. Escalate rollout drift, migration or sync failures to the operator. Do not bypass timers,
    cancel production releases or promote a candidate as part of PR review.
 
 ## Offline period connector contract

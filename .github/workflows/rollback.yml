@@ -1,0 +1,66 @@
+name: Rollback
+run-name: Rollback to deployment ${{ inputs.deployment_id }}
+"on":
+    workflow_dispatch:
+        inputs:
+            expected_sha:
+                required: true
+                type: string
+                description: Current full GitOps SHA required for rollback
+            deployment_id:
+                required: true
+                type: string
+                description: Previously successful production deployment ID for rollback
+            migration_reviewed:
+                required: true
+                type: boolean
+                description: I verified DB and sync data compatibility before rollback
+                default: false
+permissions: {}
+concurrency:
+    group: monori-release
+    cancel-in-progress: false
+jobs:
+    rollback:
+        concurrency:
+            group: monori-production-write
+            queue: max
+        if: >-
+            github.event_name == 'workflow_dispatch' && github.repository == 'alchemmist/monori' &&
+            github.ref == 'refs/heads/main' && github.ref_protected && inputs.expected_sha != '' &&
+            inputs.migration_reviewed && inputs.deployment_id != ''
+        environment:
+            name: production
+            deployment: false
+        runs-on: ubuntu-latest
+        permissions:
+            deployments: write
+            actions: read
+            contents: read
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+                  path: source
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  repository: alchemmist/deploy-to-socrat
+                  ref: 881b4d9513ed3cd140926201118770c29ed68597
+                  persist-credentials: false
+                  path: deploy
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  repository: alchemmist/homelab
+                  ref: main
+                  ssh-key: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+                  path: homelab
+            - name: Promote and confirm the exact immutable image set
+              working-directory: homelab
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
+                  BASE_SHA: ${{ inputs.expected_sha }}
+                  TARGET_ID: ${{ inputs.deployment_id }}
+              run: python3 ../source/scripts/release/deployment.py rollback

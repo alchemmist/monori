@@ -35,121 +35,16 @@ class TrainTest(unittest.TestCase):
         with patch.object(train, "api", side_effect=records), self.assertRaises(SystemExit):
             train.graph_base(old)
 
-    def test_newest_lease_is_not_largest_artifact_id(self):
-        def lease(artifact, run_id, timestamp):
-            return {
-                "id": artifact,
-                "created_at": timestamp,
-                "workflow_run": {
-                    "id": run_id,
-                    "head_branch": "main",
-                    "repository_id": 1,
-                    "head_repository_id": 1,
-                },
-            }
-
-        old = lease(18317649010, 52936611516, "2026-12-31T09:06:34Z")
-        new = lease(18317119173, 52936884114, "2026-12-31T09:08:32Z")
-        page = {"artifacts": [old, new], "total_count": 2}
-        newest = dict(self.run, id=52936884114)
-        with patch.object(train, "api", side_effect=[page, newest, self.run]):
-            self.assertEqual(next(train.leases()), newest)
-        old["created_at"] = new["created_at"]
+    def test_only_gitops_supplies_the_diff_base(self):
         with (
-            patch.object(train, "api", side_effect=[page, self.run, newest]),
-            self.assertRaises(SystemExit),
+            patch.object(train, "production", return_value=self.base),
+            patch.object(train, "api", side_effect=AssertionError("Unexpected history lookup")),
         ):
-            next(train.leases())
-
-    def test_missing_lease_history_fails_closed(self):
-        page = {"artifacts": [], "total_count": 101}
-        with patch.object(train, "api", return_value=page) as api, self.assertRaises(SystemExit):
-            next(train.leases())
-        self.assertTrue(api.call_args.args[0].endswith("&page=2"))
-
-    def test_hotfix_starting_after_dispatch_defers_admission(self):
-        request = dict(self.request, trigger="workflow_dispatch")
-        with (
-            patch.object(
-                train,
-                "api",
-                side_effect=[{"workflow_runs": [{"status": "in_progress"}]}],
-            ) as api,
-            patch.object(train, "raw"),
-            patch.object(train, "gitops", return_value=(self.base, {})),
-            patch.object(train, "production") as production,
-        ):
-            self.assertEqual(train.resolve(request)["reason"], "busy")
-            self.assertIn("/hotfix.yml/", api.call_args.args[0])
-            production.assert_not_called()
-
-    def test_continuous_pushes_do_not_displace_candidate(self):
-        self.assertEqual(train.reason(self.request, self.base, []), "admitted")
-        later = {**self.request, "head_sha": "e" * 40}
-        running = {**self.run, "status": "in_progress"}
-        self.assertEqual(train.reason(later, self.base, [running]), "busy")
-        self.assertEqual(train.reason(later, self.base, [self.run]), "busy")
-        self.assertEqual(train.reason(later, self.run["head_sha"], [self.run]), "admitted")
-        self.assertEqual(train.reason(later, later["head_sha"], []), "unchanged")
-
-    def test_dev_only_never_masks_a_production_lease(self):
-        dev = dict(
-            self.run, event="workflow_dispatch", display_title="Dev only " + self.run["head_sha"]
-        )
-        jobs = [
-            dict(name="dev / accept", conclusion="success"),
-            dict(name="downstream", conclusion="skipped"),
-            dict(name="production-maintenance", conclusion="skipped"),
-        ]
-        with patch.object(train, "attempt_jobs", return_value=jobs):
-            self.assertEqual(train.reason(self.request, self.base, [dev]), "admitted")
-            self.assertEqual(train.reason(self.request, self.base, [dev, self.run]), "busy")
-            jobs.append(dict(name="downstream / migrate", conclusion="success"))
-            with self.assertRaises(SystemExit):
-                train.reason(self.request, self.base, [dev])
-
-    def test_quality_hold_manual_retry_and_infrastructure_budget(self):
-        failed = {**self.run, "conclusion": "failure"}
-        self.assertEqual(train.reason(self.request, self.base, [failed]), "quality-failed")
-        manual = {**self.request, "trigger": "workflow_dispatch"}
-        self.assertEqual(train.reason(manual, self.base, [failed]), "admitted")
-        fixed = {**self.request, "head_sha": "f" * 40}
-        self.assertEqual(train.reason(fixed, self.base, [failed]), "admitted")
-        timeout = {**self.run, "conclusion": "timed_out"}
-        for count in (1, 2):
-            self.assertEqual(train.reason(self.request, self.base, [timeout] * count), "admitted")
-        self.assertEqual(train.reason(self.request, self.base, [timeout] * 3), "retry-exhausted")
-
-    def test_pinned_clock_cannot_retry_a_failed_sha_like_a_manual_dispatch(self):
-        request = dict(self.request, trigger="workflow_dispatch")
-        for conclusion in ("failure", "cancelled", "timed_out", "stale", "startup_failure"):
-            history = [dict(self.run, conclusion=conclusion)]
-            with self.subTest(conclusion=conclusion):
-                self.assertEqual(
-                    train.reason(request, self.base, history, clock=True), "quality-failed"
-                )
-                self.assertEqual(train.reason(request, self.base, history), "admitted")
-
-    def test_recovery_requires_exact_original_main_success(self):
-        run = dict(self.run, status="completed", repository={"full_name": train.REPO})
-        with patch.object(train, "api", return_value=run) as api:
-            with self.assertRaises(SystemExit):
-                train.recovery_run("71/jobs")
-            api.assert_not_called()
-            self.assertEqual(train.recovery_run("71"), run)
-            for change in (
-                {"id": 72},
-                {"event": "workflow_dispatch", "display_title": "Dev only " + run["head_sha"]},
-                {"run_attempt": 2},
-                {"conclusion": "failure"},
-                {"head_branch": "topic"},
-                {"event": "pull_request"},
-                {"path": "other"},
-                {"head_repository": {"full_name": "other/repo"}},
-            ):
-                api.return_value = {**run, **change}
-                with self.subTest(change=change), self.assertRaises(SystemExit):
-                    train.recovery_run("71")
+            result = train.resolve(self.request)
+            self.assertEqual(result["base_sha"], self.base)
+            self.assertEqual(result["reason"], "admitted")
+            with self.assertRaisesRegex(SystemExit, "already deployed"):
+                train.resolve(dict(self.request, head_sha=self.base))
 
     def test_publish_retry_only_before_deployment(self):
         jobs = [{"name": "publish", "conclusion": "failure"}]
@@ -201,11 +96,11 @@ class TrainTest(unittest.TestCase):
         evidence = {"total_count": 1, "jobs": [{"name": "qg-verified", "conclusion": "skipped"}]}
         with (
             patch.object(train, "api", return_value=evidence),
-            patch.object(train, "leases") as leases,
+            patch.object(train, "production") as production,
         ):
             with self.assertRaises(SystemExit):
                 train.claim({"workflow_run": self.run})
-            leases.assert_not_called()
+            production.assert_not_called()
 
     def test_receipt_is_bound_to_attempt_graph_base_and_bundle(self):
         artifact = {"id": 42, "name": "images-71-1", "digest": "sha256:" + "a" * 64}

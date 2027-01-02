@@ -14,7 +14,7 @@ Choose the narrowest route that answers the question. Nothing is required readin
 | Run or test | [Getting started](getting-started.md) · [Toolchain](development.md#finance-kernel-toolchain) · [Tests](development.md#test) · [Browser suite](../web/e2e/README.md) |
 | Configure or upgrade | [Environment](configuration.md) · [SSO](../README.md#optional-single-sign-on-oidc) · [SQLite model and backups](data-model.md) · [PostgreSQL upgrade](postgres-migration.md) |
 | Change an interface | [REST](api.md) · [Recurring payments](api.md#recurring-payments) · [MCP](mcp.md) · [Kernel wire formats](../mfk/README.md) |
-| Verify or publish | [Wiki checks](wiki/maintenance.md) · [Quality Graph](quality-graph-migration.md) · [Runner](socrat-runner.md) · [Preview and release gates](development.md#preview-and-release-handoff) · [Hotfix](hotfix.md) |
+| Verify or publish | [Wiki checks](wiki/maintenance.md) · [Quality Graph](quality-graph-migration.md) · [Runner](socrat-runner.md) · [Preview and release gates](development.md#preview-and-release-handoff) · [Staged promotion](release-environments.md#staged-promotion-runbook) · [Hotfix](hotfix.md) · [Rollback](hotfix.md#manual-rollback) |
 
 ## Financial workflows
 
@@ -26,4 +26,4 @@ Choose the narrowest route that answers the question. Nothing is required readin
 
 - [Performance suite](perf/README.md): [baseline](perf/baseline.md), [projection updates](perf/projection-updates.md), [report session reuse](perf/session-reuse.md), [retention and storage](perf/report-retention.md). Measurements are workload-specific.
 - [Original bank sync design](bank-sync.md) predates the period API.
-- [Release inventory and proposals](release-environments.md) and [issue 824 handoff](handoff-824.md) include historical assumptions. Check [current workflow definitions](wiki/changes.md#delivery-and-quality) and live issue status. A handoff does not confer authority.
+- The [issue 824 handoff](handoff-824.md) includes historical assumptions. Check [current workflow definitions](wiki/changes.md#delivery-and-quality) and live issue status. A handoff does not confer authority.

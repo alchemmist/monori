@@ -80,23 +80,17 @@ class MigrationTest(unittest.TestCase):
                 self.assertFalse(migrate.confirmed(*args))
             self.assertTrue(migrate.confirmed(*args))
 
-    def test_no_write_before_approval_and_reconciliation(self):
+    def test_no_write_after_failed_run_guard(self):
         with (
             patch.object(migrate, "verify_manifest") as verify,
             patch.object(Path, "read_bytes", return_value=b"{}"),
             patch.object(migrate, "check_run") as guard,
-            patch.object(
-                migrate, "current_deployment", return_value={"payload": {"mode": "hotfix"}}
-            ),
             patch.object(migrate, "submit") as submit,
         ):
-            guard.side_effect = SystemExit("No compatibility evidence")
-            with self.assertRaisesRegex(SystemExit, "compatibility"):
+            guard.side_effect = SystemExit("Stale deployment base")
+            with self.assertRaisesRegex(SystemExit, "Stale deployment base"):
                 migrate.migrate(Path("manifest"))
             verify.assert_called_once_with("verify", Path("manifest"))
-            guard.side_effect = None
-            with self.assertRaisesRegex(SystemExit, "Reconcile"):
-                migrate.migrate(Path("manifest"))
             submit.assert_not_called()
 
     def test_reuse_requires_exact_schema_tree_and_live_request(self):

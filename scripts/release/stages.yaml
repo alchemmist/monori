@@ -6,15 +6,11 @@ commissioning:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     environment:
-        name: ${{ inputs.operation == 'dev' && 'qg-admission' || 'production-auto' }}
+        name: production-auto
         deployment: false
     permissions: {}
     steps:
-        - name: Stop after Dev acceptance
-          if: github.event_name == 'workflow_dispatch' && inputs.operation == 'dev'
-          run: echo 'Dev only. No shared database writes or production release.' >> "$GITHUB_STEP_SUMMARY"
         - name: Check shared database prerequisites before publication
-          if: github.event_name != 'workflow_dispatch' || inputs.operation != 'dev'
           env:
               STAGED: ${{ vars.MONORI_STAGED }}
               BASE: ${{ needs.qg-admit.outputs.deployed }}
@@ -84,7 +80,7 @@ publish:
           with:
               ref: ${{ github.sha }}
               persist-credentials: "false"
-        - name: Revalidate the original verified candidate and current lease
+        - name: Verify this run and the original candidate
           id: source
           env:
               MAIN_SHA: ${{ inputs.main_sha }}
@@ -201,7 +197,6 @@ downstream:
     needs: [candidate, publish, dev]
     if: >-
         !cancelled() && github.ref == 'refs/heads/main' && github.ref_protected &&
-        (github.event_name == 'repository_dispatch' || inputs.operation == 'release') &&
         github.run_attempt == needs.publish.outputs.attempt && needs.candidate.result == 'success' &&
         needs.publish.result == 'success' && needs.dev.result == 'success'
     concurrency:
@@ -227,47 +222,3 @@ downstream:
         archive: ${{ needs.publish.outputs.artifact }}
         digest: ${{ needs.publish.outputs.digest }}
         bump: ${{ inputs.bump || 'patch' }}
-production-maintenance:
-    concurrency:
-        group: monori-production-write
-        queue: max
-    if: >-
-        github.event_name == 'workflow_dispatch' && github.repository == 'alchemmist/monori' &&
-        github.ref == 'refs/heads/main' && github.ref_protected && inputs.main_sha == '' && inputs.expected_sha != '' &&
-        (inputs.operation == 'reconcile' || (inputs.operation == 'rollback' && inputs.migration_reviewed && inputs.deployment_id != ''))
-    environment:
-        name: production
-        deployment: false
-    runs-on: ubuntu-latest
-    permissions:
-        deployments: write
-        actions: read
-        contents: read
-    timeout-minutes: 45
-    steps:
-        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-          with:
-              ref: ${{ github.sha }}
-              persist-credentials: false
-              path: source
-        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-          with:
-              repository: alchemmist/deploy-to-socrat
-              ref: 881b4d9513ed3cd140926201118770c29ed68597
-              persist-credentials: false
-              path: deploy
-        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-          with:
-              repository: alchemmist/homelab
-              ref: main
-              ssh-key: ${{ secrets.HOMELAB_DEPLOY_KEY }}
-              path: homelab
-        - name: Promote and confirm the exact immutable image set
-          working-directory: homelab
-          env:
-              GH_TOKEN: ${{ github.token }}
-              ARGOCD_MONORI_TOKEN: ${{ secrets.ARGOCD_MONORI_TOKEN }}
-              BASE_SHA: ${{ inputs.expected_sha }}
-              TARGET_ID: ${{ inputs.deployment_id }}
-              MODE: ${{ inputs.operation }}
-          run: python3 ../source/scripts/release/deployment.py "$MODE"

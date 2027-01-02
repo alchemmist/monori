@@ -1,26 +1,11 @@
 name: Release
-run-name: ${{ inputs.operation == 'dev' && 'Dev only' || 'Release' }} ${{ inputs.main_sha || github.sha }}
+run-name: Release ${{ inputs.main_sha || github.sha }}
 "on":
     workflow_dispatch:
         inputs:
-            operation:
-                type: choice
-                options: [release, dev, reconcile, rollback]
-                default: release
-                description: Run through Production (release) or Dev (dev), reconcile or roll back
             main_sha:
                 type: string
                 description: Clock only. Full protected main commit observed before dispatch
-            expected_sha:
-                type: string
-                description: Current full GitOps SHA required for reconcile or rollback
-            deployment_id:
-                type: string
-                description: Previously successful production deployment ID for rollback
-            migration_reviewed:
-                type: boolean
-                description: I verified DB and sync data compatibility before rollback
-                default: false
             bump:
                 description: Version increment
                 type: choice

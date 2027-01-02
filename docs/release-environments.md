@@ -1,8 +1,11 @@
-# Preview and release environments: review baseline
+# Preview and release environments
 
-[Issue 824](https://github.com/alchemmist/monori/issues/824) is not enabled.
-Keep following the [current review gates](../.agents/skills/ready-to-merge/SKILL.md).
-This inventory is for operators, not a workflow or a promotion authorization.
+[Release](quality-graph-migration.md#production-release) always runs the full
+pipeline. The scheduler decides when to dispatch it. Protected `main` checks
+and image publication precede [mandatory Dev E2E](#dev-gate).
+[Staged promotion](#staged-promotion-runbook) uses the same immutable images.
+PR preview is advisory and cannot substitute for Dev. For emergencies, use
+[hotfix](hotfix.md) or [manual rollback](hotfix.md#manual-rollback).
 
 ## Repeat the inventory
 
@@ -19,90 +22,12 @@ before changing protections. Requests are sequential, not an atomic snapshot.
 The report samples the newest deployment per environment and its newest
 status, **not** the last successful release. Null means no visible record.
 Creators are API actors, not proof of which workflow made the request.
-Check classic branch protection separately from effective rulesets; the
-classic endpoint returned 404 during this audit.
+Check classic branch protection separately from effective rulesets.
 
-## Observed before cutover
+For context only, see the [pre-cutover inventory and proposals](https://github.com/alchemmist/monori/blob/a80d26a75c6762bf1f97998ffd7061176385a71a/docs/release-environments.md#observed-before-cutover).
+They do not establish current deployment or approval policy.
 
-Monori `74d318fa`, Homelab checkout `62a6f5df9`; chart inspection does not
-establish live DNS, certificate validity or the revision Argo is serving.
-
-- Main rules require `Quality Graph` (GitHub Actions app 15368), one approval,
-  code ownership, last-push approval and resolved threads. Pushes dismiss stale
-  reviews. A preview link or admission job cannot replace the aggregate.
-- `production`, `production-auto`, `socrat-beta`, `socrat-compute`, `socrat-main`
-  and `qg-admission` each restrict deployments to the `main` branch. Only
-  `production` has reviewer protection. `copilot` has neither restriction.
-  Admin bypass is enabled; no wait timers or dedicated Dev, Prestable or soak
-  environments were present. This does not establish operator eligibility.
-- `pr-beta-build.yml` signals on same-repo non-draft open, reopen, ready and
-  synchronize. `pr-beta.yml` revalidates the workflow run and current head,
-  builds and probes a container with disposable Postgres, then uses
-  `socrat-beta` to deliver the image. Its native `deploy` record is not a
-  per-PR deployment. The stable Kosm link does not attest the running SHA.
-  `deploy/beta/start.sh` runs preparation with the Kosm DSN, strips both DB
-  variables from loopback sync (8010), then starts the API (8000).
-- Playwright defaults to localhost:8078, has no `webServer`, and runs parallel
-  Chromium with two CI retries, HTML report, failure screenshots and first
-  retry traces. `sync-browser.spec.ts` explicitly gates on a loopback origin;
-  changing `E2E_BASE_URL` alone cannot establish remote parity.
-- `qg.yaml` and `scripts/release/render.py` generate the scheduled/manual
-  train. `github-release.yml` accepts successful first attempts on main,
-  checks provenance and uses `workflow_run.head_sha`, not the listener's tip.
-  The `monori-production-write` queue covers the entire downstream call,
-  maintenance and hotfix promotion. Release jobs suppress implicit deployments. A historical
-  `deploy` on `production-auto` is not evidence that production is live.
-- `scripts/release/deployment.py` checks the GitOps base or identical target,
-  guards against rollback holds and reports `monori-rollout` on `production`
-  via API with the candidate ref. Automatic promotion requires
-  an enrolled production observer. Reconcile checks current
-  health; rollback selects a prior deployment, not a database restore.
-- Homelab `deploy/monori/values.yaml` and `charts/monori/templates` configure
-  Traefik TLS via cert-manager, ingress to `monori:80`, `monori-back`, a schema
-  job and one `monori-sync` with a persistent claim mounted at `/app/data`.
-  Sync checks a handoff marker and has bank-specific trust and key wiring.
-  A second chart installation must not clone those credentials into Dev or
-  mount the same state as a second independent production writer.
-
-## Proposed boundaries for review
-
-1. Keep draft checks independent of preview. For ready heads run fast checks
-   then Kosm, revision probes, shared browser jobs and repeat probes alongside
-   remaining checks. Start advisory. Before enforcing, change the draft handoff
-   in AGENTS and the review skill together so ready-only checks cannot block
-   leaving draft. Never pass fork code deployment secrets. Preserve reviewer
-   DB edits; stop on migration conflict. Require trusted target discovery,
-   isolated provisioning using #822 and HTTPS-only browser access without DB
-   credentials. Do not accept PR-provided URLs as deployment metadata.
-2. Build once. Serialize Dev migration through result sealing in one reusable
-   workflow; queue another reusable workflow for the entire Prestable through
-   Production interval, including maintenance in the same exclusion domain.
-   Do not nest the old outer lock. Check candidate ancestry and eligibility at
-   entry: build completion order is not release order. Re-read production
-   values and live digests, not just Homelab HEAD. Stop on drift. Serialize
-   `publish.py` tag allocation (highest semantic tag plus bump) with publication;
-   parallel builds must not independently choose the next version.
-3. Block shared writes pending operator agreement on singleton sync ownership,
-   successful Dev E2E and a single bounded migration owner. Verify old Production after migration
-   before admitting candidate traffic. Never replay migration at promotion.
-   Prestable edits are real. On uncertainty freeze the queue, contain exposure
-   with the operator and forward-repair; never automatically restore user data.
-4. Use candidate-ref API deployments with one status writer per environment.
-   After verified Prestable smoke, gate only the timer job on a secret-free
-   `production-soak` (main only, 60 minutes, admin bypass). Keep maintenance
-   reviews separate. Recheck veto, slot, predecessor and digests before GitOps
-   commit. Cancellation cannot undo that commit. Functional rejection should
-   leave Prestable running; block retries until deliberate clearance.
-
-Before enabling, rehearse A/B/C queue retention, out-of-order builds, stale
-bases, failure and cancellation at expiry, reruns, bypass permissions and
-whether the timer works without an implicit deployment in a disposable repo.
-Require a durable veto if cancellation cannot prevent retry. Confirm plan
-support, runner capacity, isolated network access, Kosm retention and cleanup,
-Argo applications, DNS/TLS and host-specific auth with infrastructure owners.
-No timer shortcut or stop procedure is operational yet.
-
-## Remote E2E evidence contract (not yet enforced)
+## Remote E2E evidence contract
 
 After link publication, each **Preview E2E (advisory)** shard downloads the
 publisher's exact artifact by ID. It compares a fresh [Kosm observation](https://github.com/alchemmist/homelab/pull/1125)
@@ -156,22 +81,23 @@ uv run --locked --group ci python -m monori.ci.quality_graph.checks.e2e_target \
 
 Only admission emits `E2E_BASE_URL`. On failure stop, never default to Compose.
 Keep the original candidate and first observation immutable across jobs. Require
-both successful shards and acceptance. Isolated provisioning,
-network restrictions and graph wiring are still prerequisites for remote runs.
-Local `make t-e2e` remains independent.
+both successful shards and acceptance. Keep provisioning isolated and restrict
+network access. Local `make t-e2e` remains independent.
 
-## Dev gate activation (off until infrastructure validation)
+## Dev gate
+
+`release-dev.yml` is called only by Release. It deploys the candidate against
+an isolated database, runs both Chromium shards and verifies a fresh
+observation after the suite.
+Failure or missing evidence stops the release before shared writes. Dev cannot
+run as a standalone release or authorize a later run.
 
 The publisher archives `images.json` and `release.json` once per attempt.
-The latter binds the source SHA, predecessor, train and archive IDs, archive
-digest, publisher run/attempt and per-role image digests. Both Dev and the
+The latter binds the source SHA, predecessor, run and archive IDs, archive
+digest, publisher attempt and per-role image digests. Both Dev and the
 production job fetch that artifact by numeric ID. Neither reads rolling tags.
 
-Leave `MONORI_DEV_GATE` **unset** during rollout. Automatic production
-promotion is blocked until both gates are enabled and all deployment stages succeed on
-the same attempt as publication. Only failed pre-Dev publication is retryable. Missing flags never restore direct promotion. Maintenance
-remains separately protected. When infrastructure
-owners have verified [Dev prerequisites](https://github.com/alchemmist/homelab/blob/main/deploy/monori/stages/README.md),
+After verifying the [Dev prerequisites](https://github.com/alchemmist/homelab/blob/main/deploy/monori/stages/README.md),
 provision the main-only `dev` environment with `DEV_GITOPS_KEY` and
 `DEV_ARGO_READ_TOKEN`. Restrict access to Dev. A missing stage writer must fail
 before creating the stage deployment: otherwise checkout falls back to the read-only
@@ -183,10 +109,9 @@ ends of the call; never use `secrets: inherit` for these jobs. Require automatic
 onboarded Dev application, reachable Argo read API including workload resources,
 valid public DNS/TLS, a verified separate database, a candidate serving
 `/revision.txt`, working signup, storage limits and an isolated runner path.
-Do not enable on an older queued candidate. Confirm all of this with a
-non-production operator before setting the variable to `enabled`.
+Never share the production sync writer's credentials or state with Dev.
 
-`release-dev.yml` locks Dev from the GitOps update through collection of
+`release-dev.yml` holds `monori-release-dev` from the GitOps update through collection of
 `dev-verified-<run>-<attempt>`. Inspect Argo, the public revision, `imageID`
 formats and shard logs on failure. The observer checks the configured Homelab source and reads the stage values
 at Argo's exact `status.sync.revision` from public GitHub without forwarding
@@ -200,12 +125,6 @@ Only the Dev test step receives the `dev-browser` environment's
 access gate, not application authentication. Never use global HTTP headers,
 pass it to PR code or retain traces. The separate browser environment has no
 Argo, GitOps, cluster or database secrets.
-Do not change the flag during a release. The wider release mutex remains
-until the separate downstream lock, veto and migration contract are proven.
-`Rehearse release queue` uses a separate, secret-free, 60-minute rehearsal
-environment and never writes to the actual deployment applications.
-
-For a reversible production incident, see the [hotfix runbook](hotfix.md).
 
 ## Prestable SSO admission
 
@@ -231,29 +150,22 @@ PostgreSQL rehearsal, chart checksum or archive-specific manual approval.
 
 The Dev CLI observer restarts a complete read-only sample up to twice after a connection timeout, reset or HTTP 502/503/504. No partial pod observations are reused. Authorization, certificate and identity errors fail immediately. A failed acceptance is not permission to rerun a deployment write.
 
-To qualify an image without commissioning pg-common, dispatch **Release** on
-protected `main` with `operation=dev` (`gh workflow run github-release.yml
---ref main -f operation=dev`). This still claims the train, runs the checks,
-publishes immutable images and runs browser acceptance only on the TLS Dev
-host. It cannot enter downstream or production maintenance. A successful Dev
-run is not a production recovery source. Admission checks its completed job
-results before looking at earlier leases. If those results are ambiguous, stop
-and inspect Actions rather than deleting the lease. A later full release must
-repeat verification and Dev: there is no cross-run authorization to resume.
-Revert the preflight change only after all Dev-only leases are accounted for;
-older coordinators interpret successful runs as production promotions.
-
 The `production-soak` environment is a secret-free timer restricted to the
 `main` branch, with a 60-minute wait and administrator bypass. It does not
-replace the `production` maintenance approval. The stage must not be enabled
-until the shared-DB sequence, account admission, single sync
-owner and reachable real-data smoke route are reviewed. Keep `MONORI_STAGED`
-unset until that review and the verified Dev gate. After Dev acceptance, the
-`migrate` job owns the shared schema under `monori-production-write`. It uses
-`production-auto`, the existing production GitOps writer and read-only Argo
-observers for production and Prestable. It rejects unreconciled hotfixes, missing
-Prestable enrollment and stale manifests before writing. A parked environment
-must be commissioned separately; a release never opens it automatically.
+replace `production` approval for emergency workflows. Before setting
+`MONORI_STAGED=enabled` in `production-auto`, review the shared-DB sequence, account
+admission, single sync owner and reachable real-data smoke route. The
+`commissioning` job checks the flag and distinct candidate and production
+revisions before publication. A missing prerequisite stops Release; it does
+not select a shorter path. Do not change these settings during a run.
+
+After Dev acceptance, `release-downstream.yml` acquires `monori-production-write`
+through Prestable, soak, production verification and release publication. The
+`migrate` job owns the shared schema. It uses `production-auto`, the existing
+production GitOps writer and read-only Argo observers for production and
+Prestable. It checks the current run and attempt, verified manifest, GitOps
+predecessor, live production health and Prestable enrollment before writing.
+A parked environment must be commissioned separately.
 
 The job commits only `charts/monori/files/release-schema.json` to Homelab. Argo
 runs `monori-schema` as a production PreSync Job with the verified candidate
@@ -262,10 +174,8 @@ that exact commit and hook image, then verifies predecessor images and health
 before Prestable can start. Promotion removes the request. A new migration will not overwrite a
 pending request. It can reuse a successful Argo hook only for the same
 request, production base and identical `server/postgres` tree. A mismatch
-stops the release without replaying SQL. Shared
-write checks require the latest lease to belong to the same full release and
-attempt, not a Dev-only dispatch. The normal PreSync
-revision check does not replay applied SQL. A cancellation after Git push does
+stops the release without replaying SQL. The normal PreSync revision check
+does not replay applied SQL. A cancellation after Git push does
 not undo a schema change. Inspect Argo, the request and actual database revision
 before recovery. Never downgrade the schema or reset the version marker.
 
@@ -276,64 +186,56 @@ For an interrupted expansion, verify the production image digest, immutable
 schema request and actual catalog revision together. Check the init container
 against the exact expanded revision and confirm a ready `back` EndpointSlice.
 Do not accept arbitrary newer schemas or move the version marker backwards.
-When enrolled, `MONORI_DEV_GATE` and `MONORI_STAGED` must both be `enabled`.
-`prestable` needs its own GitOps
-key, an Argo read token (`PRESTABLE_ARGO_READ_TOKEN`) and read-only production
-health access. Configure a separate expiring `ARGOCD_MONORI_TOKEN` for
+
+`prestable` needs its own GitOps key (`PRESTABLE_GITOPS_KEY`), an Argo read
+token (`PRESTABLE_ARGO_READ_TOKEN`) and read-only production health access.
+Configure a separate expiring `ARGOCD_MONORI_TOKEN` for
 `monori-observer` in the main-only `prestable` environment. GitHub does not
 share `production-auto` secrets with this job. `prestable-access` checks all
 three bindings before migration, without checkout or token permissions. It
 checks presence, not token validity. Never widen the stage observer's role.
 The production writer also needs read-only Prestable health.
 Verify environment rule read permission for the workflow token before cutover.
-Dev owns `monori-release-dev` through browser acceptance. Only then does
-`release-downstream.yml` acquire the shared write slot through Prestable,
-soak, production verification and release publication. Manual notes use the
-same slot. The train coordinator still defers admission during an active
-release: separate locks alone do not prove concurrent candidate eligibility.
-A changed predecessor still blocks promotion rather than reusing old evidence.
+
 The Argo stage refresh has a 45-second timeout. Post-soak confirmation and
 pre-push verification each retry the complete read-only observation twice
 (after 3 and 10 seconds) on timeouts, connection errors or HTTP 502–504.
-Each retry checks the lease, evidence and slot again. Authorization failures,
-changed replicas and mismatched pins stop promotion. No deployment write is
-replayed by this retry policy.
+Each observation checks that the same Release attempt is running, the timer
+policy is intact and the latest Prestable deployment is the successful slot
+for this run, manifest and candidate. Its observed generation must not change.
+Authorization failures, changed replicas and mismatched pins stop promotion.
+These probes do not retry failed jobs or replay deployment writes.
 
-At the final pre-push check the local Homelab commit already contains the
-candidate. Compare those pins with the verified manifest, but check predecessor
-health against the still-published Homelab `main`. A failure before push can
-leave a failed GitHub deployment without changing the serving revision. Confirm
-GitOps and Argo before reconciling; do not retry an already consumed slot.
+At the final pre-push check, confirm the current production deployment ID still
+belongs to this run and candidate. Compare the locally prepared Homelab pins
+with the verified manifest, but check predecessor health against the still-published
+Homelab `main`. A failed deployment record can mean the write never happened.
+Inspect GitOps and Argo to determine what is serving. A prior failure does not
+block a later release; a changed predecessor or lost slot stops the current one.
 
 1. Inspect the Release run summary, published SHA and `monori-prestable`
    deployment. **Prestable edits are real.** The soak begins after health,
    three image identities and the public revision pass, not at GitOps push.
 2. **Stop:** Cancel workflow on that exact Release run before GitOps promotion.
    Verify the final job did not push and Production still serves the predecessor.
-   Do not rerun. Under the exclusive release lock, creating the Prestable
-   deployment consumes the SHA before any GitOps write. A retry of publication may
-   enter Prestable for the first time only on the attempt that sealed its manifest. A subsequent Release
-   run for that SHA is refused even if the original status is pending, failed,
-   inactive or missing. Preserve deployment history. A cancellation before
-   deployment creation consumes no slot. Submit a reviewed forward fix with a
-   new SHA instead of deleting records or retrying the original. Record the veto
-   and remove the candidate from compatibility approval before further admission.
-   Functional rejection leaves Prestable serving the candidate. A security or
-   data-integrity issue requires immediate operator containment instead.
+   Do not rerun. Cancellation stops this run only. Coordinate with the scheduler
+   operator and submit a reviewed forward fix. Functional rejection leaves
+   Prestable serving the candidate. A security or data-integrity issue requires
+   immediate operator containment instead.
 3. **Accelerate:** only an authorized administrator on the verified run may use
    Start all waiting jobs, select only `production-soak`, and record the reason.
-   If absent, wait. Never bypass maintenance or quality checks. The shortcut
+   If absent, wait. Never bypass production approval or quality checks. The shortcut
    cannot skip deployment, integrity checks or the current candidate comparison.
 4. Check production deployment status and GitOps after the timer. A cancellation
-   racing a completed Git push is not a rollback. Freeze further admissions on
-   uncertainty. Never restore user data automatically; use a reviewed forward
-   fix or a separately approved compatible image rollback.
+   racing a completed Git push is not a rollback. If the result is unclear,
+   pause scheduling with the operator. Never restore user data automatically;
+   use a reviewed forward fix or a separately approved [image rollback](hotfix.md#manual-rollback).
 
 ### Production route and endpoint verification
 
-Automatic releases require an exact `GET /revision.txt` response (the candidate
+All regular releases require an exact `GET /revision.txt` response (the candidate
 SHA and one newline) as well as the existing homepage, Argo and GitOps checks.
-Maintenance can still restore older images without this endpoint. A single
+Rollback can still restore older images without this endpoint. A single
 public request cannot prove that all replicas have converged.
 
 From a trusted operator checkout, check the exact successful predecessor
@@ -351,38 +253,21 @@ activation if any serving deployment is outside the rollout plan, even when
 its current digest matches. A single sync endpoint does not prove scheduler
 exclusivity. Never paste verbose Kubernetes responses into issues.
 
-## Recover a missing registry publication
-
-A successful train with no matching production deployment holds the next train.
-For an original successful latest train, the integrated watchdog waits five
-minutes for GitHub event delivery. Until the train is 24 hours old it may request
-immutable registry recovery on a confirmed baseline with no active hotfix. An
-existing matching Release or recovery run, even cancelled, suppresses dispatch.
-Recovery cannot promote or clear the hold. Check the watchdog summary, the exact
-train and the Release run history before intervening.
-For a missing handoff only, dispatch `github-release.yml` on protected `main`
-with `operation=recover-images` and `train_id` set to the original run ID.
-The publisher rechecks the latest lease, first attempt, jobs, GitOps predecessor,
-graph receipt and archive digest. It writes SHA tags and the release manifest,
-not rolling tags, deployments, notes or a new admission. This does not resolve
-a production hold. Never clear a lease or enable a stage to rescue an old run.
-
-## Release history boundary
+## Git history and release notes
 
 The December metadata rewrite changed commit IDs, not shipped files. For the
 `98a80e3f` deployment only, admission and receipt verification compare both
 Git trees against the pinned tree of `278beb53` before using that ancestor for
-Quality Graph. The separate `deployed` output, operator pair, archive manifest
-and GitOps checks retain the actual live commit. For notes after `v0.0.10`,
+Quality Graph. The archive manifest and GitOps write checks retain the actual
+pinned commit. For notes after `v0.0.10`,
 check the immutable tag target and both trees before using `f78656fa` for the
 range. Do not retag, reintroduce the old history or generalize these exceptions
 to other commits. Other deployments and tags retain normal ancestry checks.
 
 The publisher reads all pages of published GitHub Releases and selects the
-highest stable `vMAJOR.MINOR.PATCH`. Drafts, prereleases, tag-only refs, hotfix
-deployments and reconciliation records never advance the notes baseline. A
-conflicting next tag stops publication for inspection; never move it to unblock
-a run. The upper bound is the checked-out promoted commit, not a later main tip.
+highest stable `vMAJOR.MINOR.PATCH`. Drafts, prereleases, tag-only refs and
+deployment records never advance the notes baseline. A conflicting next tag
+stops publication for inspection; never move it to unblock a run. The upper bound is the checked-out promoted commit, not a later main tip.
 The summary uses first-parent PR and direct changes; the attached `CHANGELOG.md`
 includes every reachable commit in the range. The summary uses only `muse-auto`
 and falls back to deterministic titles if inference is unavailable. Run
@@ -409,7 +294,7 @@ with a fresh volume, no published ports and no container network. Each API
 probe runs the image's own Python and dependencies. Only the local disposable
 schema owner runs the pinned schema hook. The test removes its database and
 socket volume on exit. This is not a bank sync test, a backup restore trial,
-or a substitute for deployment and compatibility receipts.
+or a substitute for Dev E2E and the production migration receipt.
 
 ## Remote Chromium diagnostics
 
@@ -433,8 +318,8 @@ Under the existing production writer lock, `mobile-plan` uses the publication ta
 
 The admitted Release checks hosted tools and probes the public Dev revision
 without credentials. This checks availability, not candidate identity. Warnings
-about commissioning and pair approval reflect only variables visible outside
-protected environments. Confirm environment bindings with `release-access.yml`;
+about commissioning reflect only variables visible outside protected
+environments. Confirm environment bindings with `release-access.yml`;
 only the downstream gate can authorize migration. No approval or candidate is
 created by these checks.
 
@@ -444,6 +329,17 @@ The release train neither waits for iOS verification nor publishes IPA files. Th
 
 ## Interrupted migration and skipped jobs
 
-The downstream chain checks direct results explicitly even when optional ancestors were skipped. `release-complete` fails unless migration, Prestable, soak, production, GitHub Release and every enabled publication succeeded. Do not retry the whole production train to repair a missing upload.
+`release-complete` checks direct results even when optional jobs were skipped.
+It fails unless migration, Prestable, soak, production, GitHub Release and
+every enabled publication succeeded. Do not rerun failed jobs to repair a
+missing upload. Only the scheduler can request a [bounded publication retry](quality-graph-migration.md#failure-handling)
+before Dev.
 
-If a lease stopped **after** a successful PreSync but before promotion, first reconcile the serving production images and inspect the live catalog read-only. Only a reviewed compatibility record for the new archive may include `applied_schema` with the exact existing `request`, original Homelab `commit`, `tree` (Git tree ID for `server/postgres`) and `catalog_verified: true`. The [migration gate](../scripts/release/migrate.py) checks the reconciled lease, prior trusted workflow, unchanged migration tree, exact successful Argo hook and serving images. It does not write another request. A mismatch requires investigation; never delete or overwrite a pending hook to force a rollout. Normal promotion removes the request atomically with the new image pins.
+If Release stops after a successful PreSync but before promotion, inspect the
+live catalog read-only. Compare the serving production images, schema request
+and exact Argo hook result. The [migration gate](../scripts/release/migrate.py)
+can reuse the existing receipt only with the same production base, matching
+request and migrator digest at the applied Homelab commit, unchanged
+`server/postgres` tree and healthy predecessor. A mismatch requires investigation;
+never delete or overwrite a pending hook to force a rollout. Normal promotion
+removes the request atomically with the new image pins.

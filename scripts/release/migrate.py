@@ -14,7 +14,7 @@ from candidate import main as verify_manifest
 from deployment import ARGO, REGISTRY, SCHEMA_REQUEST, NoRedirect, synced, valid_set
 from observe_stage import ARGO as STAGE_API
 from soak import check_run, prepare_stage
-from train import API, VALUES, api, current_deployment, gitops, raw, require, trusted
+from train import API, VALUES, api, gitops, raw, require, trusted
 
 
 def application(url, key):
@@ -95,7 +95,7 @@ def previous_receipt(release, app):
         "Invalid schema identity",
     )
     previous = api(f"{API}/runs/{run}")
-    require(trusted(previous) and previous["head_sha"] == prior, "Untrusted lease")
+    require(trusted(previous) and previous["head_sha"] == prior, "Untrusted migration source")
     commit = app["status"]["operationState"]["syncResult"]["revision"]
     require(re.fullmatch(r"[a-f0-9]{40}", commit), "Invalid hook revision")
     require(
@@ -120,11 +120,6 @@ def migrate(folder):
     verify_manifest("verify", folder)
     release = json.loads((folder / "release.json").read_bytes())
     check_run(release)
-    record = current_deployment()
-    require(
-        record and record["payload"]["mode"] in ("release", "reconcile"),
-        "Reconcile production before migration",
-    )
     prepare_stage(release)
     stage = application(STAGE_API + "monori-prestable?project=default", "STAGE_ARGO_TOKEN")
     require(

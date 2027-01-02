@@ -20,7 +20,6 @@ from train import (
     api,
     current_deployment,
     gitops,
-    leases,
     production,
     raw,
     require,
@@ -64,20 +63,11 @@ def check_run(release, *, committing=False):
     )
     require(run["head_branch"] == "main", "Untrusted release branch")
     require(run["display_title"] == f"Release {run['head_sha']}", "Not a full release")
-    lease = next(leases(), None)
-    require(
-        lease
-        and lease["id"] == run["id"]
-        and lease["run_attempt"] == run["run_attempt"]
-        and lease["status"] == "in_progress"
-        and lease["head_sha"] == run["head_sha"],
-        "Lost release lease",
-    )
     check_timer()
-    record = current_deployment()
-    require(record is not None, "Missing production observer")
     local = gitops(Path(VALUES).read_text())
     if committing:
+        record = current_deployment()
+        require(record is not None, "Missing production observer")
         require(str(record["id"]) == os.environ["PRODUCTION_ID"], "Lost production slot")
         require(
             record["payload"]["run"] == release["publisher"]

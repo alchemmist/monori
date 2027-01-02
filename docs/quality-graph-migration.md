@@ -125,79 +125,69 @@ explicitly needs `coverage-full` because it is a local extension. Visual regress
 and frontend absolute budgets are advisory. After acceptance, `image` uploads the built images. The same `Release` run consumes the verified archive. Only downstream jobs
 receive the additional permissions they need.
 
-### Production release
-
-Run `gh workflow run github-release.yml --ref main -f operation=release -f bump=patch`.
-Leave `main_sha` empty for a deliberate manual attempt. The n8n clock still
-uses the `monori-release` repository dispatch every five minutes during migration.
-For cutover, pause it and drain outstanding runs before enabling the new trigger.
-Do not run two schedulers.
-
-The new Monori Release Clock sends a GitHub `workflow_dispatch` request to
-`POST /repos/alchemmist/monori/actions/workflows/github-release.yml/dispatches`:
-
-```json
-{"ref":"main","inputs":{"operation":"release","bump":"patch","main_sha":"<40 lowercase hex digits>"}}
-```
-
-The run title `Release <main_sha>` records the requested SHA even if `main`
-advances during dispatch. This is a precondition, not a checkout override. Admission rejects a
-mismatch with `github.sha` before reserving a lease. A later fast-forward must
-retain that protected ancestor. A pinned request cannot restart a failed SHA or
-enter Dev-only or maintenance mode. `expected_sha` is the separate GitOps
-precondition for maintenance. Automated releases retain rolling compose tags;
-manual requests publish immutable tags only.
-
-Issue #853 is a
-receipt only; editing any issue cannot start Release. Run-level concurrency serializes
-candidates. Admission pins the protected main SHA. Verification, publication,
-Dev, browser shards, migration, Prestable, the one-hour environment timer,
-production promotion and notes share a run ID. Dev and downstream are internal
-workflow calls only. No manual dispatch is needed between stages. Stop the run to
-veto promotion. Use the same entry point for exceptional reconcile or rollback.
-
-`Admission: admitted` means checks can start, not that they passed. Only `qg-verified`
-confirms the candidate. A non-admitted tick (`busy`, `unchanged`, `quality-failed`
-or `retry-exhausted`) fails the admission report without Actions write permission.
-Inspect `qg-admit` and the run summary before assuming any quality check ran.
-
-The repository renderer runs upstream QG generation and validation in isolation, then
-binds the external resolver call to `scripts/release/train.py` in the protected admission
-job. Use the wrapper above, not bare `qg generate`. Admission uses a GitHub job concurrency
-group and an immutable `monori-train-lease-v1` artifact from admitted runs. Do not delete
-active train runs or artifacts. This assumes GitHub artifact visibility and retention;
-it is not a permanent external lock. Until enrollment the base is the common GitOps image SHA.
-After enrollment the base requires a successful `production` deployment with matching
-GitOps SHA and all three image digests. Missing statuses, drift and failed rollouts block
-admission. The Argo CD observer verifies convergence at promotion time, not continuously.
-
-Busy or unchanged ticks skip verification. A failed SHA waits for a new commit or fresh
-manual dispatch, except for confirmed transient publication failures.
-Only attempt one can verify and claim a candidate. The new clock can retry
-`publish` by job ID at most twice (attempts 2 and 3) before Dev. It requires a
-failed `Transient registry failure` step on a pinned dispatch. The marker is
-limited to exhausted registry transfers with an unambiguous 502/503/504,
-connection reset, I/O or TLS handshake timeout. Authentication, digest,
-verification, mixed and unknown errors do not qualify. Each pinned retry checks
-all previous markers and that protected main has not moved. The publisher
-revalidates the original successful graph, unexpired archive digest, current lease and
-production base. Dev and promotion use the new publication attempt, not an earlier
-manifest. Cancellation, migration, soak and promotion failures are never retried by
-the clock. If only notes fail, rerun the failed notes job. For expired artifacts or unexpected GitOps drift,
-stop scheduling and reconcile before recovering the lane. Do not move the base to the
-latest tag or bypass a failed verification.
-
-The serialized publisher checks the latest lease, run, graph, base, candidate receipt and
-archive digest before registry login. It uses the pinned Socrat image updater, not its
-moving-branch guard: the GitOps commit is made only over the admitted baseline and pushed
-without force. A newer `main` tip never replaces the candidate SHA.
-
 The PR builds WebAssembly once for web consumers. The bundle check downloads
 `web-dist` and only rebuilds the base revision. Browser performance still
 builds both production stacks on one runner to avoid cross-host timing bias.
 Tests upload coverage data as part of the same job. Python and web coverage
 merge their own two shards, enforce the thresholds and compare against the
 base SHA cache when available. Run `make coverage-diff` locally for both.
+
+### Production release
+
+The scheduler decides **when** to request a release. `github-release.yml` has
+one path: verify protected `main`, publish the verified images, deploy to Dev,
+run mandatory browser E2E, then run the [staged promotion](release-environments.md#staged-promotion-runbook)
+through production verification and publication. Dev and downstream are internal
+workflow calls, not standalone dispatches. A manual release runs the same gates:
+
+```sh
+gh workflow run github-release.yml --ref main -f bump=patch
+```
+
+The only dispatch inputs are `bump` (`patch`, `minor` or `major`) and the
+optional `main_sha`. Leave `main_sha` empty for a manual release.
+The scheduler sends a pinned `workflow_dispatch` to
+`POST /repos/alchemmist/monori/actions/workflows/github-release.yml/dispatches`:
+
+```json
+{"ref":"main","inputs":{"bump":"patch","main_sha":"<40 lowercase hex digits>"}}
+```
+
+When supplied, `main_sha` must match `github.sha`. It is a precondition,
+not a checkout override.
+A later fast-forward must retain that protected ancestor. A newer `main` tip
+never replaces the candidate. Automated releases update rolling Compose tags;
+manual requests publish immutable tags only.
+
+Use the renderer above, not bare `qg generate`. It binds protected admission to
+`scripts/release/train.py`. The `front`, `back` and `sync` pins in Homelab's
+`deploy/monori/values.yaml` must identify one application SHA and three immutable
+digests. That SHA supplies the Quality Graph diff base and the predecessor for
+write checks, not the latest release tag or a previous workflow result. Admission
+does not scan past runs or require a successful prior deployment. A failed
+record alone neither blocks a new candidate nor proves what is serving.
+
+`Admission: admitted` means checks can start, not that they passed. Inspect
+`qg-admit` and `commissioning` if verification never starts. Only `qg-verified`
+confirms the graph. The publisher checks the current run, original candidate
+receipt, graph digest, GitOps base and unexpired archive digest before registry
+login. Dev and downstream must use the manifest from that publication attempt.
+
+#### Failure handling
+
+The scheduler does not retry failed releases or cancel CI on a new push.
+Investigate the first failed gate and submit a reviewed fix. Do not rerun
+checks, deployment, soak or notes, or resume a candidate in another run.
+
+The only exception is a confirmed **transient registry failure before Dev**.
+The scheduler can retry the failed `publish` job by ID at most twice (attempts 2
+and 3) on a pinned dispatch. Verification and candidate creation must have
+succeeded, and publication must be the only blocking failure. Every failed
+attempt must show a failed `Transient registry failure` step. This marker covers
+exhausted transfers with an unambiguous 502/503/504, connection reset, I/O or
+TLS handshake timeout. Authentication, digest, mixed and unknown failures do
+not qualify. The publisher checks that protected `main` has not moved and
+repeats the receipt, archive and GitOps checks. Never retry after deployment starts.
 
 ## Historical parity map (issue 424)
 
@@ -244,38 +234,30 @@ not pull-request graph nodes.
 
 ## Rollback
 
+For production images, use [manual rollback](hotfix.md#manual-rollback). The
+following applies only to the Quality Graph migration.
+
 Before branch protection changes, disable or remove the two generated workflows;
 the legacy workflow remains authoritative. After branch protection changes, restore
 the legacy required checks first, then disable the generated publisher and runner.
 Never remove both required-check paths in the same branch-protection operation.
 
-### Production deployments and rollback
+## Production deployments and rollback
 
 Technical jobs use `environment.deployment: false` to retain environment protection
-without creating deployment records. The production record is created explicitly for
-the candidate SHA, not the current default branch tip of `workflow_run`. Beta remains
-independent. Promotion and maintenance share the serialized `monori-release` lane.
+without implicit deployment records. The production writer creates `monori-rollout`
+for the candidate SHA. Promotion, [rollback](hotfix.md#manual-rollback) and
+[hotfix](hotfix.md) share `monori-production-write`. Rollback is a separate
+`rollback.yml` dispatch on protected `main` with `production` approval.
 
-1. Configure an Argo CD token with **only** `applications, get, default/monori` as the
-   environment secret `ARGOCD_MONORI_TOKEN` in **both** `production-auto` and `production`.
-   Do not grant sync, Kubernetes credentials, or access to other applications.
-2. In Actions → Release → Run workflow on `main`, choose `reconcile`, set `expected_sha`
-   to the full current GitOps SHA and approve the `production` environment. This checks
-   the live app and records the existing revision without modifying GitOps. Wait for a
-   quiet release lane before enrollment. This is also the recovery procedure after
-   investigating an interrupted rollout. It explicitly acknowledges any previous
-   completed verified candidate, so do not reconcile while a publication is pending.
-3. Once enrolled, the publisher records `in_progress`, updates GitOps and waits up to
-   15 minutes for `Synced`, `Healthy`, the three expected component deployments, exact
-   digest set, the public Monori page and a final GitOps readback. Only then does it
-   record `success` and continue to GitHub Release. A failed or interrupted deployment
-   blocks the next train. Restore observer access rather than bypassing the gate.
-4. For rollback, verify schema and sync-data compatibility, backup availability and that
-   Harbor retains the three target digests. Choose `rollback`, enter the **current**
-   full GitOps SHA and the **previous successful** Monori deployment ID, acknowledge
-   the migration review, and approve production. No database restore, migration reversal,
-   rebuild or new release tag is performed. The train remains on hold after rollback.
-   Review the fix on main before using `reconcile` on the restored SHA to resume.
+Configure `ARGOCD_MONORI_TOKEN` in both `production-auto` and `production` with
+only `applications, get, default/monori`. Do not grant sync, Kubernetes credentials
+or access to other applications. Before promotion, verify the current Prestable
+slot and generation, the healthy production predecessor and the prepared image
+pins. Stop on drift or a superseded deployment. Push without force. Require GitOps
+readback, Argo `Synced` and `Healthy`, all three expected image digests and the
+public [production route checks](release-environments.md#production-route-and-endpoint-verification)
+before reporting success and creating the GitHub Release.
 
 ## Blocking maintainability checks
 
@@ -321,7 +303,3 @@ failed job rather than assuming every skipped job failed. Visual regression
 and absolute frontend budgets are advisory even at the handoff. The frontend
 performance comparison is mandatory. CodeQL and Dev Chromium use native matrix
 fail-fast. Advisory PR preview shards retain both sets of evidence.
-
-The clock never cancels CI. Until cutover, `monori-release-control` accepts
-only a publication retry with a failed `Transient registry failure` step.
-A new push does not preempt a release.

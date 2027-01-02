@@ -25,7 +25,7 @@ def bind(source):
     start = source.index("  qg-admit:\n")
     end = source.index("  qg-verified:\n", start)
     job = yaml.safe_load(source[start:end])["qg-admit"]
-    resolve, upload = job["steps"]
+    resolve, _ = job["steps"]
     pool = "${{ vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}"
     job["runs-on"] = pool
     job["steps"].insert(
@@ -46,11 +46,11 @@ echo "$RUNNER_TEMP/cli" >> "$GITHUB_PATH"
 """.lstrip(),
         },
     )
-    resolve["env"].update(MAIN_SHA="${{ inputs.main_sha }}", OPERATION="${{ inputs.operation }}")
+    resolve["env"].update(MAIN_SHA="${{ inputs.main_sha }}")
     script = (
         """
-if [[ -n ${MAIN_SHA:-} && ( $MAIN_SHA != "$GITHUB_SHA" || $OPERATION != release ) ]]; then
-  echo '::error::Clock requires operation=release and main_sha equal to the dispatched commit.'
+if [[ -n ${MAIN_SHA:-} && $MAIN_SHA != "$GITHUB_SHA" ]]; then
+  echo '::error::Clock requires main_sha equal to the dispatched commit.'
   exit 1
 fi
 """.lstrip()
@@ -83,6 +83,14 @@ fi
         )
         + script[last:]
     )
+    checks = resolve["run"]
+    resolve["run"] = (
+        checks[: checks.index('case "$reason" in')]
+        + 'test "$reason" = admitted\n'
+        + textwrap.dedent(checks[checks.index("    export BASE_SHA=") : checks.index(" ;;")])
+        + "\n"
+        + checks[checks.index("esac\n") + 5 :]
+    )
     job.setdefault("outputs", {})["deployed"] = "${{ steps.resolve.outputs.deployed }}"
     resolve["run"] += """
 deployed=$(jq -er '.deployed | select(test("^[0-9a-f]{40}$") and length == 40)' state.json)
@@ -90,24 +98,11 @@ echo "deployed=$deployed" >> "$GITHUB_OUTPUT"
 """
     del resolve["env"]["RESOLVER"], resolve["env"]["LEASE_TOKEN"]
     job["if"] += (
-        " && github.ref == 'refs/heads/main' && (inputs.operation == 'release' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'dev') || (github.event_name == 'repository_dispatch' && "
+        " && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'repository_dispatch' && "
         "github.event.action == 'monori-release' && github.actor == 'alchemmist'))"
     )
     job["environment"] = {"name": "qg-admission", "deployment": False}
-    job["permissions"] = {"actions": "read", "contents": "read", "deployments": "read"}
-    job["concurrency"] = {"group": "monori-train-admission", "cancel-in-progress": False}
-    job["steps"].append(
-        {
-            "name": "Reserve this candidate until verification and GitOps handoff finish",
-            "if": "steps.resolve.outputs.reason == 'admitted'",
-            "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-            "with": {
-                "name": "monori-train-lease-v1",
-                "path": upload["with"]["path"],
-                "if-no-files-found": "error",
-            },
-        }
-    )
+    job["permissions"] = {"contents": "read"}
     outcome = {
         "name": "Admission: ${{ needs.qg-admit.outputs.reason }}",
         "needs": ["qg-admit"],
