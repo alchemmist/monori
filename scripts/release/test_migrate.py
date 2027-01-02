@@ -99,13 +99,13 @@ class MigrationTest(unittest.TestCase):
                 migrate.migrate(Path("manifest"))
             submit.assert_not_called()
 
-    def test_reuse_requires_exact_schema_tree_and_reviewed_lease(self):
+    def test_reuse_requires_exact_schema_tree_and_live_request(self):
         request = dict(base="b" * 40, candidate="c" * 40, run="42", digest=self.digest)
         proof = dict(request=request, tree="a" * 40, catalog_verified=True, commit="f" * 40)
         previous = dict(head_sha=request["candidate"], conclusion="success")
-        record = {"payload": {"reviewed_lease": 42}}
+        self.operation["syncResult"]["revision"] = proof["commit"]
         with (
-            patch.object(migrate, "check_compatibility", return_value={"applied_schema": proof}),
+            patch.object(migrate, "raw", return_value=json.dumps(request)) as raw,
             patch.object(migrate, "trusted", return_value=True),
             patch.object(migrate, "api") as api,
             patch.object(migrate, "SCHEMA_REQUEST") as path,
@@ -121,11 +121,15 @@ class MigrationTest(unittest.TestCase):
                 ]
                 if tree == proof["tree"]:
                     self.assertEqual(
-                        migrate.previous_receipt(request, record), (proof["commit"], self.digest)
+                        migrate.previous_receipt(request, self.app), (proof["commit"], self.digest)
                     )
                 else:
-                    self.assertRaises(SystemExit, migrate.previous_receipt, request, record)
-            self.assertRaises(SystemExit, migrate.previous_receipt, request, {"payload": {}})
+                    self.assertRaises(SystemExit, migrate.previous_receipt, request, self.app)
+            api.side_effect = [previous]
+            raw.return_value = json.dumps(request | {"digest": self.serving["back"]})
+            self.assertRaisesRegex(
+                SystemExit, "another schema", migrate.previous_receipt, request, self.app
+            )
 
     def test_submit_with_local_git_remote(self):
         def git(*args):

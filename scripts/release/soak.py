@@ -12,7 +12,6 @@ from candidate import main as verify_manifest
 from candidate import render
 from deployment import healthy
 from observe_stage import collect
-from compatibility import check_compatibility
 from train import (
     API,
     DEPLOYMENTS,
@@ -74,8 +73,6 @@ def check_run(release, *, committing=False):
         and lease["head_sha"] == run["head_sha"],
         "Lost release lease",
     )
-    require(bool(os.getenv("SCHEMA_TEST")), "Missing automated migration test")
-    check_compatibility(release)
     check_timer()
     record = current_deployment()
     require(record is not None, "Missing production observer")
@@ -126,17 +123,8 @@ def prepare_stage(release):
     require(STAGE.is_file() and not STAGE.is_symlink(), "Unexpected Prestable values path")
     values = STAGE.read_text()
     switches = [line for line in values.splitlines() if line.strip().startswith("internalOnly:")]
-    require(
-        switches in (["internalOnly: true"], ["internalOnly: false"]), "Invalid Prestable state"
-    )
-    result = render("prestable", values, release)
-    if switches == ["internalOnly: true"]:
-        evidence = check_compatibility(release)
-        require(evidence.get("commission_prestable") is True, "Missing first activation approval")
-        require(result != values, "Refusing to activate the parked image set")
-        result = result.replace("\ninternalOnly: true\n", "\ninternalOnly: false\n", 1)
-    require("\ninternalOnly: false\n" in result, "Prestable remains parked")
-    return result
+    require(switches == ["internalOnly: false"], "Prestable must be commissioned first")
+    return render("prestable", values, release)
 
 
 def confirm(release, *, committing):

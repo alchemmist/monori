@@ -83,7 +83,7 @@ establish live DNS, certificate validity or the revision Argo is serving.
    `publish.py` tag allocation (highest semantic tag plus bump) with publication;
    parallel builds must not independently choose the next version.
 3. Block shared writes pending operator agreement on singleton sync ownership,
-   predecessor/candidate read-write rehearsal on synthetic data, and a single bounded migration owner. Verify old Production after migration
+   successful Dev E2E and a single bounded migration owner. Verify old Production after migration
    before admitting candidate traffic. Never replay migration at promotion.
    Prestable edits are real. On uncertainty freeze the queue, contain exposure
    with the operator and forward-repair; never automatically restore user data.
@@ -224,7 +224,10 @@ a second account or weakening authentication. Do not run browser E2E on shared d
 
 ## Staged promotion runbook
 
-A normal release does not need a per-commit variable, operator approval or Homelab evidence edit. The existing commissioning switch enables the staged route. After Dev E2E the workflow runs the existing PostgreSQL rehearsal automatically alongside the Android build. Only synthetic data and a disposable database are used. Production credentials are not available to the rehearsal. A failed test stops migration. The existing wait timer still precedes production.
+Dev is the migration test. Argo applies the candidate migrations to the isolated
+Dev database before integrated E2E. Only a successful Dev and the required
+mobile checks allow the shared production migration. There is no separate
+PostgreSQL rehearsal, chart checksum or archive-specific manual approval.
 
 The Dev CLI observer restarts a complete read-only sample up to twice after a connection timeout, reset or HTTP 502/503/504. No partial pod observations are reused. Authorization, certificate and identity errors fail immediately. A failed acceptance is not permission to rerun a deployment write.
 
@@ -249,23 +252,17 @@ unset until that review and the verified Dev gate. After Dev acceptance, the
 `migrate` job owns the shared schema under `monori-production-write`. It uses
 `production-auto`, the existing production GitOps writer and read-only Argo
 observers for production and Prestable. It rejects unreconciled hotfixes, missing
-Prestable enrollment, stale manifests and missing pair evidence before writing.
-
-For first activation only, the operator must also record `"commission_prestable": true`
-in the same short-lived, pair-specific `deploy/monori/stages/compatibility.json`
-after reviewing shared writes, dedicated credentials, PostgreSQL policy, DNS/TLS,
-OIDC subject mapping and sole sync ownership. The migration job validates the
-proposed stage values **before** submitting the schema request. After migration,
-Prestable rechecks approval and commits `internalOnly: false` in the same change
-as all three verified Harbor digests. Never flip that flag on the baseline alone.
+Prestable enrollment and stale manifests before writing. A parked environment
+must be commissioned separately; a release never opens it automatically.
 
 The job commits only `charts/monori/files/release-schema.json` to Homelab. Argo
 runs `monori-schema` as a production PreSync Job with the verified candidate
 backend digest; the database credential stays in Kubernetes. The job waits for
 that exact commit and hook image, then verifies predecessor images and health
 before Prestable can start. Promotion removes the request. A new migration will not overwrite a
-pending request, even with another approved pair. Reconcile the original hook
-and catalog first; leave the compatible migrator pinned during soak. Shared
+pending request. It can reuse a successful Argo hook only for the same
+request, production base and identical `server/postgres` tree. A mismatch
+stops the release without replaying SQL. Shared
 write checks require the latest lease to belong to the same full release and
 attempt, not a Dev-only dispatch. The normal PreSync
 revision check does not replay applied SQL. A cancellation after Git push does
@@ -279,30 +276,6 @@ For an interrupted expansion, verify the production image digest, immutable
 schema request and actual catalog revision together. Check the init container
 against the exact expanded revision and confirm a ready `back` EndpointSlice.
 Do not accept arbitrary newer schemas or move the version marker backwards.
-If Argo ran PreSync again, record the latest successful hook revision, not
-the superseded receipt. A failed promotion consumes its Prestable slot.
-
-Run `scripts/release/rehearse-schema.sh <full-predecessor-sha> <homelab-checkout>`
-from an isolated checkout of the exact candidate. Prepare separate locked Python
-environments in both checkouts. Set `PREDECESSOR_PYTHON` and `CANDIDATE_PYTHON`
-to the corresponding absolute interpreter paths (each defaults to the current
-checkout's `.venv/bin/python`). Do not reuse the candidate environment for an
-older incompatible MCP API. PostgreSQL tools must be on PATH.
-
-The harness starts a temporary Unix-socket-only cluster. It exercises a real
-lock timeout, runs the pinned PreSync upgrader twice in separate transactions,
-checks transactional DDL rollback on an intentionally invalid synthetic next
-migration and requires downgrade refusal. The predecessor stays running across the upgrade with a live runtime
-connection. The candidate edits a historical row and the predecessor edits
-candidate metadata while both API sessions are active. Synthetic SQL fixtures
-exercise zero and nonzero storage (not a production conversion writer). The
-probe checks preservation, rollback, a second user, budget/snapshot cursor
-agreement and a restarted predecessor writing on the expanded schema. Keep
-conversion writes disabled while older processes can change amounts without
-invalidating cached conversions. Both harnesses use the same overlap checks.
-This source-level rehearsal does not prove container identity, sync ownership,
-production restore readiness or authorization to write compatibility evidence.
-
 When enrolled, `MONORI_DEV_GATE` and `MONORI_STAGED` must both be `enabled`.
 `prestable` needs its own GitOps
 key, an Argo read token (`PRESTABLE_ARGO_READ_TOKEN`) and read-only production
@@ -355,10 +328,6 @@ GitOps and Argo before reconciling; do not retry an already consumed slot.
    racing a completed Git push is not a rollback. Freeze further admissions on
    uncertainty. Never restore user data automatically; use a reviewed forward
    fix or a separately approved compatible image rollback.
-
-### Release compatibility evidence
-
-The `schema-test` job runs the two-version ledger checks and inspects rendered Helm workloads for a single production sync replica, Recreate strategy, and disabled Prestable schedules and writes. The workflow passes a run-scoped result bound to both commits, the image archive digest, migration hook and chart settings. Migration, Prestable and production check this result against the current checkout and recheck live health. Do not edit `compatibility.json` for ordinary releases; it is only read to recover an interrupted schema request. A mismatch fails closed without changing production.
 
 ### Production route and endpoint verification
 
