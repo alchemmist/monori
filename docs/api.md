@@ -421,6 +421,8 @@ original file, not just the previously unflagged rows. Invalid destinations
 or currencies return `400`. The server recomputes each hash (never
 trusting the client) and skips only as many occurrences of a hash as the database
 already holds, inserting the rest with `source: "import"`.
+Each destination with new rows gets a separate [statement batch](importing.md#statement-batches).
+The response counts cover all destinations, including skipped-only accounts.
 
 ```json
 { "inserted": 42, "skipped": 3, "transfersMerged": 1, "transfersSuggested": 2 }

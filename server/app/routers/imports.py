@@ -23,7 +23,7 @@ from monori.server.app.importer import (
     parse_statement,
     tx_hash,
 )
-from monori.server.app.ingest import commit_rows, existing_hash_counts, predict_action
+from monori.server.app.ingest import existing_hash_counts, predict_action
 from monori.server.app.routers.imports_models import (
     CommitBody,
     CommitRow,
@@ -42,6 +42,7 @@ from monori.server.app.routers.imports_models import (
     WorkbookPreviewResponse,
 )
 from monori.server.app.rules import Engine, load_engine
+from monori.server.app.statement_batches import commit_statement
 from monori.server.app.transfer_service import detect
 from monori.server.app.workbook.apply import apply_workbook, budget_conflicts
 from monori.server.app.workbook.models import (
@@ -234,11 +235,7 @@ def import_commit(
                     )
                 row.comment = prediction[1]
             grouped.setdefault(account_id, []).append(row)
-        inserted = skipped = 0
-        for account_id, rows in grouped.items():
-            added, ignored = commit_rows(c, account_id, rows, source=TransactionSource.IMPORT)
-            inserted += added
-            skipped += ignored
+        inserted, skipped = commit_statement(c, grouped)
         merged, suggested = detect(c, uid)
         c.commit()
         return ImportCommitResponse(

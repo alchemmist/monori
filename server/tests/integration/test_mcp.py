@@ -336,6 +336,23 @@ def test_inspect_private_transaction_link(client: TestClient, api: Api) -> None:
     assert rpc(client, second, "tools/call", args).json()["result"]["isError"]
 
 
+def test_inspect_statement_batch(client: TestClient, api: Api) -> None:
+    row = {"date": "2026-03-01", "amount": -100, "currency": "RUB"}
+    payload = {"accountId": api.default_account(), "rows": [row]}
+    assert client.post("/api/import/commit", json=payload).json()["inserted"] == 1
+    tx = api.snapshot().transactions[0]
+    link = client.post("/api/transaction-links", json={"ids": [tx.id]}).json()["link"]
+    token = client.post("/api/mcp-token").json()["token"]
+    args: JsonObject = {"name": "inspect_transaction_link", "arguments": {"link": link}}
+    result = rpc(client, token, "tools/call", args).json()["result"]
+    [origin] = json.loads(result["content"][0]["text"])
+    assert origin["id"] == tx.id
+    assert origin["source"] == origin["method"] == "import"
+    assert origin["batchId"] > 0
+    assert origin["importedAt"]
+    assert origin["bank"] is None
+
+
 def test_merge_tbank_duplicates_is_scoped_and_atomic(client: TestClient, api: Api) -> None:
     account = api.default_account()
     keep = api.tx("2024-02-29T23:59:59", -100)

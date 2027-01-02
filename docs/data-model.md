@@ -561,7 +561,7 @@ The ledger.
 | `comment` | TEXT | default `''` |
 | `hash` | TEXT | current account-scoped digest; see below |
 | `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets` / `workbook` / `recurring`; default `import` |
-| `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; nullable; statement paste leaves this unset |
+| `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; nullable, including older statement imports |
 
 Revision 0049 reserves two independent 64-bit integers (`BIGINT` on PostgreSQL).
 Both default to `NULL` on new and existing rows. A `NULL` reporting amount means
@@ -696,14 +696,16 @@ pulls every linked account in turn. Secrets are stored encrypted with
 ### `import_batches`
 
 A connector delivery may produce several batches when rows route to separate
-accounts. A source batch can exist even if no transaction was inserted.
+accounts. A connector source batch can exist even if no transaction was inserted.
+[Statement batches](importing.md#statement-batches) record the original counts
+per destination only when at least one row was inserted.
 
 | Column | Type | Notes |
 | -------- | ------ | ------- |
 | `id` | INTEGER PK | |
 | `account_id` | INTEGER | → `accounts(id)`, `ON DELETE CASCADE` |
-| `connection_id` | INTEGER | → `bank_connections(id)`, `ON DELETE SET NULL`; `NULL` for workbook batches |
-| `source` | TEXT | `sync`, `manual_period` or `workbook` (paste imports currently leave `batch_id` `NULL`) |
+| `connection_id` | INTEGER | → `bank_connections(id)`, `ON DELETE SET NULL`; `NULL` for statement and workbook batches |
+| `source` | TEXT | `import` (statement), `sync`, `manual_period` or `workbook` |
 | `inserted` / `skipped` | INTEGER | counts for the run |
 | `created_at` | TEXT | ISO datetime |
 
