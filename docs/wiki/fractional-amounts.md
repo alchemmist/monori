@@ -1,0 +1,29 @@
+# Fractional amounts in the UI
+
+[Issue #308](https://github.com/alchemmist/monori/issues/308) · Audit of `3a079d19`, not a new rounding policy. The main risk is **changing a nonzero amount to zero on edit**, not the absence of decimals on summary cards.
+
+## Reproduced failures
+
+These checks used local Chromium, synthetic RUB data, the web finance kernel and intercepted write callbacks. No live account or database was used.
+
+| Screen and action | Result | Follow-up |
+| --- | --- | --- |
+| Transactions → edit an ordinary row; Budget → edit an assignment | `-0,99 ₽` opens as `0`. Changing a different amount to `-0,99` sends `amount: 0`. Replacing `12,50` with `0.99` in a [budget cell](../../web/src/components/BudgetCell.tsx) emits zero, the [delete signal](../../server/app/routers/budgets.py). Add transaction and Transfer disable submission for `0,99`. | [#901](https://github.com/alchemmist/monori/issues/901) |
+| [Split](../../web/src/components/SplitTransactionTab.tsx) a `-10.00` purchase into `9.99` and `0.01`, then replace the first part with `10.00` | The parts exceed the total by one kopeck. The editor correctly rejects the allocation but says **0 ₽ left to assign**. | [#902](https://github.com/alchemmist/monori/issues/902) |
+| Dashboard → Yearly analytics → [Plan vs fact](../../web/src/pages/useAnalyticsReport.ts), budget `10.00`, spend `10.01` | Both bars receive `10`. The comparison runs **after** rounding, so Spent gets the normal accent rather than the overrun color. | [#903](https://github.com/alchemmist/monori/issues/903) |
+| [Ledger amount](../../web/src/pages/ledgerControls.ts) and [clipboard CSV](../../web/src/pages/transactionCsv.ts) at the [large filter fixture](../../web/src/pages/TransactionsPage.filters.test.tsx) `70368744177664.01` | The parser and edit draft preserve `.01`. Dividing the safe integer by 100 before formatting yields `.02` in both outputs. This is a boundary case. | [#904](https://github.com/alchemmist/monori/issues/904) |
+| Paste `12.345` in Add transaction and Transfer; enter `1.006` when moving a category to Goals | Add refuses submission. The [shared mask](../../web/src/ui/useAmountField.ts) truncates Transfer to `12.34` and enables it. [GoalTargetDialog](../../web/src/components/CategoryDialogs.tsx) rounds to 101 kopecks, as does the category editor's conversion. | [#905](https://github.com/alchemmist/monori/issues/905) |
+
+## Where precision is preserved or hidden
+
+[Formatting tests](../../web/src/format.test.ts) pin two paths. `parseExactRub` accepts a comma or point and rejects excess precision. `parseRub` and `amountInput` also apply the [historical threshold](https://github.com/alchemmist/monori/commit/97976d439dd79e45e940d60806fb3e6c65679676): magnitudes below 100 kopecks become zero. Even `rubExact(-99)` shows `0,00`. Above that threshold, [rub and money](../../web/src/format.ts) round to whole rubles with JavaScript's tie rule: `1.50 → 2`, `-1.50 → -1`.
+
+| Surface checked | Evidence from source and tests |
+| --- | --- |
+| [Transaction rows](../../web/src/pages/transactions/transactionRow.tsx), filters, selection and copy | Ordinary rows and [filtered or selected sums](../../web/src/pages/TransactionsPage.test.tsx) show two places. [Bounds](../../web/src/components/TransactionAmountFilter.tsx) use integer digits, not floating-point multiplication. The [SQL totals example](../../web/src/components/TransactionSqlTab.tsx) formats the sum, not individual rows. |
+| [Add tab](../../web/src/components/AddTxTab.tsx), [statement preview](../../web/src/components/ImportPanel.tsx), receipts and refunds | `12,50` produced `-1250` for an expense and `1250` for a transfer. Recent entries and preview use two places with a currency code, whole rubles without one. [Receipt matching](../../web/src/components/ReceiptDialog.tsx) compares the original integers despite `rubExact` labels. [Refund choices](../../web/src/components/RefundDialog.tsx), [single delete](../../web/src/components/DeleteTxDialog.tsx) and [collapsed transfers](../../web/src/components/TransferRow.tsx) use rounded `money`, unlike expanded ledger rows. |
+| [Accounts](../../web/src/pages/AccountsPage.tsx), admin and rules | [Opening and reconciliation tests](../../web/src/components/AccountDialogs.test.tsx) preserve individual kopecks. Account cards and [admin lists](../../web/src/pages/AdminPage.tsx) show whole rubles. [Rule conditions and previews](../../web/src/pages/rules/model.ts) convert decimal text to minor units and back without the threshold. |
+| [Monthly budget](../../web/src/pages/BudgetPage.tsx), [year grid](../../web/src/components/YearGrid.tsx), goals | Editable assignments retain ordinary fractions. Totals, balance pills and [goal progress labels](../../web/src/components/GoalCategoryLabel.tsx) round separately, so visible rows need not add to the visible total. [Completion](../../web/src/pages/useBudgetEditor.tsx) treats a sub-ruble remainder as zero; [tests](../../web/src/pages/BudgetPage.test.tsx) expect that behavior. |
+| [Dashboard](../../web/src/pages/DashboardPage.tsx), [analytics tables](../../web/src/pages/SpendingCharts.tsx), charts and tooltips | [Engine tests](../../web/src/engine/analytics.test.ts) reconcile category totals with budget activity to the kopeck. KPIs use whole-ruble formatters; chart series and [tooltips](../../web/src/pages/chartTheme.ts) can round directly. Positive `0.99` can therefore plot as `1` but read as `0` on a card. |
+
+**Layout sample:** at 390 and 1440 CSS pixels the isolated Transactions page showed `12,50`, `-12 345,67` and `-0,99` without clipping in the amount column. The summary matched: `-12 334,16 ₽`. On the narrow viewport the summary touched the action dock; this check did not establish a decimal-specific regression. Other surfaces were reviewed through code and component tests, not a full device or theme sweep.

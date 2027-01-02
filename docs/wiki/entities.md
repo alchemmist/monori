@@ -16,6 +16,7 @@ Search by UI term, wire name or storage name. [Symptoms](symptoms.md) starts fro
 | iOS `IOSGateway`, `MobileSession`, URLSession, Keychain, Face ID | [iOS transport](runtime.md#ios-transport) | [Swift session](../../mobile/ios/native/MobileSession.swift) |
 | `live`, `X-Monori-Tab`, `/api/changes` | [Refresh](runtime.md#writes-and-invalidation) | [poll](../../server/app/live.py) |
 | MFK, `monori_mfk`, `mfk_wasm`, `BudgetBasis`, `MFKB`, `MBV2` | [Wire contracts](../../mfk/README.md) | [workspace](../../Cargo.toml), [kernel](../../kernel/src/lib.rs), [bindings](../../mfk/bindings/) |
+| `normalizeKop`, `parseRub`, `parseExactRub`, `rubExact` | [Fractional amount audit](fractional-amounts.md) | [Formatters](../../web/src/format.ts), [tests](../../web/src/format.test.ts) |
 | Envelope, assignment, available, carry, goal | [Math](../budgeting.md#how-the-math-works) | [query](../../kernel/src/query/budget.rs), [editor](../../web/src/pages/useBudgetEditor.tsx) |
 | `category_group_types`, sign, category, keyword | [Rules](../rules.md) | [groups](../../server/app/routers/groups.py), [rules](../../server/app/rules.py), [history](../../server/app/rule_history.py) |
 | `Idempotency-Key`, `financial_create_receipts` | [Financial create retries](../api.md#retrying-financial-creates), [storage](../data-model.md#financial_create_receipts) | [Receipt handling](../../server/app/routers/financial_create.py), [migration](../postgres-migration.md#financial-create-receipts-0051) |
