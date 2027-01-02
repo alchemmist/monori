@@ -126,7 +126,7 @@ function resetBudgetSession() {
     resetVisibility();
 }
 
-function sessionStamp() {
+export function sessionStamp() {
     const token = sessionToken();
     if (token !== budgetSessionToken) {
         resetBudgetSession();
@@ -135,7 +135,7 @@ function sessionStamp() {
     return { epoch: epochs.session, token };
 }
 
-function currentSession(stamp: ReturnType<typeof sessionStamp>) {
+export function currentSession(stamp: ReturnType<typeof sessionStamp>) {
     return stamp.epoch === epochs.session && stamp.token === sessionToken();
 }
 function assertCurrentSession(stamp: ReturnType<typeof sessionStamp>) {

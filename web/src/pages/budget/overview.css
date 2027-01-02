@@ -205,6 +205,50 @@
     width: 40%;
 }
 
+.quick-budget-month {
+    margin-inline-start: 12px;
+}
+
+.budget-grid .budget-quick-group {
+    position: relative;
+    padding-inline-start: 38px;
+}
+
+.budget-month-card .budget-editable:has(.quick-budget-cell) {
+    min-width: 136px;
+}
+
+.budget-editable:has(.quick-budget-cell) :is(.budget-cell, .budget-cell__input) {
+    padding-inline-start: 38px;
+}
+
+.quick-budget-cell {
+    position: absolute;
+    inset-inline-start: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+}
+
+.yg-msum .quick-budget-cell {
+    top: 4px;
+    transform: none;
+}
+
+@media (hover: hover) {
+    .budget-grid tr:not(:hover) .budget-editable,
+    .year-grid :is(.budget-editable, .yg-msum):not(:hover) {
+        .quick-budget-cell:not(:focus-within, :has([aria-expanded="true"])) {
+            opacity: 0;
+            pointer-events: none;
+        }
+    }
+}
+
+.budget-editable:has(.budget-cell__input) .quick-budget-cell {
+    display: none;
+}
+
 .budget-grid tr:last-child td {
     border-bottom: none;
 }

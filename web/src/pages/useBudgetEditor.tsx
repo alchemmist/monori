@@ -2,9 +2,10 @@ import { demoSession } from "../demo/session.js";
 import { reportDate } from "../demo/reportDate.js";
 import { reportBudget } from "../loadTrace.js";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStore } from "../store.js";
+import { currentSession, sessionStamp, useStore } from "../store.js";
+import { SessionChangedError } from "../store/context.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
-import { normalizeKop } from "../format.js";
+import { MONTHS, normalizeKop } from "../format.js";
 import { goalProgress } from "../engine/goals.js";
 import { categoryUsage } from "../engine/splits.js";
 import { type BudgetYearResult } from "../engine/budget.js";
@@ -44,6 +45,7 @@ export function useBudgetEditor(
     const [showUnused, setShowUnused] = useState(false);
     const [dialog, setDialog] = useState<BudgetDialog | null>(null);
     const [selectedBudgetCell, setSelectedBudgetCell] = useState<SelectedBudgetCell | null>(null);
+    const [savingQuickBudget, setSavingQuickBudget] = useState(false);
     const [fillingForward, setFillingForward] = useState(false);
     // 0-based index of the month whose Available just hit zero, or -1. The
     // celebration is transient: it plays and then clears itself after the sweep.
@@ -140,11 +142,41 @@ export function useBudgetEditor(
         const before = normalizeKop(target?.available[targetMonth - 1] ?? 0);
         const after = normalizeKop(before - delta);
         const hitsZero = before !== 0 && after === 0;
-        void setBudget(categoryId, targetYear, targetMonth, amount);
+        const write = setBudget(categoryId, targetYear, targetMonth, amount);
         if (targetYear === year && hitsZero) {
             setCompleteMonth(targetMonth - 1);
             if (celebrateTimer.current) clearTimeout(celebrateTimer.current);
             celebrateTimer.current = setTimeout(() => setCompleteMonth(-1), 1100);
+        }
+        return write;
+    };
+
+    const saveQuickBudget = async (
+        edit: BudgetCellModel | BudgetCellModel[],
+        targetMonth: number,
+    ) => {
+        const stamp = sessionStamp();
+        setSavingQuickBudget(true);
+        const bulk = Array.isArray(edit);
+        try {
+            if (bulk) await setBudgets(edit);
+            else await saveBudget(edit.categoryId, edit.year, edit.month, edit.amount);
+            if (!currentSession(stamp)) return;
+            notify({
+                title: "Budget updated",
+                content: `${MONTHS[targetMonth - 1]} ${year} · ${bulk ? edit.length : 1} changed`,
+                theme: "success",
+            });
+        } catch (error) {
+            // setBudget already rolls back and reports single-cell failures for the active session.
+            if (bulk && !(error instanceof SessionChangedError) && currentSession(stamp))
+                notify({
+                    title: "Failed to update budget",
+                    content: String(error),
+                    theme: "danger",
+                });
+        } finally {
+            setSavingQuickBudget(false);
         }
     };
 
@@ -268,7 +300,9 @@ export function useBudgetEditor(
         income,
         refunds,
         budgetedTotal,
-        saveBudget,
+        saveBudget: (...args: Parameters<typeof saveBudget>) => void saveBudget(...args),
+        savingQuickBudget,
+        saveQuickBudget,
         catMenu,
         selectedCategory,
         fillForward,
