@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderUI, screen } from "../test/render.jsx";
+import { fireEvent, renderUI, screen } from "../test/render.jsx";
 import EditableCell from "./EditableCell.jsx";
 
 beforeEach(() => {
@@ -174,3 +174,14 @@ it.each([false, true])(
         expect(screen.queryByRole("textbox")).toBeNull();
     },
 );
+
+it("leaves navigation keys alone and consumes Space without selecting a phone number", () => {
+    renderUI(<EditableCell label="Phone" type="tel" draft="12345" onCommit={vi.fn()} />);
+    const button = screen.getByRole("button", { name: "Phone" });
+    expect(fireEvent.keyDown(button, { key: "ArrowRight" })).toBe(true);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(fireEvent.keyDown(button, { key: " " })).toBe(false);
+    const number = screen.getByRole<HTMLInputElement>("textbox", { name: "Phone" });
+    expect(number).toHaveFocus();
+    expect(number.selectionStart).toBe(number.selectionEnd);
+});

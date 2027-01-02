@@ -8,13 +8,25 @@ import {
     nativeSnapshot,
     ledgers,
     packets,
+    peekSeed,
     registerSeed,
+    takeSeed,
+    withBudgets,
     scopedReport,
     transactionDate,
 } from "./ledger.js";
 import { budgetTable, project, balances, historyIncomplete } from "./kernel.js";
 import { buildSnapshot } from "../test/render.js";
 import type { Transaction, TransactionPage } from "../types.js";
+
+function seedPage() {
+    return new LedgerPage(
+        Uint8Array.from(
+            atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
+            (c) => c.charCodeAt(0),
+        ),
+    );
+}
 
 function fixture() {
     const packet = Uint8Array.from(
@@ -92,9 +104,11 @@ it("does not bind stale pages, overlaps or mixed representations to an edited sn
     overlap.append(page);
     overlap.commit(seed, all, true);
     expect(ledgers.has(all)).toBe(false);
+    registerSeed(seed, seedPage());
     const legacy = new LedgerFill(seed, 3);
     legacy.append(page);
     legacy.commit(seed, all, true);
+    expect(peekSeed(seed)).toBeDefined();
     expect(ledgers.has(all)).toBe(false);
     expect(() => new Ledger(seed).append(packets.get(fixture().page)!)).not.toThrow();
 });
@@ -106,20 +120,97 @@ it("does not publish an initial partial page as complete", () => {
     expect(ledgers.has(initial)).toBe(false);
 });
 
+it("transfers ownership of seed and packet only once per fill", () => {
+    const { seed, page, all } = fixture();
+    registerSeed(seed, seedPage());
+    const initial = peekSeed(seed);
+    const fill = new LedgerFill(seed, 3);
+    fill.append(page);
+    expect(packets.has(page)).toBe(false);
+    expect(peekSeed(seed)).toBeUndefined();
+    fill.commit(seed, all, true);
+    expect(ledgers.get(all)).toBe(initial);
+    expect(initial?.lookup(1n)).toMatchObject({ amount: -123 });
+});
+
+it("keeps an independent seed for retry while the original ledger grows", () => {
+    const { seed, page } = fixture();
+    expect(takeSeed(seed, true)).toBeUndefined();
+    expect(peekSeed(seed)).toBeUndefined();
+    registerSeed(seed, seedPage());
+    const target = takeSeed(seed, true)!;
+    target.append(packets.get(page)!);
+    const retry = takeSeed(seed)!;
+    expect(retry.lookup(3n)).toMatchObject({ date: "2026-03-01" });
+    expect(retry.lookup(1n)).toBeNull();
+    expect(takeSeed(seed)).toBeUndefined();
+});
+
+it("abandons a generation on a changed total without consuming later packets", () => {
+    const { seed, page, all } = fixture();
+    const fill = new LedgerFill(seed, 3);
+    page.total = 4;
+    fill.append(page);
+    const later = fixture().page;
+    fill.append(later);
+    expect(packets.has(page)).toBe(true);
+    expect(packets.has(later)).toBe(true);
+    fill.commit(seed, all, true);
+    expect(ledgers.has(all)).toBe(false);
+});
+
+it("rejects an overlapping packet even when the advertised row counts add up", () => {
+    const { page, all } = fixture();
+    const overlap = [all[1]!];
+    const fill = new LedgerFill(overlap, 3);
+    fill.append(page);
+    fill.commit(overlap, all, true);
+    expect(ledgers.has(all)).toBe(false);
+});
+
+it("requires both the merged row count and advertised total before publishing", () => {
+    const { seed, page, all } = fixture();
+    const edited = all.slice(1);
+    const fill = new LedgerFill(seed, 3);
+    fill.append(page);
+    fill.commit(seed, edited, true);
+    expect(ledgers.has(edited)).toBe(false);
+
+    const short = new LedgerFill(seed, 4);
+    const partial = fixture().page;
+    partial.total = 4;
+    short.append(partial);
+    short.commit(seed, all, true);
+    expect(ledgers.has(all)).toBe(false);
+});
+
+it("normalizes native row metadata and only indexes fully materialized history", () => {
+    const { all } = fixture();
+    const ledger = new Ledger(all);
+    const base = buildSnapshot({ connections: [{ id: 8 }] });
+    const partial = nativeSnapshot(base, ledger, 3, { loaded: 2, current: () => 3 });
+    expect(historyIncomplete(partial)).toBe(true);
+    expect(partial.transactions.map((row) => row.id)).toEqual([2, 3]);
+    expect(ledgers.has(partial.transactions)).toBe(false);
+    expect(transactionDate(partial, "1")).toBe("2026-02-01");
+    const state = withBudgets(nativeSnapshot(base, ledger, 3), []);
+    expect(state.connections).toEqual(base.connections);
+    expect(ledgers.get(state.transactions)).toBe(ledger);
+    const [first, second] = state.transactions;
+    for (const field of ["bankUrl", "card", "currency", "refundPartId"])
+        expect(first).not.toHaveProperty(field);
+    expect(second).toMatchObject({ bankUrl: "https://example.org", card: "1234", currency: "RUB" });
+    for (const fact of ["3x", "x3", "999"]) expect(transactionDate(state, fact)).toBeUndefined();
+    delete base.connections;
+    expect(withBudgets(nativeSnapshot(base, ledger, 3), [])).not.toHaveProperty("connections");
+});
+
 it("opens complete projections without materializing the ledger in JS", async () => {
     const { seed, page, all } = fixture();
     const base = buildSnapshot();
     base.categories.push({ ...base.categories[1]!, id: 5 });
     const state = { ...base, transactions: seed, transactionsTotal: 3 };
-    registerSeed(
-        seed,
-        new LedgerPage(
-            Uint8Array.from(
-                atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
-                (c) => c.charCodeAt(0),
-            ),
-        ),
-    );
+    registerSeed(seed, seedPage());
     const reference = { ...state, transactions: all };
     useStore.setState({ snapshot: state });
     const materialize = vi.spyOn(Ledger.prototype, "window");
@@ -150,15 +241,7 @@ it("opens complete projections without materializing the ledger in JS", async ()
 it("falls back to fresh reads on mixed servers and rejects truncated native fills", async () => {
     const { seed, page } = fixture();
     const start = () => {
-        registerSeed(
-            seed,
-            new LedgerPage(
-                Uint8Array.from(
-                    atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
-                    (c) => c.charCodeAt(0),
-                ),
-            ),
-        );
+        registerSeed(seed, seedPage());
         useStore.setState({
             snapshot: { ...buildSnapshot(), transactions: seed, transactionsTotal: 4 },
         });
@@ -183,15 +266,7 @@ it.each([true, "staged"] as const)(
     "protects projections during a partial %s fill",
     async (mode) => {
         const { seed, page } = fixture();
-        registerSeed(
-            seed,
-            new LedgerPage(
-                Uint8Array.from(
-                    atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
-                    (c) => c.charCodeAt(0),
-                ),
-            ),
-        );
+        registerSeed(seed, seedPage());
         const state = { ...buildSnapshot(), transactions: seed, transactionsTotal: 5002 };
         useStore.setState({ snapshot: state });
         page.total = 5002;
@@ -261,15 +336,7 @@ it.each([true, false])(
     async (retry) => {
         const { seed, page } = fixture();
         const state = { ...buildSnapshot(), transactions: seed, transactionsTotal: 3 };
-        registerSeed(
-            seed,
-            new LedgerPage(
-                Uint8Array.from(
-                    atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
-                    (c) => c.charCodeAt(0),
-                ),
-            ),
-        );
+        registerSeed(seed, seedPage());
         const { revisions } = await import("./ledger.js");
         revisions.set(state, "11");
         revisions.set(page, "12");
@@ -313,4 +380,37 @@ it("uses the report floor for both bounds of an empty native ledger", () => {
     expect(project(native, { floor: "2026-03" })).toEqual(
         project(empty, { from: "2026-03", through: "2026-03", floor: "2026-03" }),
     );
+});
+
+it("excludes orphan transfers from selection and locates only displayed transaction rows", async () => {
+    const { ledgerTable } = await import("./ledgerTable.js");
+    const { seed } = fixture();
+    const row = seed[0]!;
+    const ledger = new Ledger([
+        { ...row, id: 1, transferId: "orphan" },
+        { ...row, id: 2, transferId: "pair", amount: -305 },
+        { ...row, id: 3, transferId: "pair", amount: 305 },
+    ]);
+    const hidden = [
+        { ...row, id: 4, hidden: true },
+        { ...row, id: 5, hidden: true },
+    ];
+    const query = {
+        filter: {},
+        range: [null, null],
+        transfers: true,
+        expanded: [],
+        sort: null,
+        hidden,
+        showHidden: true,
+    };
+    const view = ledgerTable(ledger, query, hidden);
+    expect(view.lookup(5)).toBe(hidden[1]);
+    expect(view.lookup(99)).toBeUndefined();
+    expect(view.selectionKeys.at(3)).toBeNull();
+    expect(view.selectionKeys.indexOf(1)).toBe(3);
+    expect(view.selectionKeys.indexOf(2)).toBe(-1);
+    expect([...view.selectionMembers.keys()]).toEqual([5, 4, "pair"]);
+    const expanded = ledgerTable(ledger, { ...query, expanded: ["pair"] }, hidden);
+    expect(expanded.bulk(new Set([3, 2])).ids).toEqual([2, 3]);
 });

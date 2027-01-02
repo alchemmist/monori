@@ -8,7 +8,7 @@ import TransactionsPage from "../pages/TransactionsPage.js";
 import { buildSnapshot, resetStore, renderUI } from "../test/render.js";
 import { useStore } from "../store.js";
 import { packets, ledgerRows, revisions, registerSeed, nativeSnapshots } from "./ledger.js";
-import { localTables, saveTable, restoreTable } from "./localTable.js";
+import { LocalTable, localTables, saveTable, restoreTable } from "./localTable.js";
 import { ledgerTable } from "./ledgerTable.js";
 import { PendingReport } from "./reportWorker.js";
 import { localWindow } from "../ledgerCache.js";
@@ -68,6 +68,95 @@ it("rehydrates a bounded window, reuses it and falls back once on eviction", asy
     await wait(() => evicted.window(1, 2));
     await evicted.resume();
     expect(hydrate).toHaveBeenCalledOnce();
+});
+
+it("reads one window across physical page boundaries without reloading the seed or transfers", async () => {
+    const row = rows[0]!;
+    const seed = buildSnapshot({ transactions: [{ ...row, id: 6 }], transactionsTotal: 6 });
+    const ledger = new Ledger([
+        ...rows.slice().reverse(),
+        { ...row, id: 3, transferId: "pair", amount: -50 },
+        { ...row, id: 4, transferId: "pair" },
+        { ...row, id: 5, transferId: "pending" },
+        ...seed.transactions,
+    ]);
+    const hydrate = vi.fn<() => Promise<void>>().mockResolvedValue();
+    await saveTable("token", "7", ledger, 6);
+    storage.mockResolvedValueOnce(storage.mock.calls[0]![4]!.buffer);
+    const local = (await restoreTable("token", "7", seed, 2, hydrate))!;
+    expect([...local.keys]).toEqual([6n, 0n, 2n, 0n, 1n, 0n]);
+    expect(local.window(0, 1).get(6)).toBe(seed.transactions[0]);
+
+    const layout = new DataView(LedgerPage.record_layout(packet).buffer);
+    const middle = layout.getUint32(44, true);
+    storage
+        .mockClear()
+        .mockResolvedValueOnce(packet.slice(layout.getUint32(0, true), middle).buffer)
+        .mockResolvedValueOnce(packet.slice(middle).buffer);
+    const release = vi.spyOn(LedgerPage.prototype, "free");
+    const read = () => local.window(0, 3);
+    const pending = wait(read);
+    await wait(read);
+    await pending;
+    expect(storage.mock.calls).toEqual([
+        ["token", "7", "/api/transactions?limit=2&offset=3", [2]],
+        ["token", "7", "/api/transactions?limit=2&offset=5", [1]],
+    ]);
+    expect([...read().values()]).toEqual([seed.transactions[0], ...rows]);
+    expect(release).toHaveBeenCalledTimes(2);
+    expect(hydrate).not.toHaveBeenCalled();
+});
+
+it("answers repeated selection checks without rescanning the packed SQLite keys", () => {
+    const packed = index.table({ filter: {}, range: [null, null], transfers: false, expanded: [] });
+    const summary: unknown = packed.summary();
+    const keys = packed.keys();
+    let reads = 0;
+    const observed = new Proxy(keys, {
+        get(target, key): unknown {
+            reads++;
+            return Reflect.get(target, key);
+        },
+    });
+    const facets: unknown = index.facets();
+    const local = new LocalTable(
+        { total: 2, summary, facets, bounds: index.bounds() },
+        observed,
+        index.positions(keys),
+        "token",
+        "1",
+        rows,
+        2,
+        async () => {},
+    );
+    const { selectionMembers } = ledgerTable(index, {}, [], local);
+    expect([...selectionMembers.keys()]).toEqual([2, 1]);
+    const initial = reads;
+    expect(selectionMembers.has(1)).toBe(true);
+    expect(selectionMembers.has(99)).toBe(false);
+    expect(reads).toBe(initial);
+});
+
+it("resumes hydration directly on a cache miss and clears the failure on retry", async () => {
+    const seed = buildSnapshot({ transactions: [rows[0]!], transactionsTotal: 2 });
+    const hydrate = vi.fn<() => Promise<void>>().mockResolvedValue();
+    await saveTable("token", "1", index, 2);
+    storage
+        .mockResolvedValueOnce(storage.mock.calls[0]![4]!.buffer)
+        .mockResolvedValueOnce(undefined);
+    const local = (await restoreTable("token", "1", seed, 2, hydrate))!;
+    const decode = vi.spyOn(LedgerPage, "from_records");
+    expect(local.failed).toBe(false);
+    await wait(() => local.window(1, 2));
+    expect(decode).not.toHaveBeenCalled();
+    expect(hydrate).toHaveBeenCalledOnce();
+    local.fail();
+    expect(local.failed).toBe(true);
+    const blocked = wait(() => local.waitForRecovery());
+    await local.resume();
+    expect(local.failed).toBe(false);
+    await blocked;
+    expect(hydrate).toHaveBeenCalledTimes(2);
 });
 
 function stage() {

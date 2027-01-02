@@ -133,3 +133,17 @@ describe("dragged width", () => {
         expect(loadWidth("ok", 420)).toBe(300);
     });
 });
+
+it("rejects null records, invalid keys and non-object props without losing valid tabs", () => {
+    const valid = { id: 8, key: "edit", kind: "edit", props: {} };
+    localStorage.setItem(
+        TABS_KEY,
+        JSON.stringify([null, { ...valid, key: 8 }, { ...valid, props: null }, valid]),
+    );
+    expect(loadTabs()).toEqual([valid]);
+});
+
+it("does not interpret array entries as widths for numeric tab keys", () => {
+    localStorage.setItem(TAB_WIDTH_KEY, "[800]");
+    expect(loadWidth("0", 420)).toBe(420);
+});

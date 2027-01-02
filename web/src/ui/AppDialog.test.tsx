@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import AppDialog from "./AppDialog.jsx";
-import { renderUI, screen } from "../test/render.jsx";
+import { MantineProvider } from "@mantine/core";
+import { fireEvent, render, renderUI, screen } from "../test/render.jsx";
 import type { ReactElement } from "react";
 
 /** Mantine turns a px modal size into this scale-aware rem custom property. */
@@ -166,4 +167,32 @@ describe("AppDialog", () => {
         // an unknown size is not looked up at all, it is handed to Mantine as-is
         expect(modalSize(<AppDialog title="Raw" size="720px" onClose={() => {}} />)).toBe(rem(720));
     });
+});
+
+it("keeps dialog motion enabled outside the test environment", () => {
+    render(
+        <MantineProvider>
+            <AppDialog title="Edit" onClose={vi.fn()} />
+        </MantineProvider>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit" });
+    expect(Number.parseFloat(getComputedStyle(dialog).transitionDuration)).toBeGreaterThan(0);
+});
+
+it("leaves Enter alone for a missing or destructive action, but consumes a disabled save", () => {
+    const onApply = vi.fn();
+    const props = { title: "Edit", onClose: vi.fn(), onApply, children: <input /> };
+    const { rerender } = renderUI(<AppDialog {...props} applyText="" />);
+    const enter = () => fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(enter()).toBe(true);
+    rerender(<AppDialog {...props} applyText="Delete" applyDanger />);
+    expect(enter()).toBe(true);
+    rerender(<AppDialog {...props} applyText="Save" applyDisabled />);
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(enter()).toBe(false);
+    expect(onApply).not.toHaveBeenCalled();
+    rerender(<AppDialog {...props} applyText="Save" />);
+    expect(enter()).toBe(false);
+    expect(onApply).toHaveBeenCalledOnce();
 });

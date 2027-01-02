@@ -85,3 +85,22 @@ describe("ProgressRing", () => {
         expect(container.querySelector<HTMLElement>("svg")!).toBeInTheDocument();
     });
 });
+
+it("centers the full stroke inside the dial and sweeps a quarter turn at 25%", () => {
+    renderUI(<ProgressRing value={0.25} label="Importing" />);
+    const dial = screen.getByRole("status", { name: "Importing" }).querySelector("svg")!;
+    const center = Number(dial.getAttribute("width")) / 2;
+    const circles = dial.querySelectorAll("circle");
+    expect(circles).toHaveLength(2);
+    for (const circle of circles) {
+        expect(Number(circle.getAttribute("cx"))).toBe(center);
+        expect(Number(circle.getAttribute("cy"))).toBe(center);
+        const radius = Number(circle.getAttribute("r"));
+        const stroke = Number(circle.getAttribute("stroke-width"));
+        expect(radius + stroke / 2).toBe(center);
+    }
+    // A 14px dial with a 2.5px stroke has a centerline circumference of ~36.128px.
+    const arc = dial.querySelector("[stroke-dasharray]")!;
+    expect(Number(arc.getAttribute("stroke-dasharray"))).toBeCloseTo(36.128, 3);
+    expect(Number(arc.getAttribute("stroke-dashoffset"))).toBeCloseTo(27.096, 3);
+});

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, renderUI, screen, waitFor } from "../test/render.jsx";
 import InlineSelect from "./InlineSelect.jsx";
@@ -300,4 +301,101 @@ describe("InlineSelect", () => {
         await user.click(screen.getByRole("button", { name: /accountchoose account/i }));
         expect(screen.getByRole("option", { name: "Cash" })).toBeInTheDocument();
     });
+});
+
+it("trims a pasted query and finds nonconsecutive letters starting at the first character", async () => {
+    const onChange = vi.fn();
+    const { user } = renderUI(
+        <InlineSelect
+            value={null}
+            data={[
+                "Checking",
+                { value: "c", label: "Cash" },
+                { group: "Cards", options: [{ value: "s", label: "Savings" }] },
+            ]}
+            onChange={onChange}
+        />,
+    );
+    await user.click(screen.getByRole("button"));
+    await user.click(screen.getByRole("textbox"));
+    await user.paste("  SvG  ");
+    expect(screen.getByRole("option")).toHaveTextContent("Savings");
+    await user.keyboard("{Enter}");
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("s");
+});
+
+it("preserves source order including a blank choice when the search is empty", async () => {
+    const { user } = renderUI(
+        <InlineSelect
+            value={null}
+            data={[{ group: "Accounts", options: ["Cash", "Card", ""] }]}
+            onChange={vi.fn()}
+        />,
+    );
+    await user.click(screen.getByRole("button"));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Cash", "Card", ""]);
+});
+
+it("fits compact rows, borderless tables and full-width form fields independently", () => {
+    const css = readFileSync("src/ui/mantine/inputs.css", "utf8");
+    const props = { value: "Cash", data: ["Cash"], onChange: vi.fn() };
+    renderUI(
+        <>
+            <style>{css}</style>
+            <InlineSelect {...props} label="Default" />
+            <InlineSelect {...props} label="Compact" small borderless />
+            <InlineSelect {...props} label="Form" field />
+            <InlineSelect {...props} label="Full" fullWidth />
+        </>,
+    );
+    const style = (name: RegExp) => getComputedStyle(screen.getByRole("button", { name }));
+    expect(style(/Default/).height).toBe("28px");
+    expect(style(/Default/).width).not.toBe("100%");
+    expect(style(/Compact/).height).toBe("24px");
+    expect(style(/Compact/).borderTopColor).toBe("rgba(0, 0, 0, 0)");
+    expect(style(/Default/).borderTopColor).not.toBe(style(/Compact/).borderTopColor);
+    expect(style(/Form/).width).toBe("100%");
+    expect(style(/Full/).width).toBe("100%");
+});
+
+it("distinguishes income and expense sections from neutral choices", async () => {
+    const css = readFileSync("src/ui/mantine/inputs.css", "utf8");
+    const { user } = renderUI(
+        <>
+            <style>{`:root { --m-income: green; --m-expense: red; --m-text-faint: gray; } ${css}`}</style>
+            <InlineSelect
+                value={null}
+                data={[
+                    { group: "Earnings", kind: "income", options: ["Salary"] },
+                    { group: "Costs", kind: "expense", options: ["Rent"] },
+                    { group: "Other", options: ["Uncategorized"] },
+                ]}
+                onChange={vi.fn()}
+            />
+        </>,
+    );
+    await user.click(screen.getByRole("button"));
+    const colors = ["Earnings", "Costs", "Other"].map(
+        (label) => getComputedStyle(screen.getByText(label)).color,
+    );
+    expect(new Set(colors).size).toBe(3);
+});
+
+it("removes both identically named sections when the search moves to another group", async () => {
+    const { user } = renderUI(
+        <InlineSelect
+            value={null}
+            data={[
+                { id: 1, group: "Home", kind: "income", options: ["Rent received"] },
+                { id: 2, group: "Home", kind: "expense", options: ["Rent paid"] },
+                { id: 3, group: "Travel", options: ["Taxi"] },
+            ]}
+            onChange={vi.fn()}
+        />,
+    );
+    await user.click(screen.getByRole("button"));
+    expect(screen.getAllByRole("option")).toHaveLength(3);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Taxi" } });
+    expect(screen.getByRole("option")).toHaveTextContent("Taxi");
+    expect(screen.queryByText("Home")).toBeNull();
 });

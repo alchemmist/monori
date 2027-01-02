@@ -71,3 +71,23 @@ describe("useAmountField", () => {
         expect(input.selectionStart).toBe(5);
     });
 });
+
+it("keeps the caret beside the sign or decimal when pasted spacing is regrouped", () => {
+    const input = inputElement(render(<Field />).getByTestId("amt"));
+    edit(input, "-1234,56", 1);
+    expect(input.selectionStart).toBe(1);
+    edit(input, "-1 2 345,67", 9);
+    expect(input.value).toBe(`-12${NB}345,67`);
+    expect(input.selectionStart).toBe(8);
+    edit(input, "12345.67", 6);
+    expect(input.value).toBe(`12${NB}345.67`);
+    expect(input.selectionStart).toBe(7);
+});
+
+it("stops the caret at the last retained kopeck when pasting extra decimals", () => {
+    const input = inputElement(render(<Field />).getByTestId("amt"));
+    edit(input, "1000.2345");
+    expect(input.value).toBe(`1${NB}000.23`);
+    expect(input.selectionStart).toBe(8);
+    expect(input.selectionEnd).toBe(8);
+});

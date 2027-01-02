@@ -1,7 +1,8 @@
-import { scopedReport } from "./ledger.js";
+import { nativeSnapshot, scopedReport } from "./ledger.js";
+import { durations } from "../loadTrace.js";
 import { budgetFixture } from "../test/budgetView.js";
 import { expect, it, vi } from "vitest";
-import { Session } from "../../mfk/mfk_wasm.js";
+import { BudgetBasis, Ledger, Session } from "../../mfk/mfk_wasm.js";
 import { z } from "zod";
 import { computeRange } from "./budget.js";
 import { buildSnapshot } from "../test/render.js";
@@ -327,5 +328,75 @@ it("releases the previous local session only when the floor changes", () => {
         expect(free).toHaveBeenCalledTimes(2);
     } finally {
         free.mockRestore();
+    }
+});
+
+it("uses indexed history only with a matching total and sends grid assignments separately", () => {
+    const source = buildSnapshot({
+        transactions: [
+            {
+                id: 1,
+                date: "2026-03-31",
+                amount: -305,
+                categoryId: 2,
+                hidden: false,
+                splits: [],
+                refundAmounts: {},
+                refundIds: [],
+            },
+        ],
+        budgets: [{ categoryId: 2, year: 2026, month: 3, amount: 800 }],
+    });
+    const ledger = new Ledger(source.transactions);
+    const transactions = nativeSnapshot(source, ledger, 1).transactions;
+    const open = vi.spyOn(ledger, "session");
+    const copy = { ...source, transactions };
+    expect(project(copy).analytics.totals.expense).toBe("305");
+    expect(open).not.toHaveBeenCalled();
+    const indexed = { ...copy, transactionsTotal: 1 };
+    const march = computeRange(indexed, 2026, 2026).get(2026)!.byCategory.get(2)![2];
+    expect(march).toEqual({ budgeted: 800, outflows: -305, balance: 495 });
+    expect(open).toHaveBeenCalledOnce();
+    expect(JSON.parse(open.mock.calls[0]![0])).not.toHaveProperty("snapshot.budgets");
+    open.mockRestore();
+});
+
+it("reuses a portable basis and sends only changed assignments across month boundaries", () => {
+    const snapshot = budgetFixture();
+    const january = snapshot.budgets[0]!;
+    const february = { ...january, month: 2 };
+    const table = vi.spyOn(BudgetBasis.prototype, "table");
+    try {
+        const moved = computeRange({ ...snapshot, budgets: [february] }, 2020, 2026);
+        expect(moved.get(2026)!.byCategory.get(2)!.slice(0, 2)).toEqual([
+            { budgeted: 0, outflows: -125, balance: -125 },
+            { budgeted: 555, outflows: 0, balance: 555 },
+        ]);
+        const both = computeRange({ ...snapshot, budgets: [january, february] }, 2020, 2026);
+        expect(both.get(2026)!.byCategory.get(2)![1]!.balance).toBe(985);
+        expect(table.mock.contexts[1]).toBe(table.mock.contexts[0]);
+        expect(table).toHaveBeenLastCalledWith("2026-12", [2n, 2026n, 2n, 555n]);
+    } finally {
+        table.mockRestore();
+    }
+});
+
+it("records elapsed time only for the first unedited portable grid", () => {
+    const snapshot = budgetFixture();
+    const previous = durations.grid;
+    durations.grid = 0;
+    const clock = vi
+        .spyOn(performance, "now")
+        .mockReturnValueOnce(40)
+        .mockReturnValueOnce(47)
+        .mockReturnValue(80);
+    try {
+        budgetTable(snapshot, "2020-01", "2026-01");
+        expect(durations.grid).toBe(7);
+        budgetTable(snapshot, "2020-01", "2026-02");
+        expect(durations.grid).toBe(7);
+    } finally {
+        clock.mockRestore();
+        durations.grid = previous;
     }
 });

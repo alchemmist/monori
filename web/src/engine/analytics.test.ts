@@ -1177,3 +1177,18 @@ it("uses the kernel day for unnumbered legacy rows", () => {
     Reflect.deleteProperty(unnumbered.transactions[0]!, "id");
     expect(txStats(unnumbered, "2026").largest?.date).toBe("2026-03-01");
 });
+
+it("uses explicit net spending including zero and falls back to gross only for missing months", () => {
+    const cells = Array.from({ length: 3 }, () => ({
+        budgeted: 100,
+        balance: -35,
+        outflows: -135,
+    }));
+    const year = buildYearResult(new Map([[2, cells]]));
+    year.net = new Map([[2, [0, 50]]]);
+    const matrix = disciplineMatrix(year, [{ id: 2, groupId: 2, name: "Food" }], [], {
+        upToMonth: 2,
+    });
+    expect(matrix.rows[0]!.cells.slice(0, 3).map((cell) => cell.spent)).toEqual([0, 50, 135]);
+    expect(matrix.totalOverrun).toBe(35);
+});
