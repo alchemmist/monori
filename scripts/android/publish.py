@@ -25,7 +25,25 @@ def publish(folder, version, upload, download, existing):
             require(digest(dest) == digest(path), f"Public asset mismatch: {name}")
 
 
-def main(version, folder):
+def personal(folder, version, upload, download, existing):
+    tag = "v" + version
+    name = f"Monori-{version}-ios-unsigned.ipa"
+    sums = "ios-SHA256SUMS"
+    require({p.name for p in folder.iterdir()} == {name, sums}, "Unexpected personal artifact")
+    require(all(p.is_file() and not p.is_symlink() for p in folder.iterdir()), "Unexpected link")
+    expected = os.environ["EXPECTED_DIGEST"]
+    require(digest(folder / name) == expected, "Personal IPA digest mismatch")
+    require((folder / sums).read_bytes() == f"{expected}  {name}\n".encode(), "Bad IPA checksums")
+    for asset in (name, sums):
+        if asset not in existing:
+            upload(tag, folder / asset)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / asset
+            download(f"{ROOT}/download/{tag}/{asset}", dest)
+            require(digest(dest) == digest(folder / asset), f"Public asset mismatch: {asset}")
+
+
+def main(version, folder, *, ios=False):
     tag = "v" + version
     current = code(version)
     pages = json.loads(
@@ -67,8 +85,9 @@ def main(version, folder):
             env={"PATH": os.environ["PATH"]},
         )
 
-    publish(folder, version, upload, download, {a["name"] for a in release["assets"]})
+    append = personal if ios else publish
+    append(folder, version, upload, download, {a["name"] for a in release["assets"]})
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], Path(sys.argv[2]))
+    main(sys.argv[1], Path(sys.argv[2]), ios=sys.argv[3:] == ["--personal"])

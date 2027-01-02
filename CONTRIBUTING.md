@@ -68,10 +68,11 @@ Then run `wsl --shutdown` from Windows PowerShell, reopen WSL, and confirm with
 
 ## GitHub releases
 
-The single [Release workflow](docs/quality-graph-migration.md#production-release)
-is triggered by the five-minute n8n clock only after the preceding run ends. Run `gh workflow run github-release.yml --ref main
--f operation=release -f bump=patch` for a fresh attempt. Do not rerun an old job.
-The same run executes all gates through production verification and publication.
+The scheduler decides when to dispatch [Release](docs/quality-graph-migration.md#production-release).
+For an authorized manual release use `gh workflow run github-release.yml --ref main -f bump=patch`.
+Both paths run every gate, including Dev E2E, through production verification
+and publication. Do not rerun failed jobs. [Rollback](docs/hotfix.md#manual-rollback)
+and [hotfix](docs/hotfix.md) have separate workflows.
 `make release-patch`, `make release-minor` and `make release-major` request
 a complete release with the specified increment. The default is patch.
 

@@ -53,3 +53,5 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(entitlements(False)["aps-environment"], "development")
         self.assertEqual(entitlements(True)["aps-environment"], "production")
         self.assertNotIn("get-task-allow", entitlements(True))
+        self.assertEqual(entitlements(True, personal=True), {})
+        self.assertRaises(ValueError, entitlements, False, personal=True)

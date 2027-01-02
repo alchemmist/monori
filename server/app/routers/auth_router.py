@@ -22,7 +22,7 @@ from monori.server.app.admin import admin_emails
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
 from monori.server.app.db_records import UserRecord, db_int, row_int, row_str
-from monori.server.app.deps import UserResponse, conn, serialize_user
+from monori.server.app.deps import SELECT_USER_SQL, UserResponse, conn, serialize_user
 from monori.server.app.emails import canonical_email, normalize_email
 from monori.server.app.security import (
     create_access_token,
@@ -45,9 +45,6 @@ INSERT_USER_SQL = (
 INSERT_CASH_ACCOUNT_SQL = (
     "INSERT INTO accounts (user_id, name, type, currency, sort)"
     " VALUES (?, 'Cash', 'cash', 'RUB', 1)"
-)
-SELECT_USER_SQL = (
-    "SELECT id, email, created_at, is_admin, last_login, default_account_id FROM users WHERE id=?"
 )
 
 
@@ -219,11 +216,7 @@ def patch_me(
             raise HTTPException(400, "unknown account")
         c.execute("UPDATE users SET default_account_id=? WHERE id=?", (default_account_id, uid))
         c.commit()
-        row = c.execute(
-            "SELECT id, email, created_at, is_admin, last_login, default_account_id"
-            " FROM users WHERE id=?",
-            (uid,),
-        ).fetchone()
+        row = c.execute(SELECT_USER_SQL, (uid,)).fetchone()
         if row is None:
             msg = "updated user was not found"
             raise RuntimeError(msg)

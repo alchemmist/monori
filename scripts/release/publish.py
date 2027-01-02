@@ -251,7 +251,7 @@ def notes_base(tag):
     return replacement
 
 
-def main():
+def candidate():
     sha = run("git", "rev-parse", "HEAD")
     previous = previous_release()
     baseline = notes_base(previous)
@@ -265,6 +265,17 @@ def main():
     tag = next_tag(previous or "v0.0.0", os.getenv("RELEASE_BUMP", "patch"))
     if run("git", "tag", "--list", tag):
         raise SystemExit(f"Tag {tag} already exists without a matching published release")
+    return sha, baseline, previous, revision, tag
+
+
+def main():
+    release = candidate()
+    expected = os.getenv("MOBILE_VERSION")
+    if expected and expected != (release[-1][1:] if release else "noop"):
+        raise SystemExit("Release changed after mobile verification")
+    if not release:
+        return
+    sha, baseline, previous, revision, tag = release
     changes = context(revision)
     path = f"compare/{baseline}...{sha}" if previous else f"commits/{sha}"
     url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/{path}"

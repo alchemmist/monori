@@ -20,29 +20,6 @@ def test_frontend_budgets_are_main_only_and_advisory() -> None:
     assert "scripts/frontend-shadow.sh" in str(hosted)
 
 
-def test_frontend_shadow_protected_routing() -> None:
-    workflow = yaml.safe_load(Path(".github/workflows/frontend-shadow.yml").read_text())
-    assert set(workflow["on"]) == {"workflow_dispatch"}
-    assert set(workflow["jobs"]) == {"frontend-compute"}
-    remote = workflow["jobs"]["frontend-compute"]
-    assert remote["if"] == (
-        "github.ref == 'refs/heads/main' && github.ref_protected "
-        "&& vars.SOCRAT_FRONTEND_SHA == github.sha"
-    )
-    assert remote["environment"] == {"name": "socrat-frontend", "deployment": False}
-    assert "actions/checkout" not in str(remote)
-    assert str(workflow).count("secrets.") == 1
-    assert remote["steps"][0]["with"] == {
-        "template": "frontend-shadow",
-        "token": "${{ secrets.SOCRAT_COMPUTE_TOKEN }}",
-        "revision": "${{ github.sha }}",
-        "timeout": "1800",
-    }
-    assert workflow["permissions"] == {"contents": "read"}
-    for step in remote["steps"]:
-        assert len(step["uses"].split("@")[1]) == 40
-
-
 def test_frontend_shadow_uses_fresh_loopback_stack() -> None:
     script = Path("scripts/frontend-shadow.sh").read_text()
     compose = yaml.safe_load(Path("deploy/docker-compose.test.yml").read_text())

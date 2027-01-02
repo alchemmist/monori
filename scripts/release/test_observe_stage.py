@@ -1,15 +1,40 @@
 # Copyright (c) 2026
 import json
 import unittest
+import urllib.error
 from copy import deepcopy
 
 from deployment import REGISTRY
 from unittest.mock import patch
 
-from observe_stage import ROLES, collect, observation, verify_replicas, verify_source
+from observe_stage import ROLES, collect, observation, verified_sample, verify_replicas, verify_source
 
 
 class StageObservationTest(unittest.TestCase):
+    @patch("observe_stage.time.sleep")
+    @patch("observe_stage.collect")
+    def test_read_timeout_discards_the_incomplete_sample(self, read, sleep):
+        read.side_effect = [urllib.error.URLError(TimeoutError()), {"sample": 2}]
+        self.assertEqual(verified_sample("dev", {}, self.values), {"sample": 2})
+        self.assertEqual(read.call_count, 2)
+        sleep.assert_called_once_with(3)
+
+    @patch("observe_stage.time.sleep")
+    @patch("observe_stage.collect")
+    def test_sample_retries_are_bounded_and_fail_closed(self, read, sleep):
+        for error, attempts in [
+            (TimeoutError(), 3),
+            (urllib.error.HTTPError("", 503, "", {}, None), 3),
+            (urllib.error.HTTPError("", 403, "", {}, None), 1),
+            (urllib.error.URLError("certificate failure"), 1),
+            (SystemExit("stale"), 1),
+        ]:
+            with self.subTest(error=error):
+                read.reset_mock()
+                read.side_effect = error
+                self.assertRaises(type(error), verified_sample, "dev", {}, self.values)
+                self.assertEqual(read.call_count, attempts)
+
     def setUp(self):
         self.sha = "a" * 40
         self.images = {role: "sha256:" + str(i) * 64 for i, role in enumerate(ROLES.values())}

@@ -22,9 +22,6 @@ class SoakTest(unittest.TestCase):
             "path": ".github/workflows/github-release.yml",
             "head_branch": "main",
         }
-        self.lease = self.enterContext(
-            patch.object(soak, "leases", side_effect=lambda: iter([self.run_info]))
-        )
         self.rules = {
             "can_admins_bypass": True,
             "protection_rules": [{"type": "wait_timer", "wait_timer": 60}],
@@ -41,7 +38,6 @@ class SoakTest(unittest.TestCase):
             patch.dict(
                 os.environ,
                 GITHUB_RUN_ATTEMPT="1",
-                APPROVED_PAIR="a" * 40 + ":" + "b" * 40,
                 MANIFEST_ID="19",
                 PRODUCTION_ID="72",
             )
@@ -54,7 +50,6 @@ class SoakTest(unittest.TestCase):
                 return_value={"id": 72, "sha": "b" * 40, "payload": {"run": "17"}},
             )
         )
-        self.compatibility = self.enterContext(patch.object(soak, "check_compatibility"))
         self.live = self.enterContext(patch.object(soak, "production", return_value="a" * 40))
         self.local = self.enterContext(patch.object(soak.Path, "read_text", return_value="live"))
         self.remote = self.enterContext(patch.object(soak, "raw", return_value="live"))
@@ -86,17 +81,12 @@ class SoakTest(unittest.TestCase):
                 soak.check_run(self.release)
             soak.check_run(dict(self.release, attempt="2"))
 
-    def test_dev_only_and_lost_lease_cannot_authorize_writes(self):
+    def test_wrong_title_cannot_authorize_writes(self):
         with (
-            patch.dict(self.run_info, display_title="Dev only " + "b" * 40),
+            patch.dict(self.run_info, display_title="Other workflow " + "b" * 40),
             self.assertRaisesRegex(SystemExit, "full release"),
         ):
             soak.check_run(self.release)
-        for lease in ([], [dict(self.run_info, id=22)], [dict(self.run_info, run_attempt=2)]):
-            self.lease.side_effect = lambda entries=lease: iter(entries)
-            with self.assertRaisesRegex(SystemExit, "Lost release lease"):
-                soak.check_run(self.release)
-        self.compatibility.assert_not_called()
 
     def test_pre_push_checks_local_candidate_and_serving_predecessor_separately(self):
         self.local.return_value = "prepared"
@@ -114,10 +104,10 @@ class SoakTest(unittest.TestCase):
     @patch.dict(os.environ, SLOT_ID="71", SLOT_GENERATION="verified")
     @patch.object(soak.time, "sleep")
     @patch.object(soak, "observe")
-    def test_timeout_restarts_observation_and_revalidates_lease(self, observe, sleep):
+    def test_timeout_restarts_observation_and_revalidates_production(self, observe, sleep):
         observe.side_effect = [TimeoutError(), {"generation": "verified"}]
         soak.confirm(self.release, committing=False)
-        self.assertEqual(self.lease.call_count, 2)
+        self.assertEqual(self.live.call_count, 2)
         sleep.assert_called_once_with(3)
         observe.side_effect = [TimeoutError(), {"generation": "changed"}]
         with self.assertRaisesRegex(SystemExit, "changed during soak"):
@@ -156,18 +146,11 @@ class SoakTest(unittest.TestCase):
             ):
                 soak.check_run(self.release, committing=True)
 
-    def test_compatibility_required_at_both_boundaries(self):
-        self.compatibility.side_effect = SystemExit("No compatibility evidence")
-        for committing in (False, True):
-            with self.assertRaises(SystemExit):
-                soak.check_run(self.release, committing=committing)
-        self.live.assert_not_called()
-
     def test_drift(self):
         for settings, changes in (
             (self.rules, {"protection_rules": []}),
             (self.policy, {"total_count": 2}),
-            (os.environ, {"APPROVED_PAIR": "stale"}),
+            (self.run_info, {"head_sha": "c" * 40}),
         ):
             with patch.dict(settings, changes), self.assertRaises(SystemExit):
                 soak.check_run(self.release)

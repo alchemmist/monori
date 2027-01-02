@@ -1,11 +1,15 @@
 # Production hotfix
 
+Use `hotfix.yml` to deploy a reviewed source revision or [manual rollback](#manual-rollback)
+to restore a previously verified image set. Both require `production` approval.
+Neither is a mode of the regular [Release workflow](quality-graph-migration.md#production-release).
+
 ## Fast deploy: any branch, tag or commit
 
 Open [Production hotfix](https://github.com/alchemmist/monori/actions/workflows/hotfix.yml)
 → **Run workflow**. Leave **Use workflow from** at `main` (trusted deployment
 code). In **Version to deploy** enter the application version, default `main`.
-No other input, local checkout, worktree or Harbor login is required.
+No other input is required for a fresh build.
 
 ```sh
 gh workflow run hotfix.yml --ref main -f source=main
@@ -21,14 +25,14 @@ does not change what you approve. A rebuild of the live revision is allowed.
   directions before approving **production**. Do not approve irreversible writes.
 - GitHub builds the selected revision's front, back and sync Dockerfiles in
   parallel, publishes unique Harbor tags and verifies the revision labels.
-  The revision must support this three-image contract. Manual runs skip the unit
+  The revision must support this three-image contract. Hotfix runs skip the unit
   and container smoke suites, Dev and Prestable. Production rollout checks remain.
 - To reuse an already published set, enter the same SHA and original successful
-  publisher's run ID in `existing`. This requires the same confirmed production
-  deployment and available artifacts and digests. Leave blank for a fresh build.
-- A confirmed rollback or an unhealthy current application does not prevent
-  a manual repair. A changed deployment invalidates approval; restart the run.
-  Resolve unconfirmed deployments or GitOps drift before proceeding.
+  publisher's run ID in `existing`. Verify the production baseline, available
+  artifacts and digests before approval. Leave blank for a fresh build.
+- Check the current GitOps pins against Argo and the public endpoint. A previous
+  failure status alone does not identify the live images. If production changes
+  while you review the fix, stop and review the new diff before approving.
 
 ## Recovery
 
@@ -38,37 +42,47 @@ up to 30 minutes for image warming and four for schema checks), then probes
 once more before declaring failure. The regular release also checks the public
 revision. The hotfix job reserves time for a separate rollback probe.
 
-Check Argo health and the public endpoint. A failed rollout attempts a
-rollback only if GitOps and the latest deployment still identify this fix
-and both immutable source revisions declare the same four-digit PostgreSQL
-revision. Missing or different markers stop automatic rollback. Check the
+A failed hotfix rollout attempts a rollback only if GitOps and the latest
+deployment still identify this fix and both immutable source revisions
+declare the same four-digit PostgreSQL revision. Missing or different markers stop automatic rollback. Check the
 live `alembic_version` read-only, all serving image IDs, the public revision
 and the active Argo operation before recovery. A failed rollout may already
 have migrated the database. Never lower the marker or re-pin an older schema
-hook; restore compatible pins and verify convergence before reconciliation.
-Cancellation, API failures or a runner loss may require manual recovery:
-use [Release](https://github.com/alchemmist/monori/actions/workflows/github-release.yml)
-→ `rollback`, current full GitOps SHA, previous successful deployment ID,
-and the compatibility confirmation. Never assume a failed run recovered.
+hook. Cancellation, API failures or a runner loss may require manual recovery.
+Never assume a failed run recovered.
 
-## Resume regular releases
+## Manual rollback
 
-Regular promotion is held after a hotfix or rollback. If needed, open a PR into `main`
-from the fix branch (or cherry-pick the application changes if the branch
-has diverged). Include every still-live stacked fix. Wait for Quality Graph
-and merge. GitHub disallows automatic PR creation by `GITHUB_TOKEN` here.
-Only after checking that main preserves the live fixes and outstanding release
-candidates are safe, use **Release → reconcile** with the current live SHA.
-Reconcile is an operator acknowledgment, not proof of patch equivalence.
+1. Identify the **current** full application SHA pinned in Homelab for `front`,
+   `back` and `sync` (`expected_sha`). This is not the Homelab commit or the
+   rollback target. Select a **previous successful** `monori-rollout` deployment
+   on `production` (`deployment_id`), not an Actions run or release tag. Verify
+   that Harbor still has all three target digests.
+2. Check backup availability and verify the target images can use the current
+   database schema and sync data. If uncertain, stop and prepare a forward fix.
+3. Dispatch `rollback.yml` (`workflow_dispatch`) from protected `main` and
+   approve the `production` environment only after checking both revisions.
 
-## Retry a failed upload
+   ```sh
+   gh workflow run rollback.yml --ref main \
+     -f expected_sha="$CURRENT_SHA" -f deployment_id="$TARGET_DEPLOYMENT_ID" \
+     -F migration_reviewed=true
+   ```
 
-Use **Re-run failed jobs** within three days. Archives are scoped to this run,
-component and resolved SHA, not the attempt number. The publisher checks the
-complete set, publishes the three images concurrently, sends large layers in 4 MiB chunks and verifies each remote
-manifest and source label. A retry skips matching published manifests. After
-archive expiry, rebuild with a fresh dispatch using the original full SHA.
-Runs created before this change retain the old workflow and need a new dispatch.
+4. Stop if the current pins changed. Verify GitOps readback, Argo health,
+   serving digests and the public endpoint. Rollback restores pinned images
+   only. It does not rebuild, create a release tag, reverse a migration or
+   restore user data.
+
+## Regular releases after a repair
+
+A hotfix or rollback does **not** pause regular releases. Check outstanding
+candidates immediately. Coordinate scheduling with the operator if a release
+could overwrite the repair. Merge all intended fixes into `main` through normal
+review and Quality Graph, including any stacked fixes. The next release checks
+the current GitOps baseline and live health and repeats the full pipeline.
+
+## Verify hotfix images without deploying
 
 For a registry-only check, select `publish_only` and leave `existing` empty.
 No deployment job will run. To deploy those verified images, start another

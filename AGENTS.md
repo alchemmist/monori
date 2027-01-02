@@ -80,6 +80,14 @@ and any dependencies. Update the comment with PR links as you go. In each PR
 description, link to the plan if available, identify the step (e.g. 2 of 5)
 and explain what this PR covers and what remains for later PRs.
 
+## Release automation
+
+Edit the graph and `scripts/release` templates, not generated workflows. Follow
+[delivery checks](docs/wiki/changes.md#delivery-and-quality) and validate offline;
+do not dispatch, retry, cancel or approve a release to test a change. Preserve
+protected-main admission, mandatory gates and the separation between release
+scheduling and deployment. Independent jobs can finish after a failure.
+
 ## 1. Think Before Coding
 
 **Don't assume. Don't hide confusion. Surface tradeoffs.**

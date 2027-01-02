@@ -179,4 +179,4 @@ jobs:
                   PREVIOUS: ${{ needs.check.outputs.previous }}
               run: |
                   python3 ../source/scripts/release/deployment.py hotfix "$RUNNER_TEMP/pins/images.json"
-                  echo "Check main contains the intended changes before resuming regular releases via Release → reconcile. See docs/hotfix.md." >> "$GITHUB_STEP_SUMMARY"
+                  echo "Check main contains the intended changes before the next regular release. See docs/hotfix.md." >> "$GITHUB_STEP_SUMMARY"
