@@ -15,6 +15,27 @@ TRAIN = ".github/workflows/github-release.yml"
 VALUES = "deploy/monori/values.yaml"
 ADVISORY = {"Visual regression (advisory)", "Frontend absolute budgets (advisory)"}
 
+# The Actions jobs API returns display names, including for skipped jobs.
+DEPLOYMENT_JOBS = {
+    "Deploy Dev",
+    "Verify Dev deployment",
+    "Record Dev status",
+    "Check Prestable credentials",
+    "Determine Android version",
+    "Build Android APK",
+    "Test Android on emulator",
+    "Migrate database",
+    "Deploy Prestable",
+    "Wait 60 minutes",
+    "Deploy Production",
+    "Publish GitHub Release",
+    "Sign and publish APK",
+    "Verify release",
+    "dev-browser",
+    "dev",
+    "downstream",
+}
+
 
 def require(ok, message):
     if not ok:
@@ -186,7 +207,7 @@ def require_failed_publish(jobs, *, clock=False):
         require(
             not job["name"].startswith(("dev / ", "downstream / ")), "Deployment already started"
         )
-        if job["name"] in {"dev", "downstream"}:
+        if job["name"] in DEPLOYMENT_JOBS or job["name"].startswith("Web E2E · Chromium"):
             require(job["conclusion"] == "skipped", "Deployment already started")
         elif job["name"] != "publish" and job["name"] not in ADVISORY:
             require(job["conclusion"] == "success", "Unexpected failure before publication")

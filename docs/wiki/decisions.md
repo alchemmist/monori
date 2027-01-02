@@ -18,7 +18,7 @@ These are implemented choices, not a claim of formal ADR approval. Commit subjec
 
 ## Schema delivery precedes writable promotion
 
-`34b0a891` packaged numbered PostgreSQL migrations for installed fixtures. `66cee6f6` separated migration verification from Prestable. **Implemented gate:** [downstream workflow](../../.github/workflows/release-downstream.yml) requires the migration job before Prestable. Shipping an image is not evidence that the target schema is installed, nor does the workflow file prove live activation. See [delivery verification](changes.md#delivery-and-quality).
+`34b0a891` packaged numbered PostgreSQL migrations for installed fixtures. `66cee6f6` separated migration verification from Prestable. **Implemented gate:** [Release workflow](../../.github/workflows/github-release.yml) requires the migration job before Prestable. Shipping an image is not evidence that the target schema is installed, nor does the workflow file prove live activation. See [delivery verification](changes.md#delivery-and-quality).
 
 ## Release scheduling and deployment safety
 

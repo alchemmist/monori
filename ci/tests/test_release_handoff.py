@@ -11,11 +11,11 @@ SOCRAT_ROUTE = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'
 
 
 def test_android_confirmation_requires_verified_version(tmp_path: Path) -> None:
-    jobs = yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"]
-    confirm = jobs["android-confirm"]
-    assert confirm["needs"] == ["github-release", "android-build", "android-publish"]
+    jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
+    confirm = jobs["release-complete"]
+    assert {"github-release", "android-build", "android-publish"} <= set(confirm["needs"])
     assert "!cancelled()" in confirm["if"]
-    assert "needs.github-release.outputs.version != ''" in confirm["if"]
+    assert "needs.github-release.outputs.version != ''" in confirm["steps"][0]["if"]
     assert confirm["permissions"] == {}
     assert "needs.android-publish.outputs.published" in str(confirm["steps"])
     script = confirm["steps"][0]["run"]
@@ -81,11 +81,15 @@ def test_non_admitted_dispatch_fails_without_cancel_permission() -> None:
 def test_release_explicitly_binds_stage_secrets() -> None:
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     probe = yaml.safe_load((ROOT / "release-access.yml").read_text())["jobs"]["check"]
-    assert release["dev"]["secrets"] == probe["secrets"]
-    for name in ("dev", "downstream"):
-        workflow = yaml.safe_load((ROOT / f"release-{name}.yml").read_text())
-        names = workflow["on"]["workflow_call"]["secrets"]
-        assert release[name]["secrets"] == {key: "${{ secrets." + key + " }}" for key in names}
+    for key in probe["secrets"]:
+        assert "secrets." + key in str(
+            [job for name, job in release.items() if name.startswith("dev-")]
+        )
+    assert all(
+        "uses" not in job and "secrets" not in job and "steps" in job for job in release.values()
+    )
+    for path in ("release-dev", "release-downstream", "android-publish"):
+        assert not (ROOT / f"{path}.yml").exists()
 
 
 def test_release_requires_full_production_graph() -> None:
@@ -103,7 +107,7 @@ def test_train_admits_full_graph_before_building_images() -> None:
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
     main = yaml.safe_load((ROOT / "github-release.yml").read_text())
     assert main["on"]["repository_dispatch"] == {"types": ["monori-release"]}
-    assert main["concurrency"] == {"group": "monori-release", "cancel-in-progress": False}
+    assert main["concurrency"] == {"group": "monori-production-write", "queue": "max"}
     assert "github.actor == 'alchemmist'" in main["jobs"]["qg-admit"]["if"]
     assert set(main["on"]["workflow_dispatch"]["inputs"]) == {"main_sha", "bump"}
     assert not (ROOT / "quality-graph-push.yml").exists()
@@ -118,14 +122,7 @@ def test_train_admits_full_graph_before_building_images() -> None:
     checks -= review_only
     assert "browser-changed" in review["qg_paths"]["outputs"]
     assert jobs["qg-admit"]["permissions"] == {"contents": "read"}
-    for key in (
-        "commissioning",
-        "candidate",
-        "publish",
-        "dev",
-        "downstream",
-    ):
-        del jobs[key]
+    jobs, _ = split_jobs(jobs)
     del jobs["qg-admission-result"]
     assert jobs["workflow-graph"]["needs"] == ["qg-admit", "commissioning", "qg-admission-result"]
     jobs["workflow-graph"]["needs"].remove("qg-admission-result")
@@ -211,19 +208,19 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     assert "steps.source.outputs.artifact" in str(publish["steps"])
     assert "sha256sum -c" in str(publish["steps"])
     assert "production-maintenance" not in jobs
-    jobs = yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"]
-    assert jobs["promote"]["needs"] == ["prestable", "soak"]
+    jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
+    assert jobs["promote"]["needs"] == ["publish", "prestable", "soak"]
     gate = jobs["promote"]["if"]
     assert "||" not in gate
     assert "skipped" not in gate
-    assert "vars.MONORI_STAGED" in str(jobs["migrate"]["steps"][0])
+    assert "vars.MONORI_STAGED" in str(jobs["migrate"]["steps"][1])
     assert "github.workflow_ref" in gate
-    assert "github.run_attempt == inputs.attempt" in gate
+    assert "github.run_attempt == needs.publish.outputs.attempt" in gate
     assert "needs.prestable.result == 'success'" in gate
     assert jobs["github-release"]["needs"] == ["promote", "mobile-plan"]
     promote = jobs["promote"]["steps"][-1]
     assert promote["env"]["SOURCE_SHA"] == sha
-    assert promote["env"]["BASE_SHA"] == "${{ inputs.base }}"
+    assert promote["env"]["BASE_SHA"] == "${{ needs.publish.outputs.base }}"
     assert "deployment.py release" in promote["run"]
     assert jobs["promote"]["permissions"]["deployments"] == "write"
 
@@ -270,7 +267,7 @@ def test_mutation_sandbox_delivers_quality_graph() -> None:
 
 
 def test_shared_schema_migration_precedes_prestable() -> None:
-    jobs = yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"]
+    jobs = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     access = jobs["prestable-access"]
     assert access["environment"] == {"name": "prestable", "deployment": False}
     assert access["permissions"] == {}
@@ -283,14 +280,20 @@ def test_shared_schema_migration_precedes_prestable() -> None:
     for key in step["env"]:
         assert f'test "${key}" = true ||' in step["run"]
     migrate = jobs["migrate"]
-    assert migrate["needs"] == ["prestable-access", "mobile-gate"]
-    assert "needs.mobile-gate.result == 'success'" in migrate["if"]
+    assert migrate["needs"] == [
+        "publish",
+        "prestable-access",
+        "mobile-plan",
+        "android-build",
+        "android-emulator",
+    ]
+    assert "needs.mobile-plan.result == 'success'" in migrate["if"]
     assert "needs.prestable-access.result == 'success'" in migrate["if"]
     assert migrate["environment"] == {"name": "production-auto", "deployment": False}
     assert migrate["permissions"]["deployments"] == "read"
     assert "migrate.py" in migrate["steps"][-1]["run"]
     assert "MIGRATION_URL" not in str(migrate)
-    assert jobs["prestable"]["needs"] == "migrate"
+    assert jobs["prestable"]["needs"] == ["publish", "migrate"]
     assert "needs.migrate.result == 'success'" in jobs["prestable"]["if"]
 
 
@@ -300,8 +303,21 @@ def split_jobs[T](jobs: dict[str, T]) -> tuple[dict[str, T], dict[str, T]]:
         "commissioning",
         "candidate",
         "publish",
-        "dev",
-        "downstream",
+        "dev-deploy",
+        "dev-browser",
+        "dev-accept",
+        "dev-report",
+        "prestable-access",
+        "mobile-plan",
+        "android-build",
+        "android-emulator",
+        "migrate",
+        "prestable",
+        "soak",
+        "promote",
+        "github-release",
+        "android-publish",
+        "release-complete",
     }
     return {k: v for k, v in jobs.items() if k not in stages}, {k: jobs[k] for k in stages}
 
@@ -349,44 +365,38 @@ def test_release_runner_routing() -> None:
     assert [release.pop(key)["runs-on"] for key in ("commissioning", "candidate")] == [
         "ubuntu-latest"
     ] * 2
-    dev = release.pop("dev")
-    assert dev["uses"] == "./.github/workflows/release-dev.yml"
+    dev = release.pop("dev-deploy")
     assert dev["needs"] == ["candidate", "publish"]
-    assert dev["if"] == "success() && needs.publish.result == 'success'"
-    workflow = yaml.safe_load((ROOT / "release-dev.yml").read_text())
-    assert workflow["concurrency"] == {"group": "monori-release-dev", "queue": "max"}
-    browser = workflow["jobs"]["browser"]
+    assert "success() && needs.publish.result == 'success'" in dev["if"]
+    browser = release.pop("dev-browser")
+    assert browser["needs"] == "dev-deploy"
+    assert browser["permissions"] == {"contents": "read", "actions": "read"}
     assert browser["environment"] == {"name": "dev-browser", "deployment": False}
     [runner] = [step for step in browser["steps"] if step.get("id") == "browser"]
     assert runner["env"]["DEV_BROWSER_COOKIE"] == "${{ secrets.DEV_BROWSER_COOKIE }}"
     assert str(browser).lower().count("secrets") == 1
     assert browser["strategy"] == {"fail-fast": True, "matrix": {"shard": [1, 2]}}
-    assert workflow["jobs"]["accept"]["needs"] == ["deploy", "browser"]
-    downstream = release.pop("downstream")
-    assert downstream["uses"] == "./.github/workflows/release-downstream.yml"
-    release.update(yaml.safe_load((ROOT / "release-downstream.yml").read_text())["jobs"])
-    for name in ("prestable-access", "mobile-plan", "mobile-gate", "migrate"):
+    assert release.pop("dev-accept")["needs"] == ["dev-deploy", "dev-browser", "publish"]
+    assert release.pop("dev-report")["needs"] == ["dev-deploy", "dev-browser", "dev-accept"]
+    for name in ("prestable-access", "mobile-plan", "migrate"):
         assert release.pop(name)["runs-on"] == "ubuntu-latest"
     prestable = release.pop("prestable")
     assert prestable["environment"] == {"name": "prestable", "deployment": False}
     assert "playwright" not in str(prestable).lower()
     soak = release.pop("soak")
-    assert soak["needs"] == "prestable"
+    assert soak["needs"] == ["publish", "prestable"]
     assert soak["permissions"] == {}
     assert soak["environment"] == {"name": "production-soak", "deployment": False}
     assert "secrets." not in str(soak)
     assert "needs.soak.result == 'success'" in release["promote"]["if"]
-    for optional in ("android-confirm", "release-complete"):
-        release.pop(optional)
-    build = release.pop("android-build")
-    assert build["uses"] == "./.github/workflows/android.yml"
-    assert build["permissions"] == {"contents": "read"}
-    assert "secrets" not in build
+    release.pop("release-complete")
+    for key in ("android-build", "android-emulator"):
+        build = release.pop(key)
+        assert build["runs-on"] == "ubuntu-24.04"
+        assert build["permissions"] == {"contents": "read"}
+        assert "secrets." not in str(build)
     android = release.pop("android-publish")
     assert android["needs"] == ["github-release", "android-build"]
-    assert android["uses"] == "./.github/workflows/android-publish.yml"
-    assert "secrets" not in android
-    android = yaml.safe_load((ROOT / "android-publish.yml").read_text())["jobs"]["sign"]
     assert android["runs-on"] == "ubuntu-24.04"
     assert android["environment"] == {"name": "android-production", "deployment": False}
     assert "github.ref_protected" in android["if"]
@@ -464,42 +474,26 @@ gh() {
         assert not output.exists()
 
 
-def test_downstream_lock_covers_all_writers_and_notes() -> None:
+def test_release_lock_covers_all_writers_and_notes() -> None:
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())
-    assert release["concurrency"]["cancel-in-progress"] is False
-    assert release["concurrency"]["group"] == "monori-release"
     jobs = release["jobs"]
-    downstream = jobs["downstream"]
-    assert downstream["needs"] == ["candidate", "publish", "dev"]
-    assert "needs.dev.result == 'success'" in downstream["if"]
-    assert downstream["with"]["manifest"] == "${{ needs.publish.outputs.manifest }}"
+    gate = jobs["prestable-access"]
+    assert gate["needs"] == ["candidate", "publish", "dev-accept", "dev-report"]
+    for key in gate["needs"]:
+        assert f"needs.{key}.result == 'success'" in gate["if"]
     hotfix = yaml.safe_load((ROOT / "hotfix.yml").read_text())["jobs"]
     lock = {"group": "monori-production-write", "queue": "max"}
     recovery = yaml.safe_load((ROOT / "rollback.yml").read_text())
-    assert recovery["concurrency"] == release["concurrency"]
+    assert recovery["concurrency"] == release["concurrency"] == lock
     assert set(recovery["on"]) == {"workflow_dispatch"}
     rollback = recovery["jobs"]["rollback"]
     assert rollback["environment"] == {"name": "production", "deployment": False}
     assert "inputs.migration_reviewed" in rollback["if"]
     assert "github.ref_protected" in rollback["if"]
-    assert downstream["concurrency"] == rollback["concurrency"] == lock
+    assert "concurrency" not in rollback
     assert any(job.get("concurrency") == lock for job in hotfix.values())
-    inner = yaml.safe_load((ROOT / "release-downstream.yml").read_text())
-    assert set(inner["jobs"]) == {
-        "prestable-access",
-        "mobile-plan",
-        "mobile-gate",
-        "migrate",
-        "prestable",
-        "soak",
-        "promote",
-        "github-release",
-        "android-build",
-        "android-publish",
-        "android-confirm",
-        "release-complete",
-    }
-    assert "concurrency" not in str(inner)
+    assert not any(job.get("concurrency") == lock for job in jobs.values())
+    assert "needs.prestable-access.result == 'success'" in jobs["release-complete"]["if"]
 
 
 def test_commissioning_fails_before_publication(tmp_path: Path) -> None:

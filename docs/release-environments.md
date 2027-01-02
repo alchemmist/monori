@@ -86,7 +86,7 @@ network access. Local `make t-e2e` remains independent.
 
 ## Dev gate
 
-`release-dev.yml` is called only by Release. It deploys the candidate against
+Release deploys the candidate against
 an isolated database, runs both Chromium shards and verifies a fresh
 observation after the suite.
 Failure or missing evidence stops the release before shared writes. Dev cannot
@@ -111,7 +111,7 @@ valid public DNS/TLS, a verified separate database, a candidate serving
 `/revision.txt`, working signup, storage limits and an isolated runner path.
 Never share the production sync writer's credentials or state with Dev.
 
-`release-dev.yml` holds `monori-release-dev` from the GitOps update through collection of
+Release holds `monori-production-write` from the GitOps update through collection of
 `dev-verified-<run>-<attempt>`. Inspect Argo, the public revision, `imageID`
 formats and shard logs on failure. The observer checks the configured Homelab source and reads the stage values
 at Argo's exact `status.sync.revision` from public GitHub without forwarding
@@ -159,7 +159,7 @@ admission, single sync owner and reachable real-data smoke route. The
 revisions before publication. A missing prerequisite stops Release; it does
 not select a shorter path. Do not change these settings during a run.
 
-After Dev acceptance, `release-downstream.yml` acquires `monori-production-write`
+Release holds `monori-production-write` from admission
 through Prestable, soak, production verification and release publication. The
 `migrate` job owns the shared schema. It uses `production-auto`, the existing
 production GitOps writer and read-only Argo observers for production and
@@ -320,7 +320,7 @@ The admitted Release checks hosted tools and probes the public Dev revision
 without credentials. This checks availability, not candidate identity. Warnings
 about commissioning reflect only variables visible outside protected
 environments. Confirm environment bindings with `release-access.yml`;
-only the downstream gate can authorize migration. No approval or candidate is
+only the Release workflow can authorize migration. No approval or candidate is
 created by these checks.
 
 ## Local iOS checks
