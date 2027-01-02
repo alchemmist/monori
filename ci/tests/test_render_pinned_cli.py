@@ -18,6 +18,11 @@ FIXTURE = textwrap.dedent(
               jq -e '.protected == true and .commit.sha == env.GITHUB_SHA' <<< "$branch" >/dev/null
               status=$(curl -fsS "$API")
               test "$status" = 200
+              case "$reason" in
+                admitted)
+                  export BASE_SHA="$base" ;;
+                *) exit 1 ;;
+              esac
             env:
               RESOLVER: stub
               LEASE_TOKEN: stub

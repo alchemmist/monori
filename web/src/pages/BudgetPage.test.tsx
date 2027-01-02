@@ -20,6 +20,10 @@ import type { BudgetMonth, BudgetYearResult } from "../engine/budget.js";
 
 const YEAR = 2026;
 
+const pinSystemDate = (year = YEAR) => {
+    vi.setSystemTime(new Date(`${year}-07-01T12:00:00`));
+};
+
 /** A month of one category: what the engine would hand the page. */
 const month = (budgeted: number, outflows: number): BudgetMonth => ({
     budgeted,
@@ -100,8 +104,7 @@ const n = (s: string) => s.replace(/(\d) (?=\d)/g, "$1 ");
 
 describe("BudgetPage", () => {
     beforeEach(() => {
-        vi.useFakeTimers({ toFake: ["Date"] });
-        vi.setSystemTime(new Date(`${YEAR}-07-01T12:00:00`));
+        pinSystemDate();
         resetStore();
         seed();
     });
@@ -411,7 +414,7 @@ describe("BudgetPage", () => {
             [2100, true],
             [2101, false],
         ])("marks preview year %s create availability as %s", (previewYear, available) => {
-            vi.setSystemTime(new Date(`${previewYear}-07-01T12:00:00`));
+            pinSystemDate(previewYear);
             const preview = { ...result(), year: previewYear };
             renderUI(
                 <BudgetPage

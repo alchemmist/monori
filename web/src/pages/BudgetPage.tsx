@@ -12,6 +12,7 @@ import { MONTHS_SHORT, MONTHS, rub } from "../format.js";
 import BudgetCell from "../components/BudgetCell.jsx";
 import { Money, BalancePill } from "../components/Money.jsx";
 import { CategoryEditDialog, CategoryDeleteDialog } from "../components/CategoryDialogs.jsx";
+import YearEdges from "../components/YearEdges.jsx";
 import YearGrid from "../components/YearGrid.jsx";
 import { goalProgress } from "../engine/goals.js";
 import GoalCategoryLabel from "../components/GoalCategoryLabel.jsx";
@@ -199,26 +200,30 @@ function BudgetContent({
     function renderAnnual() {
         return (
             mode === "year" && (
-                <YearGrid
-                    res={res}
-                    prevRes={range.get(year - 1) ?? null}
-                    groups={groups}
-                    catsByGroup={catsByGroup}
-                    year={year}
-                    currentMonth={year === now.getFullYear() ? now.getMonth() : -1}
-                    completeMonth={completeMonth}
-                    collapsed={collapsed}
-                    setCollapsed={setCollapsed}
-                    setBudget={saveBudget}
-                    onSelectBudget={setSelectedBudgetCell}
-                    onAddCategory={(groupId) => setDialog({ type: "edit", category: { groupId } })}
-                    onCategoryMenu={catMenu}
-                    goalProgressFor={(c) =>
-                        groups.find((g) => g.id === c.groupId)?.kind === "goal"
-                            ? goalProgress(c, snapshot.budgets, todayYear, todayMonth)
-                            : null
-                    }
-                />
+                <YearEdges year={year} years={years} setYear={setYear}>
+                    <YearGrid
+                        res={res}
+                        prevRes={range.get(year - 1) ?? null}
+                        groups={groups}
+                        catsByGroup={catsByGroup}
+                        year={year}
+                        currentMonth={year === now.getFullYear() ? now.getMonth() : -1}
+                        completeMonth={completeMonth}
+                        collapsed={collapsed}
+                        setCollapsed={setCollapsed}
+                        setBudget={saveBudget}
+                        onSelectBudget={setSelectedBudgetCell}
+                        onAddCategory={(groupId) =>
+                            setDialog({ type: "edit", category: { groupId } })
+                        }
+                        onCategoryMenu={catMenu}
+                        goalProgressFor={(c) =>
+                            groups.find((g) => g.id === c.groupId)?.kind === "goal"
+                                ? goalProgress(c, snapshot.budgets, todayYear, todayMonth)
+                                : null
+                        }
+                    />
+                </YearEdges>
             )
         );
     }

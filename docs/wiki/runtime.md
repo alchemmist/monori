@@ -14,9 +14,34 @@ flowchart LR
 
 [Example Compose](../../deploy/docker-compose.example.yml) separates [nginx](../../deploy/nginx.conf), back and browser sync. This is not a map of hosted environments. [FastAPI](../../server/app/main.py) can alternatively serve a built SPA when the static directory exists at import. Register routes **before** the unknown `/api` fallback, not behind the SPA. The [React root](../../web/src/Root.tsx) separates public routes, login and demo from [application navigation](../../web/src/App.tsx); the [live demo](../../server/fixtures/README.md#live-demo-accounts) authenticates into a temporary server database. Its successful startup does not validate personal login or the configured personal ledger.
 
+## Mobile workspace
+
+Start with [mobile entry](../../mobile/common/main.jsx) and [Vite resolution](../../mobile/vite.config.js), not a copy of the Web app. Both mobile builds reuse [Web state](../../web/src/store.ts), the [financial kernel](../../mfk/INVARIANTS.md) and the existing API. The mobile build substitutes [navigation](../../mobile/common/Navigation.jsx), [ledger](../../mobile/common/Ledger.jsx), [accounts](../../mobile/common/Accounts.jsx) and the [monthly budget editor](../../mobile/common/budget.js). Browser storage references are replaced with `globalThis.monoriMemory` in this build. That substitution is not permission to put credentials or financial records into persistent WebView storage.
+
+| Build | Bridge and settings | Boundary |
+| --- | --- | --- |
+| Browser | [API transport](../../web/src/apiTransport.ts) and [Settings](../../web/src/pages/SettingsPage.tsx) | No Tauri command. A browser feature is not automatically exposed on mobile. |
+| Android | [Android adapter](../../mobile/android/platform/bridge.js) and [Settings](../../mobile/android/platform/Settings.jsx) | Default mobile Vite mode, Chrome target, Kotlin session and [Android-only updater](#android-boundary). |
+| iOS | [Typed adapter](../../mobile/ios/platform/native.ts) and [Settings](../../mobile/ios/platform/Settings.jsx) | Explicit `ios` mode, Safari target, `dist-ios`, [native session](#ios-transport). No APK updater. |
+
+### Follow a mobile write
+
+1. [Quick](../../mobile/common/Quick.jsx) owns the submission lock, confirmation and recovery UI. [Entry validation](../../mobile/common/quickEntry.js) checks decimal text, source, currency, category and edit freshness against the current snapshot. Keep calendar dates and integer minor units intact. Uncategorized rows can appear in the ledger without affecting balances; test categorized data before diagnosing a stale total.
+2. On iOS the adapter creates a UUID **before** invoking IPC. The gateway rejects reused write IDs within its session. [Endpoint](../../mobile/ios/native/Endpoint.swift) forwards `Idempotency-Key` only on POST to `/api/transactions` or `/api/transfers`. This is not a replay guarantee for edits, deletes, Android or unkeyed callers.
+3. [FinancialCreate](../../server/app/routers/financial_create.py) checks the authenticated owner, key, operation and validated request. [Receipts](../../server/schema/financial_create_receipts.sql) commit with the write. Same key and request returns the original ID, different input conflicts, and a new key denotes a new submission. See [server regressions](../../server/tests/integration/test_financial_create.py).
+4. A timeout and a confirmed save followed by a failed refresh require different messages. Refresh the authoritative ledger before further edits; reopening the dialog is not reconciliation. Do not retry Save just because a screen or test timed out. See [Quick regressions](../../mobile/common/Quick.test.jsx) and [mobile verification](symptoms.md#mobile-verification).
+
 ## iOS transport
 
-The [Swift package](../../mobile/ios/README.md) is not yet a running client. Its session actor keeps the bearer in memory and exchanges only a handle with callers. The [transport](../../mobile/ios/native/Transport.swift) disables redirects, cookies, credential storage and caching. An authenticated 401 ends the session. A lost response is not evidence that a write failed.
+The [Swift package](../../mobile/ios/README.md) is linked through the main-window `ios_call` command. Its session actor keeps the bearer in memory, optionally persists it in the device Keychain behind current-set biometrics and exchanges only an opaque handle with callers. The [transport](../../mobile/ios/native/Transport.swift) disables redirects, cookies, credential storage and caching. An authenticated 401 ends the session. A lost response is not evidence that a write failed.
+
+Follow the [main-window capability](../../mobile/src-tauri/capabilities/ios.json) and [permission](../../mobile/src-tauri/permissions/ios.toml) through [Rust dispatch](../../mobile/src-tauri/src/ios.rs), [MonoriBridge](../../mobile/src-tauri/ios-plugin/Sources/MonoriBridge/MonoriBridge.swift) and [IOSGateway](../../mobile/ios/native/IOSGateway.swift). The Rust command transports a string, not a validated HTTP request. Swift decodes the action, checks the session and operation, and builds requests against the natively approved HTTPS server. Never log the envelope: registration and password login contain transient input.
+
+- **Connect and authenticate:** the native prompt approves the server before loading policy. [BrowserFlow](../../mobile/ios/native/BrowserFlow.swift) restricts hosted OIDC to the configured callback and transaction. A successful password or browser exchange is not a verified workspace until the account read succeeds. There is no client refresh grant; reauthenticate on expiry.
+- **Resume or exit:** the plugin hides the WebView while inactive and reloads on background. A fresh document gets a new gateway. [BiometricVault](../../mobile/ios/native/BiometricVault.swift) gates optional restoration with the enrolled biometric set and a device-local Keychain item. A cancelled prompt is not a successful unlock. Logout invalidates local enrollment before remote subscription cleanup. [Demo](#ios-simulator-review) instead seals the current document; exiting requires a fresh document, not toggling a flag.
+- **Push consent:** [PushService](../../mobile/ios/native/PushService.swift) reconciles owner and server on login. A failed offline opt-out can leave a pending revocation for the same owner. Do not reuse consent on another account. [NotificationDelegate](../../mobile/ios/native/NotificationDelegate.swift) does not follow payload URLs. Permission, token issuance, [server registration](../../server/app/routers/push_devices.py) and provider delivery are distinct checks.
+
+[APNs delivery](../configuration.md#apns-delivery) is separate from snapshot invalidation and MCP. The [announcement](../../server/app/routers/announcements.py) and [recurring](../../server/app/routers/recurring.py) writers stage owner-scoped work in their transaction. A [lifespan worker](../../server/app/push.py) atomically reserves an attempt, then sends with HTTPX's HTTP/2 transport outside the database lock. The alert is only a hint to refresh authenticated state.
 
 ## Identity and storage
 
@@ -72,7 +97,7 @@ For bank sync start at [connections](../../server/app/routers/connections.py). [
 
 ## iOS Simulator review
 
-The [offline iOS target](../../mobile/ios/Simulator.md) serves the same demo and MFK through `tauri://localhost`. Its adapter has no account access. The Android HTTPS origin remains specific to Android.
+The [iOS review target](../../mobile/ios/Simulator.md) serves the same demo and MFK through `tauri://localhost`. Choosing Demo seals the current document against native requests. Real accounts require a separate document and native server approval or biometric unlock. The Android HTTPS origin remains specific to Android.
 
 ## Android boundary
 

@@ -1,0 +1,3 @@
+[[permission]]
+identifier = "allow-ios-call"
+commands.allow = ["ios_call"]

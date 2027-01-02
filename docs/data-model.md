@@ -352,6 +352,29 @@ erDiagram
         INTEGER reminder_pending "required"
         TEXT reminder_snapshot
     }
+    push_devices {
+        TEXT registration PK
+        INTEGER user_id FK "-> users.id, required"
+        TEXT installation "required"
+        TEXT environment "required"
+        TEXT topic "required"
+        TEXT digest "required"
+        TEXT encrypted "required"
+    }
+    push_outbox {
+        TEXT registration PK, FK "-> push_devices.registration"
+        TEXT event PK
+        TEXT batch "required"
+        INTEGER attempts "required"
+        INTEGER available "required"
+        INTEGER expires "required"
+    }
+    financial_create_receipts {
+        INTEGER user_id PK, FK "-> users.id"
+        TEXT idempotency_key PK
+        TEXT request_hash "required"
+        TEXT result_id "required"
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -419,6 +442,9 @@ erDiagram
     users ||--o{ recurring_transactions : "user_id"
     transactions |o--o{ recurring_occurrences : "transaction_id"
     recurring_transactions ||--o{ recurring_occurrences : "recurring_id"
+    users ||--o{ push_devices : "user_id"
+    push_devices ||--o{ push_outbox : "registration"
+    users ||--o{ financial_create_receipts : "user_id"
 ```
 
 <!-- schema-diagram:end -->
@@ -535,7 +561,7 @@ The ledger.
 | `comment` | TEXT | default `''` |
 | `hash` | TEXT | current account-scoped digest; see below |
 | `source` | TEXT | `import` / `manual` / `transfer` / `adjustment` / `sync` / `sheets` / `workbook` / `recurring`; default `import` |
-| `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; nullable; statement paste leaves this unset |
+| `batch_id` | INTEGER | → `import_batches(id)`, `ON DELETE SET NULL`; nullable, including older statement imports |
 
 Revision 0049 reserves two independent 64-bit integers (`BIGINT` on PostgreSQL).
 Both default to `NULL` on new and existing rows. A `NULL` reporting amount means
@@ -575,6 +601,19 @@ A **transfer** between your own accounts is two linked rows sharing a
 destination. Both are uncategorized, so a transfer never counts as income or
 expense in analytics — this is enforced by construction, not by convention.
 
+### `financial_create_receipts`
+
+Revision 0051 adds an empty table keyed by `(user_id, idempotency_key)` for
+[manual create retries](api.md#retrying-financial-creates). Under the database
+write lock, the API checks the receipt before resolving accounts and commits a
+new receipt together with the transaction or linked pair. `request_hash` is
+SHA-256 of compact, sorted JSON containing the operation and validated fields
+with defaults, not `tx_hash`. Preserve this representation across upgrades.
+`result_id` stores the original transaction or transfer ID as text, not the body.
+There is no expiry or ledger foreign key: edits and deletions must not allow a
+retry to recreate money. Deleting the user cascades to their receipts. SQLite
+refuses downgrade to 0050 while receipts exist.
+
 ### `recurring_transactions` and `recurring_occurrences`
 
 Leave `MONORI_RECURRING` unset until reconciliation and the scheduling UI ship
@@ -604,6 +643,19 @@ transactions are reassigned.
 `reminder_snapshot` stores JSON details for pending reminders independently of
 later changes to the schedule. See the [preview upgrade](https://github.com/alchemmist/monori/blob/main/server/fixtures/README.md)
 for the limits of reconstructing older reminders.
+
+### `push_devices` and `push_outbox`
+
+Revision 0050 starts empty. A device belongs to one user and installation UUID.
+The unique digest binds the APNs token to its environment and topic. The token
+itself is Fernet-encrypted with the same key as bank sessions; protect both
+backups and keys. A new registration ID fences pending work from token rotation.
+Deleting the user cascades to devices and deleting a device cascades to its work.
+
+One row per registration and event type holds an opaque batch ID, attempts,
+next attempt and expiry (Unix seconds), not alert contents. Delivery is best
+effort. Preserve inbox entries and recurring reminders as the source of truth.
+Keep delivery disabled on restored copies until consent is re-established.
 
 ### `budgets`
 
@@ -644,14 +696,16 @@ pulls every linked account in turn. Secrets are stored encrypted with
 ### `import_batches`
 
 A connector delivery may produce several batches when rows route to separate
-accounts. A source batch can exist even if no transaction was inserted.
+accounts. A connector source batch can exist even if no transaction was inserted.
+[Statement batches](importing.md#statement-batches) record the original counts
+per destination only when at least one row was inserted.
 
 | Column | Type | Notes |
 | -------- | ------ | ------- |
 | `id` | INTEGER PK | |
 | `account_id` | INTEGER | → `accounts(id)`, `ON DELETE CASCADE` |
-| `connection_id` | INTEGER | → `bank_connections(id)`, `ON DELETE SET NULL`; `NULL` for workbook batches |
-| `source` | TEXT | `sync`, `manual_period` or `workbook` (paste imports currently leave `batch_id` `NULL`) |
+| `connection_id` | INTEGER | → `bank_connections(id)`, `ON DELETE SET NULL`; `NULL` for statement and workbook batches |
+| `source` | TEXT | `import` (statement), `sync`, `manual_period` or `workbook` |
 | `inserted` / `skipped` | INTEGER | counts for the run |
 | `created_at` | TEXT | ISO datetime |
 
@@ -723,7 +777,7 @@ before copying the database and any existing WAL sidecar. Keep the matching
 `.encryption_key` and `.auth_secret` files beside the database. If these secrets
 are supplied through `MONORI_ENCRYPTION_KEY` or `MONORI_AUTH_SECRET`, preserve
 the configured values separately. Losing the encryption key makes saved bank
-credentials and sessions unreadable; losing the auth secret invalidates login
+credentials, sessions and device tokens unreadable; losing the auth secret invalidates login
 tokens.
 
 Store private migration snapshots in `.local-data/`, which is ignored by Git.

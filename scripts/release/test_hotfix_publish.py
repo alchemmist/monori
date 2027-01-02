@@ -92,6 +92,58 @@ esac
             tag = self.root / f"{role}-{self.env['SHA']}"
             self.assertEqual(tag.read_text().strip(), digests[role])
 
+    def test_only_transient_import_failures_mark_release_for_retry(self):
+        stub = self.root / "regctl"
+        stub.write_text(
+            stub.read_text().replace(
+                '    echo "$4" >> calls',
+                "    if [[ -n \"$MIXED\" && \"$4\" == back.tar ]]; then echo 'denied' >&2; exit 1; fi\n    echo 'upload: 503 Service Unavailable' >&2; exit 1",
+            )
+        )
+        marker = self.root / "outputs"
+        for mixed, args, expected in (
+            ("", ["--release"], True),
+            ("yes", ["--release"], False),
+            ("", [], False),
+        ):
+            marker.write_text("")
+            result = subprocess.run(
+                ["bash", str(SCRIPT), *args],
+                cwd=self.root,
+                env=dict(self.env, GITHUB_OUTPUT=str(marker), MIXED=mixed),
+                capture_output=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(marker.read_text(), "transient=true\n" if expected else "")
+
+    def test_mirror_failure_rejects_mixed_unknown_and_auth_errors(self):
+        stub = self.root / "skopeo"
+        stub.write_text('#!/bin/bash\necho "$ERROR" >&2\nexit 1\n')
+        stub.chmod(0o755)
+        (self.root / "SHA256SUMS").write_bytes(
+            subprocess.check_output(["sha256sum", "front.tar"], cwd=self.root)
+        )
+        marker = self.root / "outputs"
+        for error, transient in (
+            ("copy: connection reset by peer", True),
+            ('time=now level=fatal msg="upload: 502 Bad Gateway"', True),
+            ("invalid digest", False),
+            ("401 unauthorized: 503 Service Unavailable", False),
+            ("invalid\ncopy: i/o timeout", False),
+            ("unknown", False),
+        ):
+            marker.write_text("")
+            result = subprocess.run(
+                ["bash", str(SCRIPT.with_name("publish-images.sh")), "."],
+                cwd=self.root,
+                env=dict(
+                    self.env, GITHUB_OUTPUT=str(marker), GITHUB_SHA=self.env["SHA"], ERROR=error
+                ),
+                capture_output=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(marker.read_text(), "transient=true\n" if transient else "", error)
+
     def test_failed_worker_blocks_pins(self):
         self.env["FAIL_ARCHIVE"] = "back.tar"
         result = self.publish()

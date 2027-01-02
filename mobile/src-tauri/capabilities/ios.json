@@ -1,0 +1,7 @@
+{
+    "identifier": "ios-session",
+    "description": "The bundled main window can use the native iOS session.",
+    "platforms": ["iOS"],
+    "windows": ["main"],
+    "permissions": ["allow-ios-call"]
+}

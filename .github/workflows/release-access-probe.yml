@@ -1,4 +1,4 @@
-name: Validate Dev environment bindings
+name: Release diagnostics · Dev bindings
 "on":
     workflow_call:
         secrets:

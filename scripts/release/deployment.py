@@ -20,8 +20,7 @@ from train import (
     gitops,
     raw,
     require,
-    production,
-    leases,
+    confirmed_production,
 )
 
 APP = "https://monori.alchemmist.xyz/"
@@ -261,8 +260,6 @@ def run(mode):
     if mode == "release":
         require(os.environ.get("MONORI_STAGED") == "enabled", "Staged release required")
     current = gitops(raw("alchemmist/homelab", VALUES, "main"))
-    latest = current_deployment()
-    reviewed_lease = None
     if mode in ("release", "hotfix"):
         base = os.environ["BASE_SHA"]
         sha, images = valid_set(os.environ["SOURCE_SHA"], json.loads(Path(sys.argv[2]).read_text()))
@@ -271,41 +268,18 @@ def run(mode):
                 os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
                 "Manual dispatch required",
             )
+            latest = confirmed_production()
             require(latest and str(latest["id"]) == os.environ["PREVIOUS"], "Stale approval")
             require(current[0] == base, "Unexpected hotfix baseline")
-        elif latest:
-            require(latest["payload"]["mode"] != "hotfix", "Reconcile after merging the hotfix")
-        require(current[0] == base or current == (sha, images), "Stale deployment base")
-        require(latest is not None, "Missing production observer")
-        fast = mode == "hotfix"
-        require(
-            fast or latest["payload"]["mode"] != "rollback", "Release train held after rollback"
-        )
-        if current != (sha, images):
-            require(
-                latest["sha"] == base and latest["payload"]["images"] == current[1],
-                "Baseline changed",
-            )
-            require(production(allow_rollback=fast) == base, "Deployment superseded or paused")
-            if not fast:
-                require(healthy(current[1]), "Current Argo application is not healthy")
+        require(current[0] == base, "Stale deployment base")
+        if mode == "release":
+            require(healthy(current[1]), "Current Argo application is not healthy")
     else:
+        require(mode == "rollback", "Invalid mode")
         base = os.environ["BASE_SHA"]
         require(current[0] == base, "Expected current GitOps SHA changed")
-        if mode == "rollback":
-            sha, images = rollback(os.environ["TARGET_ID"])
-            require((sha, images) != current, "Already at target")
-        else:
-            require(mode == "reconcile", "Invalid mode")
-            sha, images = current
-            require(healthy(images), "Current GitOps revision is not healthy")
-            previous = next(leases(), None)
-            if (
-                previous
-                and previous["status"] == "completed"
-                and previous["conclusion"] == "success"
-            ):
-                reviewed_lease = previous["id"]
+        sha, images = rollback(os.environ["TARGET_ID"])
+        require((sha, images) != current, "Already at target")
     require(os.environ.get("ARGOCD_MONORI_TOKEN"), "No observer configured")
     deployment = post(
         DEPLOYMENTS,
@@ -321,7 +295,6 @@ def run(mode):
                 "images": images,
                 "base": base,
                 "mode": mode,
-                "reviewed_lease": reviewed_lease,
                 "run": os.environ["GITHUB_RUN_ID"],
             },
         },
@@ -332,8 +305,7 @@ def run(mode):
         report(number, "in_progress")
         if mode == "release":
             os.environ["PRODUCTION_ID"] = str(number)
-        if mode != "reconcile":
-            promote(base, sha, images)
+        promote(base, sha, images)
         wait_for_rollout(sha, images, check_revision=mode == "release")
     except (Exception, SystemExit):
         report(number, "failure")

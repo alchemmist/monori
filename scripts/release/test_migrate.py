@@ -70,24 +70,60 @@ class MigrationTest(unittest.TestCase):
             ):
                 self.receipt()
 
-    def test_no_write_before_approval_and_reconciliation(self):
+    def test_restarted_predecessor_requires_healthy_backend_and_current_hook(self):
+        with patch.dict(self.operation["syncResult"], revision="restart"):
+            self.assertFalse(self.receipt())
+            args = (self.app, "restart", self.digest, self.serving)
+            with patch.dict(self.status, health={"status": "Degraded"}):
+                self.assertFalse(migrate.confirmed(*args))
+            with patch.dict(self.status, resources=self.status["resources"][::2]):
+                self.assertFalse(migrate.confirmed(*args))
+            self.assertTrue(migrate.confirmed(*args))
+
+    def test_no_write_after_failed_run_guard(self):
         with (
             patch.object(migrate, "verify_manifest") as verify,
             patch.object(Path, "read_bytes", return_value=b"{}"),
             patch.object(migrate, "check_run") as guard,
-            patch.object(
-                migrate, "current_deployment", return_value={"payload": {"mode": "hotfix"}}
-            ),
             patch.object(migrate, "submit") as submit,
         ):
-            guard.side_effect = SystemExit("No compatibility evidence")
-            with self.assertRaisesRegex(SystemExit, "compatibility"):
+            guard.side_effect = SystemExit("Stale deployment base")
+            with self.assertRaisesRegex(SystemExit, "Stale deployment base"):
                 migrate.migrate(Path("manifest"))
             verify.assert_called_once_with("verify", Path("manifest"))
-            guard.side_effect = None
-            with self.assertRaisesRegex(SystemExit, "Reconcile"):
-                migrate.migrate(Path("manifest"))
             submit.assert_not_called()
+
+    def test_reuse_requires_exact_schema_tree_and_live_request(self):
+        request = dict(base="b" * 40, candidate="c" * 40, run="42", digest=self.digest)
+        proof = dict(request=request, tree="a" * 40, catalog_verified=True, commit="f" * 40)
+        previous = dict(head_sha=request["candidate"], conclusion="success")
+        self.operation["syncResult"]["revision"] = proof["commit"]
+        with (
+            patch.object(migrate, "raw", return_value=json.dumps(request)) as raw,
+            patch.object(migrate, "trusted", return_value=True),
+            patch.object(migrate, "api") as api,
+            patch.object(migrate, "SCHEMA_REQUEST") as path,
+            patch.object(migrate.subprocess, "check_output", return_value=proof["tree"]),
+        ):
+            path.is_symlink.return_value = False
+            path.read_bytes.return_value = json.dumps(request).encode()
+            for tree in (proof["tree"], "d" * 40):
+                api.side_effect = [
+                    previous,
+                    {"tree": [{"path": "server", "sha": "f" * 40}]},
+                    {"tree": [{"path": "postgres", "sha": tree}]},
+                ]
+                if tree == proof["tree"]:
+                    self.assertEqual(
+                        migrate.previous_receipt(request, self.app), (proof["commit"], self.digest)
+                    )
+                else:
+                    self.assertRaises(SystemExit, migrate.previous_receipt, request, self.app)
+            api.side_effect = [previous]
+            raw.return_value = json.dumps(request | {"digest": self.serving["back"]})
+            self.assertRaisesRegex(
+                SystemExit, "another schema", migrate.previous_receipt, request, self.app
+            )
 
     def test_submit_with_local_git_remote(self):
         def git(*args):

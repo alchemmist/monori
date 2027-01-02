@@ -161,7 +161,7 @@ dependencies (a real temp SQLite database, the real FastAPI app), not mocks.
 | `make docs-links` | Check repository Markdown links, including local anchors, with Lychee. Localhost URLs are the only allowlisted targets because the documented services are intentionally offline during this check. |
 | `make coverage` | Coverage as a tree (root → back/front → module → file), via `scripts/coverage-tree.sh`. Fails below **90% statements and lines** in `web/src`. |
 | `make coverage-diff BASE=origin/main` | Runs coverage plus a 100% changed-line gate for backend and frontend, comparing total coverage with `coverage-baseline/baseline.json` when available. |
-| `make mutation` | Full local mutation sweep: Stryker on `web/src`, then mutmut on `server/app`. CI runs the two cached halves in parallel nightly at 23:00 UTC and on manual dispatch. |
+| `make mutation` | Full local mutation sweep: Stryker on `web/src`, then mutmut on `server/app`. |
 | `make mutation-diff` | Local diff-scoped gate for changed frontend lines and backend functions. Needs full git history. Example: `BASE=origin/main`, threshold 90%. |
 
 `m-front` and `m-back` are the two halves, and each is incremental: Stryker reuses the verdicts
@@ -304,17 +304,17 @@ points straight at the failing tool.
 3. Run `gh pr view NUMBER --json headRefOid,mergeable,reviewDecision` and
    `gh pr checks NUMBER --required`. Inspect `Preview E2E (advisory)` on the
    same commit. Follow its run link to both Chromium shards and compare each
-   [observation pair](https://github.com/alchemmist/monori/blob/main/docs/release-environments.md#remote-e2e-evidence-contract-not-yet-enforced)
+   [observation pair](https://github.com/alchemmist/monori/blob/main/docs/release-environments.md#remote-e2e-evidence-contract)
    against the publisher artifact. If a link is missing inspect source,
    build, publish and rollout in that order. On a transient error retry the
    failed delivery jobs only for the current ready head. A new push invalidates
    earlier evidence. Do not reset a reviewer database or use an older green run.
 4. Reviewers enforce branch protections and approvals. The preview status is
    advisory during rollout. It cannot replace CI or approve a release. After
-   merge the release operator monitors `Quality Graph (release train)` and
-   `Release`. Dev and Prestable are **not live gates yet**. Dev is for isolated
-   synthetic E2E; Prestable will edit real production data. Escalate rollout
-   drift, migration or sync failures to the operator. Do not bypass timers,
+   merge the release operator follows the single `Release` run from
+   [admission through promotion](https://github.com/alchemmist/monori/blob/main/docs/quality-graph-migration.md#production-release).
+   Isolated Dev E2E is mandatory within that run. Treat Prestable as production
+   data. Escalate rollout drift, migration or sync failures to the operator. Do not bypass timers,
    cancel production releases or promote a candidate as part of PR review.
 
 ## Offline period connector contract
