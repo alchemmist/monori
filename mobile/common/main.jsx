@@ -48,7 +48,12 @@ function Connect() {
         }
     }
     async function enter(token) {
-        await workspace(false, token);
+        try {
+            await workspace(false, token);
+        } catch (error) {
+            if (capabilities.resetOnFailedVerification) monoriMemory.removeItem("monori_token");
+            throw error;
+        }
     }
     async function workspace(demo, token) {
         if (demo) isolateDemo();
@@ -85,6 +90,8 @@ function Connect() {
     function submit(event) {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
+        const password = event.currentTarget.elements.namedItem("password");
+        if (password instanceof HTMLInputElement) password.value = "";
         void run(async () => {
             if (!policy) {
                 const next = await native("connect", { address });
@@ -130,7 +137,7 @@ function Connect() {
                                             run(async () => enter((await native("unlock")).token))
                                         }
                                     >
-                                        Unlock {address}
+                                        {t("Unlock")} {address}
                                     </button>
                                 )}
                                 <label>
@@ -154,7 +161,14 @@ function Connect() {
                         ) : (
                             <>
                                 <p>{address}</p>
-                                {policy.enabled && (
+                                {policy.enabled && capabilities.personal && (
+                                    <p>
+                                        {t(
+                                            "For SSO, open Monori in Safari. This build cannot receive browser sign-in callbacks.",
+                                        )}
+                                    </p>
+                                )}
+                                {policy.enabled && !capabilities.personal && (
                                     <button
                                         type="button"
                                         disabled={loading && !waiting}
@@ -170,28 +184,35 @@ function Connect() {
                                         {t(waiting ? "Cancel browser sign-in" : "Sign in with SSO")}
                                     </button>
                                 )}
-                                {policy.enabled && !waiting && (
-                                    <details>
-                                        <summary>{t("Browser not returning to Monori?")}</summary>
-                                        <p>
-                                            {t(
-                                                "Enable Open supported links, add the server domain, then start SSO again. In Firefox, also allow opening links in apps.",
-                                            )}
-                                        </p>
-                                        <button
-                                            type="button"
-                                            onClick={() => run(() => native("linkSettings"))}
-                                        >
-                                            {t("Open link settings")}
-                                        </button>
-                                    </details>
-                                )}
+                                {policy.enabled &&
+                                    capabilities.linkSettings !== false &&
+                                    !waiting && (
+                                        <details>
+                                            <summary>
+                                                {t("Browser not returning to Monori?")}
+                                            </summary>
+                                            <p>
+                                                {t(
+                                                    "Enable Open supported links, add the server domain, then start SSO again. In Firefox, also allow opening links in apps.",
+                                                )}
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => run(() => native("linkSettings"))}
+                                            >
+                                                {t("Open link settings")}
+                                            </button>
+                                        </details>
+                                    )}
                                 {!policy.ssoOnly && !waiting && (
                                     <>
                                         <label>
                                             {t("Email")}
                                             <input
                                                 name="email"
+                                                autoCapitalize="none"
+                                                autoCorrect="off"
+                                                maxLength={254}
                                                 type="email"
                                                 autoComplete="username"
                                                 required
@@ -202,6 +223,7 @@ function Connect() {
                                             <input
                                                 name="password"
                                                 type="password"
+                                                minLength={register ? 8 : undefined}
                                                 required
                                                 autoComplete={
                                                     register ? "new-password" : "current-password"

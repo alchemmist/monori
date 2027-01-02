@@ -28,18 +28,16 @@ def target(request, run, jobs):
     ):
         return None
     outcomes = {job["name"]: job["conclusion"] for job in jobs}
-    failures = [job for job in jobs if job["conclusion"] in FAILED]
+    failures = [
+        job
+        for job in jobs
+        if job["conclusion"] in FAILED
+        and job["name"]
+        not in {"Visual regression (advisory)", "Frontend absolute budgets (advisory)"}
+    ]
     if not failures or outcomes.get("Admission: admitted") != "success":
         return None
-    if request["operation"] == "cancel":
-        if (
-            run["run_attempt"] == 1
-            and run["status"] == "in_progress"
-            and outcomes.get("qg-verified") != "success"
-            and all(outcomes.get(name, "skipped") == "skipped" for name in ("candidate", "publish"))
-        ):
-            return f"runs/{run['id']}/cancel"
-    elif (
+    if (
         request["operation"] == "retry-publish"
         and run["status"] == "completed"
         and run["conclusion"] == "failure"
@@ -47,7 +45,11 @@ def target(request, run, jobs):
         and outcomes.get("qg-verified") == outcomes.get("candidate") == "success"
         and len(failures) == 1
         and failures[0]["name"] == "publish"
-        and failures[0]["conclusion"] in {"failure", "timed_out"}
+        and failures[0]["conclusion"] == "failure"
+        and any(
+            step["name"] == "Transient registry failure" and step["conclusion"] == "failure"
+            for step in failures[0].get("steps", [])
+        )
         and failures[0]["run_attempt"] == run["run_attempt"]
     ):
         return f"jobs/{failures[0]['id']}/rerun"
@@ -55,6 +57,8 @@ def target(request, run, jobs):
 
 
 def main(request):
+    if request["operation"] != "retry-publish":
+        return
     rid = request["run"]
     if type(rid) is not int or rid <= 0:
         raise SystemExit("Invalid Release run")

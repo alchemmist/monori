@@ -23,6 +23,7 @@ production)
   printf '%s\n' "${UPDATE_KEY:?}" >"$keys/key"
   printf '%s\n' "${UPDATE_PUBLIC:?}" >"$keys/public"
   unset KEYSTORE_BASE64 UPDATE_KEY
+  python3 scripts/android/pin.py "$unsigned" <"$keys/public"
   : "${STORE_PASSWORD:?}" "${CERT_SHA256:?}"
   ;;
 test)
@@ -30,8 +31,16 @@ test)
   STORE_PASSWORD=$(openssl rand -hex 24)
   keygen "$keys/store"
   CERT_SHA256=$(keytool -exportcert -alias monori -keystore "$keys/store" -storepass:env STORE_PASSWORD | openssl dgst -sha256 -r | cut -d' ' -f1)
-  openssl genpkey -algorithm Ed25519 -out "$keys/key"
+  if [[ -n ${REHEARSAL_KEY:-} ]]; then
+    [[ $GITHUB_EVENT_NAME == workflow_dispatch && $REHEARSAL_KEY == "$RUNNER_TEMP/rehearsal.pem" ]]
+    mv "$REHEARSAL_KEY" "$keys/key"
+  else
+    openssl genpkey -algorithm Ed25519 -out "$keys/key"
+  fi
   openssl pkey -in "$keys/key" -pubout -out "$keys/public"
+  if [[ -n ${REHEARSAL_KEY:-} ]]; then
+    python3 scripts/android/pin.py "$unsigned" <"$keys/public"
+  fi
   cp "$keys/public" "$out/test.pem"
   if [[ $# == 5 ]]; then
     sign "$keys/store" "$out/older.apk" "$5"

@@ -286,7 +286,7 @@ opening balances, verify historical account changes or enable any workflow.
 
 ## Offline reporting backfill rehearsal
 
-**Disposable, isolated 0049 clone only. Never run on a live database or promote
+**Disposable, isolated 0049, 0050 or 0051 clone only. Never run on a live database or promote
 this copy.** Verify the backup and [preflight](#read-only-historical-valuation-preflight)
 first. Fence all other writers for the entire run, including old servers,
 sync jobs, admin SQL and quote changes. Each applied batch takes the application

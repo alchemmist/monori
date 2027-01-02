@@ -53,6 +53,7 @@ the very first month of the range, so its money is never lost.
 
 The **Budget** page renders this as a grid of categories (grouped) against
 months. A year selector at the top picks which year you are looking at.
+In Year view, scroll fully left or right and move the pointer near that edge to reveal an arrow for the adjacent year, if available. Going forward opens January; going back opens the December end of the grid.
 
 Switch between Year and Month. Unused expenses are hidden by default; a
 carried balance counts as use. Goals normally show while active. Goal progress

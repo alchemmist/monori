@@ -192,7 +192,7 @@ def test_shared_shard_isolation(
 
 
 @pytest.mark.parametrize(
-    ("workflow", "job_name"), [("pr-beta", "evidence"), ("release-dev", "browser")]
+    ("workflow", "job_name"), [("pr-beta", "evidence"), ("github-release", "dev-browser")]
 )
 def test_shard_report_is_scoped_to_a_single_sanitized_file(workflow: str, job_name: str) -> None:
     workflow_path = Path(f".github/workflows/{workflow}.yml")

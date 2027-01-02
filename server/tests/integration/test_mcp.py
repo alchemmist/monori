@@ -47,6 +47,9 @@ def test_tools(client: TestClient) -> None:
         "create_category",
         "list_groups",
     } <= names
+    for name in ("create_transaction", "create_transfer"):
+        tool = next(tool for tool in tools if tool["name"] == name)
+        assert set(tool["inputSchema"]["properties"]) == {"body"}
     assert not {"rotate_token", "revoke_token", "register", "login"} & names
     result = rpc(
         client,
@@ -331,6 +334,23 @@ def test_inspect_private_transaction_link(client: TestClient, api: Api) -> None:
     other = login_as(client, "other@example.com")
     second = client.post("/api/mcp-token", headers=other).json()["token"]
     assert rpc(client, second, "tools/call", args).json()["result"]["isError"]
+
+
+def test_inspect_statement_batch(client: TestClient, api: Api) -> None:
+    row = {"date": "2026-03-01", "amount": -100, "currency": "RUB"}
+    payload = {"accountId": api.default_account(), "rows": [row]}
+    assert client.post("/api/import/commit", json=payload).json()["inserted"] == 1
+    tx = api.snapshot().transactions[0]
+    link = client.post("/api/transaction-links", json={"ids": [tx.id]}).json()["link"]
+    token = client.post("/api/mcp-token").json()["token"]
+    args: JsonObject = {"name": "inspect_transaction_link", "arguments": {"link": link}}
+    result = rpc(client, token, "tools/call", args).json()["result"]
+    [origin] = json.loads(result["content"][0]["text"])
+    assert origin["id"] == tx.id
+    assert origin["source"] == origin["method"] == "import"
+    assert origin["batchId"] > 0
+    assert origin["importedAt"]
+    assert origin["bank"] is None
 
 
 def test_merge_tbank_duplicates_is_scoped_and_atomic(client: TestClient, api: Api) -> None:

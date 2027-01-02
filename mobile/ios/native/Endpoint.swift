@@ -41,6 +41,22 @@ struct Endpoint: Sendable {
         }
     }
 
+    var server: String { String(base.dropLast(4)) }
+
+    func status() throws -> URLRequest {
+        guard let url = URL(string: base + "/auth/oidc/status") else { throw TransportError.invalidServer }
+        return URLRequest(url: url)
+    }
+
+    func register(email: String, password: String) throws -> URLRequest {
+        guard let url = URL(string: base + "/auth/register") else { throw TransportError.invalidServer }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONEncoder().encode(["email": email, "password": password])
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        return request
+    }
+
     func login(email: String, password: String) throws -> URLRequest {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         guard let url = URL(string: base + "/auth/token"),
@@ -70,6 +86,11 @@ struct Endpoint: Sendable {
         for (name, value) in input.headers {
             guard value.utf8.allSatisfy({ $0 >= 32 && $0 != 127 }) else { throw TransportError.invalidRequest }
             switch name {
+            case "idempotency-key":
+                guard UUID(uuidString: value) != nil else { throw TransportError.invalidRequest }
+                if input.method == "POST", path == "/api/transactions" || path == "/api/transfers" {
+                    request.setValue(value, forHTTPHeaderField: name)
+                }
             case "authorization":
                 guard value == "Bearer " + handle else { throw TransportError.invalidSession }
                 request.setValue("Bearer " + bearer, forHTTPHeaderField: name)

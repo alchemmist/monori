@@ -193,10 +193,6 @@ def _amounts(row: DatabaseRow, base: str, history: _History) -> _Amounts:
     return _Amounts(stored, native, actual)
 
 
-_USER = """
-    SELECT id, email, created_at, is_admin, last_login, default_account_id, base_currency
-    FROM users WHERE id=?
-"""
 _HISTORY = "SELECT code, day, numerator, denominator FROM exchange_rates ORDER BY day"
 _TRANSACTIONS = """
     SELECT t.id, t.date, t.amount, t.currency, t.base_amount, t.actual_account_amount,
@@ -219,9 +215,10 @@ class _LedgerProjection:
         self._connection: DatabaseConnection | None = c
         self._principal = principal
         user_id = principal.id
-        (user,) = c.execute(_USER, (user_id,))
-        self._base = _currency(row_str(user, "base_currency"))
-        self._user = deps.serialize_user(UserRecord.from_row(user))
+        (row,) = c.execute(deps.SELECT_USER_SQL, (user_id,))
+        user = UserRecord.from_row(row)
+        self._base = _currency(user.base_currency)
+        self._user = deps.serialize_user(user)
         today = rates.today_iso()
         history: _History = {}
         for row in c.execute(_HISTORY):

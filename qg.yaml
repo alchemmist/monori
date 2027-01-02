@@ -1248,6 +1248,7 @@ dags:
                     - scripts/check_quality_paths.py
                     - ci/quality_graph/**
                     - mobile/**
+                    - scripts/ios/**
                     - .github/**
                     - .agents/**
                     - .claude/**
@@ -1378,6 +1379,7 @@ dags:
                     - scripts/check_quality_paths.py
                     - ci/quality_graph/**
                     - mobile/**
+                    - scripts/ios/**
                     - ci/**
                     - scripts/maintainability.py
                     - scripts/release/**

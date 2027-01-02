@@ -74,14 +74,12 @@ class ReleaseManifestTest(unittest.TestCase):
             for name in self.images
         )
         stage.write_text(parked)
-        with patch.object(soak, "STAGE", stage), patch.object(soak, "check_compatibility") as proof:
-            for approval in (False, None, "true"):
-                proof.return_value = {"commission_prestable": approval}
-                with self.assertRaisesRegex(SystemExit, "activation approval"):
-                    soak.prepare_stage(self.record)
-            proof.return_value = {"commission_prestable": True}
-            active = soak.prepare_stage(self.record)
+        with patch.object(soak, "STAGE", stage):
+            with self.assertRaisesRegex(SystemExit, "commissioned"):
+                soak.prepare_stage(self.record)
             self.assertEqual(stage.read_text(), parked)
+            stage.write_text(parked.replace("internalOnly: true", "internalOnly: false"))
+            active = soak.prepare_stage(self.record)
             self.assertEqual(gitops(active), (self.record["revision"], self.images))
             self.assertIn("internalOnly: false", active)
             stage.write_text(active)

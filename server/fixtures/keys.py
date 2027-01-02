@@ -277,6 +277,23 @@ KEYS = {
     "fixture_copies.fixture_copies_pkey": "PRIMARY KEY (email)",
     "fixture_copies.fixture_copies_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES users(id)",
     "fixture_copies.fixture_copies_user_id_key": "UNIQUE (user_id)",
+    "financial_create_receipts.financial_create_receipts_pkey": (
+        "PRIMARY KEY (user_id, idempotency_key)"
+    ),
+    "financial_create_receipts.financial_create_receipts_user_id_fkey": (
+        "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED"
+    ),
+    "push_devices.push_devices_pkey": "PRIMARY KEY (registration)",
+    "push_devices.push_devices_digest_key": "UNIQUE (digest)",
+    "push_devices.push_devices_user_id_installation_key": "UNIQUE (user_id, installation)",
+    "push_devices.push_devices_user_id_fkey": (
+        "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED"
+    ),
+    "push_outbox.push_outbox_pkey": "PRIMARY KEY (registration, event)",
+    "push_outbox.push_outbox_registration_fkey": (
+        "FOREIGN KEY (registration) REFERENCES push_devices(registration) ON DELETE CASCADE "
+        "DEFERRABLE INITIALLY DEFERRED"
+    ),
     "recurring_occurrences.recurring_occurrences_pkey": "PRIMARY KEY (recurring_id, due_date)",
     "recurring_occurrences.recurring_occurrences_recurring_id_fkey": (
         "FOREIGN KEY (recurring_id) REFERENCES recurring_transactions(id) ON DELETE CASCADE "
