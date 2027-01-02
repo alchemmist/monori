@@ -5,7 +5,8 @@ import {
 } from "./useConnectionForm.js";
 import { useConnectionActions } from "./useConnectionActions.js";
 import { connectionStep } from "./connectionStep.jsx";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
+import { FnsReceiptList } from "./FnsSync.jsx";
 import { Button } from "@mantine/core";
 import { SyncSchedule } from "./SyncSchedule.jsx";
 import { SyncRunProgress } from "./SyncRunProgress.jsx";
@@ -25,6 +26,7 @@ export default function ConnectionDialog({
     connection?: ConnectionSummary | null;
     onClose: () => void;
 }) {
+    const [reviewing, setReviewing] = useState(false);
     const form = useConnectionForm(account, connection);
     const actions = useConnectionActions(form, account, connection, onClose);
     const {
@@ -214,16 +216,39 @@ export default function ConnectionDialog({
                 strip={account === null ? "FNS receipts" : "Bank sync"}
                 persistKey={account === null ? "fns-sync" : `bank-sync:${account.id}`}
                 onClose={handleClose}
-                footer={dialogActions()}
+                footer={
+                    reviewing ? (
+                        <Button variant="default" onClick={() => setReviewing(false)}>
+                            Back to sync
+                        </Button>
+                    ) : (
+                        dialogActions()
+                    )
+                }
             >
                 <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
-                    {syncStatus()}
-                    {body}
-                    {schedule()}
-                    {periodHint()}
-                    {periodPicker()}
-                    {periodPreview()}
-                    {browserPreview()}
+                    {reviewing ? (
+                        <FnsReceiptList />
+                    ) : (
+                        <>
+                            {isFns && (step === "ready" || step === "credentials") && (
+                                <Button
+                                    variant="default"
+                                    disabled={busy}
+                                    onClick={() => setReviewing(true)}
+                                >
+                                    Review unmatched receipts
+                                </Button>
+                            )}
+                            {syncStatus()}
+                            {body}
+                            {schedule()}
+                            {periodHint()}
+                            {periodPicker()}
+                            {periodPreview()}
+                            {browserPreview()}
+                        </>
+                    )}
                 </div>
             </Tab>
         );

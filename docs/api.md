@@ -435,6 +435,14 @@ what it linked and `transfersSuggested` what it left for the user to confirm.
 Committing the same batch twice inserts nothing the second time — the operation
 is idempotent. See [Importing statements](importing.md) for the dedup rules.
 
+### `GET /api/fns-receipts`
+
+Returns all the signed-in user's unlinked, non-excluded [FNS receipts](importing.md#fns-receipts-my-receipts-online), newest first (`issued`, then `key`, descending).
+No transaction, connection or date range is required. The response is an array
+(`[]` when empty) with `Cache-Control: no-store`. Each item has `key`, `issued`,
+`operation`, `seller`, `inn`, `place`, unsigned `total` and signed cashless
+`amount` (both in kopecks). This read does not contact FNS or change links.
+
 ## Connections
 
 A connection is **one bank login owned by the user**; any number of accounts

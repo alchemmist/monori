@@ -184,6 +184,20 @@ class Choice(Entry):
     transaction_uid: str
 
 
+@router.get("")
+def outstanding_receipts(user: User, response: Response) -> list[Receipt]:
+    """List saved receipts still open for review, regardless of the last sync period."""
+    response.headers["Cache-Control"] = "no-store"
+    with closing(conn()) as db:
+        rows = db.execute(
+            "SELECT metadata FROM fns_receipts "
+            "WHERE user_id=? AND transaction_id IS NULL AND manual=0",
+            (user.id,),
+        ).fetchall()
+    receipts = [receipt_json.validate_json(row_str(row, "metadata")) for row in rows]
+    return sorted(receipts, key=lambda r: (r.issued, r.key), reverse=True)
+
+
 @router.get("/{tx}")
 def choices(user: User, tx: int, response: Response) -> list[Choice]:
     """Offer free receipts and the current link only."""

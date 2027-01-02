@@ -6,6 +6,8 @@ import { syncResultSchema } from "../apiSchemas.js";
 import { useStore } from "../store.js";
 import { fireEvent, renderUI, resetStore, screen, seed } from "../test/render.jsx";
 import ConnectionDialog from "./ConnectionDialog.jsx";
+import { FnsReceiptList } from "./FnsSync.jsx";
+import ReceiptDialog from "./ReceiptDialog.jsx";
 import TabHost from "./TabHost.jsx";
 import { useConnectionActions } from "./useConnectionActions.js";
 import { useConnectionForm } from "./useConnectionForm.js";
@@ -23,6 +25,16 @@ const fns = {
 };
 const bank = { ...fns, bank: "bank", label: "Demo Bank", connectionParams: [] };
 const connection = { id: 8, bank: fns.bank, kind: fns.kind, status: "connected", lastSync: null };
+const receipt = {
+    key: "r1",
+    issued: "2026-03-02T10:00:00",
+    seller: "Market",
+    inn: "123",
+    place: "Shop",
+    amount: -7250,
+    total: 8000,
+    operation: 1,
+};
 const complete = {
     status: "connected",
     inserted: 2,
@@ -37,6 +49,7 @@ beforeEach(() => {
     resetStore();
     seed({ accounts: [] });
     vi.spyOn(api, "connectionsAvailable").mockResolvedValue([bank, fns]);
+    vi.spyOn(api, "outstandingReceipts").mockResolvedValue([]);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -110,6 +123,7 @@ it("does not fall back to a bank login when FNS is unavailable", async () => {
     renderUI(<ConnectionDialog account={null} onClose={vi.fn()} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("FNS sync is unavailable");
     expect(screen.getByRole("button", { name: "Connect & sync" })).toBeDisabled();
+    expect(screen.getByText("Review unmatched receipts")).toBeEnabled();
     expect(screen.queryByLabelText("Phone number")).toBeNull();
 });
 
@@ -172,6 +186,7 @@ it("relays the checkbox click, refreshes the CAPTCHA twice, accepts text and SMS
     );
     await user.click(screen.getByText("Sync now"));
     const image = await screen.findByRole("img", { name: "FNS CAPTCHA" });
+    expect(screen.queryByText("Review unmatched receipts")).toBeNull();
     Object.defineProperties(image, { naturalWidth: { value: 800 }, naturalHeight: { value: 600 } });
     vi.spyOn(image, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 400, 300));
     expect(submit).not.toHaveBeenCalled();
@@ -192,10 +207,18 @@ it("relays the checkbox click, refreshes the CAPTCHA twice, accepts text and SMS
     await user.type(await screen.findByLabelText("CAPTCHA"), "Ab-2{Enter}");
     expect(submit).toHaveBeenNthCalledWith(4, 8, "Ab-2");
     await user.type(await screen.findByLabelText("SMS code"), "0123");
+    vi.spyOn(api, "outstandingReceipts").mockResolvedValue([
+        receipt,
+        { ...receipt, key: "r2", seller: "Earlier shop", issued: "2025-01-01T11:30:00" },
+    ]);
     await user.click(screen.getByText("Confirm"));
     expect(submit).toHaveBeenNthCalledWith(5, 8, "0123");
-    expect(await screen.findByText(/1 unique match/)).toHaveTextContent("1 to review");
-    expect(screen.getByText("±3 days")).toBeVisible();
+    expect(await screen.findByText(/1 unique match ·/)).toHaveTextContent("1 to review");
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(await screen.findByText("Market")).toBeVisible();
+    expect(screen.getByText("Earlier shop")).toBeVisible();
+    expect(screen.getByText("01.01.2025 11:30")).toBeVisible();
+    expect(screen.getAllByText(/Cashless -72,50/)).toHaveLength(2);
 });
 
 it("keeps FNS instructions on a bare SMS retry and counts late matches separately", async () => {
@@ -230,6 +253,114 @@ it("keeps FNS instructions on a bare SMS retry and counts late matches separatel
     await user.click(screen.getByText("Confirm"));
     expect(await screen.findByText("1 new receipt · 3 skipped")).toBeVisible();
     expect(screen.getByText(/2 unique matches/)).toBeVisible();
+    expect(await screen.findByText("No unmatched receipts.")).toBeVisible();
+});
+
+async function expectFreshReceiptPage(outcome: "success" | "failure") {
+    let finish!: () => void;
+    const stale = new Promise<(typeof receipt)[]>((resolve, reject) => {
+        finish = () => (outcome === "success" ? resolve([]) : reject(new Error("Offline")));
+    });
+    const page = Array.from({ length: 50 }, (_, i) => ({ ...receipt, key: String(i) }));
+    vi.spyOn(api, "outstandingReceipts").mockReturnValueOnce(stale).mockResolvedValueOnce(page);
+    renderUI(<FnsReceiptList />, { reactStrictMode: true });
+    expect(await screen.findByText("Unmatched receipts (50)")).toBeVisible();
+    expect(screen.queryByText("Show more receipts")).toBeNull();
+    await act(async () => finish());
+    expect(screen.getAllByRole("listitem")).toHaveLength(50);
+}
+
+it("ignores stale receipts after Strict Mode restarts the load", async () => {
+    await expectFreshReceiptPage("success");
+});
+
+it("ignores a stale receipt error after Strict Mode restarts the load", async () => {
+    await expectFreshReceiptPage("failure");
+});
+
+async function expectReceiptRefresh(action: "Link receipt" | "Exclude from auto-match") {
+    const remaining = Array.from({ length: 51 }, (_, i) => ({
+        ...receipt,
+        key: String(i),
+        seller: `Seller ${i}`,
+    }));
+    const load = vi
+        .spyOn(api, "outstandingReceipts")
+        .mockResolvedValueOnce([receipt, ...remaining])
+        .mockResolvedValueOnce(remaining);
+    vi.spyOn(api, "receiptChoices")
+        .mockResolvedValueOnce([{ receipt, linked: null, manual: false, transaction_uid: "uid" }])
+        .mockResolvedValueOnce([]);
+    vi.spyOn(api, "decideReceipt")
+        .mockRejectedValueOnce(new Error("Offline"))
+        .mockResolvedValueOnce(true);
+    const { user } = renderUI(<FnsReceiptList />);
+    await user.click(await screen.findByText("Show more receipts"));
+    expect(screen.getAllByRole("listitem")).toHaveLength(52);
+    const tx = { id: 8, date: "2026-03-01", amount: -7250, description: "Card" };
+    const dialog = renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
+    await user.click(await screen.findByText("Search by seller, date or amount"));
+    await user.click(await screen.findByRole("option", { name: /Market/ }));
+    await user.click(screen.getByText(action));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+    expect(load).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByText(action));
+    await screen.findByText("Unmatched receipts (51)");
+    dialog.unmount();
+    expect(screen.queryByText("Market")).toBeNull();
+    expect(screen.getAllByRole("listitem")).toHaveLength(50);
+    expect(screen.getByText("Show more receipts")).toBeVisible();
+}
+
+it("refreshes the expanded review list after a successful receipt link", async () => {
+    await expectReceiptRefresh("Link receipt");
+});
+
+it("refreshes the expanded review list after a successful receipt exclusion", async () => {
+    await expectReceiptRefresh("Exclude from auto-match");
+});
+
+it("reopens saved receipts without sync after closing, reloading or disconnecting", async () => {
+    const rows = Array.from({ length: 51 }, (_, i) => ({
+        ...receipt,
+        key: String(i),
+        seller: `Seller ${i}`,
+    }));
+    const cash = { ...receipt, key: "old", seller: "", place: "Corner shop", amount: 0 };
+    vi.spyOn(api, "outstandingReceipts")
+        .mockResolvedValueOnce([...rows, cash])
+        .mockRejectedValueOnce(new Error("Offline"))
+        .mockResolvedValueOnce([{ ...cash, place: "" }]);
+    seed({ connections: [connection] });
+    const sync = vi.spyOn(useStore.getState(), "syncConnection");
+    useStore.getState().openTab("fns-sync", {}, "fns-sync");
+    const first = renderUI(<TabHost />);
+    await first.user.click(await screen.findByText("Review unmatched receipts"));
+    expect(await screen.findByText("Unmatched receipts (52)")).toBeVisible();
+    expect(screen.getAllByRole("listitem")).toHaveLength(50);
+    await first.user.click(screen.getByText("Show more receipts"));
+    expect(screen.getAllByRole("listitem")).toHaveLength(52);
+    expect(screen.getByText("Corner shop")).toBeVisible();
+    expect(screen.queryByText("Show more receipts")).toBeNull();
+    await first.user.click(screen.getByRole("button", { name: "Close FNS receipts" }));
+    expect(useStore.getState().tabs).toHaveLength(0);
+    expect(sync).not.toHaveBeenCalled();
+    first.unmount();
+
+    resetStore();
+    seed({ accounts: [] });
+    const reconnect = vi.spyOn(useStore.getState(), "syncConnection");
+    useStore.getState().openTab("fns-sync", {}, "fns-sync");
+    const { user } = renderUI(<TabHost />);
+    await user.click(await screen.findByText("Review unmatched receipts"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load unmatched receipts");
+    await user.click(screen.getByText("Retry loading receipts"));
+    expect(await screen.findByText("Cash only")).toBeVisible();
+    expect(screen.getByText(cash.inn)).toBeVisible();
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    await user.click(screen.getByText("Back to sync"));
+    expect(await screen.findByLabelText("Phone number")).toBeVisible();
+    expect(reconnect).not.toHaveBeenCalled();
 });
 
 it("uses the existing FNS connection for scheduling and disconnect, not the bank login", async () => {
@@ -265,6 +396,7 @@ it("uses the existing FNS connection for scheduling and disconnect, not the bank
 it("keeps FNS out of the bank picker and auto-selects the sole bank", async () => {
     renderUI(<ConnectionDialog account={{ id: 1, name: "Card" }} onClose={vi.fn()} />);
     expect(await screen.findByText(/Connects to Demo Bank/)).toBeVisible();
+    expect(screen.queryByText("Review unmatched receipts")).toBeNull();
     expect(screen.queryByLabelText("Phone number")).toBeNull();
 });
 

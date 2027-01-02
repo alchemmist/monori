@@ -175,6 +175,14 @@ summary counts cash-only receipts separately. Wider date ranges are diagnostic
 only. A later sync can match a saved receipt after the bank transaction arrives.
 No transactions, balances, or categories change.
 
+Below the sync summary, **Unmatched receipts** lists saved receipts from all
+periods, newest first. It includes ambiguous and cash-only receipts and unique
+matches you haven't linked. Linked and excluded receipts stay out of the list.
+When you link or exclude a receipt in the same browser tab, the open list
+refreshes and shows the first 50 outstanding receipts again.
+After closing the tab or reloading, open **Transactions → FNS receipts → Review
+unmatched receipts**. You don't need to sync or sign in to FNS again.
+
 Select a transaction and choose **FNS receipt** in the dock or row menu to
 search receipts, link or replace one, or exclude it from automatic matching.
 Unlinking also excludes the receipt; you can still select it manually.
