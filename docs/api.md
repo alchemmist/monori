@@ -435,6 +435,16 @@ what it linked and `transfersSuggested` what it left for the user to confirm.
 Committing the same batch twice inserts nothing the second time — the operation
 is idempotent. See [Importing statements](importing.md) for the dedup rules.
 
+### Workbook preview and commit
+
+`POST /api/import/workbook/preview` and `POST /api/import/workbook/commit`
+accept one multipart `file` (`.xlsx`). Commit also requires `mapping` (JSON
+account map) and accepts `budgetPolicy` (`overwrite` or `skip`) and `remember`.
+Both enforce the same [upload limits](configuration.md#workbook-upload-limits)
+before parsing or writing data. `413` means the file or multipart body was too
+large. `400` reports `empty upload`, an unreadable workbook or the exceeded
+archive, sheet, row or cell limit. Retry `503` (busy) after another import ends.
+
 ## Connections
 
 A connection is **one bank login owned by the user**; any number of accounts
