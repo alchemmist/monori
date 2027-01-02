@@ -151,7 +151,10 @@ export function useBudgetEditor(
         return write;
     };
 
-    const saveQuickBudget = async (edit: BudgetCellModel | BudgetCellModel[]) => {
+    const saveQuickBudget = async (
+        edit: BudgetCellModel | BudgetCellModel[],
+        targetMonth: number,
+    ) => {
         const stamp = sessionStamp();
         setSavingQuickBudget(true);
         const bulk = Array.isArray(edit);
@@ -161,7 +164,7 @@ export function useBudgetEditor(
             if (!currentSession(stamp)) return;
             notify({
                 title: "Budget updated",
-                content: `${MONTHS[month]} ${year} · ${bulk ? edit.length : 1} changed`,
+                content: `${MONTHS[targetMonth - 1]} ${year} · ${bulk ? edit.length : 1} changed`,
                 theme: "success",
             });
         } catch (error) {

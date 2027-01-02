@@ -208,6 +208,7 @@ html:has(> body.theme-dark) {
 /* reusable frosted-glass surface — fill, blur, border and lift all come from the
    --glass-* tokens. Add this class to any panel that should read as glass;
    tuning a token restyles every surface at once. */
+.mantine-Menu-dropdown.glass,
 .glass,
 .mantine-ChartTooltip-tooltip,
 .mantine-Tooltip-tooltip,

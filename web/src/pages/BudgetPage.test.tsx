@@ -494,18 +494,12 @@ describe("BudgetPage", () => {
             const { user } = render(result({ groceries: () => month(1500, -1801) }));
             await toMonth(user);
             await user.click(screen.getByRole("button", { name: "Quick budget for Groceries" }));
-            expect(
-                await screen.findByRole("menuitem", {
-                    name: /Average budgeted.*Missing budget history/,
-                }),
-            ).toBeDisabled();
-            const unchanged = screen.getByRole("menuitem", {
-                name: /Budget like last month.*No change/,
+            const cover = await screen.findByRole("menuitem", {
+                name: /Cover overspending.*18,01/,
             });
-            expect(unchanged).toBeDisabled();
-            await user.click(unchanged);
-            expect(save).not.toHaveBeenCalled();
-            await user.click(screen.getByRole("menuitem", { name: /Cover overspending.*18,01/ }));
+            expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+            expect(screen.queryByRole("button", { name: "Quick budget for Rent" })).toBeNull();
+            await user.click(cover);
             expect(save).toHaveBeenCalledWith(2, YEAR, 3, 1801);
             expect(useStore.getState().toast).toMatchObject({
                 title: "Budget updated",
@@ -524,11 +518,61 @@ describe("BudgetPage", () => {
             await user.click(screen.getByText("Month"));
             await user.click(screen.getByRole("button", { name: "Quick budget for Groceries" }));
             const clear = await screen.findByRole("menuitem", {
-                name: /Budget like last month.*Clear budget · 0 ₽ available/,
+                name: /Budget like last month.*Clear budget · Available: 0 ₽/,
             });
             expect(save).not.toHaveBeenCalled();
             await user.click(clear);
             expect(save).toHaveBeenCalledWith(2, YEAR, 3, 0);
+        });
+
+        it("hides every quick budget trigger when nothing would change", async () => {
+            const { user } = render(result({ groceries: () => month(0, 0) }));
+            expect(screen.queryByRole("button", { name: /Quick budget/ })).toBeNull();
+            await toMonth(user);
+            expect(screen.queryByRole("button", { name: /Quick budget/ })).toBeNull();
+        });
+
+        it("copies December into January from the Year cell and column after viewing July", async () => {
+            const snapshot = seed({
+                demoAsOf: "2026-07-01",
+                accounts: [{ openingBalance: 0 }],
+                budgets: [
+                    { categoryId: 2, year: 2025, month: 12, amount: 123 },
+                    { categoryId: 3, year: 2025, month: 12, amount: 200 },
+                ],
+            });
+            const single = vi.spyOn(useStore.getState(), "setBudget").mockResolvedValue();
+            const batch = vi.spyOn(useStore.getState(), "setBudgets").mockResolvedValue();
+            const { user } = renderUI(
+                <BudgetPage
+                    results={computeRange(snapshot, 2025, YEAR)}
+                    firstYear={2025}
+                    lastYear={YEAR}
+                />,
+            );
+            await toMonth(user, "Jul");
+            await user.click(screen.getByText("Year"));
+            await user.click(
+                screen.getByRole("button", { name: "Quick budget for Groceries · January 2026" }),
+            );
+            await user.click(
+                await screen.findByRole("menuitem", {
+                    name: /Budget like last month.*Available: −4,46 ₽/,
+                }),
+            );
+            expect(single).toHaveBeenCalledWith(2, YEAR, 1, 123);
+            expect(useStore.getState().toast?.content).toBe("January 2026 · 1 changed");
+            await user.click(screen.getByRole("button", { name: "Quick budget for January 2026" }));
+            await user.click(
+                await screen.findByRole("menuitem", {
+                    name: /Budget like last month.*Replace 2 · Available: −6,46 ₽/,
+                }),
+            );
+            expect(batch).toHaveBeenCalledWith([
+                { categoryId: 2, year: YEAR, month: 1, amount: 123 },
+                { categoryId: 3, year: YEAR, month: 1, amount: 200 },
+            ]);
+            expect(useStore.getState().toast?.content).toBe("January 2026 · 2 changed");
         });
 
         it("locks all quick budget actions until a rejected category save rolls back", async () => {
@@ -581,9 +625,7 @@ describe("BudgetPage", () => {
                     { categoryId: 4, month: 2, amount: 900 },
                 ],
             });
-            const save = vi
-                .spyOn(useStore.getState(), "setBudgets")
-                .mockRejectedValue(new Error("Conflict"));
+            const save = vi.spyOn(api, "bulkBudgets").mockRejectedValue(new Error("Conflict"));
             const { user } = render(computeRange(snapshot, YEAR, YEAR).get(YEAR)!);
             await user.click(screen.getByText("Month"));
             await user.click(screen.getByRole("button", { name: "Quick budget for Living" }));
@@ -593,9 +635,10 @@ describe("BudgetPage", () => {
                 }),
             );
             expect(save).toHaveBeenCalledWith([
-                { categoryId: 2, year: YEAR, month: 3, amount: 0 },
-                { categoryId: 3, year: YEAR, month: 3, amount: 700 },
+                { categoryId: 2, year: YEAR, month: 3, amount: 0, expectedAmount: 350 },
+                { categoryId: 3, year: YEAR, month: 3, amount: 700, expectedAmount: 0 },
             ]);
+            expect(useStore.getState().snapshot?.budgets).toEqual(snapshot.budgets);
             expect(screen.getByText("Groceries")).toBeVisible();
             expect(useStore.getState().toast).toMatchObject({
                 theme: "danger",

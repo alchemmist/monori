@@ -6,7 +6,7 @@ import { Plus, ChevronDown, EllipsisVertical } from "@gravity-ui/icons";
 import BudgetCell from "./BudgetCell.jsx";
 import { MONTHS_SHORT, normalizeKop, rub } from "../format.js";
 import GoalCategoryLabel from "./GoalCategoryLabel.jsx";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { BudgetCell as BudgetCellModel, Category, CategoryGroup, Id } from "../types.js";
 import type { BudgetMonth, BudgetYearResult } from "../engine/budget.js";
 import type { RowMenuItem } from "../ui/RowMenu.js";
@@ -25,6 +25,7 @@ type GoalStyle = CSSProperties & { "--goal-progress"?: string };
 
 interface YearGridProps {
     readOnly?: boolean;
+    quickBudget?: (month: number, category?: Category) => ReactNode;
     res: BudgetYearResult;
     prevRes: BudgetYearResult | null;
     groups: CategoryGroup[];
@@ -51,6 +52,7 @@ interface YearGridProps {
  */
 export default function YearGrid({
     readOnly = false,
+    quickBudget: renderQuickBudget,
     res,
     prevRes,
     groups,
@@ -69,8 +71,9 @@ export default function YearGrid({
     const [totalPosition] = useBudgetTotalPosition();
     const totalLeft = totalPosition === "left";
     const span = cols.length;
-    const metricWidth = 82;
-    const dataWidth = 12 * span * metricWidth + 164;
+    const quickBudget = readOnly ? undefined : renderQuickBudget;
+    const widths = { budgeted: quickBudget ? 114 : 82, activity: 82, balance: 82 };
+    const dataWidth = 12 * cols.reduce((total, key) => total + widths[key], 0) + 164;
     const wrapRef = useRef<HTMLDivElement>(null);
 
     // The wrap is its own scroll pane filling the viewport below the toolbar, so
@@ -150,7 +153,7 @@ export default function YearGrid({
                     {totalLeft && summaryCols}
                     {MONTHS_SHORT.flatMap((m) =>
                         cols.map((metric) => (
-                            <col key={`${m}-${metric}`} style={{ width: metricWidth }} />
+                            <col key={`${m}-${metric}`} style={{ width: widths[metric] }} />
                         )),
                     )}
                     {!totalLeft && summaryCols}
@@ -191,6 +194,7 @@ export default function YearGrid({
                                     className={`yg-msum ${i === currentMonth ? "yg-msum_now" : ""} ${i === completeMonth ? "yg-msum_complete" : ""}`}
                                     colSpan={span}
                                 >
+                                    {quickBudget?.(i + 1)}
                                     <div className="yg-msum__mon">
                                         {m} {year}
                                     </div>
@@ -388,6 +392,7 @@ export default function YearGrid({
                                             {months.map((mm, m) => (
                                                 <MonthCells
                                                     key={m}
+                                                    quickBudget={quickBudget?.(m + 1, c)}
                                                     {...mm}
                                                     categoryId={c.id}
                                                     year={year}
@@ -447,8 +452,10 @@ const MonthCells = memo(function MonthCells({
     readOnly,
     edit,
     select,
+    quickBudget,
     ...values
 }: BudgetMonth & {
+    quickBudget: ReactNode;
     categoryId: Id;
     year: number;
     month: number;
@@ -470,6 +477,7 @@ const MonthCells = memo(function MonthCells({
                         onSelect={() => select({ categoryId, year, month })}
                     />
                 )}
+                {quickBudget}
             </td>
             <td className={cls}>{metricCell("activity", values)}</td>
             <td className={cls}>{metricCell("balance", values)}</td>

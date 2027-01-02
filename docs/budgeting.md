@@ -67,8 +67,17 @@ year range check the new-year controls before copying prior assignments.
 ### Quick budget
 
 In **Month**, open **Quick budget** for the whole month or use the lightning
-button beside a group or category's budgeted amount. Group and month actions
-include hidden and collapsed rows, but never income or archived categories.
+button beside a group or category's budgeted amount. In **Year**, use a
+month header for its column or a budgeted cell for that category. Each
+column uses its own month, regardless of the last month viewed in **Month**.
+Group and month actions include hidden and collapsed rows, but never income
+or archived categories.
+
+Hover over a Month row, Year cell or month header, or tab to the button.
+On touch screens the button is visible without hovering. Click the amount
+instead to edit it manually. Only actions that would change at least one
+assignment are shown. If none apply, there is no button.
+
 Check the replacements, clears and resulting available amount before choosing
 an action. It saves immediately, even if available will be negative.
 
@@ -76,7 +85,7 @@ an action. It saves immediately, even if available will be negative.
   amount. A zero clears the cell. January uses December of the previous year.
 - **Average budgeted** and **Average spent** use the previous three calendar
   months, including zeroes. Spending uses net purchases after linked refunds.
-  The result rounds to the nearest kopeck. Missing history disables the action.
+  The result rounds to the nearest kopeck. Missing history hides the action.
 - **Cover overspending** adds only the shortfall. If you carried 20 ₽, assigned
   50 ₽ and spent 85 ₽, the new assignment is 65 ₽, leaving a zero balance.
 - **Set to target** adds the shortfall against cumulative goal assignments

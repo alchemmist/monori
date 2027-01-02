@@ -230,6 +230,25 @@
     display: flex;
 }
 
+.yg-msum .quick-budget-cell {
+    top: 4px;
+    transform: none;
+}
+
+@media (hover: hover) {
+    .budget-grid tr:not(:hover) .budget-editable,
+    .year-grid :is(.budget-editable, .yg-msum):not(:hover) {
+        .quick-budget-cell:not(:focus-within, :has([aria-expanded="true"])) {
+            opacity: 0;
+            pointer-events: none;
+        }
+    }
+}
+
+.budget-editable:has(.budget-cell__input) .quick-budget-cell {
+    display: none;
+}
+
 .budget-grid tr:last-child td {
     border-bottom: none;
 }

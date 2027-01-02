@@ -86,10 +86,10 @@ it("covers only the remaining deficit and funds targets through the selected mon
     expect(plans.cover.cells).toEqual([grocery, { ...goal, amount: 1300 }]);
     expect(plans.target.cells).toEqual([goal]);
     expect(plans.underfunded.cells).toEqual([grocery, goal]);
-    expect(quickBudget(snapshot, range, 2026, 2, { groupId: 2 }).underfunded.cells).toEqual([
-        grocery,
-    ]);
-    expect(quickBudget(snapshot, range, 2026, 2, { categoryId: 1 }).last.cells).toEqual([]);
+    expect(plans.group(2).underfunded.cells).toEqual([grocery]);
+    expect(plans.byCategory.has(1)).toBe(false);
+    expect(plans.byCategory.has(4)).toBe(false);
+    expect(plans.byCategory.get(3)?.target.cells).toEqual([goal]);
 });
 
 it("disables a fill that would take available outside safe integer kopecks", () => {
