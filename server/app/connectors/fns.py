@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import logging
 import re
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -66,7 +65,6 @@ _LOGIN = _ORIGIN + "/login"
 _API = _ORIGIN + "/api/v1/"
 _UNAUTHORIZED = {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}
 _REJECTED = _UNAUTHORIZED | {HTTPStatus.BAD_REQUEST}
-_SMS_START_FAILED = "FNS could not start SMS verification. Wait a few minutes and sign in again."
 _SMS_VERIFY_FAILED = "FNS could not verify the SMS code. Restart sign-in to request a new code."
 _RENEW_FAILED = "FNS returned an invalid session response. Try syncing again later."
 _LOGIN_FAILED = "FNS sign-in failed. Please check the phone number and try again."
@@ -259,7 +257,8 @@ class FnsConnector(PlaywrightConnector):
         with page.expect_response(_ORIGIN + "/api/v2/auth/challenge/phone/start") as started:
             page.locator(_SUBMIT).click()
         if not started.value.ok:
-            raise _FnsResponseError(started.value.status, _SMS_START_FAILED)
+            message = fns_validation.sms_start_failure(started.value, self.journey)
+            raise _FnsResponseError(started.value.status, message)
         self.journey.mark("fns_sms")
         digits = page.locator(_DIGIT)
         digits.nth(_SMS_LENGTH - 1).wait_for(state="visible")
@@ -388,8 +387,15 @@ class FnsConnector(PlaywrightConnector):
         )
         return start.isoformat(), end.isoformat()
 
-    def _receipt(self, client: httpx.Client, key: str, row: JsonObject) -> Receipt:
-        data = self._post(client, "receipt/fiscal_data", {"key": key})
+    def _receipt(
+        self, client: httpx.Client, key: str, row: JsonObject, index: int
+    ) -> Receipt | None:
+        try:
+            data = self._post(client, "receipt/fiscal_data", {"key": key})
+        except httpx.HTTPStatusError as error:
+            if fns_validation.skip_detail(error, self.journey, index):
+                return None
+            raise
         for name in ("fiscalDriveNumber", "fiscalDocumentNumber"):
             if name in row and str(row[name]) != str(data[name]):
                 raise PublicConnectorError(FNS_PROCESSING_FAILED)
@@ -407,7 +413,7 @@ class FnsConnector(PlaywrightConnector):
         }
         seen: set[str] = set()
         receipts: dict[str, Receipt] = {}
-        offset = 0
+        offset = skipped = 0
         while True:
             page = self._post(client, "receipt", {**query, "offset": offset})
             entries = array_value(page["receipts"], "FNS receipts")
@@ -420,10 +426,15 @@ class FnsConnector(PlaywrightConnector):
                 if key in seen:
                     continue
                 seen.add(key)
-                receipt = self._receipt(client, key, row)
+                receipt = self._receipt(client, key, row, len(seen))
+                if receipt is None:
+                    skipped += 1
+                    continue
                 _store_receipt(receipts, receipt, request)
 
             if page["hasMore"] is False:
+                if fns_validation.all_rejected(self.journey, len(seen), skipped):
+                    raise _FnsResponseError(HTTPStatus.UNPROCESSABLE_ENTITY)
                 return list(receipts.values())
             if page["hasMore"] is not True or len(seen) == previous:
                 raise PublicConnectorError(FNS_PROCESSING_FAILED)
@@ -456,14 +467,7 @@ class FnsConnector(PlaywrightConnector):
             status = error.status if isinstance(error, _FnsResponseError) else None
             if isinstance(error, httpx.HTTPStatusError):
                 status = error.response.status_code
-            logging.getLogger(__name__).warning(
-                "bank_sync trace_id=%s bank=fns stage=%s error=%s status=%s%s",
-                self.journey.identity,
-                self.journey.last,
-                type(error).__name__,
-                status,
-                fns_validation.validation_suffix(error, self.journey.last, self._login_step),
-            )
+            fns_validation.log_failure(self.journey, error, status, self._login_step)
             self.from_worker.put(("public_error", self._failure_message(error, status)))
 
     def _failure_message(self, error: Exception, status: int | None) -> str:

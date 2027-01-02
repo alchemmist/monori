@@ -90,6 +90,37 @@ def test_paginated_initial_window_deduplicates_before_and_after_details(
     ]
 
 
+def test_detail_rejection_keeps_other_pages_and_logs_safe_context(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _responses(
+        monkeypatch,
+        {"receipts": [{"key": "a"}, {"key": "private-key"}], "hasMore": True},
+        _FISCAL,
+        422,
+        {"receipts": [{"key": "private-key"}, {"key": "b"}], "hasMore": False},
+        {**_FISCAL, "fiscalSign": "14"},
+    )
+    result = FnsConnector(_CREDENTIALS, _SESSION).sync()
+    assert result.receipts is not None
+    assert [r.key for r in result.receipts] == ["100:12:13", "100:12:14"]
+    assert "stage=fns_fiscal_data status=422 action=skip index=2" in caplog.text
+    assert "action=partial attempted=3 skipped=1" in caplog.text
+    assert "private-key" not in caplog.text
+    assert "private provider error" not in caplog.text
+
+
+@pytest.mark.parametrize("status", [422, 429, 503])
+def test_no_success_when_all_details_fail(
+    monkeypatch: pytest.MonkeyPatch, status: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    _responses(monkeypatch, {"receipts": [{"key": "a"}], "hasMore": False}, status)
+    with pytest.raises(PublicConnectorError):
+        FnsConnector(_CREDENTIALS, _SESSION).sync()
+    assert f"status={status} action=fail" in caplog.text
+    assert ("action=skip" in caplog.text) == (status == 422)
+
+
 def test_cancelled_and_invalid_period_sync_do_not_contact_fns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
